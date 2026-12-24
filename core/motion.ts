@@ -1,7 +1,7 @@
 import { occurrenceSlotRepresentative } from './instance.js';
 import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.js';
-import { ease, screwProgress, screwRunMs } from './motion-progress.js';
-import { magazineQueuePlan, safeMagazineStagger } from './magazine-motion.js';
+import { ease, screwProgress, screwRunMs, type ScrewThread } from './motion-progress.js';
+import { magazineFeed, magazineQueuePlan, magazineQueuePose, safeMagazineStagger } from './magazine-motion.js';
 import { playbackParticipantLeaders, playbackParticipantSlots, playbackSpatialOrder, type OrderingBox } from './playback-ordering.js';
 
 export const REACHED = 0.999;
@@ -177,4 +177,17 @@ export function placeAt(page: BuildPage, part: string, ms: number): PartState {
 export function followsLegs(page: BuildPage, part: string): boolean {
   const moves = page.movesOf(part), legs = moves.filter(move => !turns(move));
   return legs.some(move => move.how.ease !== undefined) || (legs.length > 0 && moves.some(move => turns(move) && matters(move, moves))) || legs.length > 1 || legs.some(move => move.start !== 0 || Math.abs((move.ms || page.ms) - page.ms) > 1e-6);
+}
+
+export interface Course { p0: Vec; p1: Vec; far: number; plan: PartPlan; legs: boolean; turns: boolean; screw: boolean; thread: ScrewThread | undefined }
+export function courseOf(page: BuildPage, part: string, plan: PartPlan): Course {
+  const { at: p0, turn: lies } = page.start(part), p1 = page.end(part).at, far = travel(p0, p1), moves = page.movesOf(part);
+  return { p0, p1, far, plan, legs: followsLegs(page, part), turns: lies !== null || moves.some(turns), screw: plan.screw && far > 1e-3, thread: moves.find(move => !turns(move) && move.how.thread)?.how.thread };
+}
+
+export function standsAt(page: BuildPage, part: string, { p0, p1, plan, legs, turns: turned, screw, thread }: Course, tt: number, together: number | null = null): PartState & { from: Vec; time: number; progress: number } {
+  const time = Math.max(0, Math.min(1, (tt - plan.start) / Math.max(1, plan.ms))), state = legs || turned ? placeAt(page, part, tt - Math.max(0, plan.offset)) : SEATED, { queue } = plan;
+  const from = queue ? magazineQueuePose(p0, p1, queue.offset, together === null ? magazineFeed(tt, queue.ms, queue.ahead) * queue.gap : 0) as Vec : p0;
+  const way = travel(legs ? p0 : from, p1), progress = together ?? (!screw ? ease(time) : way > 1e-9 ? screwProgress(time, way, thread) : 1);
+  return { at: legs ? state.at : [mix(from[0], p1[0], progress), mix(from[1], p1[1], progress), mix(from[2], p1[2], progress)], turn: turned ? state.turn : null, about: state.about, from, time, progress };
 }

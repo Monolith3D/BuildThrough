@@ -241,18 +241,20 @@ test('the loading cover counts bytes', () => {
 });
 
 test('the free area is measured once more before the loading cover leaves', async () => {
-  const savedDocument=globalThis.document;
+  const savedDocument=globalThis.document, savedFrame=globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame=run=>{ setImmediate(() => run(0)); return 0; };
   const doc=fakeDocument(), overlay=fakeNode('div');
   overlay.id='loadOverlay';doc.body.appendChild(overlay);
   globalThis.document=doc as unknown as Document;
   try{
     ST._resizeDirty=false;
-    const left=hideLoadOverlayAfterSettled({delay:20, fadeMs:0});
+    const left=hideLoadOverlayAfterSettled();
     eq([ST._resizeDirty, overlay.classList.contains('done')], [true, false], 'the bars shown at the end of the start count while the cover is up');
     await left;
     eq(overlay.classList.contains('done'), true, 'then the cover leaves');
   }finally{
     globalThis.document=savedDocument;
+    globalThis.requestAnimationFrame=savedFrame;
   }
 });
 

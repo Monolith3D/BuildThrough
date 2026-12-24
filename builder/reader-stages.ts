@@ -20,8 +20,6 @@ import { pagePhase, persistReconcile, progForBuild, resumeFrom } from '../core/s
 import { currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
 import { LOCKED_LABEL, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
 import { isPhaseSurfaceWithheldForBuild, projectSurfacePhase } from '../core/phase-surfaces.js';
-import { showLoadingOverlay } from '../core/status-chrome.js';
-import { hideLoadOverlayAfterSettled } from '../core/boot.js';
 import { cfgCode, esc, listPhrase } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, matrixTabs, tabIncludeField, type MatrixDimension } from '../core/build-lanes.js';
@@ -175,45 +173,10 @@ function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boo
   }
 }
 
-function startThumbCoverWait(onDone: () => void): Promise<void> | null {
-  const cache = ST._thumbCache;
-  if (!(CONFIGURATION_STATE.configured && cache?.running && !cache.complete)) return null;
-  const startedAt = Date.now();
-  showLoadingOverlay();
-  const overlay = document.getElementById('loadOverlay');
-  const text = overlay?.querySelector<HTMLElement>('.lo-txt');
-  const bar = overlay?.querySelector<HTMLElement>('.lo-bar span');
-  const total = document.querySelectorAll('#buildTiles .stagetile:not([data-guide])').length, track = bar?.parentElement;
-  const count = (made: number): void => {
-    if (!text || !bar) return;
-    const said = 'Rendering the stage covers \u00b7 ' + made + ' of ' + total + '\u2026';
-    if (text.textContent !== said) text.textContent = said;
-    bar.classList.add('counted');
-    bar.style.width = Math.max(4, Math.round(100 * made / total)) + '%';
-    track?.setAttribute('aria-valuenow', String(made));
-  };
-  if (total && text && bar) {
-    text.setAttribute('aria-live', 'polite');
-    track?.setAttribute('role', 'progressbar');
-    track?.setAttribute('aria-label', 'Stage covers');
-    track?.setAttribute('aria-valuemin', '0');
-    track?.setAttribute('aria-valuemax', String(total));
-    count(0);
-  }
-  return new Promise<void>(resolve => {
-    const tick = () => {
-      const done = ST._thumbCache !== cache || !cache.running || cache.complete || !SURFACES_STATE.builderOn || SURFACES_STATE.configOn || SURFACES_STATE.builderPreview || Date.now() - startedAt > 20000;
-      if (total) count(done ? total : Math.min(total, Object.keys(cache.thumbs || {}).length));
-      if (!done) {
-        setTimeout(tick, 120);
-        return;
-      }
-      onDone();
-      void hideLoadOverlayAfterSettled();
-      resolve();
-    };
-    setTimeout(tick, 120);
-  });
+const coverHTML = (cover: string): string => '<span class="stage-thumb" style="background-image:url(' + cover + ')"></span>';
+export function showCover(host: ParentNode, stage: string, cover: string): void {
+  const tile = [...host.querySelectorAll<HTMLElement>('.stagetile:not([data-guide])')].find(({ dataset }) => dataset.grp === stage);
+  if (!tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
 }
 
 export function runsOf(shown: readonly BuildPage[], hidden: ReadonlySet<string>): StageRun[] {
@@ -249,13 +212,11 @@ export function createStagesScreen(R: ReaderContext) {
     phaseIntro, stageRuns, histPush, gotoProjects, applyView } = R;
 
   const collapsedParts = partCollapse();
-  let thumbCoverWait: Promise<void> | null = null;
   let treeFailure: { dataset: typeof PROJECT_STATE.DS; reason: string } | null = null;
   const renderBuildChoiceStrip = (hostId = 'buildChoiceStrip', sectioned = false): void => {
     const host = $(hostId);
     if (host) renderChoiceStripHost(host, CONFIGURATION_STATE.configured || hasResolvedBuild(), sectioned);
   };
-  const thumbsSettled = (): Promise<void> => thumbCoverWait || Promise.resolve();
   const exitBuilder = (): void => { exitSurface('builder'); };
   const buildMembers = (): number[] => stageRuns().flatMap(run => run.members);
   const currentTreeFailure = (): string => {
@@ -292,7 +253,6 @@ export function createStagesScreen(R: ReaderContext) {
     setSurfaces('builderOn', true);
     setSurfaces('guideOn', false);
     buildBuildTiles();
-    if (!thumbCoverWait) thumbCoverWait = startThumbCoverWait(() => { thumbCoverWait = null; });
     if (options.showBuilderCrumbs ? options.showBuilderCrumbs() : true)
       setCrumbs('buildHd', [{ label: 'All projects', onClick: gotoProjects, to: 'projects' }, ...projectCrumbs(PROJECT_STATE.projKey, projectLabel())]);
     enterSurface('builder', escapeKey(() => onBuilderEscape(R.api)));
@@ -321,7 +281,7 @@ export function createStagesScreen(R: ReaderContext) {
     const tile = tileEl({
       cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked'].filter(Boolean).join(' '),
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
-      coverInner: (th ? '<span class="stage-thumb" style="background-image:url(' + th + ')"></span>' : '') + '<span class="bar"></span>',
+      coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + n + ' step' + (n === 1 ? '' : 's'),
       meta: esc(at(shown, i).title), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
@@ -511,9 +471,7 @@ export function createStagesScreen(R: ReaderContext) {
       return;
     }
     if (download) appendDeliverablesTile();
-    const thumbs = !pages().length || pathWithheld() || closed(PROJECT_STATE.projKey || '') ? {} : getThumbs(() => {
-      if (SURFACES_STATE.builderOn && !SURFACES_STATE.builderPreview && !SURFACES_STATE.configOn) buildBuildTiles();
-    });
+    const thumbs = !pages().length || pathWithheld() || closed(PROJECT_STATE.projKey || '') ? {} : getThumbs((stage, cover) => { showCover(host, stage, cover); });
     persistReconcile();
     const mustDownload = download === 'open' && !downloadOpened();
     collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
@@ -567,7 +525,7 @@ export function createStagesScreen(R: ReaderContext) {
     setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : phaseIntro(activePhase, buildIntro));
   }
 
-  const pub = { thumbsSettled, enterBuilder, openProject, redrawProject, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
+  const pub = { enterBuilder, openProject, redrawProject, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };
   Object.assign(R, pub, { renderBuildChoiceStrip, markDownloadOpened, onlyWayOn, setJourney });
   return pub;
 }

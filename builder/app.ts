@@ -62,7 +62,7 @@ import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stageEndReducedMotion, playMoreOpen, setPlayMore, togglePlayMore } from './app-island.js';
 import { updateMoveHighlight } from './app-highlight.js';
 import { clearManualJobs, stopPlay, playToggle, playAllToggle, previewPrev, previewNext } from './app-playback.js';
-import { go, keepStage, playGroup as startGroup, exitGroupPreview, exitPreview } from './app-stage-nav.js';
+import { go, keepStage, playGroup as startGroup, exitGroupPreview } from './app-stage-nav.js';
 
 type SurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
 type SurfaceFlag = 'builderOn' | 'configOn' | 'delivOn' | 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'builderPreview';
@@ -137,7 +137,7 @@ window.addEventListener('pagehide', event => {
   if (!event.persisted) supersedeRoute();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted && SURFACES_STATE.builderOn && !SURFACES_STATE.configOn && !SURFACES_STATE.builderPreview) readerSurfaces.buildBuildTiles();
+  if (event.persisted && tilesShown()) readerSurfaces.buildBuildTiles();
 });
 
 function prepareReaderView(view: RoutedView, resume: () => void): boolean {
@@ -210,7 +210,7 @@ setConfiguration('cfgSize', null);
 setAuthored('AUTHORED', { v: 1, _rev: 0, steps: {}, groups: {}, geometryRoles: {}, geometryMeta: {}, geometryAppearances: {}, roleGroup: {}, deletedKeys: {}, inserts: [], _insSeq: 0 });
 setPlayer('annoSpan', 1);
 setPlayer('hlUnits', []);
-setPlayer('_hlPrev', new Set());
+setPlayer('_hlPrev', new Map());
 setPlayer('_fade', new Map());
 setPlayer('animOn', true);
 setPlayer('repeatAll', false);
@@ -276,6 +276,7 @@ export const enterSurface = (id: SurfaceId, onKey: ModeKeyHandler): void => {
       return r === 'handled' ? { preventDefault: false, stopPropagation: false } : r;
     }
   });
+  invalidate();
 };
 const configModeKey = (e: KeyboardEvent): true | 'handled' =>
   e.key === 'Escape' ? (runCommand('builder.preview.exit'), true)
@@ -294,11 +295,12 @@ const playGroup: typeof startGroup = (...stage) => {
     histReplace(readerSurfaces.curView(), curDepth());
   });
 };
-const tileThumbs: typeof ensureConsumerBuildThumbs = redraw => {
-  if (!thumbsDrawable(() => redraw?.({}))) return {};
+const tilesShown = (): boolean => SURFACES_STATE.builderOn && !SURFACES_STATE.builderPreview && !SURFACES_STATE.configOn;
+function tileThumbs(onCover: (stage: string, cover: string) => void): Record<string, string> {
+  if (!thumbsDrawable(() => { if (tilesShown()) readerSurfaces.buildBuildTiles(); })) return {};
   void loadLikely();
-  return ensureConsumerBuildThumbs(redraw);
-};
+  return ensureConsumerBuildThumbs(onCover);
+}
 
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
@@ -316,7 +318,7 @@ export const readerSurfaces = createReaderSurfaces({
 
 export const enterBuilder = () => { readerSurfaces.enterBuilder(); };
 export const exitBuilder = () => { readerSurfaces.exitBuilder(); };
-export const histBack = () => readerSurfaces.histBack();
+const histBack = () => readerSurfaces.histBack();
 const applyMatrixBuild = () => readerSurfaces.applyMatrixBuild();
 const curDepth = () => readerSurfaces.curDepth();
 const histReplace = (view: RoutedView, depth?: number) => { readerSurfaces.histReplace(view, depth); };
@@ -580,7 +582,7 @@ function wireControls() {
     };
     ([
       ['builder.play.toggle', playToggle], ['builder.play.all-toggle', playAllToggle], ['builder.step.prev', previewPrev], ['builder.step.next', previewNext],
-      ['builder.preview.exit', exitPreview], ['builder.repeat.toggle', () => togglePlayerFlag('repeatAll', 'repeatAll')],
+      ['builder.preview.exit', histBack], ['builder.repeat.toggle', () => togglePlayerFlag('repeatAll', 'repeatAll')],
       ['builder.animation.toggle', () => togglePlayerFlag('animOn', 'animTgl')],
       ['builder.substeps.toggle', () => {
         togglePlayerFlag('substepsOn', 'substepTgl');
@@ -656,20 +658,16 @@ function wireControls() {
   };
   window.addEventListener('popstate', e => {
     leaveWait();
-    if (location.hash) {
+    if (location.hash || !e.state) {
       applyAddressRoute();
       return;
     }
     setSurfaces('_vnav', true);
     try {
-      readerSurfaces.applyView((((e.state as { v?: RoutedView } | null)?.v) || SURFACES_STATE._baseView) as RoutedView);
+      readerSurfaces.applyView((e.state as { v?: RoutedView }).v || SURFACES_STATE._baseView as RoutedView);
     } finally {
       setSurfaces('_vnav', false);
     }
-  });
-  window.addEventListener('hashchange', () => {
-    leaveWait();
-    applyAddressRoute();
   });
   window.addEventListener('resize', () => {
     ST._resizeDirty = true;
@@ -775,7 +773,7 @@ loadDataset(loader, {
       }),
     ]);
   },
-  loadGuide, fitAll, downloading: updateLoadingOverlayProgress,
+  loadGuide, downloading: updateLoadingOverlayProgress,
 }).then(async () => {
   updateLoadingOverlayProgress({ text: 'Preparing the 3D scene\u2026', fraction: 1 });
   if (pages().length && (readBuilderRoute(location).view !== 'config' || !readerSurfaces.hasProjectConfig())) go(CURSOR_STATE.cur);
@@ -785,7 +783,6 @@ loadDataset(loader, {
   if (!bootLease.current()) return;
   if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !GUIDE_STATE._guideStaticFallback))
     installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS });
-  await readerSurfaces.thumbsSettled();
   await hideLoading();
   await forgetOldModels();
 }).catch((error: unknown) => {

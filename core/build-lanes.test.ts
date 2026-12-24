@@ -1,261 +1,123 @@
+// The choices of a decision matrix: which go together, what gives way, how a build is named, and the code in its address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  applyCodeFieldLetters,
-  axisValueLabel,
-  buildConfigAllowed,
-  buildConfigLabel,
-  buildConfigState,
-  canonicalBuildConfig,
-  codeFieldsOf,
-  codeHeadLength,
-  codePositions,
-  configCode,
-  fieldInBuild,
-  fieldOnTab,
-  fieldTab,
-  isIncludeField,
-  matrixBuildConfigs,
-  optionExclusions,
-  parseConfigCode,
-  resolveAxisValue,
-  resolveBuildConfig,
-  SINGLE_BUILD_CODE,
-  tabIncludeField,
-} from './build-lanes.js';
+import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldInBuild, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { at } from './checked.js';
+import type { MatrixRow } from './matrix-selection-domain.js';
 
-const eq=(actual:unknown, expected:unknown, msg:string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
+/** A choice with its values. A value written `code:Label` has a name, and `*` marks the default. */
+const axis = (id: string, codes: string, more: object = {}) => ({ id, values: codes.split(' ').map(text => { const [code = '', label] = text.replace('*', '').split(':'); return { code, ...(label !== undefined && { label }), ...(text.includes('*') && { default: true }) }; }), ...more });
+/** What a value of a choice rules out. */
+const rule = (choice: string, out: Record<string, string>, more: object = {}): MatrixRow => { const [optAxis = '', optCode = ''] = choice.split('='); return { kind: 'option', optAxis, optCode, cells: Object.fromEntries(Object.entries(out).map(([id, codes]) => [id, Object.fromEntries(codes.split(' ').map(code => [code, 'out']))])), ...more }; };
 
-const matrix: import('./build-lanes.js').BuildMatrix={
-  axes:[
-    {id:'size',label:'Size',values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]},
-    {id:'mount',label:'Mount',values:[{code:'wall',label:'Wall'},{code:'rail',label:'Rail'}]},
-  ],
-  rows:[
-    {kind:'option',optAxis:'size',optCode:'large',cells:{mount:{rail:'out'}}},
-  ],
+test('a build is allowed when no choice rules out another, and a choice without a value left does not count', () => {
+  const plain = { axes: [axis('size', 'small:Small large:Large'), axis('mount', 'wall:Wall rail:Rail')], rows: [rule('size=large', { mount: 'rail' })] };
+  assert.deepEqual([buildConfigAllowed(plain, { size: 'large', mount: 'rail' }), matrixBuildConfigs(plain).length, buildConfigLabel(plain, { size: 'small', mount: 'wall' })], [false, 3, 'Small · Wall']);
+  const dependent = { axes: [axis('shape', 'round:Round* square:Square'), axis('layout', 'compact:Compact* wide:Wide'), axis('joint', 'fixed:Fixed* hinged:Hinged'), axis('cover', 'open:Open* closed:Closed')], rows: [rule('shape=square', { joint: 'fixed hinged' }), rule('layout=compact', { cover: 'open closed' })] };
+  const config = { shape: 'square', layout: 'compact', joint: 'hinged', cover: 'closed' };
+  assert.deepEqual([buildConfigAllowed(dependent, config), matrixBuildConfigs(dependent).length, canonicalBuildConfig(dependent, config)], [true, 9, { ...config, joint: 'fixed', cover: 'open' }]);
+  assert.deepEqual([{ ...config, layout: 'wide' }, { ...config, shape: 'round' }].map(own => buildConfigLabel(dependent, own)), ['Square · Wide · Closed', 'Round · Compact · Hinged'], 'nor is it in the name of the build');
+});
+
+test('a choice that is ruled out moves to the next one, unless it was just picked, then the other one moves', () => {
+  const tree = { axes: [axis('size', 'small large'), axis('mount', 'wall rail fixed floating')], rows: [rule('size=small', { mount: 'fixed floating' }), rule('size=large', { mount: 'rail' })] }, input = { size: 'small', mount: 'fixed' };
+  const cases: [Record<string, string>, string | undefined, Record<string, string>][] = [[{ size: 'small', mount: 'wall' }, undefined, { size: 'small', mount: 'wall' }], [input, undefined, { size: 'small', mount: 'wall' }], [input, 'mount', { size: 'large', mount: 'fixed' }],
+    [{ size: 'large', mount: 'rail' }, 'mount', { size: 'small', mount: 'rail' }], [{ size: 'large', mount: 'rail' }, 'size', { size: 'large', mount: 'wall' }]];
+  for (const [config, picked, expected] of cases) assert.deepEqual(resolveBuildConfig(tree, config, picked), expected, JSON.stringify([config, picked]));
+  assert.deepEqual(input, { size: 'small', mount: 'fixed' }, 'what is given stays as it is');
+  const noRoom = { axes: [axis('a', 'a1 a2'), axis('b', 'b1 b2')], rows: [rule('a=a1', { b: 'b2' }), rule('a=a2', { b: 'b2' })] }, found = resolveBuildConfig(noRoom, { a: 'a1', b: 'b2' }, 'b');
+  assert.deepEqual([found, buildConfigAllowed(noRoom, found)], [{ a: 'a1', b: 'b1' }, true], 'a pick nothing can make room for gives way itself');
+  assert.deepEqual(resolveBuildConfig({ axes: [] }, { a: 'x' }), { a: 'x' });
+});
+
+const X = { codeFields: ['x', 'y'], values: ['X1_Y1', 'X1_Y2', 'X2_Y2'].map(code => ({ code, codeParts: code.split('_') })) };
+test('a rule can depend on a third choice, says why it applies, and keeps as much of a double choice as it can', () => {
+  const rules = { axes: [axis('a', 'a1 a2 a3'), axis('b', 'b1 b2'), { id: 'c', ...X }], rows: [rule('a=a1', {}, { cells: { b: { b1: 'need', b2: 'out' } } }), rule('a=a2', { b: 'b2' }), rule('b=b2', { a: 'a2' }), rule('a=a3', { c: 'X1_Y1' }, { when: { b: ['b1'] } }), rule('b=b1', { c: 'X1_Y1' })] };
+  const why: string[] = [], out = optionExclusions(rules, { a: 'a1', b: 'b1', c: 'X1_Y1' }, (key, { id }) => why.push(`${id}: ${key}`));
+  assert.deepEqual([[...out].sort(), why], [['b|b2', 'c|X1_Y1'], ['a: b|b2', 'b: c|X1_Y1']]);
+  assert.equal(optionExclusions(rules, { a: 'a3', b: 'b2', c: 'X1_Y1' }).has('c|X1_Y1'), false);
+  assert.equal(buildConfigState(rules, { a: 'unknown', b: 'b1', c: 'X1_Y2' }).valid, false);
+  const picked = resolveBuildConfig(rules, { a: 'a1', b: 'b2', c: 'X1_Y2' }, 'b');
+  assert.deepEqual([picked.a, picked.b, resolveBuildConfig(rules, { a: 'a3', b: 'b1', c: 'X1_Y1' }).c], ['a3', 'b2', 'X1_Y2']);
+});
+
+const tabbed: BuildMatrix = {
+  tabs: [{ id: 'core', label: 'Core', include: 'with_core' }, { id: 'addon', label: 'Addon' }, { id: 'extra', label: 'Extra' }, { id: 'named', label: 'Named' }],
+  axes: [axis('with_core', 'Y* N', { tab: 'core' }), axis('mode', 'S:Single D:Dual', { tab: 'core', labelsWhen: { with_addon: { Y: { S: 'Single beside it' } } } }), axis('with_addon', 'Y* N', { tab: 'addon' }), axis('addon_style', 'S:Standard H', { tab: 'addon' }), axis('with_extra_part', 'Y* N', { tab: 'extra' }), axis('extra_finish', 'B:Black S:Silver', { tab: 'extra' }), axis('with_named', 'Y N')],
+  rows: [rule('with_addon=Y', { mode: 'S' })],
 };
-
-test('logical build configs, keys and labels',()=>{
-  eq(buildConfigAllowed(matrix,{size:'large',mount:'rail'}),false,'excluded configuration is invalid');
-  eq(matrixBuildConfigs(matrix).length,3,'enumerates only valid logical builds');
-  eq(buildConfigLabel(matrix,{size:'small',mount:'wall'}),'Small · Wall','human label follows matrix axes');
+test('whether a project is in the build is no choice of Configure, and a pick there never takes one out', () => {
+  assert.deepEqual(['with_core', 'with_addon', 'with_extra_part', 'mode'].map(id => isIncludeField(tabbed, id)), [true, true, true, false]);
+  assert.deepEqual([...(tabbed.tabs ?? []), null].map(tab => tabIncludeField(tabbed, tab)), ['with_core', 'with_addon', 'with_extra_part', 'with_named', undefined]);
+  assert.equal(isIncludeField({ tabs: [{ id: 'base', label: 'Base', include: 'enable_base' }] }, 'enable_base'), true);
+  const all = { with_core: 'Y', mode: 'D', with_addon: 'Y', addon_style: 'H', with_extra_part: 'Y', extra_finish: 'B', with_named: 'Y' }, [style, finish] = [{ id: 'addon_style', tab: 'addon' }, { id: 'extra_finish', tab: 'extra' }];
+  assert.deepEqual([fieldInBuild(tabbed, { id: 'with_addon', tab: 'addon' }, all), fieldInBuild(tabbed, style, all), fieldInBuild(tabbed, style, { ...all, with_addon: 'N' }), fieldInBuild(tabbed, finish, { ...all, with_extra_part: 'N' })], [false, true, false, false]);
+  assert.deepEqual([all, { ...all, with_addon: 'N', with_extra_part: 'N' }].map(config => buildConfigLabel(tabbed, config)), ['Dual · H · Black', 'Dual']);
+  const picked = resolveBuildConfig(tabbed, { ...all, mode: 'S' }, 'mode');
+  assert.deepEqual([picked.with_addon, picked.mode], ['Y', 'D']);
 });
 
-test('inactive dependent fields',()=>{
-  const dependentMatrix={
-    axes:[
-      {id:'shape',label:'Shape',values:[{code:'round',label:'Round',default:true},{code:'square',label:'Square'}]},
-      {id:'layout',label:'Layout',values:[{code:'compact',label:'Compact',default:true},{code:'wide',label:'Wide'}]},
-      {id:'joint',label:'Joint',values:[{code:'fixed',label:'Fixed',default:true},{code:'hinged',label:'Hinged'}]},
-      {id:'cover',label:'Cover',values:[{code:'open',label:'Open',default:true},{code:'closed',label:'Closed'}]},
-    ],
-    rows:[
-      {kind:'option',optAxis:'shape',optCode:'square',cells:{joint:{fixed:'out',hinged:'out'}}},
-      {kind:'option',optAxis:'layout',optCode:'compact',cells:{cover:{open:'out',closed:'out'}}},
-    ],
-  };
-  eq(buildConfigAllowed(dependentMatrix,{shape:'square',layout:'compact',joint:'hinged',cover:'closed'}),true,'fully ruled-out dependent fields are inactive, not invalid');
-  eq(matrixBuildConfigs(dependentMatrix).length,9,'inactive fields collapse to one canonical logical lane');
-  eq(canonicalBuildConfig(dependentMatrix,{shape:'square',layout:'compact',joint:'hinged',cover:'closed'}),{shape:'square',layout:'compact',joint:'fixed',cover:'open'},'inactive fields retain deterministic defaults for internal row selection');
-  eq(buildConfigLabel(dependentMatrix,{shape:'square',layout:'wide',joint:'hinged',cover:'closed'}),'Square · Wide · Closed','inactive fields are omitted from logical build labels');
-  eq(buildConfigLabel(dependentMatrix,{shape:'round',layout:'compact',joint:'hinged',cover:'closed'}),'Round · Compact · Hinged','all-out dependencies are omitted without project-specific logic');
+test('a field is on the page of a project that is in the build, and a value can have another name beside another project', () => {
+  const on = (with_core: string, with_addon: string) => fieldTab(tabbed, { tabs: ['core', 'addon'] }, { with_core, with_addon }), mode = tabbed.axes?.[1], named = (code: number | null, config: BuildConfig) => axisValueLabel(mode, code === null ? null : mode?.values[code], config);
+  assert.deepEqual([on('N', 'Y'), on('N', 'N')], ['addon', 'core']);
+  assert.deepEqual([fieldOnTab({ tab: 'core' }, 'core'), fieldOnTab({ tab: 'core' }, 'addon'), fieldOnTab({}, 'addon')], [true, false, true]);
+  assert.deepEqual([named(0, { with_addon: 'Y' }), named(0, { with_addon: 'N' }), named(null, {}), axisValueLabel(tabbed.axes?.[3], tabbed.axes?.[3]?.values[1], {})], ['Single beside it', 'Single', '', 'H']);
 });
 
-test('resolveBuildConfig',()=>{
-  // resolveBuildConfig: the one resolver every configuration entry goes through.
-  const treeMatrix={
-    axes:[
-      {id:'size',label:'Size',values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]},
-      {id:'mount',label:'Mount',values:[{code:'wall'},{code:'rail'},{code:'fixed'},{code:'floating'}]},
-    ],
-    rows:[
-      {kind:'option',optAxis:'size',optCode:'small',cells:{mount:{fixed:'out',floating:'out'}}},
-      {kind:'option',optAxis:'size',optCode:'large',cells:{mount:{rail:'out'}}},
-    ],
-  };
-  const offered={size:'small',mount:'wall'};
-  eq(resolveBuildConfig(treeMatrix,offered),offered,'an offered configuration comes back unchanged');
-  eq(resolveBuildConfig(treeMatrix,{size:'small',mount:'fixed'}),{size:'small',mount:'wall'},'a ruled-out value moves to the nearest surviving one');
-  eq(resolveBuildConfig(treeMatrix,{size:'small',mount:'fixed'},'mount'),{size:'large',mount:'fixed'},'a sticky pick stays and the choice that ruled it out moves');
-  eq(resolveBuildConfig(treeMatrix,{size:'large',mount:'rail'},'mount'),{size:'small',mount:'rail'},'sticky: Rail is only offered under Small');
-  eq(resolveBuildConfig(treeMatrix,{size:'large',mount:'rail'},'size'),{size:'large',mount:'wall'},'sticky Size: the ruled-out mount moves instead');
-  const input={size:'small',mount:'fixed'};
-  resolveBuildConfig(treeMatrix,input,'mount');
-  eq(input,{size:'small',mount:'fixed'},'resolving does not mutate its input');
-  const noRoom={
-    axes:[
-      {id:'a',values:[{code:'a1'},{code:'a2'}]},
-      {id:'b',values:[{code:'b1'},{code:'b2'}]},
-    ],
-    rows:[
-      {kind:'option',optAxis:'a',optCode:'a1',cells:{b:{b2:'out'}}},
-      {kind:'option',optAxis:'a',optCode:'a2',cells:{b:{b2:'out'}}},
-    ],
-  };
-  eq(resolveBuildConfig(noRoom,{a:'a1',b:'b2'},'b'),{a:'a1',b:'b1'},'a sticky pick no other choice can make room for resolves like any ruled-out value');
-  eq(buildConfigAllowed(noRoom,resolveBuildConfig(noRoom,{a:'a1',b:'b2'},'b')),true,'and lands on an offered build');
+const PROFILE = { id: 'profile', codeFields: ['front', 'rear'], values: ['A1 A1', 'A1 B1', 'B1 B1'].map(parts => ({ code: parts.replace(' ', '_'), codeParts: parts.split(' ') })) };
+const coded: BuildMatrix = { axes: [axis('material', 'M:Machined P:Printed'), PROFILE, axis('latch', 'Y N')], codeOrder: ['rear', 'material', 'ghost', 'front', 'rear'] };
+test('the code of a build reads back as the same build, in any spelling, and a wrong one is refused', () => {
+  const config = { material: 'M', profile: 'A1_B1', latch: 'Y' }, one = { axes: [] };
+  assert.deepEqual([codeFieldsOf(PROFILE), codeFieldsOf({ id: 'x', values: [], codeFields: ['', 'a'] }), codePositions(coded)], [['front', 'rear'], ['a'], ['rear', 'material', 'front', 'latch']]);
+  assert.equal(configCode(coded, config), 'B1-M-A1-Y');
+  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-M', SINGLE_BUILD_CODE].map(code => parseConfigCode(coded, code)), [config, config, null, null]);
+  assert.deepEqual([configCode(one, {}), configCode({}, {}), configCode(null, {})], [SINGLE_BUILD_CODE, SINGLE_BUILD_CODE, ''], 'a project without choices has one build');
+  assert.deepEqual([SINGLE_BUILD_CODE, 'all-250', '', 'M'].map(code => parseConfigCode(one, code)), [{}, {}, null, null]);
+  assert.equal(parseConfigCode(null, SINGLE_BUILD_CODE), null);
+  assert.deepEqual([one, coded, null].map(codeHeadLength), [1, 4, 0]);
+  assert.deepEqual([configCode(coded, { ...config, profile: 'UNKNOWN' }), configCode(coded, { material: 'M', profile: 'A1_B1' }), configCode({ axes: [axis('x', 'a')] }, { x: 'raw' })], ['', '', 'RAW']);
 });
 
-test('inclusion fields are recognized without tab.include and never flipped by a Configure pick',()=>{
-  const combined: import('./build-lanes.js').BuildMatrix={
-    tabs:[
-      {id:'core',label:'Core',include:'with_core'},
-      {id:'addon',label:'Addon'},
-      {id:'extra',label:'Extra'},
-    ],
-    axes:[
-      {id:'with_core',tab:'core',values:[{code:'Y',default:true},{code:'N'}]},
-      {id:'mode',tab:'core',values:[{code:'S',label:'Single'},{code:'D',label:'Dual'}]},
-      {id:'with_addon',tab:'addon',values:[{code:'Y',default:true},{code:'N'}]},
-      {id:'addon_style',tab:'addon',values:[{code:'S',label:'Standard'},{code:'H',label:'Handled'}]},
-      {id:'with_extra_addon',tab:'extra',values:[{code:'Y',default:true},{code:'N'}]},
-      {id:'extra_finish',tab:'extra',values:[{code:'B',label:'Black'},{code:'S',label:'Silver'}]},
-    ],
-    rows:[
-      {kind:'option',optAxis:'with_addon',optCode:'Y',cells:{mode:{S:'out'}}},
-    ],
-  };
-  assert.equal(isIncludeField(combined,'with_core'),true);
-  assert.equal(isIncludeField(combined,'with_addon'),true);
-  assert.equal(isIncludeField(combined,'with_extra_addon'),true);
-  assert.equal(isIncludeField(combined,'mode'),false);
-  assert.equal(tabIncludeField(combined,combined.tabs?.[0]),'with_core');
-  assert.equal(tabIncludeField(combined,combined.tabs?.[1]),'with_addon');
-  assert.equal(tabIncludeField(combined,combined.tabs?.[2]),'with_extra_addon');
-  const allOn={with_core:'Y',mode:'D',with_addon:'Y',addon_style:'H',with_extra_addon:'Y',extra_finish:'B'};
-  assert.equal(fieldInBuild(combined,{id:'with_addon',tab:'addon'},allOn),false,'an inclusion field is never a build choice');
-  assert.equal(fieldInBuild(combined,{id:'addon_style',tab:'addon'},allOn),true);
-  assert.equal(fieldInBuild(combined,{id:'addon_style',tab:'addon'},{...allOn,with_addon:'N'}),false,'an addon page without tab.include still hides its fields when with_addon is N');
-  assert.equal(fieldInBuild(combined,{id:'extra_finish',tab:'extra'},{...allOn,with_extra_addon:'N'}),false,'an addon page whose inclusion field sits on the tab still hides when N');
-  assert.equal(buildConfigLabel(combined,allOn),'Dual · Handled · Black','build labels omit inclusion fields');
-  assert.equal(buildConfigLabel(combined,{...allOn,with_addon:'N',with_extra_addon:'N'}),'Dual','build labels omit choices on excluded pages');
-  const stickyPick=resolveBuildConfig(combined,{...allOn,mode:'S'},'mode');
-  assert.equal(stickyPick.with_addon,'Y','a Configure pick never removes an included project from the build');
-  assert.equal(stickyPick.mode,'D','the ruled-out Configure choice yields instead of changing project inclusion');
+test('a choice made of two letters is changed one letter at a time', () => {
+  const config = { material: 'M', profile: 'A1_A1', latch: 'Y' }, ruled = { ...coded, rows: [rule('material=P', { profile: 'B1_B1' })] }, resolve = (own: BuildConfig, letters: Record<string, string>) => resolveAxisValue(ruled, own, PROFILE, letters);
+  applyCodeFieldLetters(coded, config, { rear: 'B1' });
+  assert.equal(config.profile, 'A1_B1');
+  assert.equal(canonicalBuildConfig(coded, { material: 'M', front: 'B1', rear: 'B1', latch: 'Y' }).profile, 'B1_B1');
+  assert.deepEqual([resolve({ material: 'P', profile: 'A1_B1' }, { front: 'B1', rear: 'B1' }), resolve({ material: 'M', profile: 'A1_B1' }, { front: 'A1' }), resolve({ material: 'M' }, { front: 'ZZ', rear: 'ZZ' }), resolveAxisValue(ruled, {}, null, {})], ['A1_B1', 'A1_B1', 'A1_A1', null]);
 });
 
-test('configCode, parseConfigCode, composite codeFields and codeOrder round-trip case-insensitively',()=>{
-  const composite: import('./build-lanes.js').BuildMatrix={
-    axes:[
-      {id:'material',values:[{code:'M',label:'Machined'},{code:'P',label:'Printed'}]},
-      {id:'profile',codeFields:['front','rear'],values:[
-        {code:'A1_A1',label:'Both A1',codeParts:['A1','A1']},
-        {code:'A1_B1',label:'Front A1 Rear B1',codeParts:['A1','B1']},
-        {code:'B1_B1',label:'Both B1',codeParts:['B1','B1']}
-      ]},
-      {id:'latch',values:[{code:'Y'},{code:'N'}]}
-    ],
-    codeOrder:['rear','material','ghost','front','rear']
-  };
-  assert.deepEqual(codeFieldsOf(composite.axes?.[1]), ['front','rear']);
-  assert.deepEqual(codeFieldsOf({id:'x',values:[],codeFields:['','a']}), ['a']);
-  assert.deepEqual(codePositions(composite), ['rear','material','front','latch'],'codeOrder pins known positions once and appends unlisted axes');
-
-  const cfg={material:'M',profile:'A1_B1',latch:'Y'};
-  assert.equal(configCode(composite,cfg), 'B1-M-A1-Y');
-  assert.deepEqual(parseConfigCode(composite,'B1-M-A1-Y'), cfg);
-  assert.deepEqual(parseConfigCode(composite,'b1-m-a1-y'), cfg,'lowercase codes resolve composite axes case-insensitively');
-  assert.equal(parseConfigCode(composite,'B1-M'), null,'short codes are refused');
-  assert.equal(parseConfigCode({axes:[]},'M'), null);
-  assert.equal(configCode({axes:[]},{}), SINGLE_BUILD_CODE,'a matrix with no axes names its one build');
-  assert.equal(configCode({},{}), SINGLE_BUILD_CODE,'a matrix that lists no axes is the same one build');
-  assert.equal(configCode(null,{}), '','no matrix names no build');
-  assert.deepEqual(parseConfigCode({axes:[]},SINGLE_BUILD_CODE), {},'the one build reads back as no options');
-  assert.deepEqual(parseConfigCode({axes:[]},'all-250'), {},'the one build is read case-insensitively and ahead of its sizes');
-  assert.equal(parseConfigCode({axes:[]},''), null,'an empty code names nothing');
-  assert.equal(parseConfigCode(null,SINGLE_BUILD_CODE), null,'no matrix reads no build');
-  assert.equal(parseConfigCode(composite,SINGLE_BUILD_CODE), null,'a matrix with options does not read the one-build code');
-  assert.equal(codeHeadLength({axes:[]}), 1);
-  assert.equal(codeHeadLength(composite), 4);
-  assert.equal(codeHeadLength(null), 0);
-  assert.equal(configCode(composite,{material:'M',profile:'UNKNOWN',latch:'Y'}), '','unknown composite value yields empty code');
-  assert.equal(configCode(composite,{material:'M',profile:'A1_B1'}), '','missing required axis yields empty code');
-  assert.equal(configCode({axes:[{id:'x',values:[{code:'a'}]}]},{x:'raw'}), 'RAW','unknown single-position value falls back to uppercase raw string');
-
-  const patched={material:'M',profile:'A1_A1',latch:'Y'};
-  applyCodeFieldLetters(composite,patched,{rear:'B1'});
-  assert.equal(patched.profile, 'A1_B1','applyCodeFieldLetters preserves untouched positions from current value');
-  assert.equal(canonicalBuildConfig(composite,{material:'M',front:'B1',rear:'B1',latch:'Y'}).profile, 'B1_B1','canonicalBuildConfig resolves composite axis from letter fields');
-
-  const constrained: import('./build-lanes.js').BuildMatrix={
-    ...composite,
-    rows:[{kind:'option',optAxis:'material',optCode:'P',cells:{profile:{B1_B1:'out'}}}]
-  };
-  assert.equal(resolveAxisValue(constrained,{material:'P',profile:'A1_B1'},constrained.axes?.[1],{front:'B1',rear:'B1'}), 'A1_B1','non-varying front position is ignored when matching live rear letter');
-  assert.equal(resolveAxisValue(constrained,{material:'M',profile:'A1_B1'},constrained.axes?.[1],{front:'A1'}), 'A1_B1','current value is kept when multiple choices match');
-  assert.equal(resolveAxisValue(constrained,{material:'M'},constrained.axes?.[1],{front:'ZZ',rear:'ZZ'}), 'A1_A1','unmatched letters fall back to first allowed value');
-  assert.equal(resolveAxisValue(constrained,{},null,{}), null);
+/** Every build by trying all choices together, to compare the quick way with. */
+function tried(matrix: BuildMatrix | null): BuildConfig[] {
+  const axes = Array.isArray(matrix?.axes) ? matrix.axes : [], found = new Map<string, BuildConfig>();
+  if (!axes.length) return [];
+  for (const config of axes.reduce<BuildConfig[]>((all, { id, values }) => all.flatMap(own => values.map(({ code }) => ({ ...own, [id]: code }))), [{}])) {
+    const canonical = canonicalBuildConfig(matrix, config), key = axes.map(({ id }) => String(canonical[id] || '')).join('|');
+    if (buildConfigAllowed(matrix, canonical) && !found.has(key)) found.set(key, canonical);
+  }
+  return [...found.values()];
+}
+const same = (matrix: unknown) => { const before = structuredClone(matrix); assert.deepEqual(matrixBuildConfigs(matrix as BuildMatrix), tried(matrix as BuildMatrix)); assert.deepEqual(matrix, before); };
+const bit = (id: string) => axis(id, '0 1');
+test('the builds of a matrix are those all choices together give, in the same order', () => {
+  for (const axes of [[], [{ id: 'empty', values: [] }, bit('b')], [bit('a'), bit('a'), bit('b')], [axis('a', 'x|y x'), bit('b')], [{ id: 'a', values: [{ code: '' }, { code: '1' }, { code: '1' }] }, bit('b')], [bit('__proto__'), bit('b')]]) same({ axes });
+  for (const odd of [null, {}, { axes: [bit('a'), bit('b')], rows: {} }, { axes: [bit('1'), bit('x')], rows: [{ kind: 'option', optAxis: 1, optCode: 1, cells: { x: { 1: 'out' } } }] }]) same(odd);
+  same({ axes: ['a', 'b', 'c', 'd'].map(bit), rows: [rule('a=1', { c: '0 1' }), rule('b=0', { d: '0' }), rule('c=0', { a: '1' })] });
+  let seed = 1234567;
+  const random = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
+  for (let trial = 0; trial < 250; trial++) {
+    // Rules that never meet, that go in circles, and that go one way.
+    const axes = Array.from({ length: 2 + random(5) }, (_, i) => bit('a' + String(i))), meets = (a: string, b: string) => trial % 3 !== 0 || Number(a.slice(1)) % 2 === Number(b.slice(1)) % 2;
+    const rows = axes.flatMap(({ id, values }) => values.map(({ code }) => rule(`${id}=${code}`, Object.fromEntries(axes.filter(other => meets(id, other.id)).map(other => [other.id, other.values.filter(() => random(6) === 0).map(value => value.code).join(' ')]).filter(([, codes]) => codes)) as Record<string, string>)));
+    same({ axes, rows: trial % 7 ? rows : [...rows, { ...at(rows, 0), cells: {} }] });
+  }
 });
 
-test('custom tab includes, multi-tab field resolution, fieldOnTab and labelsWhen',()=>{
-  const tabbed: import('./build-lanes.js').BuildMatrix={
-    tabs:[
-      {id:'base',label:'Base',include:'enable_base'},
-      {id:'derived',label:'Derived'},
-      {id:'named',label:'Named'}
-    ],
-    axes:[
-      {id:'enable_base',values:[{code:'Y'},{code:'N'}]},
-      {id:'with_derived',values:[{code:'Y'},{code:'N'}]},
-      {id:'with_custom_named',tab:'named',values:[{code:'Y'},{code:'N'}]},
-      {id:'style',values:[{code:'a',label:'Alpha'},{code:'b'}],labelsWhen:{enable_base:{Y:{a:'Alpha Base'}}}}
-    ]
-  };
-  assert.equal(isIncludeField(tabbed,'enable_base'), true,'custom tab.include counts as an inclusion field');
-  assert.equal(tabIncludeField(tabbed,tabbed.tabs?.[0]), 'enable_base');
-  assert.equal(tabIncludeField(tabbed,tabbed.tabs?.[1]), 'with_derived','derived with_<tabId> works without axis.tab');
-  assert.equal(tabIncludeField(tabbed,tabbed.tabs?.[2]), 'with_custom_named','tab-scoped with_* axis works as fallback');
-  assert.equal(tabIncludeField(tabbed,null), undefined);
-
-  assert.equal(fieldTab(tabbed,{tabs:['base','derived']},{enable_base:'N',with_derived:'Y'}), 'derived','multi-tab field moves to active tab when first is excluded');
-  assert.equal(fieldTab(tabbed,{tabs:['base','derived']},{enable_base:'N',with_derived:'N'}), 'base','all excluded tabs fall back to first declared tab');
-  assert.equal(fieldOnTab({tab:'base'},'base'), true);
-  assert.equal(fieldOnTab({tab:'base'},'derived'), false);
-  assert.equal(fieldOnTab({},'derived'), true,'un-tabbed field appears on any tab');
-
-  const styleAxis=tabbed.axes?.[3];
-  assert.equal(axisValueLabel(styleAxis,styleAxis?.values[0],{enable_base:'Y'}), 'Alpha Base','labelsWhen overrides label when condition matches');
-  assert.equal(axisValueLabel(styleAxis,styleAxis?.values[0],{enable_base:'N'}), 'Alpha');
-  assert.equal(axisValueLabel(styleAxis,styleAxis?.values[1],{enable_base:'Y'}), 'b','missing label falls back to value code');
-  assert.equal(axisValueLabel(styleAxis,null,{}), '');
-});
-
-test('optionExclusions, conditional rules, sticky open-preference and composite preservation',()=>{
-  const rules: import('./build-lanes.js').BuildMatrix={
-    axes:[
-      {id:'a',values:[{code:'a1'},{code:'a2'},{code:'a3'}]},
-      {id:'b',values:[{code:'b1'},{code:'b2'}]},
-      {id:'c',codeFields:['x','y'],values:[
-        {code:'X1_Y1',codeParts:['X1','Y1']},
-        {code:'X1_Y2',codeParts:['X1','Y2']},
-        {code:'X2_Y2',codeParts:['X2','Y2']}
-      ]}
-    ],
-    rows:[
-      {kind:'option',optAxis:'a',optCode:'a1',cells:{b:{b1:'need',b2:'out'}}},
-      {kind:'option',optAxis:'a',optCode:'a2',cells:{b:{b2:'out'}}},
-      {kind:'option',optAxis:'b',optCode:'b2',cells:{a:{a2:'out'}}},
-      {kind:'option',optAxis:'a',optCode:'a3',when:{b:['b1']},cells:{c:{X1_Y1:'out'}}},
-      {kind:'option',optAxis:'b',optCode:'b1',cells:{c:{X1_Y1:'out'}}}
-    ]
-  };
-  const explained: string[]=[];
-  const ex1=optionExclusions(rules,{a:'a1',b:'b1',c:'X1_Y1'},(key,axis)=>explained.push(axis.id+':'+key));
-  assert.equal(ex1.has('b|b1'), false,'non-out marks are not exclusions');
-  assert.equal(ex1.has('b|b2'), true);
-  assert.equal(ex1.has('c|X1_Y1'), true);
-  assert.deepEqual(explained, ['a:b|b2','b:c|X1_Y1'],'explain reports each exclusion once');
-
-  const exWhenOff=optionExclusions(rules,{a:'a3',b:'b2',c:'X1_Y1'});
-  assert.equal(exWhenOff.has('c|X1_Y1'), false,'conditional option rule does not fire when its when clause is false');
-
-  assert.equal(buildConfigState(rules,{a:'unknown',b:'b1',c:'X1_Y2'}).valid, false,'unknown option code makes build invalid');
-  const stickyOpen=resolveBuildConfig(rules,{a:'a1',b:'b2',c:'X1_Y2'},'b');
-  assert.equal(stickyOpen.a, 'a3','sticky resolution picks an open value over one excluded by the sticky choice');
-  assert.equal(stickyOpen.b, 'b2');
-
-  const keepLetter=resolveBuildConfig(rules,{a:'a3',b:'b1',c:'X1_Y1'});
-  assert.equal(keepLetter.c, 'X1_Y2','composite fallback preserves non-conflicting codeFields letters');
-  assert.deepEqual(resolveBuildConfig({axes:[]},{a:'x'}), {a:'x'});
+test('a matrix with four thousand million combinations gives its 65,536 builds at once', () => {
+  const pairs = Array.from({ length: 16 }, (_, i) => String(i)), axes = pairs.flatMap(i => [bit('s' + i), bit('t' + i)]), rows = pairs.flatMap(i => ['0', '1'].map(code => rule(`s${i}=${code}`, { ['t' + i]: '0 1' })));
+  const builds = matrixBuildConfigs({ axes, rows });
+  assert.equal(builds.length, 65536);
+  assert.ok(builds.every((build, n) => pairs.every(i => build['s' + i] === String((n >>> (15 - Number(i))) & 1) && build['t' + i] === '0')));
+  at(builds, 0).s0 = 'edited';
+  assert.equal(at(builds, 1).s0, '0', 'each build is its own');
+  assert.deepEqual(matrixBuildConfigs({ axes: [...axes, { id: 'empty-last', values: [] }], rows }), []);
 });

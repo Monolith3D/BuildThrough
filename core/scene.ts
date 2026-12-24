@@ -6,8 +6,9 @@ import { setCursor } from './state-cursor.js';
 import { setConfiguration } from './state-configuration.js';
 import { setSurfaces } from './state-surfaces.js';
 import { setModel } from './state-model.js';
-import { LIGHT0, applyEnvironmentTint, loadBuilderEnvironment } from './appearance.js';
+import { LIGHT0, applyEnvironment, loadBuilderEnvironment } from './appearance.js';
 import { BUILDER_LOOK_PROFILE } from './environment.js';
+import { narrowCells, widenCells } from './part-mesh.js';
 import { restoreMouseOrbitUp } from './spacemouse.js';
 
 export function builderPixelRatio(): number {
@@ -40,7 +41,11 @@ export function initScene(canvas: HTMLCanvasElement) {
   }, { capture: true });
   ST.pmrem = new THREE.PMREMGenerator(ST.renderer);
   ST.L = Object.assign({}, LIGHT0);
-  applyEnvironmentTint(true);
+  ST.scene.onBeforeRender = () => {
+    applyEnvironment();
+    narrowCells(ST.spreadRoot);
+  };
+  ST.scene.onAfterRender = () => { widenCells(ST.spreadRoot); };
   void loadBuilderEnvironment();
   ST.envIntensity = BUILDER_LOOK_PROFILE.environment;
   ST.envSign = ST.envSign || -1;

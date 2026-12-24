@@ -300,8 +300,7 @@ export function setDrawerOpen(el: DrawerElement | null | undefined, open: boolea
     el.classList.add(noanimClass);
     el.classList.toggle(collapsedClass, !open);
     clearDrawerInline(el);
-    el.getBoundingClientRect();
-    requestAnimationFrame(() => el.classList.remove(noanimClass));
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove(noanimClass)));
     return;
   }
   el.classList.add(noanimClass);

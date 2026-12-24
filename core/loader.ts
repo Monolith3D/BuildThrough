@@ -4,6 +4,7 @@ import { MODEL_STATE, setModel } from './state-model.js';
 import { indexOccurrenceSlots, occPosKey } from './instance.js';
 import { sani, occurrenceRegistryKey } from './util.js';
 import type { MeshLibrary } from './meshlib.js';
+import { ModelGroup, PartMesh, shareFinish } from './part-mesh.js';
 import { effectiveMatrixMm, type MeshFrame } from './placement.js';
 
 interface LoaderPart {
@@ -20,14 +21,6 @@ interface LoaderPart {
   c?: number[];
   m?: number[];
   meshFrame?: MeshFrame;
-}
-
-class ModelGroup extends THREE.Group {
-  override updateMatrixWorld(force?: boolean): void {
-    const { children } = this;
-    this.children = children.filter(child => child.visible);
-    try { super.updateMatrixWorld(force); } finally { this.children = children; }
-  }
 }
 
 export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, partner?: Map<string, BuilderRegistryEntry>): THREE.Group {
@@ -58,7 +51,7 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
     if (!sources) { missing.add(component); return; }
     ST._m4.fromArray(effectiveMatrixMm(part)).transpose();
     for (const source of sources) {
-      const mesh = new THREE.Mesh(source.geom, source.mat.clone());
+      const mesh = new PartMesh(source.geom, shareFinish(source.mat));
       if (part.narrationOnly) mesh.visible = false;
       ST._m4.decompose(mesh.position, mesh.quaternion, mesh.scale);
       Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() });

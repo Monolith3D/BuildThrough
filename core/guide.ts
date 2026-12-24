@@ -68,7 +68,7 @@ export interface GuidePage {
   cover?: { view?: PageView; focus?: number };
 }
 export interface GuideStage { id: string; label: string; phase?: string; graph?: true }
-export interface GuideCart { id: string; name?: string; unit?: true; open?: true; at: [page: number, of: number, inside: string | null][] }
+export interface GuideCart { id: string; name?: string; unit?: true; at: [page: number, of: number, inside: string | null][] }
 export interface GuideCopy {
   id: string;
   of: number;
@@ -125,7 +125,7 @@ export interface GuideBuild {
 }
 export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
-export interface BuildCart { id: string; name: string; unit: boolean; open: boolean; parts: readonly string[]; inside: string | null }
+export interface BuildCart { id: string; name: string; unit: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
 
 const ZERO: Vec = Object.freeze([0, 0, 0]) as unknown as Vec;
@@ -213,6 +213,7 @@ export class BuildGuide {
   readonly pages: readonly BuildPage[];
   private readonly present: (string | null)[];
   private readonly read: (readonly string[] | undefined)[] = [];
+  private readonly sets: (ReadonlySet<string> | undefined)[] = [];
   private readonly shifts: Vec[] = [];
   private readonly byId: Map<string, BuildPage>;
   private shown: ReadonlySet<string> | undefined;
@@ -247,6 +248,7 @@ export class BuildGuide {
   parts(list: number): readonly string[] {
     return this.read[list] ??= Object.freeze(readList(this.guide.lists[list] ?? []).flatMap(at => this.present[at] ?? []));
   }
+  private within(list: number): ReadonlySet<string> { return this.sets[list] ??= new Set(this.parts(list)); }
   stageOf(page: GuidePage): GuideStage { return this.guide.stages[page.stage] as GuideStage; }
   find(id: string): BuildPage | null { return this.byId.get(id) ?? null; }
   shift(by: number | null | undefined): Vec | null {
@@ -272,10 +274,12 @@ export class BuildGuide {
     return found ? found as Vec : plus(about.at, by);
   }
   carts(page: BuildPage | null): BuildCart[] {
-    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, carts = this.guide.carts.flatMap(({ id, name, unit, open, at }) => {
-      const now = at.filter(([from]) => from <= upTo).at(-1), parts = now ? this.parts(now[1]) : [];
-      return now && parts.length ? [{ id, name: name ?? id, unit: unit === true, open: open === true, parts, inside: now[2] }] : [];
-    }), here = new Set(carts.map(({ id }) => id));
-    return carts.map(cart => cart.inside !== null && !here.has(cart.inside) ? { ...cart, inside: null } : cart);
+    const upTo = page ? this.guide.pages.indexOf(page.page) : -1, listOf = new Map<string, number>(), carts = this.guide.carts.flatMap(({ id, name, unit, at }) => {
+      const past = at.filter(([from]) => from <= upTo), list = past.at(-1)?.[1], parts = list === undefined ? [] : this.parts(list);
+      if (list === undefined || !parts.length) return [];
+      listOf.set(id, list);
+      return [{ cart: { id, name: name ?? id, unit: unit === true, parts }, into: past.map(([, , inside]) => inside) }];
+    }), holds = (id: string, parts: readonly string[]): boolean => { const list = listOf.get(id); return list !== undefined && parts.every(part => this.within(list).has(part)); }, sizeOf = (id: string | null): number => this.parts(listOf.get(id ?? '') ?? -1).length;
+    return carts.map(({ cart, into }) => ({ ...cart, inside: into.filter(id => id !== null && holds(id, cart.parts)).sort((a, b) => sizeOf(a) - sizeOf(b))[0] ?? null }));
   }
 }

@@ -110,15 +110,15 @@ export const trackerRowsSame = (a: readonly TrackerRow[], b: readonly TrackerRow
   });
 };
 
-export function trackerOutermostOwners(units: readonly { id: string; parts: readonly string[]; inside: string | null }[]): Map<string, string> {
-  const inside = new Map(units.map(u => [u.id, u.inside])), out = new Map<string, string>();
+export function trackerFittedOwners(carts: readonly { id: string; unit: boolean; parts: readonly string[]; inside: string | null }[]): Map<string, string> {
+  const inside = new Map(carts.map(u => [u.id, u.inside])), out = new Map<string, string>();
   const depth = (id: string) => {
     let n = 0;
-    for (let cur = inside.get(id); cur && n < units.length; cur = inside.get(cur)) n++;
+    for (let cur = inside.get(id); cur && n < carts.length; cur = inside.get(cur)) n++;
     return n;
   };
-  const level = new Map(units.map(u => [u.id, depth(u.id)]));
-  for (const { id, parts } of units) for (const part of parts) {
+  const level = new Map(carts.map(u => [u.id, depth(u.id)]));
+  for (const { id, unit, parts } of carts) if (unit && inside.get(id)) for (const part of parts) {
     const held = out.get(part);
     if (held === undefined || (level.get(id) ?? 0) < (level.get(held) ?? 0)) out.set(part, id);
   }

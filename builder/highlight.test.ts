@@ -37,13 +37,14 @@ const lit = new Map<string, number>();
 const materials = new Map(PAGES.flat().flatMap(unit => unit.keys).map(key => [key, new THREE.MeshStandardMaterial({ name: key })]));
 setModel('registry', new Map([...materials].map(([key, material]) => [key, { meshes: [{ material }] }])) as never);
 openTestGuide(guide);
-let isRewinding = false;
+let isRewinding = false, pictures = 0;
 const doubles: Record<string, (...args: never[]) => unknown> = {
-  $: () => null, manualJobsActive: () => false, rewinding: () => isRewinding, displayedStep: (index: number) => index, selEmissive: () => 1,
+  $: () => null, manualJobsActive: () => false, rewinding: () => isRewinding, displayedStep: (index: number) => index,
+  invalidate: () => { pictures++; },
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
-  '../core/appearance.js': ['selEmissive', 'setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate'],
+  '../core/appearance.js': ['setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate', 'requestBuilderFrame'], '../core/part-mesh.js': ['takeOwnFinish', 'returnToSharedFinish'],
   './app-tracker.js': ['onTrackerBomArrived', 'trackerAttachContents', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerKeysContents', 'trackerRowDecorate'],
   './app-playback.js': ['manualJobsActive', 'rewinding'], './app-stage-nav.js': ['displayedStep'],
 };
@@ -57,7 +58,7 @@ registerHooks({ resolve(specifier, context, next) {
 let opened = 0;
 async function stage() {
   now = 0; isRewinding = false; lit.clear(); setCursor('cur', 0); setCursor('t', 0); setSurfaces('builderPreview', true);
-  setPlayer('hlUnits', []); setPlayer('manualJobs', []); setPlayer('_hlPrev', new Set()); setPlayer('_fade', new Map()); setPlayer('pvTrans', null); setPlayer('camTween', null);
+  setPlayer('hlUnits', []); setPlayer('manualJobs', []); setPlayer('_hlPrev', new Map()); setPlayer('_fade', new Map()); setPlayer('pvTrans', null); setPlayer('camTween', null);
   const api = await import(new URL(`./app-highlight.ts?stage=${String(++opened)}`, import.meta.url).href) as HighlightApi;
   const frame = (ms = 50) => { now += ms; api.updateMoveHighlight(); };
   const go = (index: number, t = 0) => { setCursor('cur', index); setCursor('t', t); api.rebuildUnits(); frame(0); };
@@ -119,4 +120,17 @@ test('leaving the stage or rewinding never leaves a held highlight lit', async (
   isRewinding = true;
   s.frame(); s.frame(200);
   assert.equal(lit.size, 0, 'rewinding drops active highlights cleanly');
+});
+
+test('a new picture is drawn only while the light changes', async () => {
+  const s = await stage();
+  s.go(0);
+  const drawn = (ms: number): number => { const before = pictures; s.frame(ms); return pictures - before; };
+  now = 170 * Math.PI * 2;
+  s.frame(0);
+  assert.equal(drawn(100), 1, 'the light rises');
+  now = 170 * Math.PI * 1.2;
+  s.frame(0);
+  assert.equal(drawn(50), 0, 'it rests at its lowest');
+  assert.ok(s.steady('occ|bracket'), 'and stays on');
 });

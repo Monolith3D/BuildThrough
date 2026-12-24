@@ -2,7 +2,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BUILDER_ROOT } from '../../server/frames/studio_checkout.ts';
 import { decodePng, encodePng, toRgb, type Raster } from '../../server/frames/raster_image.ts';
 import { TRUNK, gitText } from '../script_utils.ts';
 
@@ -10,6 +9,7 @@ type Json = Record<string, unknown>;
 export const FORMAT = 'monolith-pr-screenshots-v1';
 export const DEFAULT_SIZE = { width: 1600, height: 900 };
 export const SHOTS_PREFIX = 'docs/screenshots/', SHOTS_DIR = 'docs/screenshots';
+const BUILDER_ROOT = path.resolve(import.meta.dirname, '../..');
 export const CHECKOUT_ENV = ['MONOLITH_STUDIO_ROOT', 'MONOLITH_STUDIO_EXTENSIONS', 'JOINS_STORE_DIR', 'JOINS_SEQUENCE_DIR'];
 
 export class UsageError extends Error {}

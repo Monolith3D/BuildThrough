@@ -1,24 +1,5 @@
-// THE VISUAL SPEC, AS COMPUTED STYLE.
-//
-// Every pin in this file used to be a regular expression over the text of a stylesheet: a pixel, a
-// colour, a radius or a font read straight out of core/studio.css (or chrome.css, types.css,
-// tokens.css, showroom.css, edge-fade.css). A pin like that fails on any edit to the text, including
-// one that renders identically, and passes on an edit that changes what the reader sees through a
-// rule the regular expression never looked at. So a restyle was either reverted or half-applied.
-//
-// Here the same intents are stated against what the browser actually resolves. One headless Chromium
-// loads the REAL stylesheets in builder.html's order, mounts the
-// REAL neutral Builder shell (builder/shell.ts builderShellHTML) or the smallest markup that reproduces the
-// ancestry a selector needs, and reads getComputedStyle. Each row keeps the message of the assert it
-// replaced, and the comment above a group keeps the reason that assert carried.
-//
-// THE TABLE IS THE SPEC. A deliberate design change is an edit to a row's expected value, in the same
-// change as the stylesheet. A row that fails without one is a regression, whatever the CSS text says.
-//
-// The structural invariants - no rule naming a pair of header ids, the cluster never absolutely
-// positioned, the drawer not a flex column, which rule names which selector - stay in the source tests
-// they always lived in, because they name no visual value.
-// Run from the repo root:  node builder/ui-primitives.computed.test.ts
+// What the browser makes of the stylesheets: the real sheets on the real Builder shell, or on the smallest markup a selector needs, read with
+// getComputedStyle. The tables are the look. A change of the look changes a row here, in the same change as the stylesheet.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -30,8 +11,7 @@ import { CLOSE_MARK_HTML, journeyHTML, tileCaptionHTML } from '../core/primitive
 import { solveIslandFrame } from '../core/island-frame.js';
 import type { DeviceCategory } from '../core/island-frame.js';
 
-// ── the documents ───────────────────────────────────────────────────────────────────────────────
-// builder.html's <link> order.
+// The sheets in the order builder.html links them.
 const BUILDER_SHEETS = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css',
   'core/types.css', 'core/showroom.css', 'core/chrome.css', 'core/studio.css', 'core/edge-fade.css'];
 const ROOT = new URL('../', import.meta.url);
@@ -39,9 +19,7 @@ const documentHTML = (sheets: readonly string[]): string => '<!doctype html><htm
   + sheets.map(path => '<style>' + readFileSync(new URL(path, ROOT), 'utf8') + '</style>').join('')
   + '</head><body class="m-ui-root"></body></html>';
 
-// ── the expected values, as getComputedStyle spells them ────────────────────────────────────────
-// core/tokens.css resolved. The token rows below pin the tokens themselves; these are what an element
-// painted with one of them reports.
+// The tokens of core/tokens.css, as getComputedStyle spells them.
 const C = {
   line: 'rgba(255, 255, 255, 0.08)', lineStrong: 'rgba(255, 255, 255, 0.16)', txt: 'rgba(255, 255, 255, 0.87)', muted: 'rgba(255, 255, 255, 0.58)',
   low: 'rgba(255, 255, 255, 0.46)', accent: 'rgb(250, 250, 250)', link: 'rgb(250, 250, 250)',
@@ -58,16 +36,13 @@ const BUILDER_MONO = UI_FAMILY;
 const hairline = (side: 'top' | 'right' | 'bottom' | 'left', color: string = C.line): Record<string, string> =>
   ({ ['border-' + side + '-width']: '1px', ['border-' + side + '-style']: 'solid', ['border-' + side + '-color']: color });
 const noBorder = { 'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px' };
-// N equal tracks: the auto-fit grids are pinned by how many columns they make, not by the width they
-// happen to divide, so a scrollbar or a padding elsewhere does not move these rows. A track auto-fit
-// collapses because nothing lands in it reports as 0px after the used ones.
+// N equal tracks: the auto-fit grids are pinned by how many columns they make, not by the width they happen to divide, so a scrollbar or a padding elsewhere does not move these rows.
 const equalTracks = (n: number): RegExp => new RegExp('^([\\d.]+px)' + '( \\1)'.repeat(n - 1) + '( 0px)*$');
 
 // ── fixtures: the real shell, and the markup the app fills into it ──────────────────────────────
 const SHELL = builderShellHTML(NEUTRAL_THEME);
 interface TileOptions { cls?: string; coverCls?: string; coverStyle?: string; coverInner?: string; ix?: string | number; name?: string; chip?: string | number; meta?: string; facts?: string | null; pv?: string; attrs?: string }
 // core/primitives.ts tileEl, as a string: it builds with document.createElement, so it cannot run here.
-// The caption is the real tileCaptionHTML.
 function tileHTML(o: TileOptions): string {
   return '<div class="btile' + (o.cls ? ' ' + o.cls : '') + '"' + (o.attrs ? ' ' + o.attrs : '') + '>'
     + '<div class="cover' + (o.coverCls ? ' ' + o.coverCls : '') + '"' + (o.coverStyle ? ' style="' + o.coverStyle + '"' : '') + '>' + (o.coverInner || '') + '</div>'
@@ -85,8 +60,7 @@ const stripVars = (cells: number, width: number, vars: string): string => strip(
 const strip = (cells: number, width: number): string => '<div style="width:' + width + 'px"><div class="build-choice-strip">'
   + Array.from({ length: cells }, (_, i) => '<span class="build-choice-cell" data-axis="a' + i + '"><b>Axis ' + i + '</b><span>Value</span></span>').join('')
   + '</div></div>';
-// builder/reader-stages.ts partSection, as a string: the part's button, then its body of choices and tiles. The head and
-// strip are what core/primitives.ts partSectionEl builds, which the part-section test at the end of this file checks.
+// builder/reader-stages.ts partSection, as a string: the part's button, then its body of choices and tiles.
 const PART_HEAD_AND_STRIP = '<button type="button" class="build-part-head" aria-expanded="true" aria-controls="build-part-1"><span class="build-part-name">Frame</span></button>'
   + '<div class="build-part-body" id="build-part-1"><div class="build-choice-strip" role="group" aria-label="Frame options"><span class="build-choice-cell" data-axis="a"><b>Axis</b><span>Value</span></span></div>';
 const PART_SECTION = PART_HEAD_AND_STRIP + stageTile('ready', 1) + '<p class="build-part-note">No assembly guide yet.</p></div>';
@@ -98,8 +72,7 @@ const TRACK = '<li class="pvtrack-row" data-part="a"><span class="pvtrack-n">4x<
   + '<li class="pvtrack-row" data-part="b"><span class="pvtrack-n">1x</span><span class="pvtrack-nm">Belt clamp</span></li>'
   + '<li class="pvtrack-row pvtrack-landed" data-part="c"><span class="pvtrack-n">1x</span><span class="pvtrack-nm">Idler</span></li>'
   + '<li class="pvtrack-row pvtrack-glide" data-part="d"><span class="pvtrack-n">1x</span><span class="pvtrack-nm">Pulley</span></li>';
-// builder/reader-deliverables.ts buildBomTable and builder/bom-details.ts bomDrawerHtml, as strings: a category with a
-// shut part, an open part and its drawer, a plain part, and a printed part carrying its file links.
+// builder/reader-deliverables.ts buildBomTable and builder/bom-details.ts bomDrawerHtml, as strings: a category with a shut part, an open part and its drawer, a plain part, and a printed part carrying its file links.
 const BOM_G = '<details class="bomcat" open><summary><span class="bcname">Hardware</span><span class="bccount">22 distinct items - 184 parts</span></summary><table class="bom"><tbody>'
   + '<tr class="bomrow" id="bomShut"><td class="qty">2x</td><td><button type="button" class="bomtoggle" aria-expanded="false">GT2 20T pulley</button></td><td class="filescell"></td></tr>'
   + '<tr class="bomrow is-open" id="bomOpen"><td class="qty">12x</td><td><button type="button" class="bomtoggle" aria-expanded="true">M3x8 BHCS</button></td><td class="filescell"></td></tr>'
@@ -112,8 +85,7 @@ const BOM_G = '<details class="bomcat" open><summary><span class="bcname">Hardwa
   + '<table class="bom"><tbody><tr><td class="qty">4x</td><td>Linear carriage</td><td class="filescell"></td></tr><tr><td class="qty">2x</td><td>Linear rail</td><td class="filescell"></td></tr></tbody></table></details>'
   + '<details class="bomshop" id="bomShopShut"><summary><span class="bomshop-name">Fasteners</span><span class="bccount">1 distinct item · 8 parts</span></summary>'
   + '<table class="bom"><tbody><tr><td class="qty">8x</td><td>M5 T-nut</td><td class="filescell"></td></tr></tbody></table></details></details>';
-// assets/package/checklist.js, as the packaged sheet runs it: a tick cell leads each BOM row, the label around the
-// hidden native box and the chrome mark that draws it. The second row is ticked.
+// assets/package/checklist.js, as the packaged sheet runs it: a tick cell leads each BOM row, the label around the hidden native box and the chrome mark that draws it.
 const TICK_CELL = (checked: boolean): string => '<td class="bomtick"><label class="chrome-tick"><input type="checkbox" class="chrome-choice-native"'
   + (checked ? ' checked' : '') + '><span class="chrome-choice-mark" aria-hidden="true"></span></label></td>';
 const BOM_TICKS = '<details class="bomcat" open><summary><span class="bcname">Hardware</span><span class="bccount">2 distinct items - 12 parts</span></summary><table class="bom"><tbody>'
@@ -128,21 +100,17 @@ const ABOUT_LICENCES = '<details class="bomcat" open><summary><span class="bcnam
 const ABOUT_VERSIONS = '<div class="pkgrow" id="verRow">Builder<span>1.4.2</span></div><div class="pkgrow">Example assembly sequence<span>Revision 12</span></div>';
 // builder/reader-deliverables.ts fileRowHtml, as a string: one linked file of the Files card.
 const BOM_CAT = '<section class="delivsec"><details class="bomcat" open><summary><span class="bcname">Kit</span><span class="bccount">12</span></summary><table class="bom"><tbody><tr class="pkgmissing"><td>Frame</td><td class="filescell"><a href="#x">STEP</a></td></tr></tbody></table></details></section>';
-// The Configure form's own markup (core/config-ui.ts): a field label, a row, and the fused well a
-// stepper and a choice field share.
+// The Configure form's own markup (core/config-ui.ts): a field label, a row, and the fused well a stepper and a choice field share.
 const CFG_FORM = '<div class="cfg-selector"><div class="cs"><div class="csl">Material</div>'
   + '<div class="seg fused"><span class="segthumb"></span><button class="stab on">Machined</button><button class="stab">Printed</button></div>'
   + '<div class="seg fused stepper"><button class="stab" id="stepDown">-</button><input class="stepin" value="300"><button class="stab" id="stepUp" disabled>+</button></div>'
   + '</div></div>';
 
-// ── the table ───────────────────────────────────────────────────────────────────────────────────
-// Resolve a design value in the target's own font and layout context, rather than pinning a
-// system font's pixel metrics. The original computed value is captured before applying this reference.
+// Resolves a design value in the target's own font and layout context, rather than pinning a system font's pixel metrics.
 interface CSSReference { css: string }
 type Expect = Record<string, string | RegExp | CSSReference>;
 interface Row {
   desc: string;                      // the replaced assert's message
-  also?: readonly string[];          // the messages of the asserts this row folds in, kept verbatim
   viewport?: readonly [number, number];
   html?: string;                     // <html> class: the device mode the pre-paint block sets
   attrs?: Record<string, string>;    // <html> attributes the frame solver publishes
@@ -158,13 +126,16 @@ interface Row {
   state?: readonly ('hover' | 'focus' | 'focus-visible' | 'active')[];
   expect: Expect;
 }
+type Seen = readonly [desc: string, target: string, expect: Expect, more?: Pick<Row, 'pseudo' | 'state'>];
+/** What one page shows: the page is said once, then a line for each element. */
+const on = (page: Partial<Row>, ...seen: Seen[]): Row[] => seen.map(([desc, target, expect, more]) => ({ ...page, desc, target, expect, ...more }));
+
 const BUILDER = 'm-ui-root builderdeploy booted';
 const ASSEMBLE = BUILDER + ' preview';
 const CONFIGURE = BUILDER + ' config';
 const STAGES = BUILDER + ' builder';
 const SIDEBAR = { 'data-island-placement': 'sidebar', 'data-corner-slot': 'island', 'data-device': 'desktop' };
 const BOTTOMBAR = { 'data-island-placement': 'bottombar', 'data-corner-slot': 'header', 'data-device': 'desktop' };
-// A phone keeps the COMPACT head (the spacious one, figure apart, is desktop and tablet only).
 const PHONE = { 'data-island-placement': 'bottombar', 'data-corner-slot': 'header', 'data-device': 'mobile' };
 const EDITOR = 'm-ui-root';
 const STAGE_FILL = [['#buildTiles', BUILD_TILES], ['#buildTop .journey', journeyHTML('Assemble')]] as const;
@@ -173,926 +144,536 @@ const SHELL_NEXT_OPEN = SHELL.replace('<div class="pvnext island-mod pvcollapsed
 if (SHELL_NEXT_OPEN === SHELL) throw new Error('the Builder shell no longer ships the next-stage block collapsed under this markup');
 
 const ROWS: Row[] = [
-  // ── TOKENS (core/tokens.css :root) ─────────────────────────────────────────────────────────────
-  { desc: 'stage and project thumbnails use the light showroom surface (bg2 one step deeper at the floor end only)',
-    target: ':root', expect: { '--thumb-bg0': '#f2f2f2', '--thumb-bg1': '#e6e6e6', '--thumb-bg2': '#d2d2d2' } },
-  // A colour channel shadows a role so a tint can say rgba(var(--accent-rgb),.16). A restyle that moves the
-  // role and forgets its channel would leave every tint on the old hue, so each pair is pinned equal.
-  { desc: 'the accent channel is the accent', fixture: '<i id="ch" style="color:rgb(var(--accent-rgb));background-color:var(--accent)"></i>',
-    target: '#ch', expect: { color: C.accent, 'background-color': C.accent } },
-  { desc: 'the primary channel is the primary', fixture: '<i id="ch" style="color:rgb(var(--primary-rgb));background-color:var(--primary)"></i>',
-    target: '#ch', expect: { color: C.primary, 'background-color': C.primary } },
-  { desc: 'the lighter primary channel is the lighter primary', fixture: '<i id="ch" style="color:rgb(var(--primary-hi-rgb));background-color:var(--primary-hi)"></i>',
-    target: '#ch', expect: { color: C.primaryHi, 'background-color': C.primaryHi } },
-  { desc: 'the panel channel is the panel', fixture: '<i id="ch" style="color:rgb(var(--panel-rgb));background-color:var(--panel)"></i>',
-    target: '#ch', expect: { color: C.panel, 'background-color': C.panel } },
-  { desc: 'the touch floor is the one control size', body: BUILDER, target: 'body', expect: { '--touch-target': '36px' } },
-
-  { desc: 'the canvas channel is the canvas', fixture: '<i id="ch" style="color:rgb(var(--bg-rgb));background-color:var(--bg)"></i>',
-    target: '#ch', expect: { color: C.canvas, 'background-color': C.canvas } },
-
-  // ── THE HEADER: one module, two variants (builderPageTopHTML) ──────────────────────────────────
-  // The box is one rule on `.builder-page-top`, which every Builder header wears because every one of
-  // them comes out of builderPageTopHTML, so playback cannot be left out of it. Playback used to be a
-  // hand-rolled 20px display:block at left:18px/top:16px against everyone else's 54px grid at
-  // padding:14px 22px, a 4px/1px jump on entry. The y padding is derived, (54 - the control) / 2, and the
-  // control is the 44px cluster tray on every device, so the content box holds the tallest control and
-  // nothing centred in the band drops. No header has a rule under it.
-  { desc: 'playback shares the one fixed header box with every other Builder surface',
-    also: ['the header box - grid, height, insets, gap - is one rule on the class every Builder header wears'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvTop',
-    expect: { '--builder-header-pad-x': '22px', height: '54px', 'min-height': '54px', 'box-sizing': 'border-box',
-      'padding-top': '5px', 'padding-bottom': '5px', 'padding-left': '22px', 'padding-right': '34px', 'align-items': 'center',
-      'column-gap': '12px', 'border-bottom-width': '0px' } },
-  { desc: 'every Builder surface uses one fixed header box, including Guided Setup',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTop', vars: { '--sb-gutter': '0px' },
-    expect: { height: '54px', 'padding-top': '5px', 'padding-left': '22px', 'padding-right': '22px', 'column-gap': '12px', 'border-bottom-width': '0px' } },
-  { desc: 'touch keeps the same header box: its tallest control is the same 44px tray, so nothing is re-pointed',
-    html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR, target: '#pvTop',
-    expect: { 'padding-top': '5px', 'padding-bottom': '5px', height: '54px' } },
-  { desc: 'the two insets a Builder page uses are 22px and, under its own width rule, 16px',
-    viewport: [700, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop',
-    expect: { '--builder-header-pad-x': '16px', 'padding-left': '16px' } },
-  { desc: 'the page pad narrows at 980px, for the page header and the page content together',
-    viewport: [979, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop', expect: { 'padding-left': '16px' } },
-  { desc: 'the page pad narrows at 980px, for the page header and the page content together (the content)',
-    viewport: [979, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTiles', expect: { 'padding-left': '16px', 'padding-right': '16px' } },
-  { desc: 'and a page 980px wide keeps the 22px pad',
-    viewport: [980, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop', expect: { 'padding-left': '22px' } },
-  // THE PAGE HEADER SPANS THE SCREEN: not the page content's column. The lockup stands on the page pad from the left
-  // edge and the controls on the floating header's right inset (the 16px dock inset and the 18px island pad on a
-  // pointer) from the right edge. The header's own pad is the page pad on both sides, the scrollbar gutter handed back
-  // on the right (out of the pad, and past it as a negative margin), so its grid stays symmetric about the screen's
-  // centre, and the controls take the rest of the inset as their margin: the journey tests at the foot of this file
-  // measure the centre the journey keeps.
-  { desc: 'a page header spans the screen: no column margins, the lockup on the page pad from the left edge',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop', expect: { 'margin-left': '0px', 'margin-right': '0px', 'padding-left': '22px' } },
-  { desc: 'a page header hands the scrollbar gutter back out of its right pad, so its grid stays centred on the screen',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop', vars: { '--sb-gutter': '10px' }, expect: { 'padding-right': '12px' } },
-  { desc: 'a page header\'s controls stand on the floating header\'s right inset: 34px from the right edge, 12px inside the pad',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop > .island-corner', vars: { '--sb-gutter': '0px' }, expect: { 'margin-right': '12px' } },
-  { desc: 'and a scrollbar gutter does not move them: the right pad pays it, not the controls\' margin',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop > .island-corner', vars: { '--sb-gutter': '10px' }, expect: { 'margin-right': '12px' } },
-  { desc: 'a scrollbar wider than the page pad is handed back past the pad, as a negative right margin',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop', vars: { '--sb-gutter': '30px' }, expect: { 'padding-right': '0px', 'margin-right': '-8px' } },
-  { desc: 'and does not move the controls, which it does not reach: they stay on the 34px inset',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop > .island-corner', vars: { '--sb-gutter': '30px' }, expect: { 'margin-right': '12px' } },
-  { desc: 'a scrollbar wider than the controls\' 34px inset moves them to its edge, never under it',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop > .island-corner', vars: { '--sb-gutter': '40px' }, expect: { 'margin-right': '18px' } },
-  { desc: 'a page header has no fill and no rule of its own: it is painted with the page ground',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTop',
-    expect: { 'background-color': C.canvas, 'border-bottom-width': '0px' } },
-  // REWRITTEN (in reader-surfaces-source): this rule used to name five of the six ids and #pvTop was the
-  // one left out, so the two floating headers disagreed with each other about their content box. Stated
-  // against the variant there is nobody to leave out - a header is transparent exactly when it is a .floatbar.
-  { desc: 'the floating header does NOT reserve a gutter: its scrollbar is fully transparent, so reserving one only narrowed the header content box',
-    also: ['VARIANT 1, transparent: it loses its fill and its rule when it floats over the 3D scene'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvTop',
-    expect: { 'overflow-x': 'hidden', 'overflow-y': 'auto', 'scrollbar-gutter': 'auto', 'scrollbar-width': 'thin',
-      'background-color': C.clear, 'border-bottom-color': C.clear } },
-  // REWRITTEN: the #pvTop arm was left over from the hand-rolled playback header. Playback is a
-  // .builder-page-top like every other surface now, and the editor's own #pvTop held a lockup written
-  // straight into it rather than a .t-title, so the arm matched nothing.
-  { desc: 'every Builder title lockup explicitly centers the title and BETA badge in the concept flex row',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvTop .t-title', expect: { display: 'flex', 'align-items': 'center', 'column-gap': '8px' } },
-  { desc: 'every Builder journey is anchored to the true screen center with the shared gap',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTop .journey', expect: { position: 'static', 'column-gap': '7px' } },
-  { desc: 'the journey connectors are 8px at every width',
-    viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, target: '#buildTop .journey .jsep', expect: { width: '8px' } },
-  // THE JOURNEY IS ON THE PAGES ONLY, whole or absent: every step keeps its label wherever it shows.
-  { desc: 'a page journey keeps every label down to the narrowest page that shows it',
-    viewport: [980, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop .journey .jstep:not(.active) .jlbl', expect: { display: 'block' } },
-  { desc: 'a page narrower than 980px keeps its journey compact, the current step named and the others numbered',
-    viewport: [979, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop .journey .jstep:not(.active) .jlbl', expect: { display: 'none' } },
-  { desc: 'and in its place at the centre',
-    viewport: [979, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop .journey', expect: { display: 'flex' } },
-  { desc: 'a page narrower than 780px, where even the compact journey would meet the lockup, hides it rather than moving it',
-    viewport: [779, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTop .journey', expect: { display: 'none' } },
-  { desc: 'the floating header over the scene carries the journey too, offset by half its inset difference onto the screen centre',
-    viewport: [1600, 900], body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgTop .journey', journeyHTML('Configure')]], target: '#cfgTop .journey',
-    expect: { display: 'flex', position: 'relative', left: '6px' } },
-  { desc: 'beside a pointer sidebar it goes compact below 1312px, the current step named and the others numbered, rather than run into the island',
-    viewport: [1311, 900], body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgTop .journey', journeyHTML('Configure')]], target: '#cfgTop .journey .jstep:not(.active) .jlbl', expect: { display: 'none' } },
-  { desc: 'and keeps the current step named',
-    viewport: [1311, 900], body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgTop .journey', journeyHTML('Configure')]], target: '#cfgTop .journey .jstep.active .jlbl', expect: { display: 'block' } },
-  // THE FLOATING HEADER'S INSETS: the scene inset on the left (the page pad on a pointer, 16px on touch) and the island's
-  // content edge on the right - the inset it docks at (16px on a pointer, none on touch) plus its own pad (18px beside a
-  // sidebar, 16px over a bottom bar) - so a cluster parked in it ends where the island's rows end. The cluster changes neither.
-  { desc: 'over a pointer bottom bar the floating header ends on the bar\'s content edge, its 16px inset and its 16px pad',
-    body: ASSEMBLE, attrs: BOTTOMBAR, target: '#pvTop', expect: { 'padding-right': '32px', 'padding-left': '22px' } },
-  { desc: 'the cluster changes no inset: a touch header carrying it over a bottom bar keeps the 16px scene inset and the bar\'s 16px pad',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-device': 'tablet' }, fill: [['#pvTop', '<div class="island-corner"></div>']], target: '#pvTop',
-    expect: { 'padding-right': '16px', 'padding-left': '16px' } },
-  { desc: 'a touch sidebar header ends on the island pad, 18px, with the cluster in the island',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet' }, target: '#pvTop', expect: { 'padding-right': '18px', 'padding-left': '16px' } },
-  { desc: 'no floating header floors its third zone with an empty grid item any more',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet' }, target: '#pvTop', pseudo: '::after', expect: { content: 'none' } },
-  { desc: 'a touch sidebar with the cluster in the header keeps the same insets: the tray stands over the island\'s corner on the island pad',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet', 'data-corner-slot': 'header' }, fill: [['#pvTop', '<div class="island-corner"></div>']], target: '#pvTop',
-    expect: { 'padding-right': '18px', 'padding-left': '16px' } },
-  { desc: 'and the island makes the room instead: its content starts 60px down the screen, under the header band',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet', 'data-corner-slot': 'header' }, target: '#pvIsland', expect: { 'padding-top': '60px' } },
-  { desc: 'a pointer sidebar too short for the strip clears the same band from its own 16px inset',
-    body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-corner-slot': 'header' }, target: '#pvIsland', expect: { 'padding-top': '44px', top: '16px' } },
-  { desc: 'a bottom bar is below the band and clears nothing: it starts its content 10px under its own top edge',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...PHONE }, target: '#pvIsland', expect: { 'padding-top': '10px' } },
-  { desc: 'the legacy Builder preview retains its offset without leaking it into the shared Builder primitive',
-    body: EDITOR + ' preview', fixture: '<div class="stage" style="position:relative;width:1000px;height:600px"><div id="pvTop" class="bartop floatbar"><span class="journey"></span></div></div>',
-    target: '#pvTop .journey', expect: { position: 'absolute', left: '302px' } },
-  // The three facts that make a tile's isolation load-bearing (core/stage-tile-cover.test.ts): the cover
-  // is not a stacking context of its own, its rail (3) outranks the sticky header (2), and the header is the
-  // thing a scrolled tile passes under.
-  { desc: 'a tile is its own stacking context, so nothing in it can paint over the page header: the sticky header is at 2',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTop', expect: { position: 'sticky', 'z-index': '2' } },
-
-  // ── PAGE HEADS: kicker, crumbs, lead (builderPageIntroHTML) ────────────────────────────────────
-  { desc: 'Guided Setup shares the static Builder phase-head top rhythm',
-    body: BUILDER + ' guide', target: '#guideHd', expect: { 'padding-top': '18px' } },
-  { desc: 'all static Builder phase kickers, including Guided Setup, use the concept kicker typography',
-    body: BUILDER + ' guide', target: '#guideHd .k',
-    expect: { 'font-weight': '600', 'font-size': '11px', 'line-height': '11px', 'font-family': BUILDER_MONO, 'text-transform': 'uppercase', 'letter-spacing': '1.54px' } },
-  { desc: 'Guided Setup shares the concept breadcrumb row spacing',
-    body: BUILDER + ' guide', fill: [['#guideHd .crumbs', CRUMBS]], target: '#guideHd .crumbs', expect: { 'column-gap': '9px', 'margin-bottom': '11px' } },
-  // The crumb LOOK moved down into chrome.css so base and builder stopped holding opposite ideas of which
-  // crumb is loudest; the builder block keeps the row geometry only.
-  { desc: 'Assemble, Guided Setup, and Download share the concept breadcrumb geometry',
-    also: ['the breadcrumb LINK is the loud one, single-sourced for base and builder'],
-    body: BUILDER + ' guide', fill: [['#guideHd .crumbs', CRUMBS]], target: '#guideHd .crumbs .clink',
-    expect: { height: '36px', color: C.txt, 'font-size': '13px', 'font-weight': '500' } },
-  { desc: 'the current crumb is the quiet one, since the page eyebrow already names it',
-    body: BUILDER + ' guide', fill: [['#guideHd .crumbs', CRUMBS]], target: '#guideHd .crumbs .ccur', expect: { color: C.muted, 'font-size': '13px' } },
-  // ONE definition carrying the shipped 6px; --muted IS rgba(255,255,255,.58).
-  { desc: 'Guided Setup shares the concept phase-lead spacing, color, and type',
-    body: BUILDER + ' guide', target: '#guideHd .lead', expect: { color: C.muted, 'font-size': '13px', 'margin-top': '6px' } },
-
-  // ── TILES: the stage and project tile (tileEl) ─────────────────────────────────────────────────
-  // ONE vignette, in the background stack: two at different centres cancel into a flat wash. The plate
-  // has a top light, so the vignette reads as falloff rather than a dark frame.
-  { desc: 'stage and project cover fallbacks use the same light thumbnail tokens',
-    also: ['light covers carry one showroom-geometry vignette in the background stack',
-      'the plate has a top light, so the vignette reads as falloff rather than a dark frame'],
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .cover',
-    expect: { 'background-image': 'linear-gradient(0deg, rgba(39, 39, 39, 0.34) 0%, rgba(39, 39, 39, 0.12) 10%, rgba(39, 39, 39, 0) 26%), radial-gradient(60% 42% at 50% 66%, rgba(147, 147, 147, 0.16) 0%, rgba(122, 122, 122, 0.05) 50%, rgba(122, 122, 122, 0) 100%), radial-gradient(74% 62% at 50% 58%, rgba(39, 39, 39, 0) 34%, rgba(39, 39, 39, 0.13) 66%, rgba(39, 39, 39, 0.42) 100%), radial-gradient(78% 46% at 50% 2%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 72%), linear-gradient(rgb(242, 242, 242) 0%, rgb(230, 230, 230) 56%, rgb(210, 210, 210) 100%)' } },
-  { desc: 'the builder keeps the plate weave on, at half the authoring opacity',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .cover', pseudo: '::before', expect: { opacity: '0.1' } },
-  { desc: 'no hairline under any tile cover: the light plate showed through it as a white seam between the rail and the title block',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .cover', expect: { 'border-bottom-width': '0px' } },
-  { desc: 'the progress value is declared on the cover and the rail reads it from there',
-    body: STAGES, fixture: '<div style="width:320px">' + tileHTML({ cls: 'stagetile', coverCls: 'stagecover', coverInner: RAIL, name: 'Frame' }) + '</div>',
-    target: '.stagetile .cover', expect: { '--stage-progress': '0%' } },
-  // The rail casts no light up the cover - the emission bled into the thumbnail.
-  { desc: 'stage progress spans the cover and remains proportional to watched steps',
-    also: ['the rail carries a tight dark contact shadow up into the plate, not a hairline',
-      'a tile is its own stacking context, so nothing in it can paint over the page header: its rail is at 3'],
-    body: STAGES, fixture: '<div style="width:320px">' + stageTile('done') + '</div>', target: '.stagetile .cover .bar',
-    expect: { width: '318px', 'z-index': '3', 'box-shadow': 'rgba(0, 0, 0, 0.55) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.55) 0px -1px 3px 0px' } },
-  { desc: 'stage thumbnails keep their fit, layer, and transition',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .stage-thumb',
-    expect: { 'z-index': '1', 'object-fit': 'cover', 'transition-property': 'transform, filter', 'transition-duration': '0.5s, 0.18s',
-      'transition-timing-function': 'cubic-bezier(0.2, 0.7, 0.2, 1), ease' } },
-  { desc: 'stage actions use the concept\'s centered 44px footer',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .pv', expect: { height: '44px', 'min-height': '44px' } },
-  { desc: 'the 38px rail and the 30px figure belong to the stage TILE alone now',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile:not(.done):not(.inprogress):not(.seqlocked):not(.ready) .nm .ix',
-    expect: { width: '38px', 'margin-top': '-1px', color: 'rgba(255, 255, 255, 0.8)', 'font-weight': '500', 'font-size': '30px', 'line-height': '30px',
-      'font-family': BUILDER_MONO, 'letter-spacing': 'normal' } },
-  { desc: 'the tile name typography stays on the tiles',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .nm .gname',
-    expect: { color: C.txt, 'font-size': '15px', 'font-weight': '600', 'line-height': '19.5px', 'text-wrap-style': 'pretty' } },
-  { desc: 'stage metadata keeps its rhythm and wrapping',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .meta',
-    expect: { 'margin-top': '7px', 'font-size': '12px', 'line-height': '16.8px', 'white-space-collapse': 'collapse', 'text-wrap-mode': 'wrap' } },
-  { desc: 'stage tile bodies keep their rhythm',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .body',
-    expect: { 'min-height': '155px', 'padding-top': '13px', 'padding-right': '15px', 'padding-bottom': '0px', 'padding-left': '15px', display: 'grid', 'column-gap': '15px' } },
-  { desc: 'locked stage actions sit on the token rather than a literal that opts out of it',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.seqlocked .pv', expect: { 'background-color': C.code, color: C.low } },
-  { desc: 'stage hover keeps the concept chrome and only lifts the tile, by an offset rather than a transform',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done', state: ['hover'], expect: { top: '-2px', transform: 'none' } },
-  { desc: 'the stage thumbnail stops inside the rail and zooms from its top line, so it never meets the cover\'s bottom edge',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done .stage-thumb',
-    expect: { 'clip-path': 'inset(0px 0px 5px)', 'transform-origin': '198px 291px' } },
-  { desc: 'actionable stage tiles keep their rest chrome, with the accent-tinted second layer',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.done',
-    expect: { 'border-top-color': 'rgba(255, 255, 255, 0.12)', 'box-shadow': 'rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.34) 0px 2px 10px 0px, rgba(217, 217, 217, 0.24) 0px 8px 22px -10px' } },
-  { desc: 'the rim replaces the lighter border on the one actionable tile',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.ready', expect: { 'border-top-color': C.line } },
-  { desc: 'the keyboard ring is appended to the composed shadow, never overridden by the tint',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.ready', state: ['focus', 'focus-visible'],
-    expect: { 'box-shadow': /^rgb\(250, 250, 250\) 0px 0px 0px 2px, / } },
-  // The editor's .btile keeps its own rhythm: the Builder's tiles take theirs from the rules above.
-  { desc: 'tile bodies share one vertical rhythm',
-    body: EDITOR, fixture: '<div style="width:320px">' + tileHTML({ name: 'Frame', pv: 'Open' }) + '</div>', target: '.btile .body', expect: { 'min-height': '116px' } },
-  { desc: 'tile actions share one explicit height',
-    body: EDITOR, fixture: '<div style="width:320px">' + tileHTML({ name: 'Frame', pv: 'Open' }) + '</div>', target: '.btile .pv',
-    expect: { 'flex-basis': '36px', 'min-height': '36px' } },
-  { desc: 'the Builder\'s stage grid is three columns on a wide page, with a 16px gap',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles', expect: { 'grid-template-columns': equalTracks(3), 'column-gap': '16px', 'row-gap': '16px' } },
-  { desc: 'and two stages keep the third column rather than stretching across the page',
-    body: STAGES, fill: [['#buildTiles', stageTile('done', 1) + stageTile('ready', 2)]], target: '#buildTiles',
-    expect: { 'grid-template-columns': /^([\d.]+px) \1 \1$/ } },
-  { desc: 'Resume says how far: the counter sits 10px after the word, in the pale accent\'s figures',
-    body: STAGES, fill: [['#buildTiles', stageTile('inprogress', 1).replace('>Play<', '>Resume <span class="pvcount">4 / 11</span><')]],
-    target: '#buildTiles .stagetile.inprogress .pvcount', expect: { display: 'block', 'font-size': '11px', 'font-weight': '400', 'font-variant-numeric': 'tabular-nums', color: 'rgba(255, 255, 255, 0.8)' } },
-  { desc: 'the resume foot lays the word and the counter out in one centred row',
-    body: STAGES, fill: [['#buildTiles', stageTile('inprogress', 1).replace('>Play<', '>Resume <span class="pvcount">4 / 11</span><')]],
-    target: '#buildTiles .stagetile.inprogress .pv', expect: { display: 'flex', 'column-gap': '10px', 'justify-content': 'center', 'align-items': 'center' } },
-  { desc: 'tile rows keep the mobile-safe one-column minimum without horizontal overflow',
-    viewport: [375, 800], body: STAGES, fill: STAGE_FILL, target: '#buildTiles', expect: { 'grid-template-columns': /^[\d.]+px$/ } },
-  { desc: 'the entry row spans the grid and divides itself between the entries it holds',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles > .buildentry', expect: { 'grid-template-columns': equalTracks(2), 'column-gap': '16px' } },
-  { desc: 'setup cards use a literal icon column and concept text spacing',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .cfgtile .body',
-    expect: { 'grid-template-columns': /^20px [\d.]+px [\d.]+px$/, 'column-gap': '15px', 'row-gap': '4px', 'padding-right': '16px' } },
-  { desc: 'the lit foot keeps the hairline above it, flush and framed on top only',
-    body: STAGES, fill: STAGE_FILL, target: '#buildTiles .stagetile.ready .pv',
-    expect: { ...hairline('top'), 'border-left-width': '0px', 'border-bottom-width': '0px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', color: C.onPrimary } },
-
-  // ── A COMBINED BUILD'S PART SECTIONS (builder/reader-stages.ts buildBuildTiles) ──────────────────
-  // Each part's name is a full-width button that opens and closes its own choices strip and stage tiles.
-  { desc: 'a part heading is a quiet full-width button in the stage grid',
-    body: STAGES, fill: [['#buildTiles', PART_SECTION]], target: '#buildTiles > .build-part-head',
-    expect: { 'grid-column-start': '1', 'grid-column-end': '-1', display: 'flex', 'min-height': '42px', 'background-color': C.clear, ...noBorder, cursor: 'pointer' } },
-  { desc: 'its chevron points down while the part is open',
-    body: STAGES, fill: [['#buildTiles', PART_SECTION]], target: '#buildTiles > .build-part-head', pseudo: '::before',
-    expect: { width: '16px', height: '16px', 'background-color': C.accent, transform: 'matrix(0, 1, -1, 0, 0, 0)' } },
-  { desc: 'and its choices, tiles and note stay items of the stage grid, the strip across every column',
-    body: STAGES, fill: [['#buildTiles', PART_SECTION]], target: '#buildTiles .build-part-body > .build-choice-strip',
-    expect: { 'grid-column-start': '1', 'grid-column-end': '-1', 'margin-top': '0px' } },
-  { desc: 'a closed part hides its choices, tiles and note',
-    body: STAGES, fill: [['#buildTiles', PART_SECTION.replace('aria-expanded="true"', 'aria-expanded="false"').replace('class="build-part-body"', 'class="build-part-body" hidden')]],
-    target: '#buildTiles .build-part-body', expect: { display: 'none' } },
-
-  // ── THE BUILD-CHOICE STRIP (renderBuildChoiceStrip) ─────────────────────────────────────────────
-  // THE STRIP SHOWS EVERY CHOICE, EACH LABEL ON ONE LINE: core/primitives.ts stripLayout picks the columns (unit-tested in
-  // core/strip-layout.test.ts) and writes them as --strip-cols, --strip-track and --strip-last-span, which the CSS honours.
-  { desc: 'one row of content-sized columns where every choice fits',
-    body: STAGES, fixture: stripVars(9, 1236, '--strip-cols:9;--strip-track:auto'), target: '.build-choice-strip', expect: { 'grid-template-columns': /^([\d.]+px ){8}[\d.]+px$/ } },
-  { desc: 'equal columns in balanced rows where they do not',
-    body: STAGES, fixture: stripVars(9, 788, '--strip-cols:3;--strip-track:minmax(0,1fr)'), target: '.build-choice-strip', expect: { 'grid-template-columns': equalTracks(3) } },
-  { desc: 'and the last cell closes its row',
-    body: STAGES, fixture: stripVars(9, 358, '--strip-cols:2;--strip-track:minmax(0,1fr);--strip-last-span:2'), target: '.build-choice-cell:last-child', expect: { 'grid-column-start': 'span 2' } },
-  { desc: 'a label never breaks across two lines',
-    body: STAGES, fixture: stripVars(9, 788, '--strip-cols:3;--strip-track:minmax(0,1fr)'), target: '.build-choice-cell b', expect: { 'white-space': 'nowrap', 'text-overflow': 'ellipsis' } },
-  { desc: 'cells are ruled by shadows the panel clips, so any row count reads as one ruled grid',
-    body: STAGES, fixture: stripVars(9, 788, '--strip-cols:3;--strip-track:minmax(0,1fr)'), target: '.build-choice-cell', expect: { 'box-shadow': /-1px 0px 0px 0px.*0px -1px 0px 0px/ } },
-  { desc: 'configuration facts are a recessed read-only panel: fill, hairline, 16px, no hover',
-    body: STAGES, fixture: strip(8, 1236), target: '.build-choice-strip',
-    expect: { 'overflow-x': 'hidden', ...hairline('top'), ...hairline('left'), 'border-top-left-radius': '16px', 'border-bottom-right-radius': '16px',
-      'background-color': C.code, 'box-shadow': 'rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset' } },
-  { desc: 'configuration facts retain the concept\'s transparent label and value hierarchy',
-    body: STAGES, fixture: strip(8, 1236), target: '.build-choice-cell', expect: { 'flex-direction': 'column', 'align-items': 'flex-start', 'background-color': C.clear } },
-  { desc: 'configuration labels retain the concept\'s compact technical labeling',
-    body: STAGES, fixture: strip(8, 1236), target: '.build-choice-cell b', expect: { 'font-family': BUILDER_MONO } },
-
-  // ── THE ISLAND: one component, two forms ──────────────────────────────────────────────────────
-  { desc: 'the sidebar still starts from the width the Configure sidebar uses',
-    also: ['the island and the Configure sidebar state the same width', 'both island widths are stated as literals'],
-    body: CONFIGURE, attrs: SIDEBAR, target: '#cfgBar', expect: { '--island-max-w': '380px', '--cfg-island-w': '380px', width: '380px' } },
-  // THE TRANSPORT'S HEIGHTS are the tokens a more compact transport would edit: a segment is the one 36px control in the
-  // transport's tray, the rail is 6px and 12px over the tray.
-  { desc: 'a transport segment is the one 36px control size, in a 44px tray',
-    also: ['the rail is 6px, 12px over the tray', 'the strip is 58px, the tray standing on its floor'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvIsland', expect: { '--island-seg-h': '36px', '--island-rail-h': '6px', '--island-foot-gap': '12px', '--island-cluster-h': '58px' } },
-  // The device axis answers only how the island meets the edges: a touch device goes edge to edge and
-  // its foot clears the gesture bar (a regression once disregarded it on mobile).
-  ...(['mobile', 'tablet'] as const).map((device): Row => ({
-    desc: 'a touch island is edge to edge with no inset, and its foot clears the gesture bar inside the bar\'s 22px floor (' + device + ')',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-device': device }, target: '#pvIsland',
-    expect: { '--island-inset': '0px', 'box-sizing': 'border-box', left: '0px', right: '0px', bottom: '0px', 'padding-bottom': '22px' } })),
-  { desc: 'the options island keeps one 16px inset on its top, right and bottom edges',
-    body: EDITOR + ' config', fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="cfgBar"></div></div>', target: '#cfgBar',
-    expect: { display: 'flex', top: '16px', right: '16px', bottom: '16px', '--cfg-island-w': '380px' } },
-
-  // ── THE ISLAND CORNER: the cluster (islandCornerHTML) ──────────────────────────────────────────
-  // THE CLUSTER IS ONE TRAY: 36px pills 3px inside a hairline pill, standing in the island's top right corner on the
-  // island pad. It stands on the floor of the 58px strip, 14px under the island's top edge, with no rule of its own
-  // under it (the hairline below is the tray's own edge).
-  { desc: 'the island slot holds one tray in its top right corner, on the island pad, standing on the floor of the 58px strip',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvCorner',
-    expect: { 'align-self': 'flex-end', height: '44px', 'margin-top': '14px', 'margin-bottom': '0px', 'margin-right': '18px', 'padding-left': '3px', 'padding-right': '3px',
-      'border-top-left-radius': '999px', 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('bottom', 'rgba(255, 255, 255, 0.1)') } },
-  { desc: 'the cluster is a plain flex row now - it is never absolutely positioned inside the island',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvCorner', expect: { display: 'flex', position: 'static', 'column-gap': '2px' } },
-  { desc: 'the viewport pair is its own group, so a divider can follow it',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvCorner .island-corner-pair', expect: { display: 'flex', 'column-gap': '2px' } },
-  { desc: 'a 20px hairline divides the viewport pair from the odd one out',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvCorner .island-corner-pair', pseudo: '::after',
-    expect: { width: '1px', height: '20px', 'margin-left': '3px', 'margin-right': '3px', 'background-color': 'rgba(255, 255, 255, 0.14)' } },
-  // ONE .cfgqr rule sizes and colours every corner button, in both islands and the editor's lone QR.
-  ...([['#pvReset', ASSEMBLE], ['#vcReset', CONFIGURE]] as const).map(([target, body]): Row => ({
-    desc: 'one .cfgqr rule sizes and colours every corner button (' + target + ')',
-    body, attrs: SIDEBAR, target,
-    expect: { width: '36px', height: '36px', 'font-size': '16px', 'line-height': '16px', 'background-color': C.clear,
-      ...hairline('top', C.clear), ...hairline('left', C.clear), 'border-top-left-radius': '999px', 'border-bottom-right-radius': '999px', color: 'rgba(255, 255, 255, 0.72)' } })),
-  { desc: 'one hover treatment for every corner button',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvReset', state: ['hover'],
-    expect: { color: C.accent, 'border-top-color': C.clear, 'background-color': 'rgba(250, 250, 250, 0.2)' } },
-  { desc: 'the corner buttons keep the pointer size on touch',
-    also: ['and the pointer glyph'],
-    html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR, target: '#pvReset', expect: { width: '36px', height: '36px', 'font-size': '16px' } },
-  { desc: 'the corner buttons keep the pointer size on touch (the mark is the pointer mark)',
-    html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR, target: '#pvReset svg', expect: { width: '17px', height: '17px' } },
-  { desc: 'the Back button widens from the 36px pill to fit its word and its Esc keycap, the keycap 6px from the pill\'s end',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvExitTop', expect: { 'padding-left': '12px', 'padding-right': '6px', 'column-gap': '8px', height: '36px' } },
-  { desc: 'on touch Back is a bare X, a 36px square like the two beside it',
-    html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR, target: '#pvExitTop', expect: { width: '36px', height: '36px', 'padding-left': '0px', 'padding-right': '0px' } },
-  { desc: 'on touch Back carries no keycap',
-    html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR, target: '#pvExitTop .kbd', expect: { display: 'none' } },
-  { desc: 'on a pointer Back carries the Esc keycap, as a pill',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvExitTop .kbd', expect: { display: /^(inline|inline-flex|inline-block|flex)$/, 'border-top-left-radius': '999px' } },
-  // END OF A STAGE: the back button is the lit pill, through the cluster's .on roles (the same state hover and the
-  // pressed auto-rotate use), which the stage end sets to the lit fill. Nothing respells a colour, nothing is red.
-  { desc: 'the back button wears the cluster\'s wash at the end of a stage, so the next stage\'s Play is the one lit action',
-    body: ASSEMBLE + ' stage-end', attrs: SIDEBAR, target: '#pvExitTop',
-    expect: { color: C.accent, 'background-image': 'none', 'background-color': 'rgba(250, 250, 250, 0.2)', 'box-shadow': 'none' } },
-  { desc: 'and its Esc keycap is the plain hairline cap',
-    body: ASSEMBLE + ' stage-end', attrs: SIDEBAR, target: '#pvExitTop .kbd', expect: { color: 'rgba(255, 255, 255, 0.55)', 'border-top-color': 'rgba(255, 255, 255, 0.16)', 'background-color': C.clear } },
-  { desc: 'a keyboard focus ring still shows on the lit back button',
-    body: ASSEMBLE + ' stage-end', attrs: SIDEBAR, target: '#pvExitTop', state: ['focus-visible'], expect: { 'outline-style': 'solid', 'outline-width': '2px' } },   // the one outline ring (core/studio.css THE FOCUS RING)
-  { desc: 'the island cluster shows the pressed auto-rotate state with the same tonal wash, at a specificity that beats the rest colours',
-    body: CONFIGURE, attrs: SIDEBAR, mark: [['#vcSpin', 'on']], target: '#vcSpin', expect: { color: C.accent, 'border-top-color': C.clear, 'background-color': 'rgba(250, 250, 250, 0.2)' } },
-  { desc: 'the viewport-chrome cluster keeps its 14px corner inset',
-    body: EDITOR, fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="viewCtl"><button id="vcSpin"><svg></svg></button></div></div>',
-    target: '#viewCtl', expect: { position: 'absolute', top: '14px', right: '14px' } },
-  { desc: 'the editor floating button draws the mark at the size the island draws it',
-    body: EDITOR, fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="viewCtl"><button id="vcSpin"><svg></svg></button></div></div>',
-    target: '#viewCtl button svg', expect: { width: '17px', height: '17px' } },
-  { desc: 'the floating-chrome fill is spelled once, in the editor\'s icon-button rule',
-    body: EDITOR, fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="viewCtl"><button id="vcSpin"><svg></svg></button></div></div>',
-    target: '#viewCtl button', expect: { 'background-color': 'rgba(27, 27, 27, 0.62)' } },
-  { desc: 'the editor\'s play-bar Exit keeps only its own hover red',
-    body: EDITOR + ' preview', fixture: '<div class="play"><button class="b danger" id="pvExit">Exit</button></div>', target: '#pvExit', state: ['hover'],
-    expect: { color: C.bad, 'border-top-color': C.bad } },
-
-  // ── THE ISLAND HEAD: one head, two fillings (islandHeadHTML) ───────────────────────────────────
-  // Both surfaces take .cfgttl's box - one declaration, so the 15px/700 title token cannot fork - and
-  // each mode states only its own arrangement and inset, once. Assemble's head has no rule under it: its hairline
-  // role is none, while Configure's page tabs keep theirs.
-  { desc: 'the head is TWO LINES, 6px apart, 12px over the body: the kicker row (number | name | counter) and the step title under it',
-    also: ['ONE .cfgttl box for both island forms - the box and the 16px/700 title token stated once', 'and Assemble states its own, once'],
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, target: '#pvHead',
-    expect: { 'border-bottom-width': '0px', 'font-size': '15px', 'font-weight': '700', 'column-gap': '0px', 'row-gap': '6px', 'align-items': 'baseline',
-      'align-content': 'start', 'padding-top': '4px', 'padding-bottom': '12px', 'padding-left': '16px', 'padding-right': '16px' } },
-  { desc: 'under the cluster strip the head starts 14px down, on every device the same head',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvHead', expect: { 'padding-top': '14px', 'padding-bottom': '12px', 'grid-template-columns': /^[\d.]+px [\d.]+px [\d.]+px$/, 'row-gap': '6px', 'border-bottom-width': '0px' } },
-  // The tabs take the option list's place under the strip, so the head starts where the list would: 14px under the strip
-  // and the list's own 4px.
-  { desc: 'Configure states its own arrangement and its own inset, once, with room under the tab row',
-    also: ['ONE .cfgttl box for both island forms - the box, the hairline and the 16px/700 title token stated once', 'Configure states its arrangement and its inset, once'],
-    body: CONFIGURE, attrs: SIDEBAR, mark: [['#cfgBar .cfgttl', 'hastabs']], target: '#cfgBar .cfgttl',
-    expect: { ...hairline('bottom'), 'font-size': '15px', 'font-weight': '700', display: 'flex', 'flex-direction': 'column', 'row-gap': '0px',
-      'padding-top': '18px', 'padding-right': '18px', 'padding-bottom': '12px', 'padding-left': '18px' } },
-  // The head's stage name is a kicker: the accent page eyebrow. The configurator's field label stays quiet (next row).
-  { desc: 'the head kicker is the accent page kicker, the eyebrow every Builder page and the home page wear',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, target: '#pvStage',
-    expect: { 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'letter-spacing': '1.54px', color: C.accent, 'text-align': 'left', 'line-height': '14.85px' } },
-  { desc: 'the configurator field label and the head kicker are ONE declaration (the field label half)',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .csl',
-    expect: { 'font-size': '11px', 'font-weight': '400', 'text-transform': 'uppercase', 'letter-spacing': '0.33px', color: QUIET, 'text-align': 'left' } },
-  { desc: 'the figure leads the kicker line and takes only its placement from the island',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, target: '#pvStageNo', expect: { 'line-height': '14.85px', 'font-size': '11px' } },
-  { desc: 'the counter sits at the far end of the kicker\'s own line, plain 12px text in the body font with tabular figures, in the kicker\'s quiet ink',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, target: '#pvStep',
-    expect: { 'font-weight': '400', 'font-size': '12px', 'line-height': '12px', 'font-family': BUILDER_MONO, 'font-variant-numeric': 'lining-nums tabular-nums', 'text-align': 'right', color: QUIET } },
-  { desc: 'the step title is the second line, full width and free to wrap, at the 18px title size on a 1.3 line',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, target: '#pvTitle',
-    expect: { 'margin-top': '0px', 'margin-bottom': '0px', 'font-size': '18px', 'font-weight': '700', 'line-height': '23.4px', 'grid-column-start': '1', 'grid-column-end': '-1' } },
-  { desc: 'and the desktop head is the same head: no figure column, the title from the island pad',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvTitle', expect: { 'font-size': '18px', 'grid-column-start': '1' } },
-  { desc: 'the stage number is the head of the kicker\'s run on every device, never a figure',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvStageNo', expect: { 'font-size': '11px', color: C.accent } },
-
-  // ── THE LEGEND: the parts this step installs (builder/app-highlight.ts installsRowEl) ──────────
-  // An accent dot with a soft ring, the name beside it, the count in the tracker's own idiom. Nothing to
-  // read, nothing to hide (only the dot moves).
-  { desc: 'each row is the marker in front of the list row it becomes - its count column and its name cell - at one height',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvInstalls-row',
-    expect: { display: 'grid', 'grid-template-columns': /^[\d.]+px 26px [\d.]+px$/, 'column-gap': '9px', 'line-height': '22px', 'min-height': '22px' } },
-  { desc: 'a filled accent dot, lifted onto the name\'s x-height midline by the tracker\'s own dot trick',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvInstalls-dot',
-    expect: { 'border-top-left-radius': '50%', 'background-color': C.accent, 'align-self': 'start' } },
-  { desc: 'a soft ring around it, and the RING is what breathes - it reads the callout\'s own pulse',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvInstalls-dot', pseudo: '::after',
-    expect: { position: 'absolute', top: '-4px', left: '-4px', 'border-top-left-radius': '50%', ...hairline('top', C.accent), opacity: '0' } },
-  // A sub-assembly's name is a 36px target drawn OUTSIDE layout: padding with negative margins grew the baseline-aligned
-  // row to 36px and left the marker 7px above its name.
-  { desc: 'a cart row keeps the legend\'s 22px line, so the marker stays on its name',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND_CART]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvtrack-cart',
-    expect: { height: '22px' } },
-  { desc: 'and its target is the 36px pseudo-element around the name, not the name\'s own box',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND_CART]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvtrack-cart .pvtrack-nm', pseudo: '::after',
-    expect: { position: 'absolute', top: '-7px', bottom: '-7px' } },
-  // The name cell states its own type, in the legend's own block.
-  { desc: 'the list row\'s name, bold',
-    also: ['the name cell states its own type'],
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvInstalls-row:not(.named) .pvPart',
-    expect: { 'margin-left': '0px', 'margin-top': '0px', color: C.txt, 'font-weight': '600', 'font-size': '14px' } },
-  { desc: 'and the marked row alone wears the accent',
-    also: ['and only the marked row wears the accent'],
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on']], target: '#pvInstalls .pvInstalls-row.named .pvPart',
-    expect: { color: C.accent } },
-
-  // ── THE BODY: one scroller, one rhythm (IslandBody, IslandRhythm) ──────────────────────────────
-  // ONE rule states the rhythm for the whole body: blocks 14px apart, a divider only where a VISIBLE module precedes,
-  // and the hairline (with 14px under it) is a list's or a kicker's. Prose follows prose without one.
-  { desc: 'one rhythm for every module of the body, stated once and naming none of them: the description follows the callout 14px down, with no rule',
-    also: ['and the 14px gap stated once for the whole body'],
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND], ['#pvDesc', 'Square the frame first.']], mark: [['#pvInstalls', 'on'], ['#pvDesc', 'on']],
-    target: '#pvDesc', expect: { 'margin-top': '14px', 'padding-top': '0px', 'border-top-width': '0px' } },
-  // The parts list's label IS its rule: the hairline runs on after "Installed so far", as a page's kicker draws it, so
-  // the label costs no line of its own and a short landscape phone keeps its rows above the fade.
-  { desc: 'the parts list sits 14px down, its label its rule',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDesc', 'Square the frame first.'], ['#pvTrackList', TRACK]], mark: [['#pvDesc', 'on'], ['#pvTracker', 'on']],
-    target: '#pvTracker', expect: { 'margin-top': '14px', 'padding-top': '0px', 'border-top-width': '0px' } },
-  { desc: 'and the hairline runs on after the label',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDesc', 'Square the frame first.'], ['#pvTrackList', TRACK]], mark: [['#pvDesc', 'on'], ['#pvTracker', 'on']],
-    target: '#pvTrackKicker', pseudo: '::after', expect: { height: '1px', 'background-color': C.line } },
-  { desc: 'one rhythm for every module of the body, stated once and naming none of them (the block kicker arm): the playback panel opens under its rule, 16px down to its label',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvDrawer > .island-kicker', expect: { 'margin-top': '14px', 'padding-top': '16px', ...hairline('top') } },
-  // Both heads sit ABOVE their scroller. Assemble's head keeps 12px under itself and the foot 14px over itself, so the
-  // body pays only the island pad; Configure keeps the 7px right the editor gutter needs.
-  { desc: 'the body pays only the island pad: the head\'s 12px and the foot\'s 14px are the room above and under it',
-    also: ['Assemble states its inset and nothing else'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvBody', expect: { 'padding-top': '0px', 'padding-bottom': '0px', 'padding-left': '18px', 'padding-right': '18px' } },
-  { desc: 'every row of a bottom bar starts on its 16px pad',
-    body: ASSEMBLE, attrs: BOTTOMBAR, target: '#pvBody', expect: { 'padding-left': '16px', 'padding-right': '16px' } },
-  { desc: 'and Configure keeps the inset it always paid, for the same reason',
-    also: ['Configure states its inset and nothing else'],
-    body: EDITOR + ' config', fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="cfgBar">' + CFG_FORM + '</div></div>',
-    target: '.cfg-selector', expect: { 'padding-top': '17px', 'padding-right': '7px', 'padding-bottom': '17px', 'padding-left': '17px' } },
-  { desc: 'and the option list starts on the island pad, the inset that paid for the removed gutter',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgBar .cfg-selector', expect: { 'padding-left': '18px', 'padding-right': '18px' } },
-  { desc: 'and on a bottom bar, the bar\'s 16px pad',
-    body: CONFIGURE, attrs: BOTTOMBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgBar .cfg-selector', expect: { 'padding-left': '16px', 'padding-right': '16px' } },
-  // THE FADE reaches every mount of the option list, inside an island and outside it.
-  { desc: 'every option list gets the fade variables, not only the one inside an island',
-    body: EDITOR + ' config', fixture: '<div id="cfgBar">' + CFG_FORM + '</div>', target: '.cfg-selector', expect: { '--ef-size': '28px', '--ef-top': '0px', '--ef-bottom': '0px' } },
-  { desc: 'every option list gets the fade variables (the island body)',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvBody', expect: { '--ef-size': '28px', '--ef-top': '0px', '--ef-bottom': '0px' } },
-  { desc: 'the finger-sized row is stated once, on the hand axis',
-    html: 'dev-touch', body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .seg.fused:not(.stepper) .stab', expect: { 'min-height': '36px' } },
-  { desc: 'a Configure page is a pill of the shared tab row, one control tall in every hand',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', '<div class="m-ui-tabs" data-m-ui-row><button class="m-ui-tab">Frame</button></div>']], target: '.m-ui-tab',
-    expect: { height: '36px', 'padding-left': '14px', 'padding-right': '14px', 'font-size': '13px', 'border-top-left-radius': '999px' } },
-  { desc: 'and the tabs are one row that scrolls sideways, never wrapping',
-    body: CONFIGURE, attrs: BOTTOMBAR, fill: [['#cfgSel', '<div class="m-ui-tabs" data-m-ui-row><button class="m-ui-tab">Frame</button></div>']], target: '.m-ui-tabs',
-    expect: { 'flex-wrap': 'nowrap', 'overflow-x': 'auto', height: '44px' } },
-
-  // ── THE NOTE (StepNote) ─────────────────────────────────────────────────────────────────────────
-  { desc: 'the box, the type and the kept line breaks, in the module own rule',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDesc', 'Square the frame first.']], mark: [['#pvDesc', 'on']], target: '#pvDesc',
-    expect: { color: 'rgba(255, 255, 255, 0.66)', 'font-size': '13px', 'line-height': '20.8px', 'white-space-collapse': 'preserve', 'text-wrap-mode': 'wrap' } },
-  { desc: 'the editor keeps its own caption description',
-    body: EDITOR + ' preview', fixture: '<div id="pvCap"><div class="pvDesc">Square the frame first.</div></div>', target: '#pvCap .pvDesc',
-    expect: { color: C.muted, 'font-size': '13.5px' } },
-
-  // ── THE FOOT: one primitive, two modes (IslandFoot) ────────────────────────────────────────────
-  // The transport is the reference's 4a: on the island pad, 14px under the body and on the island's floor, a 6px rounded
-  // rail and 12px under it a 44px tray holding Previous | more | Next as 36px pills, Next lit. No rule over it and no
-  // dividers between the pills. The box is still one rule for the commit and the segments, through roles.
-  { desc: 'the foot is on the island pad, 14px under the body and on the island\'s floor, with no rule over it',
-    also: ['the foot is the 6px rail, 12px, and the 44px tray: 62px inside its padding'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvIsland .island-foot',
-    expect: { 'column-gap': '2px', 'row-gap': '12px', 'padding-top': '14px', 'padding-left': '18px', 'padding-right': '18px', 'padding-bottom': '2px', 'border-top-width': '0px', height: '78px' } },
-  { desc: 'the transport tray is drawn behind the foot\'s second row: the tray\'s fill and hairline, a pill',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvIsland .island-foot', pseudo: '::before',
-    expect: { 'grid-row-start': '2', 'grid-column-start': '1', 'grid-column-end': '-1', 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('top', 'rgba(255, 255, 255, 0.1)'), 'border-top-left-radius': '999px' } },
-  { desc: 'the box is one rule and both modes are on it: a 14px/600 label in a 36px pill with no border, set 4px into the tray',
-    also: ['and the Assemble mode states only what a SEGMENT adds: its grid row, its centring and its height', 'a segment is the transport\'s control height',
-      'the shared box carries its padding, border, radius, size and weight through roles'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#prev',
-    expect: { 'padding-top': '0px', 'padding-left': '12px', 'padding-right': '12px', 'padding-bottom': '0px', ...noBorder, 'border-top-left-radius': '999px',
-      'font-size': '14px', 'font-weight': '600', cursor: 'pointer', height: '36px', 'min-height': '36px', 'line-height': '20px', 'margin-top': '4px', 'margin-left': '4px',
-      'column-gap': '8px', 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.72)' } },
-  { desc: 'Next is the one lit segment',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#next',
-    expect: { 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', 'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset', color: C.onPrimary, 'margin-right': '4px' } },
-  { desc: 'and its keycap is in the lit ink on the lit fill',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#next .kbd', expect: { color: C.onPrimary, 'border-top-color': 'rgba(21, 21, 21, 0.35)', 'background-color': C.clear } },
-  { desc: 'a spent Next goes quiet: no fill, the label at .3, and its keycap keeps its own ink',
-    body: ASSEMBLE, attrs: SIDEBAR, fixture: SHELL.replace('<button class="b navbtn" id="next"', '<button class="b navbtn" id="next" disabled'), target: '#next:disabled',
-    expect: { 'background-image': 'none', 'box-shadow': 'none', color: 'rgba(255, 255, 255, 0.3)', opacity: '1' } },
-  { desc: 'the Configure commit is a standalone 42px pill, set in from the island\'s edges',
-    also: ['and lit rather than printed'],
-    body: CONFIGURE, attrs: SIDEBAR, target: '#cfgDone',
-    expect: { height: '42px', 'padding-left': '15px', 'padding-right': '15px', 'padding-bottom': '0px', 'margin-top': '14px', 'margin-left': '18px', 'margin-right': '18px', 'margin-bottom': '2px',
-      ...noBorder, 'border-top-left-radius': '999px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', 'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset',
-      'font-size': '14px', 'font-weight': '600', cursor: 'pointer', display: 'flex', 'column-gap': '10px', 'justify-content': 'center' } },
-  { desc: 'a keyboard focus ring still shows on the lit commit',
-    body: CONFIGURE, attrs: SIDEBAR, target: '#cfgDone', state: ['focus-visible'], expect: { ...({ 'outline-style': 'solid', 'outline-width': '2px' }), 'outline-color': 'rgb(255, 255, 255)' } },   // pale on the lit fill
-  { desc: 'no dividers between the pills of a tray',
-    also: ['the divider is a role, and the tray sets it to none'],
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvMore', expect: { 'border-left-width': '0px', width: '36px', height: '36px', 'font-size': '18px' } },
-  { desc: 'the rail is the foot\'s first grid row, the foot\'s content width, 6px and rounded on the tray\'s fill with a hairline ring',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#playrail',
-    expect: { display: 'block', height: '6px', width: '344px', 'margin-top': '0px', 'margin-left': '0px', 'border-top-left-radius': '999px', 'background-color': 'rgba(27, 27, 27, 0.72)',
-      'box-shadow': 'rgba(255, 255, 255, 0.08) 0px 0px 0px 1px inset' } },
-  { desc: 'the overflow segment reads chosen while its panel is open: the tray\'s wash',
-    body: ASSEMBLE, attrs: SIDEBAR, mark: [['#pvIsland', 'moreopen']], target: '#pvMore', expect: { color: 'rgb(255, 255, 255)', 'background-color': 'rgba(250, 250, 250, 0.2)' } },
-  { desc: 'a bottom bar takes the 2x2 grid; a sidebar keeps the single column and reads as a list',
-    also: ['a wide short bottom bar takes the 2x2 grid'],
-    body: ASSEMBLE, attrs: BOTTOMBAR, target: '#pvDrawer .island-drawer-items', expect: { display: 'grid', 'column-gap': '8px', 'row-gap': '8px' } },
-  // THE PLAYBACK PANEL: a 42px tray pill per item, the label on the left and its keycap at the far end on a pointer,
-  // the item that is on in the tray's wash. One column on a sidebar, two equal ones on a bottom bar (below).
-  { desc: 'the panel\'s items are tray pills: the tray\'s fill and hairline, the one 36px control, the label on the left and the keycap at the far end',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#playBtn',
-    expect: { 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('top', 'rgba(255, 255, 255, 0.1)'), 'border-top-left-radius': '999px', height: '36px',
-      'padding-left': '16px', 'padding-right': '6px', 'justify-content': 'space-between', 'font-size': '13px', color: C.txt } },
-  { desc: 'a toggle that is off reads in the text ink, like the rest',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#repeatAll', expect: { color: C.txt, 'background-color': 'rgba(27, 27, 27, 0.72)' } },
-  { desc: 'the item that is on is the tray\'s wash, never a fill',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#animTgl.on',
-    expect: { 'background-color': 'rgba(250, 250, 250, 0.2)', color: 'rgb(255, 255, 255)', 'font-weight': '600', 'border-top-color': C.clear } },
-  { desc: 'the editor\'s play bar keeps its own toggle wash',
-    body: EDITOR + ' preview', fixture: '<div class="play"><button class="b tgl on" id="udmTgl">Repeat</button><button class="b tgl" id="udmOff">Animate</button></div>', target: '#udmTgl',
-    expect: { 'background-color': C.wash, color: C.link, 'border-top-color': 'rgba(250, 250, 250, 0.4)' } },
-  { desc: 'and its toggle that is off stays muted',
-    body: EDITOR + ' preview', fixture: '<div class="play"><button class="b tgl on" id="udmTgl">Repeat</button><button class="b tgl" id="udmOff">Animate</button></div>', target: '#udmOff',
-    expect: { color: C.muted } },
-  { desc: 'destructive controls press in the red family instead of the accent wash',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDrawer .island-drawer-items', '<button class="b danger shortcut-pressed" id="dangerProbe">Reset</button>']], target: '#dangerProbe',
-    expect: { 'background-color': C.badPress } },
-  // The transport's arrows are the buttons' own glyphs, not hotkey hints: the spec's mobile frames draw
-  // bare arrows on Previous and Next, so touch keeps them and only strips the keycap.
-  { desc: 'on touch the arrows stay as bare glyphs',
-    // display:inline is blockified to block by the button's own grid: what is pinned is that it is shown.
-    html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR, target: '#prev .kbd.navglyph',
-    expect: { display: 'block', 'min-width': '0px', 'padding-left': '0px', 'padding-right': '0px', 'margin-left': '0px', 'background-color': C.clear, 'background-image': 'none',
-      ...noBorder, 'border-top-left-radius': '0px', 'box-shadow': 'none', 'font-size': '14px', 'font-weight': '600' } },
-  { desc: 'on a pointer the arrows are keycaps, the back arrow ahead of Previous and the forward one after Next',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#prev', expect: { 'flex-direction': 'row-reverse' } },
-
-  // ── THE DRAWERS: the next-stage block and the playback panel (setDrawerOpen) ───────────────────
-  // Both open through the Configure form's own primitive, at its 340 ms, with its exact transition.
-  { desc: 'the collapsed resting state is the .cs.ccollapsed recipe, shared by BOTH opening blocks',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvNext', expect: { height: '0px', 'margin-bottom': '0px', opacity: '0', 'overflow-y': 'hidden' } },
-  { desc: 'the collapsed resting state is the .cs.ccollapsed recipe, shared by BOTH opening blocks (the playback panel)',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvDrawer', expect: { height: '0px', 'margin-bottom': '0px', opacity: '0', 'overflow-y': 'hidden' } },
-  ...([['#pvNext', ASSEMBLE, undefined], ['#cfgSel .cs', CONFIGURE, [['#cfgSel', CFG_FORM]] as const]] as const).map(([target, body, fill]): Row => ({
-    desc: 'the next-stage drawer runs the Configure option rows\' exact transition (height, margin-bottom, opacity, same curves and durations): ' + target,
-    also: ['both the next-stage drawer and the Configure option row spell a transition'],
-    body, attrs: SIDEBAR, ...(fill ? { fill } : {}), target,
-    expect: { 'transition-property': 'height, margin-bottom, opacity', 'transition-duration': '0.3s, 0.3s, 0.26s',
-      'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1), cubic-bezier(0.4, 0, 0.2, 1), ease' } })),
-  // ON A PHONE AND BESIDE A SHORT SIDEBAR THE SAME TILE IS LAID OUT AS A ROW: what sat under the thumbnail in the
-  // column form sits next to it instead, beside a 137px cover (103px tall at the tile's own 4:3).
-  { desc: 'on a phone the cover is a 137px track, 103px tall',
-    also: ['the tile is a row: cover on the left, the very same caption beside it', 'the tile is a row: cover on the left, the same caption beside it',
-      'and the cover reads its ratio width -> height, or the row height comes back through it as the width', 'the cover takes width from its track and height from its ratio'],
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .cover',
-    expect: { width: '137px', height: /^102\.7\d*px$/, 'min-width': '0px', 'align-self': 'start', 'border-bottom-width': '0px' } },
-  { desc: 'and beside a sidebar too short for the cluster strip',
-    body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-corner-slot': 'header' }, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .cover', expect: { width: '137px' } },
-  { desc: 'a tall sidebar and a tablet\'s bottom bar keep the column tile',
-    html: 'dev-touch', body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-device': 'tablet' }, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile', expect: { display: 'flex' } },
-  // THE COMPACT ROW, as the reference draws it: the 26px numeral, the 15px/600 name over an 11px tabular line of the
-  // step count and the parts count, no description and no Play foot, and the row the cover's own height.
-  { desc: 'the compact row is the cover\'s height: the numeral, the name and one steps-and-parts line beside it',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile', expect: { height: /^104\.7\d*px$/, 'border-top-left-radius': '16px' } },
-  { desc: 'the numeral is 26px',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .nm .ix', expect: { 'font-size': '26px', 'font-weight': '500', 'margin-right': '12px' } },
-  { desc: 'the name is 15px/600, the section size',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .nm .gname', expect: { 'font-size': '15px', 'font-weight': '600' } },
-  { desc: 'the step count leaves the cover for the 11px tabular line under the name',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .chip',
-    expect: { position: 'static', 'font-size': '11px', 'font-weight': '400', 'font-variant-numeric': 'tabular-nums', 'text-transform': 'none', 'background-color': C.clear, 'border-top-width': '0px', color: C.low } },
-  { desc: 'and the parts count follows it after a middle dot',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .facts', pseudo: '::before', expect: { content: '"\u00a0\u00b7\u00a0"' } },
-  ...(['.meta', '.pv'] as const).map((part): Row => ({
-    desc: 'the compact row drops ' + (part === '.meta' ? 'the description' : 'the Play foot'),
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile ' + part, expect: { display: 'none' } })),
-  // a locked next stage's line opens with Locked in the tile's own words (builder/reader-stages.ts)
-  { desc: 'a locked next stage adds no Locked of its own in CSS',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('seqlocked', 6)]], target: '#pvNext .btile.seqlocked .chip', pseudo: '::before',
-    expect: { content: 'none' } },
-  { desc: 'and its cover keeps the picker\'s locked grey',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('seqlocked', 6)]], target: '#pvNext .btile.seqlocked .cover', expect: { filter: 'grayscale(0.4) brightness(0.84)' } },
-  { desc: 'and a tall sidebar keeps the description and the Play foot',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .pv', expect: { display: 'grid' } },
-  { desc: 'and the rail stays on the cover\'s foot in a row, as the picker tile has it',
-    html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile .cover .bar',
-    expect: { bottom: '0px', 'box-shadow': 'rgba(0, 0, 0, 0.55) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.55) 0px -1px 3px 0px' } },
-  // AT THE END OF A STAGE nothing leaves the island: the head and the list keep their place and the block sits on the
-  // foot, on every placement, or is scrolled to where the body has no room for it.
-  // The short sidebar is a landscape phone's: the bottom bar is disqualified there and the cluster goes to the header.
-  ...([['sidebar', 'dev-pointer', SIDEBAR], ['short sidebar', 'dev-touch', { ...SIDEBAR, 'data-device': 'mobile', 'data-corner-slot': 'header' }], ['bottombar', 'dev-touch', PHONE]] as const).flatMap(([placement, html, attrs]): Row[] => {
-    return [
-      { desc: 'at the end of a stage the head stays (' + placement + ')',
-        html, body: ASSEMBLE, attrs, mark: [['#pvIsland', 'nextopen']], target: '#pvHead', expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } },
-      { desc: 'and so does the parts list (' + placement + ')',
-        html, body: ASSEMBLE, attrs, fill: [['#pvTrackList', TRACK]], mark: [['#pvIsland', 'nextopen'], ['#pvTracker', 'on'], ['#pvDesc', 'on']], target: '#pvTracker',
-        expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } },
-      { desc: 'rule and all, the hairline after its label (' + placement + ')',
-        html, body: ASSEMBLE, attrs, fill: [['#pvTrackList', TRACK]], mark: [['#pvIsland', 'nextopen'], ['#pvTracker', 'on'], ['#pvDesc', 'on']], target: '#pvTrackKicker', pseudo: '::after',
-        expect: { height: '1px' } },
-      { desc: 'and so do the active callouts (' + placement + ')',
-        html, body: ASSEMBLE, attrs, fill: [['#pvInstalls', LEGEND]], mark: [['#pvIsland', 'nextopen'], ['#pvInstalls', 'on']], target: '#pvInstalls',
-        expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } },
-      { desc: 'and so does the step description (' + placement + ')',
-        html, body: ASSEMBLE, attrs, fill: [['#pvDesc', 'Square the frame first.']], mark: [['#pvIsland', 'nextopen'], ['#pvDesc', 'on']], target: '#pvDesc',
-        expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } },
-    ];
-  }),
-  ...(['sidebar', 'bottombar'] as const).map((placement): Row => ({
-    desc: 'the open block sits on the foot (' + placement + ')',
-    // the bottom bar is a phone's, where the row tile is short enough to leave room above it
-    html: placement === 'sidebar' ? 'dev-pointer' : 'dev-touch', body: ASSEMBLE, attrs: placement === 'sidebar' ? SIDEBAR : PHONE, fixture: SHELL_NEXT_OPEN, fill: [['#pvNext', '<div class="island-kicker t-kicker">Next stage</div>' + stageTile('ready', 6)]],
-    mark: [['#pvIsland', 'nextopen']], target: '#pvNext', expect: { 'margin-top': /^[1-9][\d.]*px$/ } })),
-  { desc: 'the "Next stage" kicker is the accent page kicker, with no rule over it, 10px over the tile',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvNext', '<div class="island-kicker t-kicker">Next stage</div>' + stageTile('ready', 6)]], target: '#pvNext > .island-kicker',
-    expect: { 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'letter-spacing': '1.54px', color: C.accent, 'margin-top': '0px', 'padding-top': '0px', 'border-top-width': '0px' } },
-  { desc: 'and the tile is 10px under it',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvNext', '<div class="island-kicker t-kicker">Next stage</div>' + stageTile('ready', 6)]], target: '#pvNext .btile', expect: { 'margin-top': '10px' } },
-
-  // ── THE PARTS TRACKER (builder/app-tracker.ts trackerRowEl) ────────────────────────────────────
-  // A ROW IS A BULLETED LINE OF TWO CELLS: a bulleted list, with the part counts (2x, 5x and so on)
-  // in a different font, not bold. The name keeps the callout's 16px; the count is the marker -
-  // accent, the app's one mono face, normal weight, right-aligned tabular figures in a FIXED column,
-  // because separate <li> grids cannot share a track.
-  // REWRITTEN: the WEIGHT changed, 600 to 400. The row used to carry the callout weight as well as the
-  // callout size, so the callout line and the list were both 16/600 and five rows of white bold beat the
-  // one purple line above them. The row is regular now and the callout name is the only 600 left in the
-  // reading column; the size, the colour and the grid are exactly as they were.
-  { desc: 'a row is a two-cell line at the regular weight, and the row carries one fixed line-height for its mixed metrics',
-    also: ['the count itself is the bullet: one marker per row, stated on the row', 'and the count-as-bullet grid is the row own layout'],
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-row:not(.pvtrack-landed)',
-    expect: { display: 'grid', 'align-items': 'baseline', 'column-gap': '9px', color: C.txt, 'font-weight': '400', 'font-size': '13px', 'line-height': '22px',
-      'grid-template-columns': /^26px [\d.]+px$/ } },
-  { desc: 'the count is the different, non-bold, accent-coloured face with uniform-width figures aligned from the ones column, on a line box tight enough that a row does not change height when it gains a count',
-    also: ['and the count carries the accent'],
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-row .pvtrack-n',
-    expect: { color: C.accent, 'font-weight': '400', 'font-size': '14px', 'line-height': '14px', 'font-family': BUILDER_MONO, 'font-variant-numeric': 'lining-nums tabular-nums', 'text-align': 'right' } },
-  { desc: 'the multiplier column is one fixed width declared on the list, so the counts line up across rows',
-    body: ASSEMBLE, attrs: SIDEBAR, target: '#pvTrackList', expect: { '--pvtrack-count-w': '26px' } },
-  { desc: 'the glyph is a small muted mark beside the name',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-link',
-    expect: { display: 'inline-block', width: '12px', height: '12px', 'margin-left': '6px', 'vertical-align': '-1px', color: C.muted } },
-  { desc: 'a row a step just landed wears the accent tint that fades out, reaching 4px past the row',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-landed',
-    expect: { 'animation-name': 'pvtrack-landed', 'animation-duration': '1.6s', 'animation-fill-mode': 'both', 'border-top-left-radius': '8px', position: 'static', transform: 'none' } },
-  { desc: 'a listed row glides to its new place over 180ms',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-glide',
-    expect: { 'transition-property': 'transform', 'transition-duration': '0.18s', 'transition-timing-function': 'cubic-bezier(0.2, 0.7, 0.2, 1)' } },
-  { desc: 'a row at rest carries no transition, so a repaint never animates',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-row:not(.pvtrack-glide)',
-    expect: { 'transition-duration': '0s' } },
-  { desc: 'the parts list is one column even where the frame finds room for two',
-    body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-island-columns': 'two' }, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']],
-    target: '#pvTrackList', expect: { display: 'block', 'grid-template-columns': 'none' } },
-  // ONE CATEGORY LABEL, WORN BY BOTH SURFACES in exactly the same way: the home page's hairline
-  // pill tag, never a filled chip, which would compete with the count beside it.
-  { desc: 'and it is the hairline pill tag, never a filled chip, which would compete with the count beside it',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']], target: '#pvTrackList .pvtrack-cat',
-    expect: { 'border-top-width': '1px', 'border-top-style': 'solid', 'border-top-color': C.lineStrong, 'border-top-left-radius': '999px', color: C.muted, 'font-size': '11px', 'font-weight': '400', 'text-transform': 'none', 'background-color': C.clear } },
-  // WHERE A PART COMES FROM IS ALWAYS SHOWN: a one-category BOM keeps its category head, and a
-  // tracker whose rows share one origin keeps every row's tag.
-  { desc: 'a one-category BOM still names its category',
-    body: BUILDER + ' deliv', fill: [['#bomTable', '<details class="bomcat" open><summary><span class="bcname">Parts</span><span class="bccount">7</span></summary><table class="bom"><tbody></tbody></table></details>']],
-    target: '#bomTable .bomcat > summary', expect: { display: 'grid' } },
-  { desc: 'and a tracker whose rows share one origin still tags every row',
-    body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], target: '#pvTrackList .pvtrack-cat', expect: { display: 'inline-block' } },
-  { desc: 'and it is the hairline pill tag, never a filled chip (the BOM group header)',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_CAT]], target: '#bomTable .bomcat .bcname',
-    expect: { 'border-top-width': '1px', 'border-top-style': 'solid', 'border-top-color': C.lineStrong, 'border-top-left-radius': '999px', color: C.muted, 'font-size': '11px', 'font-weight': '400', 'text-transform': 'none', 'background-color': C.clear } },
-
-  // ── DOWNLOAD: two columns, and the zip is its own card ─────────────────────────────────────────
-  // 816 + 404 + the 16 gap IS the 1236 the column already was, so nothing outside this page moves.
-  { desc: 'the content column becomes two, and still adds up to what it was',
-    viewport: [1400, 900], body: BUILDER + ' deliv', target: '#delivBody', expect: { display: 'grid', 'grid-template-columns': '816px 404px', 'column-gap': '16px', 'align-items': 'start' } },
-  // The action is the primitive the Configure island ends on: the 42px lit pill, set in from the card's edges.
-  { desc: 'the action is the 42px standalone pill Done is, set in from the card',
-    body: BUILDER + ' deliv', target: '#dlPkg', expect: { 'border-top-width': '0px', 'border-left-width': '0px', 'border-bottom-width': '0px', 'border-top-left-radius': '999px', height: '42px', 'margin-left': '15px', 'margin-right': '15px' } },
-  { desc: 'the anchor becomes a row of two things rather than an svg dropped on a text baseline',
-    body: BUILDER + ' deliv', fill: [['#bomTable', '<table class="bom"><tbody><tr><td><a href="#x">Source<svg width="12" height="12"></svg></a></td></tr></tbody></table>']],
-    target: '#bomTable table.bom a', expect: { display: 'inline-flex', 'align-items': 'center', 'column-gap': '6px' } },
-  // THE TICK COLUMN (the packaged sheet): the box leads the row in a column as wide as the chevron's, and the name,
-  // its links and the count keep their places beside it. The box is the choice row's own mark, not a native widget.
-  { desc: 'a ticked row is four columns: the tick, the name, the count, the chevron',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow',
-    expect: { display: 'grid', 'grid-template-columns': /^16px [\d.]+px [\d.]+px 16px$/, 'column-gap': '12px', 'padding-left': '15px' } },
-  { desc: 'the tick leads, on the name\'s first line',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow td.bomtick', expect: { 'grid-column-start': '1', 'grid-row-start': '1', height: '20px' } },
-  { desc: 'the name sits beside it',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow td:nth-child(3)', expect: { 'grid-column-start': '2', 'grid-row-start': '1' } },
-  { desc: 'its links wrap under the name, not under the tick',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow td.filescell', expect: { 'grid-column-start': '2', 'grid-row-start': '2' } },
-  { desc: 'and the count keeps its column beside the chevron',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow td.qty', expect: { 'grid-column-start': '3', color: C.accent } },
-  { desc: 'the box is the choice mark: 13px, the mark edge on the pressed fill',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow .chrome-choice-mark',
-    expect: { width: '13px', height: '13px', 'border-top-color': 'rgba(255, 255, 255, 0.34)', 'background-color': 'rgb(24, 24, 24)', 'border-top-left-radius': '3px' } },
-  { desc: 'inside a 36px target a finger can hit',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow .chrome-tick', expect: { width: '36px', height: '36px', cursor: 'pointer' } },
-  { desc: 'the native box stays in the page for the keyboard and the screen reader, hidden as a choice row hides its radio',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickRow .chrome-choice-native', expect: { position: 'absolute', opacity: '0', width: '1px' } },
-  { desc: 'ticked, it fills in the primary with the chosen ring',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickDone .chrome-choice-mark',
-    expect: { 'background-color': C.primary, 'border-top-color': C.accent, 'box-shadow': 'rgba(217, 217, 217, 0.16) 0px 0px 0px 3px' } },
-  { desc: 'and draws its check in the lit ink',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]], target: '#tickDone .chrome-choice-mark', pseudo: '::after', expect: { position: 'absolute', 'background-color': C.onPrimary } },
-  { desc: 'a chosen choice row keeps the same mark',
-    body: BUILDER + ' deliv', fill: [['#bomTable', '<button type="button" class="chrome-choice on marked" id="choiceOn"><span class="chrome-choice-mark"></span></button>']],
-    target: '#choiceOn .chrome-choice-mark', expect: { width: '13px', 'background-color': C.primary, 'border-top-color': C.accent, 'box-shadow': 'rgba(217, 217, 217, 0.16) 0px 0px 0px 3px' } },
-  // THE PACKAGED SHEET IS A DOCUMENT: the shell lets go of the viewport so the page scrolls and prints whole, the
-  // choices wrap rather than clip, and the lockup fits a phone.
-  { desc: 'on the sheet the page scrolls, not the panel',
-    html: 'dev-pointer pkgsheet', body: BUILDER + ' deliv', target: '#delivPanel', expect: { position: 'static', 'overflow-y': 'visible' } },
-  { desc: 'and the document is as tall as what it holds',
-    html: 'dev-pointer pkgsheet', body: BUILDER + ' deliv', target: 'body', expect: { 'overflow-y': 'visible' } },
-  { desc: 'the sheet\'s choices wrap, every value whole',
-    html: 'dev-pointer pkgsheet', body: BUILDER + ' deliv', fill: [['#delivPanel', '<div class="build-choice-strip" id="sheetStrip" style="--strip-cols: 9"><span class="build-choice-cell" id="sheetCell"><b>Size</b><span>250 x 250 mm</span></span></div>']],
-    target: '#sheetStrip', expect: { display: 'flex', 'flex-wrap': 'wrap' } },
-  { desc: 'a row whose file did not download reads muted',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_CAT]], target: '#bomTable tr.pkgmissing td.filescell a', expect: { color: C.muted } },
-  // THE BILL OF MATERIALS HAS ONE LEFT EDGE (layout G): every row is name, count, chevron on the card's inner pad,
-  // ruled above, the count in the accent at the row's own size, no arrow between the count and the name.
-  { desc: 'a parts row is three columns on the card\'s inner pad: name, count, a 16px chevron column',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShut',
-    expect: { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'column-gap': '12px', 'padding-left': '15px', 'padding-right': '15px', 'padding-top': '10px', 'padding-bottom': '10px' } },
-  { desc: 'the name starts the row and the count follows it, in the accent at the row\'s own size',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShut td.qty',
-    expect: { 'grid-column-start': '2', color: C.accent, 'font-size': '13px', 'line-height': '20px', 'font-variant-numeric': 'tabular-nums', 'font-family': BUILDER_MONO } },
-  { desc: 'the name cell is the first column',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShut td:nth-child(2)', expect: { 'grid-column-start': '1', 'padding-left': '0px' } },
-  { desc: 'no arrow sits between the count and the name: the chevron is the row\'s far end, turned down while shut',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShut .bomtoggle', pseudo: '::before',
-    expect: { position: 'absolute', right: '15px', width: '16px', height: '16px', 'background-color': C.accent, transform: 'matrix(0, 1, -1, 0, 0, -8)' } },
-  { desc: 'and turned up while open',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomOpen .bomtoggle', pseudo: '::before', expect: { transform: 'matrix(0, -1, 1, 0, 0, -8)' } },
-  { desc: 'the part row opens from anywhere on it, so it says so with its cursor',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShut', expect: { cursor: 'pointer' } },
-  { desc: 'rows are ruled above, not their cells below',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomPlain', expect: hairline('top') },
-  { desc: 'and a cell carries no rule of its own',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomPlain td.qty', expect: { 'border-bottom-width': '0px' } },
-  { desc: 'an open row and its drawer share one faint accent wash, the name at 600',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomOpen .bomtoggle', expect: { 'font-weight': '600' } },
-  { desc: 'the open row is washed',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomOpen', expect: { 'background-color': 'rgba(250, 250, 250, 0.06)' } },
-  { desc: 'the drawer is washed and opens inside the same rule',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomDrawer', expect: { 'background-color': 'rgba(250, 250, 250, 0.06)', 'border-top-width': '0px', 'padding-left': '15px', 'padding-bottom': '16px' } },
-  { desc: 'on a wide card the part turns at the left in a 240px framed well at the covers\' 4:3, under the name',
-    viewport: [1400, 900], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomDrawer .bomdrawer-preview',
-    expect: { width: '240px', height: '180px', 'grid-column-start': '1', 'border-top-left-radius': '12px', 'border-top-width': '1px' } },
-  { desc: 'the words run beside the well',
-    viewport: [1400, 900], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomDrawer .bomdrawer-in', expect: { 'grid-template-columns': /^240px [\d.]+px$/, 'column-gap': '20px' } },
-  { desc: 'on a phone the well keeps its place beside the words, at its 140px floor',
-    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomDrawer .bomdrawer-preview',
-    expect: { 'grid-column-start': '1', 'grid-row-start': '1', width: '140px', height: '105px' } },
-  { desc: 'a part\'s file links wrap under its name, on the same edge',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomFiles td.filescell', expect: { 'grid-column-start': '1', 'grid-row-start': '2', 'text-align': 'left' } },
-  { desc: 'a category head is the same three columns: tag, count, chevron',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomTable .bomcat > summary',
-    expect: { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'line-height': '20px', 'padding-left': '15px' } },
-  { desc: 'its chevron is at the far end, turned up while the category is open',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomTable .bomcat > summary', pseudo: '::before',
-    expect: { 'grid-column-start': '3', 'font-size': '10px', transform: 'matrix(0, -1, 1, 0, 0, 0)' } },
-  { desc: 'its count is 12px in the low ink',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomTable .bomcat .bccount', expect: { 'font-size': '12px', 'font-weight': '400', color: C.low } },
-  { desc: 'a BOM subgroup is ruled above and wears no wash',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop', expect: { ...hairline('top'), 'background-color': C.clear } },
-  { desc: 'its head is the category head grid on the card inner pad, with no wash',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary',
-    expect: { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'padding-top': '10px', 'padding-bottom': '10px', 'padding-left': '15px', 'padding-right': '15px', 'background-color': C.clear } },
-  { desc: 'its name leads in the accent ink, 11px uppercase on a 16px line',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop .bomshop-name',
-    expect: { 'grid-column-start': '1', color: C.accent, 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'line-height': '16px' } },
-  { desc: 'its chevron sits in the third column, turned up while the subgroup is open',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary', pseudo: '::before',
-    expect: { 'grid-column-start': '3', transform: 'matrix(0, -1, 1, 0, 0, 0)' } },
-  { desc: 'and turned down while it is shut',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShopShut > summary', pseudo: '::before',
-    expect: { 'grid-column-start': '3', transform: 'matrix(0, 1, -1, 0, 0, 0)' } },
-  { desc: 'on a phone a BOM subgroup head keeps the card inner pad and no wash, in two columns',
-    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary',
-    expect: { 'grid-template-columns': /^[\d.]+px 16px$/, 'padding-top': '10px', 'padding-bottom': '10px', 'padding-left': '15px', 'padding-right': '15px', 'background-color': C.clear } },
-  { desc: 'its count stacks under the name on the same left edge',
-    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary > .bccount',
-    expect: { 'grid-column-start': '1', 'grid-row-start': '2', 'justify-self': 'start' } },
-  { desc: 'and its chevron keeps the second column',
-    viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomShop > summary', pseudo: '::before',
-    expect: { 'grid-column-start': '2' } },
-  { desc: 'licence rows are ruled above',
-    body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES]], target: '#licRow2', expect: hairline('top') },
-  { desc: 'version rows are ruled above, the number in the accent at 11px',
-    body: BUILDER + ' about', fill: [['#aboutVersions', ABOUT_VERSIONS]], target: '#verRow', expect: { ...hairline('top'), 'padding-left': '15px', 'font-size': '13px' } },
-  { desc: 'the editor\'s touch rows keep their 14px',
-    html: 'dev-touch', body: EDITOR, fixture: '<section class="delivsec" style="width:900px">' + BOM_G + '</section>', target: '#bomPlain td.qty', expect: { 'font-size': '14px' } },
-  // AN OPEN ROW'S DRAWER READS AT THE ROW'S OWN SIZE: 13/18 on a pointer (14/20 on touch, the device rows), its link notes at 12px.
-  { desc: 'the drawer\'s description reads at the row\'s own size and line',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomDrawer .bomdrawer-desc', expect: { 'font-size': '13px', 'line-height': '20px', color: C.muted } },
-  { desc: 'and so do its links, their notes at 12px',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomLink', expect: { 'font-size': '13px', 'line-height': '20px' } },
-  { desc: 'a link note is 12px in the low ink',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomLink .bomdrawer-meta', expect: { 'font-size': '12px', color: C.low } },
-  { desc: 'the bill of materials counts in the regular weight',
-    body: BUILDER + ' deliv', target: '#bomCount', expect: { 'font-weight': '400', 'font-size': '12px', color: C.low } },
-  { desc: 'the other cards count at 500',
-    body: BUILDER + ' deliv', target: '#pkgCount', expect: { 'font-weight': '500' } },
-  { desc: 'the card count ends where the category counts end',
-    body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]], target: '#bomSec > .delivhead h3', expect: { 'padding-right': '28px' } },
-  { desc: 'About\'s source and licence links stay on their rows: only the Download BOM moves its links into drawers',
-    body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES]], target: '#licRow td.filescell', expect: { display: 'flex' } },
-  { desc: 'and About\'s licences, the same category rows, end their count on the same column',
-    body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES]], target: '#licSec > .delivhead h3', expect: { 'padding-right': '28px' } },
-  { desc: 'a card without category rows ends its count on its own edge',
-    body: BUILDER + ' deliv', target: '#pkgSec > .delivhead h3', expect: { 'padding-right': '0px' } },
-  // THE EDITOR KEEPS ITS TABLE: count first, cells ruled below.
-  // THE PACKAGE CARD ENDS IN A FLUSH LIT FOOT.
-  { desc: 'the package action is 42px, lit, its label in the lit ink at 14px/600',
-    body: BUILDER + ' deliv', target: '#dlPkg', expect: { height: '42px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))',
-      'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset', color: C.onPrimary, 'font-size': '14px', 'font-weight': '600' } },
-
-  // ── THE ISLANDS HAVE NO CARD, the Introduction's prose island included ──────────────────────────
-  ...([['#introCol', BUILDER + ' intro'], ['#pvIsland', ASSEMBLE], ['#cfgBar', CONFIGURE]] as const).map(([target, body]): Row => ({
-    desc: 'what the island omits is the card: no fill, no hairline, no radius, no shadow (' + target + ')',
-    body, attrs: SIDEBAR, target,
-    expect: { 'background-color': C.clear, ...noBorder, 'border-top-left-radius': '0px', 'box-shadow': 'none' } })),
-  { desc: 'the page is transparent over the scene',
-    body: BUILDER + ' intro', attrs: SIDEBAR, target: '#introPanel', expect: { 'background-color': C.clear } },
-
-  // ── THE CONFIGURE FORM: the stepper is in the fused-well family (core/config-ui.ts) ────────────
-  // The buttons read as the same family as a picked option because they are painted with the SAME two
-  // values the sliding pill and the tab on it are painted with.
-  { desc: 'and the box has no frame of its own inside it',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .stepin', expect: { 'background-color': C.clear, ...noBorder } },
-  { desc: 'each button is a quiet pill on the tray, the ink an unchosen pill takes, never a filled primary',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#stepDown', expect: { 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.62)' } },
-  { desc: 'the chosen option is the tray\'s wash, never a fill',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .segthumb', expect: { 'background-color': 'rgba(250, 250, 250, 0.2)', 'margin-top': '3px', bottom: '3px' } },
-  { desc: 'under the pale accent ink',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .seg.fused:not(.stepper) .stab.on', expect: { color: 'rgb(255, 255, 255)' } },
-  // the 2px sits between showing pills only: a collapsed pill keeps no gap, so a lone pill is centred in its well
-  { desc: 'the tray holds its options 3px in, on a hairline pill',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .seg.fused:not(.stepper)',
-    expect: { 'padding-top': '3px', 'padding-left': '3px', 'column-gap': '0px', 'border-top-left-radius': '999px', 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('top', 'rgba(255, 255, 255, 0.1)') } },
-  { desc: 'and its showing pills sit 2px apart',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#cfgSel .seg.fused:not(.stepper) .stab:not(.bcollapsed) ~ .stab:not(.bcollapsed)',
-    expect: { 'margin-left': '2px' } },
-  { desc: 'hover lifts it with a faint white face',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#stepDown', state: ['hover'], expect: { 'background-color': 'rgba(255, 255, 255, 0.06)' } },
-  { desc: 'a button that cannot move fades its ink, so it cannot read as pressable',
-    body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]], target: '#stepUp', expect: { 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.22)' } },
-
-  { desc: 'the neutral lockup paints in --primary-hi at 700 with .11em tracking',
-    body: EDITOR, fixture: '<div style="font-size:20px"><span class="lockup">BuildThrough</span></div>', target: '.lockup',
-    expect: { color: C.primaryHi, 'font-weight': '700', 'letter-spacing': '2.2px' } },
-
-  // ── THE SHOWROOM (core/showroom.css): the light is aimed at the visible scene ──────────────────
-  // The spot and the pool are centred on the visible viewport, not on the whole stage.
-  // The scene rectangle here is x 100, y 50, 800 x 400 inside the stage: the spot centres at 500 x 282
-  // (.58 down), the pool at 382 (.83), the spot is 496 x 208 (.62 x .52), the pool 464 x 60 (.58 x .15),
-  // the glow 544 x 232 (.68 x .58), and the floor shelf spans the scene from y 50, 400 tall.
-  { desc: 'the Builder adapter derives every showroom anchor from the scene rectangle',
-    also: ['the spot centres on the scene, horizontally'],
-    body: EDITOR, vars: { '--scene-x': '100px', '--scene-y': '50px', '--scene-w': '800px', '--scene-h': '400px' },
-    fixture: '<div class="stage" style="width:1000px;height:600px;flex:none"><div class="weave"></div><div class="weaveGlow"></div></div>', target: '.stage',
-    expect: { 'background-image': 'linear-gradient(0deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.22) 9%, rgba(0, 0, 0, 0) 24%), radial-gradient(464px 60px at 500px 382px, rgba(147, 147, 147, 0.15) 0%, rgba(122, 122, 122, 0.07) 52%, rgba(122, 122, 122, 0) 100%), radial-gradient(at 500px 282px, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 68%, rgba(0, 0, 0, 0.82) 100%), radial-gradient(496px 208px at 500px 282px, rgba(147, 147, 147, 0.19) 0%, rgba(122, 122, 122, 0.094) 38%, rgba(122, 122, 122, 0) 72%), linear-gradient(rgb(15, 15, 15) 0%, rgb(9, 9, 9) 54%, rgb(5, 5, 5) 100%)',
-      'background-position': '0px 50px, 0% 0%, 0% 0%, 0% 0%, 0% 0%', 'background-size': '100% 400px, auto, auto, auto, auto' } },
-  { desc: 'the purple weave is masked by the same moved spotlight',
-    body: EDITOR, vars: { '--scene-x': '100px', '--scene-y': '50px', '--scene-w': '800px', '--scene-h': '400px' },
-    fixture: '<div class="stage" style="width:1000px;height:600px;flex:none"><div class="weave"></div><div class="weaveGlow"></div></div>', target: '.stage .weaveGlow',
-    expect: { 'mask-image': 'radial-gradient(544px 232px at 500px 282px, rgb(0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 46%, rgba(0, 0, 0, 0) 88%)' } },
-  // .monolith-showroom sets none of the geometry vars, so every fallback IS what it paints.
-  { desc: 'the shared primitive still paints the accepted stage-relative showroom',
-    also: ['the base plate and the layer order are unchanged'],
-    body: EDITOR, fixture: '<div class="monolith-showroom" style="width:1000px;height:600px"><div class="monolith-showroom__glow"></div></div>', target: '.monolith-showroom',
-    expect: { 'background-image': 'linear-gradient(0deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.22) 9%, rgba(0, 0, 0, 0) 24%), radial-gradient(58% 15% at 50% 83%, rgba(147, 147, 147, 0.15) 0%, rgba(122, 122, 122, 0.07) 52%, rgba(122, 122, 122, 0) 100%), radial-gradient(at 50% 58%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 68%, rgba(0, 0, 0, 0.82) 100%), radial-gradient(62% 52% at 50% 58%, rgba(147, 147, 147, 0.19) 0%, rgba(122, 122, 122, 0.094) 38%, rgba(122, 122, 122, 0) 72%), linear-gradient(rgb(15, 15, 15) 0%, rgb(9, 9, 9) 54%, rgb(5, 5, 5) 100%)',
-      'background-position': '0px 0px, 0% 0%, 0% 0%, 0% 0%, 0% 0%', 'background-size': '100% 100%, auto, auto, auto, auto' } },
-  { desc: 'the purple weave is masked by the same moved spotlight (the shared primitive)',
-    body: EDITOR, fixture: '<div class="monolith-showroom" style="width:1000px;height:600px"><div class="monolith-showroom__glow"></div></div>', target: '.monolith-showroom__glow',
-    expect: { 'mask-image': 'radial-gradient(68% 58% at 50% 58%, rgb(0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 46%, rgba(0, 0, 0, 0) 88%)' } },
-
-  // ── DIALOGS: room for what they hold ────────────────────────────────────────────────────────────
-  { desc: 'the filled-primary type is single-sourced in types.css',
-    body: EDITOR, fixture: '<button class="is-primary">Save</button>', target: '.is-primary',
-    expect: { 'background-color': C.primary, 'border-top-color': C.primaryHi, color: C.onPrimary } },
-
-  // .delivsec joined the shell when Download became cards instead of bare sections. These
-  // surfaces share ONE frame, so the list grows as surfaces join it.
-  // (A .bomcat INSIDE a card is a row group, not a second card, so the standalone category is the one pinned.)
-  ...(['.btile', '.delivsec'] as const).map((sel): Row => ({
-    desc: 'the Builder configurator uses the same neutral Builder panel token: ' + sel,
-    body: BUILDER + ' deliv', fill: sel === '.btile' ? [['#buildTiles', stageTile('done')]] : [],
-    target: sel === '.delivsec' ? '#bomSec' : '#buildTiles .btile',
-    expect: { 'background-color': C.panel } })),
-  // The Builder's Configure island has no card (THE INTRODUCTION island, below, and the island rows); the editor's own
-  // options panel keeps the shell.
-  { desc: 'the editor\'s options panel keeps the same neutral Builder panel token: #cfgBar',
-    body: EDITOR + ' config', fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="cfgBar"></div></div>', target: '#cfgBar',
-    expect: { 'background-color': C.panel } },
-  { desc: 'the Builder configurator uses the same neutral Builder panel token: .bomcat',
-    body: EDITOR, fixture: '<details class="bomcat" open><summary><span class="bcname">Kit</span></summary></details>', target: '.bomcat', expect: { 'background-color': C.panel } },
-  // A touch device still gets finger-size targets on the controls that are there.
+  // TOKENS (core/tokens.css :root)
+  ...on({},
+    ['stage and project thumbnails use the light showroom surface (bg2 one step deeper at the floor end only)', ':root', { '--thumb-bg0': '#f2f2f2', '--thumb-bg1': '#e6e6e6', '--thumb-bg2': '#d2d2d2' }]),
+  ...on({ fixture: '<i id="ch" style="color:rgb(var(--accent-rgb));background-color:var(--accent)"></i>' },
+    ['the accent channel is the accent', '#ch', { color: C.accent, 'background-color': C.accent }]),
+  ...on({ fixture: '<i id="ch" style="color:rgb(var(--primary-rgb));background-color:var(--primary)"></i>' },
+    ['the primary channel is the primary', '#ch', { color: C.primary, 'background-color': C.primary }]),
+  ...on({ fixture: '<i id="ch" style="color:rgb(var(--primary-hi-rgb));background-color:var(--primary-hi)"></i>' },
+    ['the lighter primary channel is the lighter primary', '#ch', { color: C.primaryHi, 'background-color': C.primaryHi }]),
+  ...on({ fixture: '<i id="ch" style="color:rgb(var(--panel-rgb));background-color:var(--panel)"></i>' },
+    ['the panel channel is the panel', '#ch', { color: C.panel, 'background-color': C.panel }]),
+  ...on({ body: BUILDER },
+    ['the touch floor is the one control size', 'body', { '--touch-target': '36px' }]),
+  ...on({ fixture: '<i id="ch" style="color:rgb(var(--bg-rgb));background-color:var(--bg)"></i>' },
+    ['the canvas channel is the canvas', '#ch', { color: C.canvas, 'background-color': C.canvas }]),
+  // THE HEADER: one module, two variants (builderPageTopHTML)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['playback shares the one fixed header box with every other Builder surface; the floating header does NOT reserve a gutter: its scrollbar is fully transparent, so reserving one only narrowed the header content box', '#pvTop',
+      { '--builder-header-pad-x': '22px', height: '54px', 'min-height': '54px', 'box-sizing': 'border-box', 'padding-top': '5px', 'padding-bottom': '5px', 'padding-left': '22px',
+        'padding-right': '34px', 'align-items': 'center', 'column-gap': '12px', 'border-bottom-width': '0px', 'overflow-x': 'hidden', 'overflow-y': 'auto', 'scrollbar-gutter': 'auto',
+        'scrollbar-width': 'thin', 'background-color': C.clear, 'border-bottom-color': C.clear }],
+    ['every Builder title lockup explicitly centers the title and BETA badge in the concept flex row', '#pvTop .t-title', { display: 'flex', 'align-items': 'center', 'column-gap': '8px' }]),
+  ...on({ body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '0px' } },
+    ['every Builder surface uses one fixed header box, including Guided Setup', '#buildTop',
+      { height: '54px', 'padding-top': '5px', 'padding-left': '22px', 'padding-right': '22px', 'column-gap': '12px', 'border-bottom-width': '0px' }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR },
+    ['touch keeps the same header box: its tallest control is the same 44px tray, so nothing is re-pointed', '#pvTop', { 'padding-top': '5px', 'padding-bottom': '5px', height: '54px' }]),
+  ...on({ viewport: [700, 800], body: STAGES, fill: STAGE_FILL },
+    ['the two insets a Builder page uses are 22px and, under its own width rule, 16px', '#buildTop', { '--builder-header-pad-x': '16px', 'padding-left': '16px' }]),
+  ...on({ viewport: [979, 800], body: STAGES, fill: STAGE_FILL },
+    ['the page pad narrows at 980px, for the page header and the page content together', '#buildTop', { 'padding-left': '16px' }],
+    ['the page pad narrows at 980px, for the page header and the page content together (the content)', '#buildTiles', { 'padding-left': '16px', 'padding-right': '16px' }],
+    ['a page narrower than 980px keeps its journey compact, the current step named and the others numbered', '#buildTop .journey .jstep:not(.active) .jlbl', { display: 'none' }],
+    ['and in its place at the centre', '#buildTop .journey', { display: 'flex' }]),
+  ...on({ viewport: [980, 800], body: STAGES, fill: STAGE_FILL },
+    ['and a page 980px wide keeps the 22px pad', '#buildTop', { 'padding-left': '22px' }],
+    ['a page journey keeps every label down to the narrowest page that shows it', '#buildTop .journey .jstep:not(.active) .jlbl', { display: 'block' }]),
+  ...on({ viewport: [1440, 900], body: STAGES, fill: STAGE_FILL },
+    ['a page header spans the screen: no column margins, the lockup on the page pad from the left edge', '#buildTop', { 'margin-left': '0px', 'margin-right': '0px', 'padding-left': '22px' }],
+    ['the journey connectors are 8px at every width', '#buildTop .journey .jsep', { width: '8px' }]),
+  ...on({ viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '10px' } },
+    ['a page header hands the scrollbar gutter back out of its right pad, so its grid stays centred on the screen', '#buildTop', { 'padding-right': '12px' }],
+    ['and a scrollbar gutter does not move them: the right pad pays it, not the controls\' margin', '#buildTop > .island-corner', { 'margin-right': '12px' }]),
+  ...on({ viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '0px' } },
+    ['a page header\'s controls stand on the floating header\'s right inset: 34px from the right edge, 12px inside the pad', '#buildTop > .island-corner', { 'margin-right': '12px' }]),
+  ...on({ viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '30px' } },
+    ['a scrollbar wider than the page pad is handed back past the pad, as a negative right margin', '#buildTop', { 'padding-right': '0px', 'margin-right': '-8px' }],
+    ['and does not move the controls, which it does not reach: they stay on the 34px inset', '#buildTop > .island-corner', { 'margin-right': '12px' }]),
+  ...on({ viewport: [1440, 900], body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '40px' } },
+    ['a scrollbar wider than the controls\' 34px inset moves them to its edge, never under it', '#buildTop > .island-corner', { 'margin-right': '18px' }]),
+  ...on({ body: STAGES, fill: STAGE_FILL },
+    ['a page header has no fill and no rule of its own: it is painted with the page ground; a tile is its own stacking context, so nothing in it can paint over the page header: the sticky header is at 2', '#buildTop',
+      { 'background-color': C.canvas, 'border-bottom-width': '0px', position: 'sticky', 'z-index': '2' }],
+    ['every Builder journey is anchored to the true screen center with the shared gap', '#buildTop .journey', { position: 'static', 'column-gap': '7px' }]),
+  ...on({ viewport: [779, 800], body: STAGES, fill: STAGE_FILL },
+    ['a page narrower than 780px, where even the compact journey would meet the lockup, hides it rather than moving it', '#buildTop .journey', { display: 'none' }]),
+  ...on({ viewport: [1600, 900], body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgTop .journey', journeyHTML('Configure')]] },
+    ['the floating header over the scene carries the journey too, offset by half its inset difference onto the screen centre', '#cfgTop .journey', { display: 'flex', position: 'relative', left: '6px' }]),
+  ...on({ viewport: [1311, 900], body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgTop .journey', journeyHTML('Configure')]] },
+    ['beside a pointer sidebar it goes compact below 1312px, the current step named and the others numbered, rather than run into the island', '#cfgTop .journey .jstep:not(.active) .jlbl', { display: 'none' }],
+    ['and keeps the current step named', '#cfgTop .journey .jstep.active .jlbl', { display: 'block' }]),
+  ...on({ body: ASSEMBLE, attrs: BOTTOMBAR },
+    ['over a pointer bottom bar the floating header ends on the bar\'s content edge, its 16px inset and its 16px pad', '#pvTop', { 'padding-right': '32px', 'padding-left': '22px' }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-device': 'tablet' }, fill: [['#pvTop', '<div class="island-corner"></div>']] },
+    ['the cluster changes no inset: a touch header carrying it over a bottom bar keeps the 16px scene inset and the bar\'s 16px pad', '#pvTop', { 'padding-right': '16px', 'padding-left': '16px' }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet' } },
+    ['a touch sidebar header ends on the island pad, 18px, with the cluster in the island', '#pvTop', { 'padding-right': '18px', 'padding-left': '16px' }],
+    ['no floating header floors its third zone with an empty grid item any more', '#pvTop', { content: 'none' }, { pseudo: '::after' }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet', 'data-corner-slot': 'header' }, fill: [['#pvTop', '<div class="island-corner"></div>']] },
+    ['a touch sidebar with the cluster in the header keeps the same insets: the tray stands over the island\'s corner on the island pad', '#pvTop', { 'padding-right': '18px', 'padding-left': '16px' }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-device': 'tablet', 'data-corner-slot': 'header' } },
+    ['and the island makes the room instead: its content starts 60px down the screen, under the header band', '#pvIsland', { 'padding-top': '60px' }]),
+  ...on({ body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-corner-slot': 'header' } },
+    ['a pointer sidebar too short for the strip clears the same band from its own 16px inset', '#pvIsland', { 'padding-top': '44px', top: '16px' }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: { ...PHONE } },
+    ['a bottom bar is below the band and clears nothing: it starts its content 10px under its own top edge', '#pvIsland', { 'padding-top': '10px' }]),
+  ...on({ body: EDITOR + ' preview', fixture: '<div class="stage" style="position:relative;width:1000px;height:600px"><div id="pvTop" class="bartop floatbar"><span class="journey"></span></div></div>' },
+    ['the legacy Builder preview retains its offset without leaking it into the shared Builder primitive', '#pvTop .journey', { position: 'absolute', left: '302px' }]),
+  // PAGE HEADS: kicker, crumbs, lead (builderPageIntroHTML)
+  ...on({ body: BUILDER + ' guide' },
+    ['Guided Setup shares the static Builder phase-head top rhythm', '#guideHd', { 'padding-top': '18px' }],
+    ['all static Builder phase kickers, including Guided Setup, use the concept kicker typography', '#guideHd .k',
+      { 'font-weight': '600', 'font-size': '11px', 'line-height': '11px', 'font-family': BUILDER_MONO, 'text-transform': 'uppercase', 'letter-spacing': '1.54px' }],
+    ['Guided Setup shares the concept phase-lead spacing, color, and type', '#guideHd .lead', { color: C.muted, 'font-size': '13px', 'margin-top': '6px' }]),
+  ...on({ body: BUILDER + ' guide', fill: [['#guideHd .crumbs', CRUMBS]] },
+    ['Guided Setup shares the concept breadcrumb row spacing', '#guideHd .crumbs', { 'column-gap': '9px', 'margin-bottom': '11px' }],
+    ['Assemble, Guided Setup, and Download share the concept breadcrumb geometry', '#guideHd .crumbs .clink', { height: '36px', color: C.txt, 'font-size': '13px', 'font-weight': '500' }],
+    ['the current crumb is the quiet one, since the page eyebrow already names it', '#guideHd .crumbs .ccur', { color: C.muted, 'font-size': '13px' }]),
+  // TILES: the stage and project tile (tileEl)
+  ...on({ body: STAGES, fill: STAGE_FILL },
+    ['stage and project cover fallbacks use the same light thumbnail tokens; no hairline under any tile cover: the light plate showed through it as a white seam between the rail and the title block', '#buildTiles .stagetile.done .cover',
+      { 'background-image': 'linear-gradient(0deg, rgba(39, 39, 39, 0.34) 0%, rgba(39, 39, 39, 0.12) 10%, rgba(39, 39, 39, 0) 26%), radial-gradient(60% 42% at 50% 66%, rgba(147, 147, 147, 0.16) 0%, rgba(122, 122, 122, 0.05) 50%, rgba(122, 122, 122, 0) 100%), radial-gradient(74% 62% at 50% 58%, rgba(39, 39, 39, 0) 34%, rgba(39, 39, 39, 0.13) 66%, rgba(39, 39, 39, 0.42) 100%), radial-gradient(78% 46% at 50% 2%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 72%), linear-gradient(rgb(242, 242, 242) 0%, rgb(230, 230, 230) 56%, rgb(210, 210, 210) 100%)',
+        'border-bottom-width': '0px' }],
+    ['the builder keeps the plate weave on, at half the authoring opacity', '#buildTiles .stagetile.done .cover', { opacity: '0.1' }, { pseudo: '::before' }],
+    ['stage thumbnails keep their fit, layer, and transition; the stage thumbnail stops inside the rail and zooms from its top line, so it never meets the cover\'s bottom edge', '#buildTiles .stagetile.done .stage-thumb',
+      { 'z-index': '1', 'object-fit': 'cover', 'transition-property': 'transform, filter', 'transition-duration': '0.5s, 0.18s', 'transition-timing-function': 'cubic-bezier(0.2, 0.7, 0.2, 1), ease',
+        'clip-path': 'inset(0px 0px 5px)', 'transform-origin': '198px 291px' }],
+    ['stage actions use the concept\'s centered 44px footer', '#buildTiles .stagetile.done .pv', { height: '44px', 'min-height': '44px' }],
+    ['the 38px rail and the 30px figure belong to the stage TILE alone now', '#buildTiles .stagetile:not(.done):not(.inprogress):not(.seqlocked):not(.ready) .nm .ix',
+      { width: '38px', 'margin-top': '-1px', color: 'rgba(255, 255, 255, 0.8)', 'font-weight': '500', 'font-size': '30px', 'line-height': '30px', 'font-family': BUILDER_MONO, 'letter-spacing': 'normal' }],
+    ['the tile name typography stays on the tiles', '#buildTiles .stagetile.done .nm .gname', { color: C.txt, 'font-size': '15px', 'font-weight': '600', 'line-height': '19.5px', 'text-wrap-style': 'pretty' }],
+    ['stage metadata keeps its rhythm and wrapping', '#buildTiles .stagetile.done .meta', { 'margin-top': '7px', 'font-size': '12px', 'line-height': '16.8px', 'white-space-collapse': 'collapse', 'text-wrap-mode': 'wrap' }],
+    ['stage tile bodies keep their rhythm', '#buildTiles .stagetile.done .body',
+      { 'min-height': '155px', 'padding-top': '13px', 'padding-right': '15px', 'padding-bottom': '0px', 'padding-left': '15px', display: 'grid', 'column-gap': '15px' }],
+    ['locked stage actions sit on the token rather than a literal that opts out of it', '#buildTiles .stagetile.seqlocked .pv', { 'background-color': C.code, color: C.low }],
+    ['stage hover keeps the concept chrome and only lifts the tile, by an offset rather than a transform', '#buildTiles .stagetile.done', { top: '-2px', transform: 'none' }, { state: ['hover'] }],
+    ['actionable stage tiles keep their rest chrome, with the accent-tinted second layer', '#buildTiles .stagetile.done',
+      { 'border-top-color': 'rgba(255, 255, 255, 0.12)', 'box-shadow': 'rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.34) 0px 2px 10px 0px, rgba(217, 217, 217, 0.24) 0px 8px 22px -10px' }],
+    ['the rim replaces the lighter border on the one actionable tile', '#buildTiles .stagetile.ready', { 'border-top-color': C.line }],
+    ['the keyboard ring is appended to the composed shadow, never overridden by the tint', '#buildTiles .stagetile.ready', { 'box-shadow': /^rgb\(250, 250, 250\) 0px 0px 0px 2px, / }, { state: ['focus', 'focus-visible'] }],
+    ['the Builder\'s stage grid is three columns on a wide page, with a 16px gap', '#buildTiles', { 'grid-template-columns': equalTracks(3), 'column-gap': '16px', 'row-gap': '16px' }],
+    ['the entry row spans the grid and divides itself between the entries it holds', '#buildTiles > .buildentry', { 'grid-template-columns': equalTracks(2), 'column-gap': '16px' }],
+    ['setup cards use a literal icon column and concept text spacing', '#buildTiles .cfgtile .body', { 'grid-template-columns': /^20px [\d.]+px [\d.]+px$/, 'column-gap': '15px', 'row-gap': '4px', 'padding-right': '16px' }],
+    ['the lit foot keeps the hairline above it, flush and framed on top only', '#buildTiles .stagetile.ready .pv',
+      { ...hairline('top'), 'border-left-width': '0px', 'border-bottom-width': '0px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', color: C.onPrimary }]),
+  ...on({ body: STAGES, fixture: '<div style="width:320px">' + tileHTML({ cls: 'stagetile', coverCls: 'stagecover', coverInner: RAIL, name: 'Frame' }) + '</div>' },
+    ['the progress value is declared on the cover and the rail reads it from there', '.stagetile .cover', { '--stage-progress': '0%' }]),
+  ...on({ body: STAGES, fixture: '<div style="width:320px">' + stageTile('done') + '</div>' },
+    ['stage progress spans the cover and remains proportional to watched steps', '.stagetile .cover .bar',
+      { width: '318px', 'z-index': '3', 'box-shadow': 'rgba(0, 0, 0, 0.55) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.55) 0px -1px 3px 0px' }]),
+  ...on({ body: EDITOR, fixture: '<div style="width:320px">' + tileHTML({ name: 'Frame', pv: 'Open' }) + '</div>' },
+    ['tile bodies share one vertical rhythm', '.btile .body', { 'min-height': '116px' }],
+    ['tile actions share one explicit height', '.btile .pv', { 'flex-basis': '36px', 'min-height': '36px' }]),
+  ...on({ body: STAGES, fill: [['#buildTiles', stageTile('done', 1) + stageTile('ready', 2)]] },
+    ['and two stages keep the third column rather than stretching across the page', '#buildTiles', { 'grid-template-columns': /^([\d.]+px) \1 \1$/ }]),
+  ...on({ body: STAGES, fill: [['#buildTiles', stageTile('inprogress', 1).replace('>Play<', '>Resume <span class="pvcount">4 / 11</span><')]] },
+    ['Resume says how far: the counter sits 10px after the word, in the pale accent\'s figures', '#buildTiles .stagetile.inprogress .pvcount',
+      { display: 'block', 'font-size': '11px', 'font-weight': '400', 'font-variant-numeric': 'tabular-nums', color: 'rgba(255, 255, 255, 0.8)' }],
+    ['the resume foot lays the word and the counter out in one centred row', '#buildTiles .stagetile.inprogress .pv', { display: 'flex', 'column-gap': '10px', 'justify-content': 'center', 'align-items': 'center' }]),
+  ...on({ viewport: [375, 800], body: STAGES, fill: STAGE_FILL },
+    ['tile rows keep the mobile-safe one-column minimum without horizontal overflow', '#buildTiles', { 'grid-template-columns': /^[\d.]+px$/ }]),
+  // A COMBINED BUILD'S PART SECTIONS (builder/reader-stages.ts buildBuildTiles)
+  ...on({ body: STAGES, fill: [['#buildTiles', PART_SECTION]] },
+    ['a part heading is a quiet full-width button in the stage grid', '#buildTiles > .build-part-head',
+      { 'grid-column-start': '1', 'grid-column-end': '-1', display: 'flex', 'min-height': '42px', 'background-color': C.clear, ...noBorder, cursor: 'pointer' }],
+    ['its chevron points down while the part is open', '#buildTiles > .build-part-head', { width: '16px', height: '16px', 'background-color': C.accent, transform: 'matrix(0, 1, -1, 0, 0, 0)' }, { pseudo: '::before' }],
+    ['and its choices, tiles and note stay items of the stage grid, the strip across every column', '#buildTiles .build-part-body > .build-choice-strip', { 'grid-column-start': '1', 'grid-column-end': '-1', 'margin-top': '0px' }]),
+  ...on({ body: STAGES, fill: [['#buildTiles', PART_SECTION.replace('aria-expanded="true"', 'aria-expanded="false"').replace('class="build-part-body"', 'class="build-part-body" hidden')]] },
+    ['a closed part hides its choices, tiles and note', '#buildTiles .build-part-body', { display: 'none' }]),
+  // THE BUILD-CHOICE STRIP (renderBuildChoiceStrip)
+  ...on({ body: STAGES, fixture: stripVars(9, 1236, '--strip-cols:9;--strip-track:auto') },
+    ['one row of content-sized columns where every choice fits', '.build-choice-strip', { 'grid-template-columns': /^([\d.]+px ){8}[\d.]+px$/ }]),
+  ...on({ body: STAGES, fixture: stripVars(9, 788, '--strip-cols:3;--strip-track:minmax(0,1fr)') },
+    ['equal columns in balanced rows where they do not', '.build-choice-strip', { 'grid-template-columns': equalTracks(3) }],
+    ['a label never breaks across two lines', '.build-choice-cell b', { 'white-space': 'nowrap', 'text-overflow': 'ellipsis' }],
+    ['cells are ruled by shadows the panel clips, so any row count reads as one ruled grid', '.build-choice-cell', { 'box-shadow': /-1px 0px 0px 0px.*0px -1px 0px 0px/ }]),
+  ...on({ body: STAGES, fixture: stripVars(9, 358, '--strip-cols:2;--strip-track:minmax(0,1fr);--strip-last-span:2') },
+    ['and the last cell closes its row', '.build-choice-cell:last-child', { 'grid-column-start': 'span 2' }]),
+  ...on({ body: STAGES, fixture: strip(8, 1236) },
+    ['configuration facts are a recessed read-only panel: fill, hairline, 16px, no hover', '.build-choice-strip',
+      { 'overflow-x': 'hidden', ...hairline('top'), ...hairline('left'), 'border-top-left-radius': '16px', 'border-bottom-right-radius': '16px', 'background-color': C.code, 'box-shadow': 'rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset' }],
+    ['configuration facts retain the concept\'s transparent label and value hierarchy', '.build-choice-cell', { 'flex-direction': 'column', 'align-items': 'flex-start', 'background-color': C.clear }],
+    ['configuration labels retain the concept\'s compact technical labeling', '.build-choice-cell b', { 'font-family': BUILDER_MONO }]),
+  // THE ISLAND: one component, two forms
+  ...on({ body: CONFIGURE, attrs: SIDEBAR },
+    ['the sidebar still starts from the width the Configure sidebar uses', '#cfgBar', { '--island-max-w': '380px', '--cfg-island-w': '380px', width: '380px' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['a transport segment is the one 36px control size, in a 44px tray', '#pvIsland', { '--island-seg-h': '36px', '--island-rail-h': '6px', '--island-foot-gap': '12px', '--island-cluster-h': '58px' }]),
+  ...(['mobile', 'tablet'] as const).map((device): Row => ({ desc: 'a touch island is edge to edge with no inset, and its foot clears the gesture bar inside the bar\'s 22px floor (' + device + ')', html: 'dev-touch', body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-device': device }, target: '#pvIsland', expect: { '--island-inset': '0px', 'box-sizing': 'border-box', left: '0px', right: '0px', bottom: '0px', 'padding-bottom': '22px' } })),
+  ...on({ body: EDITOR + ' config', fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="cfgBar"></div></div>' },
+    ['the options island keeps one 16px inset on its top, right and bottom edges', '#cfgBar', { display: 'flex', top: '16px', right: '16px', bottom: '16px', '--cfg-island-w': '380px' }]),
+  // THE ISLAND CORNER: the cluster (islandCornerHTML)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['the island slot holds one tray in its top right corner, on the island pad, standing on the floor of the 58px strip', '#pvCorner',
+      { 'align-self': 'flex-end', height: '44px', 'margin-top': '14px', 'margin-bottom': '0px', 'margin-right': '18px', 'padding-left': '3px', 'padding-right': '3px', 'border-top-left-radius': '999px',
+        'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('bottom', 'rgba(255, 255, 255, 0.1)') }],
+    ['the cluster is a plain flex row now - it is never absolutely positioned inside the island', '#pvCorner', { display: 'flex', position: 'static', 'column-gap': '2px' }],
+    ['the viewport pair is its own group, so a divider can follow it', '#pvCorner .island-corner-pair', { display: 'flex', 'column-gap': '2px' }],
+    ['a 20px hairline divides the viewport pair from the odd one out', '#pvCorner .island-corner-pair',
+      { width: '1px', height: '20px', 'margin-left': '3px', 'margin-right': '3px', 'background-color': 'rgba(255, 255, 255, 0.14)' }, { pseudo: '::after' }],
+    ['one hover treatment for every corner button', '#pvReset', { color: C.accent, 'border-top-color': C.clear, 'background-color': 'rgba(250, 250, 250, 0.2)' }, { state: ['hover'] }],
+    ['the Back button widens from the 36px pill to fit its word and its Esc keycap, the keycap 6px from the pill\'s end', '#pvExitTop', { 'padding-left': '12px', 'padding-right': '6px', 'column-gap': '8px', height: '36px' }],
+    ['on a pointer Back carries the Esc keycap, as a pill', '#pvExitTop .kbd', { display: /^(inline|inline-flex|inline-block|flex)$/, 'border-top-left-radius': '999px' }]),
+  ...([['#pvReset', ASSEMBLE], ['#vcReset', CONFIGURE]] as const).map(([target, body]): Row => ({ desc: 'one .cfgqr rule sizes and colours every corner button (' + target + ')', body, attrs: SIDEBAR, target, expect: { width: '36px', height: '36px', 'font-size': '16px', 'line-height': '16px', 'background-color': C.clear, ...hairline('top', C.clear), ...hairline('left', C.clear), 'border-top-left-radius': '999px', 'border-bottom-right-radius': '999px', color: 'rgba(255, 255, 255, 0.72)' } })),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR },
+    ['the corner buttons keep the pointer size on touch', '#pvReset', { width: '36px', height: '36px', 'font-size': '16px' }],
+    ['the corner buttons keep the pointer size on touch (the mark is the pointer mark)', '#pvReset svg', { width: '17px', height: '17px' }],
+    ['on touch Back is a bare X, a 36px square like the two beside it', '#pvExitTop', { width: '36px', height: '36px', 'padding-left': '0px', 'padding-right': '0px' }],
+    ['on touch Back carries no keycap', '#pvExitTop .kbd', { display: 'none' }]),
+  ...on({ body: ASSEMBLE + ' stage-end', attrs: SIDEBAR },
+    ['the back button wears the cluster\'s wash at the end of a stage, so the next stage\'s Play is the one lit action', '#pvExitTop',
+      { color: C.accent, 'background-image': 'none', 'background-color': 'rgba(250, 250, 250, 0.2)', 'box-shadow': 'none' }],
+    ['and its Esc keycap is the plain hairline cap', '#pvExitTop .kbd', { color: 'rgba(255, 255, 255, 0.55)', 'border-top-color': 'rgba(255, 255, 255, 0.16)', 'background-color': C.clear }],
+    ['a keyboard focus ring still shows on the lit back button', '#pvExitTop', { 'outline-style': 'solid', 'outline-width': '2px' }, { state: ['focus-visible'] }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR, mark: [['#vcSpin', 'on']] },
+    ['the island cluster shows the pressed auto-rotate state with the same tonal wash, at a specificity that beats the rest colours', '#vcSpin',
+      { color: C.accent, 'border-top-color': C.clear, 'background-color': 'rgba(250, 250, 250, 0.2)' }]),
+  ...on({ body: EDITOR, fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="viewCtl"><button id="vcSpin"><svg></svg></button></div></div>' },
+    ['the viewport-chrome cluster keeps its 14px corner inset', '#viewCtl', { position: 'absolute', top: '14px', right: '14px' }],
+    ['the editor floating button draws the mark at the size the island draws it', '#viewCtl button svg', { width: '17px', height: '17px' }],
+    ['the floating-chrome fill is spelled once, in the editor\'s icon-button rule', '#viewCtl button', { 'background-color': 'rgba(27, 27, 27, 0.62)' }]),
+  ...on({ body: EDITOR + ' preview', fixture: '<div class="play"><button class="b danger" id="pvExit">Exit</button></div>' },
+    ['the editor\'s play-bar Exit keeps only its own hover red', '#pvExit', { color: C.bad, 'border-top-color': C.bad }, { state: ['hover'] }]),
+  // THE ISLAND HEAD: one head, two fillings (islandHeadHTML)
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: PHONE },
+    ['the head is TWO LINES, 6px apart, 12px over the body: the kicker row (number | name | counter) and the step title under it', '#pvHead',
+      { 'border-bottom-width': '0px', 'font-size': '15px', 'font-weight': '700', 'column-gap': '0px', 'row-gap': '6px', 'align-items': 'baseline', 'align-content': 'start', 'padding-top': '4px',
+        'padding-bottom': '12px', 'padding-left': '16px', 'padding-right': '16px' }],
+    ['the head kicker is the accent page kicker, the eyebrow every Builder page and the home page wear', '#pvStage',
+      { 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'letter-spacing': '1.54px', color: C.accent, 'text-align': 'left', 'line-height': '14.85px' }],
+    ['the figure leads the kicker line and takes only its placement from the island', '#pvStageNo', { 'line-height': '14.85px', 'font-size': '11px' }],
+    ['the counter sits at the far end of the kicker\'s own line, plain 12px text in the body font with tabular figures, in the kicker\'s quiet ink', '#pvStep',
+      { 'font-weight': '400', 'font-size': '12px', 'line-height': '12px', 'font-family': BUILDER_MONO, 'font-variant-numeric': 'lining-nums tabular-nums', 'text-align': 'right', color: QUIET }],
+    ['the step title is the second line, full width and free to wrap, at the 18px title size on a 1.3 line', '#pvTitle',
+      { 'margin-top': '0px', 'margin-bottom': '0px', 'font-size': '18px', 'font-weight': '700', 'line-height': '23.4px', 'grid-column-start': '1', 'grid-column-end': '-1' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['under the cluster strip the head starts 14px down, on every device the same head', '#pvHead',
+      { 'padding-top': '14px', 'padding-bottom': '12px', 'grid-template-columns': /^[\d.]+px [\d.]+px [\d.]+px$/, 'row-gap': '6px', 'border-bottom-width': '0px' }],
+    ['and the desktop head is the same head: no figure column, the title from the island pad', '#pvTitle', { 'font-size': '18px', 'grid-column-start': '1' }],
+    ['the stage number is the head of the kicker\'s run on every device, never a figure', '#pvStageNo', { 'font-size': '11px', color: C.accent }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR, mark: [['#cfgBar .cfgttl', 'hastabs']] },
+    ['Configure states its own arrangement and its own inset, once, with room under the tab row', '#cfgBar .cfgttl',
+      { ...hairline('bottom'), 'font-size': '15px', 'font-weight': '700', display: 'flex', 'flex-direction': 'column', 'row-gap': '0px', 'padding-top': '18px', 'padding-right': '18px', 'padding-bottom': '12px', 'padding-left': '18px' }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]] },
+    ['the configurator field label and the head kicker are ONE declaration (the field label half)', '#cfgSel .csl',
+      { 'font-size': '11px', 'font-weight': '400', 'text-transform': 'uppercase', 'letter-spacing': '0.33px', color: QUIET, 'text-align': 'left' }]),
+  // THE LEGEND: the parts this step installs (builder/app-highlight.ts installsRowEl)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on']] },
+    ['each row is the marker in front of the list row it becomes - its count column and its name cell - at one height', '#pvInstalls .pvInstalls-row',
+      { display: 'grid', 'grid-template-columns': /^[\d.]+px 26px [\d.]+px$/, 'column-gap': '9px', 'line-height': '22px', 'min-height': '22px' }],
+    ['a filled accent dot, lifted onto the name\'s x-height midline by the tracker\'s own dot trick', '#pvInstalls .pvInstalls-dot', { 'border-top-left-radius': '50%', 'background-color': C.accent, 'align-self': 'start' }],
+    ['a soft ring around it, and the RING is what breathes - it reads the callout\'s own pulse', '#pvInstalls .pvInstalls-dot',
+      { position: 'absolute', top: '-4px', left: '-4px', 'border-top-left-radius': '50%', ...hairline('top', C.accent), opacity: '0' }, { pseudo: '::after' }],
+    ['the list row\'s name, bold', '#pvInstalls .pvInstalls-row:not(.named) .pvPart', { 'margin-left': '0px', 'margin-top': '0px', color: C.txt, 'font-weight': '600', 'font-size': '14px' }],
+    ['and the marked row alone wears the accent', '#pvInstalls .pvInstalls-row.named .pvPart', { color: C.accent }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND_CART]], mark: [['#pvInstalls', 'on']] },
+    ['a cart row keeps the legend\'s 22px line, so the marker stays on its name', '#pvInstalls .pvtrack-cart', { height: '22px' }],
+    ['and its target is the 36px pseudo-element around the name, not the name\'s own box', '#pvInstalls .pvtrack-cart .pvtrack-nm', { position: 'absolute', top: '-7px', bottom: '-7px' }, { pseudo: '::after' }]),
+  // THE BODY: one scroller, one rhythm (IslandBody, IslandRhythm)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND], ['#pvDesc', 'Square the frame first.']], mark: [['#pvInstalls', 'on'], ['#pvDesc', 'on']] },
+    ['one rhythm for every module of the body, stated once and naming none of them: the description follows the callout 14px down, with no rule', '#pvDesc',
+      { 'margin-top': '14px', 'padding-top': '0px', 'border-top-width': '0px' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDesc', 'Square the frame first.'], ['#pvTrackList', TRACK]], mark: [['#pvDesc', 'on'], ['#pvTracker', 'on']] },
+    ['the parts list sits 14px down, its label its rule', '#pvTracker', { 'margin-top': '14px', 'padding-top': '0px', 'border-top-width': '0px' }],
+    ['and the hairline runs on after the label', '#pvTrackKicker', { height: '1px', 'background-color': C.line }, { pseudo: '::after' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['one rhythm for every module of the body, stated once and naming none of them (the block kicker arm): the playback panel opens under its rule, 16px down to its label', '#pvDrawer > .island-kicker',
+      { 'margin-top': '14px', 'padding-top': '16px', ...hairline('top') }],
+    ['the body pays only the island pad: the head\'s 12px and the foot\'s 14px are the room above and under it; every option list gets the fade variables (the island body)', '#pvBody',
+      { 'padding-top': '0px', 'padding-bottom': '0px', 'padding-left': '18px', 'padding-right': '18px', '--ef-size': '28px', '--ef-top': '0px', '--ef-bottom': '0px' }]),
+  ...on({ body: ASSEMBLE, attrs: BOTTOMBAR },
+    ['every row of a bottom bar starts on its 16px pad', '#pvBody', { 'padding-left': '16px', 'padding-right': '16px' }]),
+  ...on({ body: EDITOR + ' config', fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="cfgBar">' + CFG_FORM + '</div></div>' },
+    ['and Configure keeps the inset it always paid, for the same reason', '.cfg-selector', { 'padding-top': '17px', 'padding-right': '7px', 'padding-bottom': '17px', 'padding-left': '17px' }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]] },
+    ['and the option list starts on the island pad, the inset that paid for the removed gutter', '#cfgBar .cfg-selector', { 'padding-left': '18px', 'padding-right': '18px' }],
+    ['the options scroll inside the island, so none is cut off', '#cfgBar .cfg-selector', { 'flex-grow': '1', 'min-height': '0px', 'overflow-y': 'auto', 'overscroll-behavior': 'contain' }]),
+  ...on({ body: CONFIGURE, attrs: BOTTOMBAR, fill: [['#cfgSel', CFG_FORM]] },
+    ['and on a bottom bar, the bar\'s 16px pad', '#cfgBar .cfg-selector', { 'padding-left': '16px', 'padding-right': '16px' }]),
+  ...on({ body: EDITOR + ' config', fixture: '<div id="cfgBar">' + CFG_FORM + '</div>' },
+    ['every option list gets the fade variables, not only the one inside an island', '.cfg-selector', { '--ef-size': '28px', '--ef-top': '0px', '--ef-bottom': '0px' }]),
+  ...on({ html: 'dev-touch', body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]] },
+    ['the finger-sized row is stated once, on the hand axis', '#cfgSel .seg.fused:not(.stepper) .stab', { 'min-height': '36px' }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', '<div class="m-ui-tabs" data-m-ui-row><button class="m-ui-tab">Frame</button></div>']] },
+    ['a Configure page is a pill of the shared tab row, one control tall in every hand', '.m-ui-tab', { height: '36px', 'padding-left': '14px', 'padding-right': '14px', 'font-size': '13px', 'border-top-left-radius': '999px' }]),
+  ...on({ body: CONFIGURE, attrs: BOTTOMBAR, fill: [['#cfgSel', '<div class="m-ui-tabs" data-m-ui-row><button class="m-ui-tab">Frame</button></div>']] },
+    ['and the tabs are one row that scrolls sideways, never wrapping', '.m-ui-tabs', { 'flex-wrap': 'nowrap', 'overflow-x': 'auto', height: '44px' }]),
+  // THE NOTE (StepNote)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDesc', 'Square the frame first.']], mark: [['#pvDesc', 'on']] },
+    ['the box, the type and the kept line breaks, in the module own rule', '#pvDesc',
+      { color: 'rgba(255, 255, 255, 0.66)', 'font-size': '13px', 'line-height': '20.8px', 'white-space-collapse': 'preserve', 'text-wrap-mode': 'wrap' }]),
+  ...on({ body: EDITOR + ' preview', fixture: '<div id="pvCap"><div class="pvDesc">Square the frame first.</div></div>' },
+    ['the editor keeps its own caption description', '#pvCap .pvDesc', { color: C.muted, 'font-size': '13.5px' }]),
+  // THE FOOT: one primitive, two modes (IslandFoot)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['the foot is on the island pad, 14px under the body and on the island\'s floor, with no rule over it', '#pvIsland .island-foot',
+      { 'column-gap': '2px', 'row-gap': '12px', 'padding-top': '14px', 'padding-left': '18px', 'padding-right': '18px', 'padding-bottom': '2px', 'border-top-width': '0px', height: '78px' }],
+    ['the transport tray is drawn behind the foot\'s second row: the tray\'s fill and hairline, a pill', '#pvIsland .island-foot',
+      { 'grid-row-start': '2', 'grid-column-start': '1', 'grid-column-end': '-1', 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('top', 'rgba(255, 255, 255, 0.1)'), 'border-top-left-radius': '999px' }, { pseudo: '::before' }],
+    ['the box is one rule and both modes are on it: a 14px/600 label in a 36px pill with no border, set 4px into the tray', '#prev',
+      { 'padding-top': '0px', 'padding-left': '12px', 'padding-right': '12px', 'padding-bottom': '0px', ...noBorder, 'border-top-left-radius': '999px', 'font-size': '14px', 'font-weight': '600',
+        cursor: 'pointer', height: '36px', 'min-height': '36px', 'line-height': '20px', 'margin-top': '4px', 'margin-left': '4px', 'column-gap': '8px', 'background-color': C.clear,
+        color: 'rgba(255, 255, 255, 0.72)' }],
+    ['Next is the one lit segment', '#next',
+      { 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', 'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset', color: C.onPrimary, 'margin-right': '4px' }],
+    ['and its keycap is in the lit ink on the lit fill', '#next .kbd', { color: C.onPrimary, 'border-top-color': 'rgba(21, 21, 21, 0.35)', 'background-color': C.clear }],
+    ['no dividers between the pills of a tray', '#pvMore', { 'border-left-width': '0px', width: '36px', height: '36px', 'font-size': '18px' }],
+    ['the rail is the foot\'s first grid row, the foot\'s content width, 6px and rounded on the tray\'s fill with a hairline ring', '#playrail',
+      { display: 'block', height: '6px', width: '344px', 'margin-top': '0px', 'margin-left': '0px', 'border-top-left-radius': '999px', 'background-color': 'rgba(27, 27, 27, 0.72)',
+        'box-shadow': 'rgba(255, 255, 255, 0.08) 0px 0px 0px 1px inset' }],
+    ['the panel\'s items are tray pills: the tray\'s fill and hairline, the one 36px control, the label on the left and the keycap at the far end', '#playBtn',
+      { 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('top', 'rgba(255, 255, 255, 0.1)'), 'border-top-left-radius': '999px', height: '36px', 'padding-left': '16px', 'padding-right': '6px',
+        'justify-content': 'space-between', 'font-size': '13px', color: C.txt }],
+    ['a toggle that is off reads in the text ink, like the rest', '#repeatAll', { color: C.txt, 'background-color': 'rgba(27, 27, 27, 0.72)' }],
+    ['the item that is on is the tray\'s wash, never a fill', '#animTgl.on', { 'background-color': 'rgba(250, 250, 250, 0.2)', color: 'rgb(255, 255, 255)', 'font-weight': '600', 'border-top-color': C.clear }],
+    ['on a pointer the arrows are keycaps, the back arrow ahead of Previous and the forward one after Next', '#prev', { 'flex-direction': 'row-reverse' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fixture: SHELL.replace('<button class="b navbtn" id="next"', '<button class="b navbtn" id="next" disabled') },
+    ['a spent Next goes quiet: no fill, the label at .3, and its keycap keeps its own ink', '#next:disabled', { 'background-image': 'none', 'box-shadow': 'none', color: 'rgba(255, 255, 255, 0.3)', opacity: '1' }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR },
+    ['the Configure commit is a standalone 42px pill, set in from the island\'s edges', '#cfgDone',
+      { height: '42px', 'padding-left': '15px', 'padding-right': '15px', 'padding-bottom': '0px', 'margin-top': '14px', 'margin-left': '18px', 'margin-right': '18px', 'margin-bottom': '2px',
+        ...noBorder, 'border-top-left-radius': '999px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', 'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset',
+        'font-size': '14px', 'font-weight': '600', cursor: 'pointer', display: 'flex', 'column-gap': '10px', 'justify-content': 'center' }],
+    ['a keyboard focus ring still shows on the lit commit', '#cfgDone', { ...({ 'outline-style': 'solid', 'outline-width': '2px' }), 'outline-color': 'rgb(255, 255, 255)' }, { state: ['focus-visible'] }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, mark: [['#pvIsland', 'moreopen']] },
+    ['the overflow segment reads chosen while its panel is open: the tray\'s wash', '#pvMore', { color: 'rgb(255, 255, 255)', 'background-color': 'rgba(250, 250, 250, 0.2)' }]),
+  ...on({ body: ASSEMBLE, attrs: BOTTOMBAR },
+    ['a bottom bar takes the 2x2 grid; a sidebar keeps the single column and reads as a list', '#pvDrawer .island-drawer-items', { display: 'grid', 'column-gap': '8px', 'row-gap': '8px' }]),
+  ...on({ body: EDITOR + ' preview', fixture: '<div class="play"><button class="b tgl on" id="udmTgl">Repeat</button><button class="b tgl" id="udmOff">Animate</button></div>' },
+    ['the editor\'s play bar keeps its own toggle wash', '#udmTgl', { 'background-color': C.wash, color: C.link, 'border-top-color': 'rgba(250, 250, 250, 0.4)' }],
+    ['and its toggle that is off stays muted', '#udmOff', { color: C.muted }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvDrawer .island-drawer-items', '<button class="b danger shortcut-pressed" id="dangerProbe">Reset</button><button class="b shortcut-pressed" id="pressedProbe">Repeat</button><button class="b" id="heldProbe">Animate</button>']] },
+    ['a button pressed by its key looks pressed', '#pressedProbe', { 'background-color': C.wash, color: C.link }],
+    ['and so does one held with the mouse', '#heldProbe', { 'background-color': C.wash, color: C.link }, { state: ['active'] }],
+    ['destructive controls press in the red family instead of the accent wash', '#dangerProbe', { 'background-color': C.badPress }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: SIDEBAR },
+    ['on touch the arrows stay as bare glyphs', '#prev .kbd.navglyph',
+      { display: 'block', 'min-width': '0px', 'padding-left': '0px', 'padding-right': '0px', 'margin-left': '0px', 'background-color': C.clear, 'background-image': 'none', ...noBorder,
+        'border-top-left-radius': '0px', 'box-shadow': 'none', 'font-size': '14px', 'font-weight': '600' }]),
+  // THE DRAWERS: the next-stage block and the playback panel (setDrawerOpen)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['the collapsed resting state is the .cs.ccollapsed recipe, shared by BOTH opening blocks', '#pvNext', { height: '0px', 'margin-bottom': '0px', opacity: '0', 'overflow-y': 'hidden' }],
+    ['the collapsed resting state is the .cs.ccollapsed recipe, shared by BOTH opening blocks (the playback panel)', '#pvDrawer', { height: '0px', 'margin-bottom': '0px', opacity: '0', 'overflow-y': 'hidden' }]),
+  ...([['#pvNext', ASSEMBLE, undefined], ['#cfgSel .cs', CONFIGURE, [['#cfgSel', CFG_FORM]] as const]] as const).map(([target, body, fill]): Row => ({ desc: 'the next-stage drawer runs the Configure option rows\' exact transition (height, margin-bottom, opacity, same curves and durations): ' + target, body, attrs: SIDEBAR, ...(fill ? { fill } : {}), target, expect: { 'transition-property': 'height, margin-bottom, opacity', 'transition-duration': '0.3s, 0.3s, 0.26s', 'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1), cubic-bezier(0.4, 0, 0.2, 1), ease' } })),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]] },
+    ['on a phone the cover is a 137px track, 103px tall', '#pvNext .btile .cover', { width: '137px', height: /^102\.7\d*px$/, 'min-width': '0px', 'align-self': 'start', 'border-bottom-width': '0px' }],
+    ['the compact row is the cover\'s height: the numeral, the name and one steps-and-parts line beside it', '#pvNext .btile', { height: /^104\.7\d*px$/, 'border-top-left-radius': '16px' }],
+    ['the numeral is 26px', '#pvNext .btile .nm .ix', { 'font-size': '26px', 'font-weight': '500', 'margin-right': '12px' }],
+    ['the name is 15px/600, the section size', '#pvNext .btile .nm .gname', { 'font-size': '15px', 'font-weight': '600' }],
+    ['the step count leaves the cover for the 11px tabular line under the name', '#pvNext .btile .chip',
+      { position: 'static', 'font-size': '11px', 'font-weight': '400', 'font-variant-numeric': 'tabular-nums', 'text-transform': 'none', 'background-color': C.clear, 'border-top-width': '0px', color: C.low }],
+    ['and the parts count follows it after a middle dot', '#pvNext .btile .facts', { content: '"\u00a0\u00b7\u00a0"' }, { pseudo: '::before' }],
+    ['and the rail stays on the cover\'s foot in a row, as the picker tile has it', '#pvNext .btile .cover .bar', { bottom: '0px', 'box-shadow': 'rgba(0, 0, 0, 0.55) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.55) 0px -1px 3px 0px' }]),
+  ...on({ body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-corner-slot': 'header' }, fill: [['#pvNext', stageTile('ready', 6)]] },
+    ['and beside a sidebar too short for the cluster strip', '#pvNext .btile .cover', { width: '137px', height: /^102\.7\d*px$/ }]),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-device': 'tablet' }, fill: [['#pvNext', stageTile('ready', 6)]] },
+    ['a tall sidebar and a tablet\'s bottom bar keep the column tile', '#pvNext .btile', { display: 'flex' }]),
+  ...(['.meta', '.pv'] as const).map((part): Row => ({ desc: 'the compact row drops ' + (part === '.meta' ? 'the description' : 'the Play foot'), html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('ready', 6)]], target: '#pvNext .btile ' + part, expect: { display: 'none' } })),
+  ...on({ html: 'dev-touch', body: ASSEMBLE, attrs: PHONE, fill: [['#pvNext', stageTile('seqlocked', 6)]] },
+    ['a locked next stage adds no Locked of its own in CSS', '#pvNext .btile.seqlocked .chip', { content: 'none' }, { pseudo: '::before' }],
+    ['and its cover keeps the picker\'s locked grey', '#pvNext .btile.seqlocked .cover', { filter: 'grayscale(0.4) brightness(0.84)' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvNext', stageTile('ready', 6)]] },
+    ['and a tall sidebar keeps the description and the Play foot', '#pvNext .btile .pv', { display: 'grid' }]),
+  ...([['sidebar', 'dev-pointer', SIDEBAR], ['short sidebar', 'dev-touch', { ...SIDEBAR, 'data-device': 'mobile', 'data-corner-slot': 'header' }], ['bottombar', 'dev-touch', PHONE]] as const).flatMap(([placement, html, attrs]): Row[] => { return [ { desc: 'at the end of a stage the head stays (' + placement + ')', html, body: ASSEMBLE, attrs, mark: [['#pvIsland', 'nextopen']], target: '#pvHead', expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } }, { desc: 'and so does the parts list (' + placement + ')', html, body: ASSEMBLE, attrs, fill: [['#pvTrackList', TRACK]], mark: [['#pvIsland', 'nextopen'], ['#pvTracker', 'on'], ['#pvDesc', 'on']], target: '#pvTracker', expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } }, { desc: 'rule and all, the hairline after its label (' + placement + ')', html, body: ASSEMBLE, attrs, fill: [['#pvTrackList', TRACK]], mark: [['#pvIsland', 'nextopen'], ['#pvTracker', 'on'], ['#pvDesc', 'on']], target: '#pvTrackKicker', pseudo: '::after', expect: { height: '1px' } }, { desc: 'and so do the active callouts (' + placement + ')', html, body: ASSEMBLE, attrs, fill: [['#pvInstalls', LEGEND]], mark: [['#pvIsland', 'nextopen'], ['#pvInstalls', 'on']], target: '#pvInstalls', expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } }, { desc: 'and so does the step description (' + placement + ')', html, body: ASSEMBLE, attrs, fill: [['#pvDesc', 'Square the frame first.']], mark: [['#pvIsland', 'nextopen'], ['#pvDesc', 'on']], target: '#pvDesc', expect: { height: /^[1-9][\d.]*px$/, opacity: '1' } }]; }),
+  ...(['sidebar', 'bottombar'] as const).map((placement): Row => ({ desc: 'the open block sits on the foot (' + placement + ')', html: placement === 'sidebar' ? 'dev-pointer' : 'dev-touch', body: ASSEMBLE, attrs: placement === 'sidebar' ? SIDEBAR : PHONE, fixture: SHELL_NEXT_OPEN, fill: [['#pvNext', '<div class="island-kicker t-kicker">Next stage</div>' + stageTile('ready', 6)]], mark: [['#pvIsland', 'nextopen']], target: '#pvNext', expect: { 'margin-top': /^[1-9][\d.]*px$/ } })),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvNext', '<div class="island-kicker t-kicker">Next stage</div>' + stageTile('ready', 6)]] },
+    ['the "Next stage" kicker is the accent page kicker, with no rule over it, 10px over the tile', '#pvNext > .island-kicker',
+      { 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'letter-spacing': '1.54px', color: C.accent, 'margin-top': '0px', 'padding-top': '0px', 'border-top-width': '0px' }],
+    ['and the tile is 10px under it', '#pvNext .btile', { 'margin-top': '10px' }]),
+  // THE PARTS TRACKER (builder/app-tracker.ts trackerRowEl)
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']] },
+    ['a row is a two-cell line at the regular weight, and the row carries one fixed line-height for its mixed metrics', '#pvTrackList .pvtrack-row:not(.pvtrack-landed)',
+      { display: 'grid', 'align-items': 'baseline', 'column-gap': '9px', color: C.txt, 'font-weight': '400', 'font-size': '13px', 'line-height': '22px', 'grid-template-columns': /^26px [\d.]+px$/ }],
+    ['the count is the different, non-bold, accent-coloured face with uniform-width figures aligned from the ones column, on a line box tight enough that a row does not change height when it gains a count', '#pvTrackList .pvtrack-row .pvtrack-n',
+      { color: C.accent, 'font-weight': '400', 'font-size': '14px', 'line-height': '14px', 'font-family': BUILDER_MONO, 'font-variant-numeric': 'lining-nums tabular-nums', 'text-align': 'right' }],
+    ['the glyph is a small muted mark beside the name', '#pvTrackList .pvtrack-link', { display: 'inline-block', width: '12px', height: '12px', 'margin-left': '6px', 'vertical-align': '-1px', color: C.muted }],
+    ['a row a step just landed wears the accent tint that fades out, reaching 4px past the row', '#pvTrackList .pvtrack-landed',
+      { 'animation-name': 'pvtrack-landed', 'animation-duration': '1.6s', 'animation-fill-mode': 'both', 'border-top-left-radius': '8px', position: 'static', transform: 'none' }],
+    ['a listed row glides to its new place over 180ms', '#pvTrackList .pvtrack-glide', { 'transition-property': 'transform', 'transition-duration': '0.18s', 'transition-timing-function': 'cubic-bezier(0.2, 0.7, 0.2, 1)' }],
+    ['a row at rest carries no transition, so a repaint never animates', '#pvTrackList .pvtrack-row:not(.pvtrack-glide)', { 'transition-duration': '0s' }],
+    ['and it is the hairline pill tag, never a filled chip, which would compete with the count beside it', '#pvTrackList .pvtrack-cat',
+      { 'border-top-width': '1px', 'border-top-style': 'solid', 'border-top-color': C.lineStrong, 'border-top-left-radius': '999px', color: C.muted, 'font-size': '11px', 'font-weight': '400',
+        'text-transform': 'none', 'background-color': C.clear }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR },
+    ['the multiplier column is one fixed width declared on the list, so the counts line up across rows', '#pvTrackList', { '--pvtrack-count-w': '26px' }]),
+  ...on({ body: ASSEMBLE, attrs: { ...BOTTOMBAR, 'data-island-columns': 'two' }, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']] },
+    ['the parts list is one column even where the frame finds room for two', '#pvTrackList', { display: 'block', 'grid-template-columns': 'none' }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', '<details class="bomcat" open><summary><span class="bcname">Parts</span><span class="bccount">7</span></summary><table class="bom"><tbody></tbody></table></details>']] },
+    ['a one-category BOM still names its category', '#bomTable .bomcat > summary', { display: 'grid' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvTrackList', TRACK]] },
+    ['and a tracker whose rows share one origin still tags every row', '#pvTrackList .pvtrack-cat', { display: 'inline-block' }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', BOM_CAT]] },
+    ['and it is the hairline pill tag, never a filled chip (the BOM group header)', '#bomTable .bomcat .bcname',
+      { 'border-top-width': '1px', 'border-top-style': 'solid', 'border-top-color': C.lineStrong, 'border-top-left-radius': '999px', color: C.muted, 'font-size': '11px', 'font-weight': '400',
+        'text-transform': 'none', 'background-color': C.clear }]),
+  // DOWNLOAD: two columns, and the zip is its own card
+  ...on({ viewport: [1400, 900], body: BUILDER + ' deliv' },
+    ['the content column becomes two, and still adds up to what it was', '#delivBody', { display: 'grid', 'grid-template-columns': '816px 404px', 'column-gap': '16px', 'align-items': 'start' }]),
+  ...on({ body: BUILDER + ' deliv' },
+    ['the action is the 42px standalone pill Done is, set in from the card; the package action is 42px, lit, its label in the lit ink at 14px/600', '#dlPkg',
+      { 'border-top-width': '0px', 'border-left-width': '0px', 'border-bottom-width': '0px', 'border-top-left-radius': '999px', height: '42px', 'margin-left': '15px', 'margin-right': '15px',
+        'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', 'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset', color: C.onPrimary,
+        'font-size': '14px', 'font-weight': '600' }],
+    ['the bill of materials counts in the regular weight', '#bomCount', { 'font-weight': '400', 'font-size': '12px', color: C.low }],
+    ['the other cards count at 500', '#pkgCount', { 'font-weight': '500' }],
+    ['a card without category rows ends its count on its own edge', '#pkgSec > .delivhead h3', { 'padding-right': '0px' }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', '<table class="bom"><tbody><tr><td><a href="#x">Source<svg width="12" height="12"></svg></a></td></tr></tbody></table>']] },
+    ['the anchor becomes a row of two things rather than an svg dropped on a text baseline', '#bomTable table.bom a', { display: 'inline-flex', 'align-items': 'center', 'column-gap': '6px' }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', BOM_TICKS]] },
+    ['a ticked row is four columns: the tick, the name, the count, the chevron', '#tickRow', { display: 'grid', 'grid-template-columns': /^16px [\d.]+px [\d.]+px 16px$/, 'column-gap': '12px', 'padding-left': '15px' }],
+    ['the tick leads, on the name\'s first line', '#tickRow td.bomtick', { 'grid-column-start': '1', 'grid-row-start': '1', height: '20px' }],
+    ['the name sits beside it', '#tickRow td:nth-child(3)', { 'grid-column-start': '2', 'grid-row-start': '1' }],
+    ['its links wrap under the name, not under the tick', '#tickRow td.filescell', { 'grid-column-start': '2', 'grid-row-start': '2' }],
+    ['and the count keeps its column beside the chevron', '#tickRow td.qty', { 'grid-column-start': '3', color: C.accent }],
+    ['the box is the choice mark: 13px, the mark edge on the pressed fill', '#tickRow .chrome-choice-mark',
+      { width: '13px', height: '13px', 'border-top-color': 'rgba(255, 255, 255, 0.34)', 'background-color': 'rgb(24, 24, 24)', 'border-top-left-radius': '3px' }],
+    ['inside a 36px target a finger can hit', '#tickRow .chrome-tick', { width: '36px', height: '36px', cursor: 'pointer' }],
+    ['the native box stays in the page for the keyboard and the screen reader, hidden as a choice row hides its radio', '#tickRow .chrome-choice-native', { position: 'absolute', opacity: '0', width: '1px' }],
+    ['ticked, it fills in the primary with the chosen ring', '#tickDone .chrome-choice-mark', { 'background-color': C.primary, 'border-top-color': C.accent, 'box-shadow': 'rgba(217, 217, 217, 0.16) 0px 0px 0px 3px' }],
+    ['and draws its check in the lit ink', '#tickDone .chrome-choice-mark', { position: 'absolute', 'background-color': C.onPrimary }, { pseudo: '::after' }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', '<button type="button" class="chrome-choice on marked" id="choiceOn"><span class="chrome-choice-mark"></span></button>']] },
+    ['a chosen choice row keeps the same mark', '#choiceOn .chrome-choice-mark', { width: '13px', 'background-color': C.primary, 'border-top-color': C.accent, 'box-shadow': 'rgba(217, 217, 217, 0.16) 0px 0px 0px 3px' }]),
+  ...on({ html: 'dev-pointer pkgsheet', body: BUILDER + ' deliv' },
+    ['on the sheet the page scrolls, not the panel', '#delivPanel', { position: 'static', 'overflow-y': 'visible' }],
+    ['and the document is as tall as what it holds', 'body', { 'overflow-y': 'visible' }]),
+  ...on({ html: 'dev-pointer pkgsheet', body: BUILDER + ' deliv', fill: [['#delivPanel', '<div class="build-choice-strip" id="sheetStrip" style="--strip-cols: 9"><span class="build-choice-cell" id="sheetCell"><b>Size</b><span>250 x 250 mm</span></span></div>']] },
+    ['the sheet\'s choices wrap, every value whole', '#sheetStrip', { display: 'flex', 'flex-wrap': 'wrap' }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', BOM_CAT]] },
+    ['a row whose file did not download reads muted', '#bomTable tr.pkgmissing td.filescell a', { color: C.muted }]),
+  ...on({ body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]] },
+    ['a parts row is three columns on the card\'s inner pad: name, count, a 16px chevron column; the part row opens from anywhere on it, so it says so with its cursor', '#bomShut',
+      { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'column-gap': '12px', 'padding-left': '15px', 'padding-right': '15px', 'padding-top': '10px', 'padding-bottom': '10px', cursor: 'pointer' }],
+    ['the name starts the row and the count follows it, in the accent at the row\'s own size', '#bomShut td.qty',
+      { 'grid-column-start': '2', color: C.accent, 'font-size': '13px', 'line-height': '20px', 'font-variant-numeric': 'tabular-nums', 'font-family': BUILDER_MONO }],
+    ['the name cell is the first column', '#bomShut td:nth-child(2)', { 'grid-column-start': '1', 'padding-left': '0px' }],
+    ['no arrow sits between the count and the name: the chevron is the row\'s far end, turned down while shut', '#bomShut .bomtoggle',
+      { position: 'absolute', right: '15px', width: '16px', height: '16px', 'background-color': C.accent, transform: 'matrix(0, 1, -1, 0, 0, -8)' }, { pseudo: '::before' }],
+    ['and turned up while open', '#bomOpen .bomtoggle', { transform: 'matrix(0, -1, 1, 0, 0, -8)' }, { pseudo: '::before' }],
+    ['rows are ruled above, not their cells below', '#bomPlain', hairline('top')],
+    ['and a cell carries no rule of its own', '#bomPlain td.qty', { 'border-bottom-width': '0px' }],
+    ['an open row and its drawer share one faint accent wash, the name at 600', '#bomOpen .bomtoggle', { 'font-weight': '600' }],
+    ['the open row is washed', '#bomOpen', { 'background-color': 'rgba(250, 250, 250, 0.06)' }],
+    ['the drawer is washed and opens inside the same rule', '#bomDrawer', { 'background-color': 'rgba(250, 250, 250, 0.06)', 'border-top-width': '0px', 'padding-left': '15px', 'padding-bottom': '16px' }],
+    ['a part\'s file links wrap under its name, on the same edge', '#bomFiles td.filescell', { 'grid-column-start': '1', 'grid-row-start': '2', 'text-align': 'left' }],
+    ['a category head is the same three columns: tag, count, chevron', '#bomTable .bomcat > summary', { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'line-height': '20px', 'padding-left': '15px' }],
+    ['its chevron is at the far end, turned up while the category is open', '#bomTable .bomcat > summary', { 'grid-column-start': '3', 'font-size': '10px', transform: 'matrix(0, -1, 1, 0, 0, 0)' }, { pseudo: '::before' }],
+    ['its count is 12px in the low ink', '#bomTable .bomcat .bccount', { 'font-size': '12px', 'font-weight': '400', color: C.low }],
+    ['a BOM subgroup is ruled above and wears no wash', '#bomShop', { ...hairline('top'), 'background-color': C.clear }],
+    ['its head is the category head grid on the card inner pad, with no wash', '#bomShop > summary',
+      { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px 16px$/, 'padding-top': '10px', 'padding-bottom': '10px', 'padding-left': '15px', 'padding-right': '15px', 'background-color': C.clear }],
+    ['its name leads in the accent ink, 11px uppercase on a 16px line', '#bomShop .bomshop-name',
+      { 'grid-column-start': '1', color: C.accent, 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', 'line-height': '16px' }],
+    ['its chevron sits in the third column, turned up while the subgroup is open', '#bomShop > summary', { 'grid-column-start': '3', transform: 'matrix(0, -1, 1, 0, 0, 0)' }, { pseudo: '::before' }],
+    ['and turned down while it is shut', '#bomShopShut > summary', { 'grid-column-start': '3', transform: 'matrix(0, 1, -1, 0, 0, 0)' }, { pseudo: '::before' }],
+    ['the drawer\'s description reads at the row\'s own size and line', '#bomDrawer .bomdrawer-desc', { 'font-size': '13px', 'line-height': '20px', color: C.muted }],
+    ['and so do its links, their notes at 12px', '#bomLink', { 'font-size': '13px', 'line-height': '20px' }],
+    ['a link note is 12px in the low ink', '#bomLink .bomdrawer-meta', { 'font-size': '12px', color: C.low }],
+    ['the card count ends where the category counts end', '#bomSec > .delivhead h3', { 'padding-right': '28px' }]),
+  ...on({ viewport: [1400, 900], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]] },
+    ['on a wide card the part turns at the left in a 240px framed well at the covers\' 4:3, under the name', '#bomDrawer .bomdrawer-preview',
+      { width: '240px', height: '180px', 'grid-column-start': '1', 'border-top-left-radius': '12px', 'border-top-width': '1px' }],
+    ['the words run beside the well', '#bomDrawer .bomdrawer-in', { 'grid-template-columns': /^240px [\d.]+px$/, 'column-gap': '20px' }]),
+  ...on({ viewport: [390, 844], body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]] },
+    ['on a phone the well keeps its place beside the words, at its 140px floor', '#bomDrawer .bomdrawer-preview', { 'grid-column-start': '1', 'grid-row-start': '1', width: '140px', height: '105px' }],
+    ['on a phone a BOM subgroup head keeps the card inner pad and no wash, in two columns', '#bomShop > summary',
+      { 'grid-template-columns': /^[\d.]+px 16px$/, 'padding-top': '10px', 'padding-bottom': '10px', 'padding-left': '15px', 'padding-right': '15px', 'background-color': C.clear }],
+    ['its count stacks under the name on the same left edge', '#bomShop > summary > .bccount', { 'grid-column-start': '1', 'grid-row-start': '2', 'justify-self': 'start' }],
+    ['and its chevron keeps the second column', '#bomShop > summary', { 'grid-column-start': '2' }, { pseudo: '::before' }]),
+  ...on({ body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES]] },
+    ['licence rows are ruled above', '#licRow2', hairline('top')],
+    ['About\'s source and licence links stay on their rows: only the Download BOM moves its links into drawers', '#licRow td.filescell', { display: 'flex' }],
+    ['and About\'s licences, the same category rows, end their count on the same column', '#licSec > .delivhead h3', { 'padding-right': '28px' }]),
+  ...on({ body: BUILDER + ' about', fill: [['#aboutVersions', ABOUT_VERSIONS]] },
+    ['version rows are ruled above, the number in the accent at 11px', '#verRow', { ...hairline('top'), 'padding-left': '15px', 'font-size': '13px' }]),
+  ...on({ html: 'dev-touch', body: EDITOR, fixture: '<section class="delivsec" style="width:900px">' + BOM_G + '</section>' },
+    ['the editor\'s touch rows keep their 14px', '#bomPlain td.qty', { 'font-size': '14px' }]),
+  // THE ISLANDS HAVE NO CARD, the Introduction's prose island included
+  ...([['#introCol', BUILDER + ' intro'], ['#pvIsland', ASSEMBLE], ['#cfgBar', CONFIGURE]] as const).map(([target, body]): Row => ({ desc: 'what the island omits is the card: no fill, no hairline, no radius, no shadow (' + target + ')', body, attrs: SIDEBAR, target, expect: { 'background-color': C.clear, ...noBorder, 'border-top-left-radius': '0px', 'box-shadow': 'none' } })),
+  ...on({ body: BUILDER + ' intro', attrs: SIDEBAR },
+    ['the page is transparent over the scene', '#introPanel', { 'background-color': C.clear }]),
+  // THE CONFIGURE FORM: the stepper is in the fused-well family (core/config-ui.ts)
+  ...on({ body: CONFIGURE, attrs: SIDEBAR, fill: [['#cfgSel', CFG_FORM]] },
+    ['and the box has no frame of its own inside it', '#cfgSel .stepin', { 'background-color': C.clear, ...noBorder }],
+    ['each button is a quiet pill on the tray, the ink an unchosen pill takes, never a filled primary', '#stepDown', { 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.62)' }],
+    ['at the end of its range a button is faint and says it cannot be pressed', '#stepUp', { 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.22)', cursor: 'not-allowed' }],
+    ['the chosen option is the tray\'s wash, never a fill', '#cfgSel .segthumb', { 'background-color': 'rgba(250, 250, 250, 0.2)', 'margin-top': '3px', bottom: '3px' }],
+    ['under the pale accent ink', '#cfgSel .seg.fused:not(.stepper) .stab.on', { color: 'rgb(255, 255, 255)' }],
+    ['the tray holds its options 3px in, on a hairline pill', '#cfgSel .seg.fused:not(.stepper)',
+      { 'padding-top': '3px', 'padding-left': '3px', 'column-gap': '0px', 'border-top-left-radius': '999px', 'background-color': 'rgba(27, 27, 27, 0.72)', ...hairline('top', 'rgba(255, 255, 255, 0.1)') }],
+    ['and its showing pills sit 2px apart', '#cfgSel .seg.fused:not(.stepper) .stab:not(.bcollapsed) ~ .stab:not(.bcollapsed)', { 'margin-left': '2px' }],
+    ['hover lifts it with a faint white face', '#stepDown', { 'background-color': 'rgba(255, 255, 255, 0.06)' }, { state: ['hover'] }],
+    ['a button that cannot move fades its ink, so it cannot read as pressable', '#stepUp', { 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.22)' }]),
+  ...on({ body: EDITOR, fixture: '<div style="font-size:20px"><span class="lockup">BuildThrough</span></div>' },
+    ['the neutral lockup paints in --primary-hi at 700 with .11em tracking', '.lockup', { color: C.primaryHi, 'font-weight': '700', 'letter-spacing': '2.2px' }]),
+  // WHERE THINGS STAND: the places in a grid, what scrolls, what may not shrink, and what is hidden until it is needed
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvStageNo', '1'], ['#pvInstalls', LEGEND], ['#pvTrackList', TRACK]] },
+    ['the floating header lets clicks through to the model, in three columns', '#pvTop', { 'pointer-events': 'none', 'grid-template-columns': /^[\d.]+px [\d.]+px [\d.]+px$/ }],
+    ['and what stands in it takes its own', '#pvTop .t-title', { 'pointer-events': 'auto' }],
+    ['line one of the head: the number', '#pvStageNo', { 'grid-column-start': '1', 'grid-row-start': '1' }],
+    ['a middle dot after it', '#pvStageNo', { content: '"\u00a0·\u00a0"' }, { pseudo: '::after' }],
+    ['the name of the stage', '#pvStage', { 'grid-column-start': '2', 'grid-row-start': '1', 'min-width': '0px' }],
+    ['and the counter at the far end', '#pvStep', { 'grid-column-start': '3', 'grid-row-start': '1' }],
+    ['line two is the title of the step', '#pvTitle', { 'grid-row-start': '2' }],
+    ['the body is the one part of the island that scrolls, and it keeps the scroll to itself', '#pvBody', { 'min-height': '0px', 'align-items': 'stretch', 'overflow-x': 'hidden', 'overflow-y': 'auto', 'overscroll-behavior': 'contain' }],
+    ['a step without parts has no list of them', '#pvInstalls', { display: 'none', 'flex-shrink': '0' }],
+    ['and one without a description leaves no gap', '#pvDesc', { display: 'none' }],
+    ['the list keeps its height', '#pvTracker', { 'flex-shrink': '0' }],
+    ['the next stage too', '#pvNext', { 'flex-shrink': '0' }],
+    ['and the foot', '#pvIsland .island-foot', { 'flex-shrink': '0' }],
+    ['the progress rail is the first row of the foot', '#playrail', { position: 'relative', 'grid-row-start': '1' }],
+    ['a long name of a part wraps instead of widening the list', '#pvTrackList .pvtrack-nm', { 'min-width': '0px' }],
+    ['a row that is not marked keeps the place of the dot', '#pvInstalls .pvInstalls-row:not(.named) .pvInstalls-dot', { visibility: 'hidden' }]),
+  ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvInstalls', LEGEND]], mark: [['#pvInstalls', 'on'], ['#pvInstalls .pvPart', 'flyin'], ['#pvNext', 'pvnoanim']] },
+    ['the marked row has a ring around its dot', '#pvInstalls .named .pvInstalls-dot', { content: '""', width: '13px' }, { pseudo: '::after' }],
+    ['a new name flies in', '#pvInstalls .pvPart', { 'animation-name': 'pvflyin', 'animation-duration': '0.2s' }],
+    ['a drawer that is put in place at once does not slide', '#pvNext', { 'transition-property': 'none' }]),
+  ...on({ body: ASSEMBLE, attrs: { ...SIDEBAR, 'data-corner-slot': 'header' }, fill: [['#pvTop', '<div class="island-corner"></div>'], ['#pvNext', stageTile('ready', 2)]] },
+    ['the cluster in a header stands in its last column and takes its own clicks', '#pvTop > .island-corner', { 'grid-column-start': '3', 'justify-self': 'end', 'pointer-events': 'auto' }],
+    ['beside a short sidebar the next stage is a row, its text as high as its cover', '#pvNext .btile', { 'align-items': 'stretch' }],
+    ['a long name does not widen it', '#pvNext .btile > .body', { 'min-width': '0px' }],
+    ['and the number of steps stands under the name', '#pvNext .btile .chip', { 'grid-column-start': '2', 'grid-row-start': '2' }]),
+  ...on({ body: BUILDER }, ['the playback panel is the last thing in the island', '#pvDrawer', { 'margin-top': 'auto' }]),
+  ...on({ body: CONFIGURE, attrs: SIDEBAR }, ['Done fills the width of the island', '#cfgDone', { 'align-self': 'stretch', 'line-height': '20px' }]),
+  ...on({ viewport: [1000, 800], body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile') + entryTile('delivtile') + entryTile('guidetile') + '</div>']] },
+    ['three entries stand one below the other until each has room', '#buildTiles > .buildentry', { 'grid-template-columns': /^[\d.]+px$/ }]),
+  ...on({ body: STAGES, fill: [['#buildTiles', stageTile('ready', 1)]] },
+    ['only the edge of the tile to open next is lit', '#buildTiles .stagetile', { content: '""', 'mask-composite': 'exclude, exclude', 'padding-top': '1px' }, { pseudo: '::before' }]),
+  ...(['seqlocked', 'done'] as const).map((state): Row => ({ desc: 'and no other is (' + state + ')', body: STAGES, fill: [['#buildTiles', stageTile(state, 1)]], target: '#buildTiles .stagetile', pseudo: '::before', expect: { content: 'none' } })),
+  ...on({ body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile') + entryTile('delivtile') + entryTile('guidetile') + '</div>']] },
+    ['three entries share a row where each keeps its one line', '#buildTiles > .buildentry', { 'grid-template-columns': equalTracks(3) }],
+    ['an entry is a compact row without a cover', '#buildTiles .cfgtile .cover', { display: 'none' }],
+    ['Configure has the sliders', '#buildTiles .cfgtile .body', { 'background-image': /^url\("data:image\/svg/ }, { pseudo: '::before' }],
+    ['Download the arrow', '#buildTiles .delivtile .body', { 'background-image': /^url\("data:image\/svg/ }, { pseudo: '::before' }],
+    ['and Guided Setup the bars', '#buildTiles .guidetile .body', { 'background-image': /^url\("data:image\/svg/ }, { pseudo: '::before' }]),
+  ...on({ viewport: [390, 800], body: STAGES, fill: STAGE_FILL }, ['on a phone the entries stand under each other', '#buildTiles > .buildentry', { 'grid-template-columns': /^[\d.]+px$/ }]),
+  ...on({ body: BUILDER + ' bootfailed', attrs: SIDEBAR }, ['a start that failed shows no half of a model', '#c', { visibility: 'hidden' }]),
+  ...on({ body: EDITOR, fixture: '<div id="buildTiles"><div class="buildentry"></div></div>' }, ['outside the Builder the row of entries is no box of its own', '.buildentry', { display: 'contents' }]),
+  // THE SHOWROOM (core/showroom.css): the light is aimed at the visible scene
+  ...on({ body: EDITOR, vars: { '--scene-x': '100px', '--scene-y': '50px', '--scene-w': '800px', '--scene-h': '400px' }, fixture: '<div class="stage" style="width:1000px;height:600px;flex:none"><div class="weave"></div><div class="weaveGlow"></div></div>' },
+    ['the Builder adapter derives every showroom anchor from the scene rectangle', '.stage',
+      { 'background-image': 'linear-gradient(0deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.22) 9%, rgba(0, 0, 0, 0) 24%), radial-gradient(464px 60px at 500px 382px, rgba(147, 147, 147, 0.15) 0%, rgba(122, 122, 122, 0.07) 52%, rgba(122, 122, 122, 0) 100%), radial-gradient(at 500px 282px, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 68%, rgba(0, 0, 0, 0.82) 100%), radial-gradient(496px 208px at 500px 282px, rgba(147, 147, 147, 0.19) 0%, rgba(122, 122, 122, 0.094) 38%, rgba(122, 122, 122, 0) 72%), linear-gradient(rgb(15, 15, 15) 0%, rgb(9, 9, 9) 54%, rgb(5, 5, 5) 100%)',
+        'background-position': '0px 50px, 0% 0%, 0% 0%, 0% 0%, 0% 0%', 'background-size': '100% 400px, auto, auto, auto, auto' }],
+    ['the purple weave is masked by the same moved spotlight', '.stage .weaveGlow', { 'mask-image': 'radial-gradient(544px 232px at 500px 282px, rgb(0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 46%, rgba(0, 0, 0, 0) 88%)' }]),
+  ...on({ body: EDITOR, fixture: '<div class="monolith-showroom" style="width:1000px;height:600px"><div class="monolith-showroom__glow"></div></div>' },
+    ['the shared primitive still paints the accepted stage-relative showroom', '.monolith-showroom',
+      { 'background-image': 'linear-gradient(0deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.22) 9%, rgba(0, 0, 0, 0) 24%), radial-gradient(58% 15% at 50% 83%, rgba(147, 147, 147, 0.15) 0%, rgba(122, 122, 122, 0.07) 52%, rgba(122, 122, 122, 0) 100%), radial-gradient(at 50% 58%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 68%, rgba(0, 0, 0, 0.82) 100%), radial-gradient(62% 52% at 50% 58%, rgba(147, 147, 147, 0.19) 0%, rgba(122, 122, 122, 0.094) 38%, rgba(122, 122, 122, 0) 72%), linear-gradient(rgb(15, 15, 15) 0%, rgb(9, 9, 9) 54%, rgb(5, 5, 5) 100%)',
+        'background-position': '0px 0px, 0% 0%, 0% 0%, 0% 0%, 0% 0%', 'background-size': '100% 100%, auto, auto, auto, auto' }],
+    ['the purple weave is masked by the same moved spotlight (the shared primitive)', '.monolith-showroom__glow',
+      { 'mask-image': 'radial-gradient(68% 58% at 50% 58%, rgb(0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 46%, rgba(0, 0, 0, 0) 88%)' }]),
+  // DIALOGS: room for what they hold
+  ...on({ body: EDITOR, fixture: '<button class="is-primary">Save</button>' },
+    ['the filled-primary type is single-sourced in types.css', '.is-primary', { 'background-color': C.primary, 'border-top-color': C.primaryHi, color: C.onPrimary }]),
+  ...(['.btile', '.delivsec'] as const).map((sel): Row => ({ desc: 'the Builder configurator uses the same neutral Builder panel token: ' + sel, body: BUILDER + ' deliv', fill: sel === '.btile' ? [['#buildTiles', stageTile('done')]] : [], target: sel === '.delivsec' ? '#bomSec' : '#buildTiles .btile', expect: { 'background-color': C.panel } })),
+  ...on({ body: EDITOR + ' config', fixture: '<div class="stage" style="position:relative;width:1280px;height:800px"><div id="cfgBar"></div></div>' },
+    ['the editor\'s options panel keeps the same neutral Builder panel token: #cfgBar', '#cfgBar', { 'background-color': C.panel }]),
+  ...on({ body: EDITOR, fixture: '<details class="bomcat" open><summary><span class="bcname">Kit</span></summary></details>' },
+    ['the Builder configurator uses the same neutral Builder panel token: .bomcat', '.bomcat', { 'background-color': C.panel }]),
 ];
 
-// ── THE DEVICES: the six the design team targets ────────────────────────────────────────────────
-// `w` and `h` are the viewport, and the device reports the same panel, so the category the solver reads
-// off `screen` is the one named here. `html` is the input class builder.html's pre-paint block gives it:
-// a touch device has no fine pointer, so it never gets dev-pointer. Nothing here says where the island
-// goes. The device page loads core/island-frame.js and core/island-corner.js and runs their real sync, so
-// the placement and the island size follow the solver, and a change to the solver moves these rows.
+// THE DEVICES the design is made for. Where the island goes is the answer of the real solver, never written here.
 type DeviceName = 'desktop' | 'laptop' | 'tablet-land' | 'tablet-port' | 'phone-land' | 'phone-port';
 interface Device { name: DeviceName; w: number; h: number; html: 'dev-pointer' | 'dev-touch'; category: DeviceCategory }
 const DEVICES: readonly Device[] = [
@@ -1109,17 +690,13 @@ function deviceNamed(name: DeviceName): Device {
   return found;
 }
 
-// ── THE DEVICE MATRIX: each primitive at each target device ─────────────────────────────────────
-// A row runs at a device, not a viewport. It sets the viewport the device has, the input class it has and the
-// screen the solver reads, then runs the real frame and corner sync before it measures. So the width-keyed
-// @media rules and the device-keyed rules both apply, as they do in the app. An @ prop reads a root attribute
-// the solver publishes, because the solver's answer is not a computed style.
-// `across` writes one row per device. `base` is what the devices share, and `over` holds only the values a
-// device differs on, each with its reason beside it, so a difference reads as a decision and not a copy.
-function across(desc: string, target: string, base: Expect, over: Partial<Record<DeviceName, Expect>>,
-  shape: Partial<Row>, devices: readonly DeviceName[] = DEVICES.map(device => device.name)): Row[] {
-  return devices.map((name): Row => ({ ...shape, desc: desc + ' (' + name + ')', target, device: deviceNamed(name), expect: { ...base, ...over[name] } }));
-}
+// THE DEVICE MATRIX: a row runs at a device, with its viewport, its input and the answer of the real solver, not at a viewport alone.
+/** What differs, by the names of the devices it holds for. */
+type Over = Partial<Record<DeviceName | `${DeviceName} ${string}`, Expect>>;
+type AcrossRow = readonly [desc: string, target: string, base: Expect, over?: Over, devices?: readonly DeviceName[]];
+/** The same elements at each device: one row for each of them. */
+const across = (shape: Partial<Row>, ...seen: AcrossRow[]): Row[] => seen.flatMap(([desc, target, base, over = {}, devices = DEVICES.map(({ name }) => name)]) => devices.map((name): Row =>
+  ({ ...shape, desc: desc + ' (' + name + ')', target, device: deviceNamed(name), expect: Object.assign({}, base, ...Object.entries(over).filter(([names]) => names.split(' ').includes(name)).map(([, expect]) => expect)) as Expect })));
 const CHOICE_CELLS = (cells: number): string => Array.from({ length: cells }, (_, i) =>
   '<span class="build-choice-cell" data-axis="a' + i + '"><b>Axis ' + i + '</b><span>Value</span></span>').join('');
 // The shell hides the Builder's choice strip until a build has choices. This shows it the way the app does.
@@ -1129,17 +706,14 @@ if (SHELL_CHOICES === SHELL) throw new Error('the Builder shell no longer hides 
 const SHELL_DELIV_CHOICES = SHELL.replace('id="delivChoiceStrip" class="build-choice-strip" aria-label="Current build choices" hidden>',
   'id="delivChoiceStrip" class="build-choice-strip" aria-label="Current build choices">');
 if (SHELL_DELIV_CHOICES === SHELL) throw new Error('the Builder shell no longer hides the Download strip under this markup');
-// core/chrome.ts shareDialog through dialogFrameHTML, as a string: the head, the body with the link row (and the QR card
-// once it is shown), and the foot with Show QR code at the start and Copy link, the primary, at the end. The head's close
-// is the only way out, so there is no Done.
+// core/chrome.ts shareDialog through dialogFrameHTML, as a string: the head, the body with the link row (and the QR card once it is shown), and the foot with Show QR code at the start and Copy link, the primary, at the end.
 const SHARE_DIALOG = (qr: boolean): string => '<div class="dlgback show"><div class="dlg qrdlg" role="dialog" id="udmShare">'
   + '<header class="dialog-head"><div class="dialog-heading"><h2 class="dtitle">Share this build</h2></div><button type="button" class="dialog-close" data-dialog-close aria-label="Close">' + CLOSE_MARK_HTML + '</button></header>'
   + '<div class="dialog-body" role="document"><div class="dmsg">This link opens this exact build: continue the assembly, change the options or download the BOM.</div><div class="qrlink">https://builder.invalid/b/example</div>'
   + '<div class="qrcard' + (qr ? '' : ' qrhidden') + '"></div></div>'
   + '<footer class="dialog-foot"><div class="dacts"><div class="dacts-start">' + (qr ? '' : '<button type="button" class="dbtn dneutral dqr" id="udmQr">Show QR code</button>') + '</div>'
   + '<div class="dacts-end"><button type="button" class="dbtn dok dcopy" id="udmCopy">Copy link</button></div></div></footer></div></div>';
-// builder/reader-introduction.ts renderIntroductionPage, as strings: the hero, then a deciding page with its selector,
-// then the dots. INTRO_FILL shows the hero, INTRO_DECIDING the deciding page.
+// builder/reader-introduction.ts renderIntroductionPage, as strings: the hero, then a deciding page with its selector, then the dots.
 const INTRO_PAGES = (on: 0 | 1): string => '<section class="intro-slide intro-hero' + (on === 0 ? ' on' : '') + '" data-page="0"><div class="k t-kicker--page">Example Assembly</div>'
   + '<h1 class="intro-title">Build it</h1><div class="intro-body island-body"><p>Lead paragraph</p><p>Second paragraph</p></div></section>'
   + '<section class="intro-slide' + (on === 1 ? ' on' : '') + '" data-page="1"><div class="k t-kicker--page">01 &middot; Platform</div><h2>Flying or Fixed</h2>'
@@ -1152,35 +726,27 @@ const INTRO_FILL = [['#introPages', INTRO_PAGES(0)], ['#introCol', INTRO_CTA]] a
 const INTRO_DECIDING = [['#introPages', INTRO_PAGES(1)]] as const;
 const DESKTOP_AND_PHONE: readonly DeviceName[] = ['desktop', 'phone-port'];
 
-// THE HEADER. One box at every device: the 44px cluster tray is its tallest control on a pointer and on touch alike,
-// so the y inset is (54 - 44) / 2 = 5 everywhere and no header has a rule under it.
-// A FLOATING header (Configure, Assemble) takes the scene inset on the left - the page pad on a pointer, 16px on every
-// touch device - and the island's content edge on the right: 18px beside a touch sidebar, 16px over a touch bottom bar,
-// and the 16px dock inset more on a pointer. The cluster, in the island or in the header, changes neither.
-// A PAGE header (the stage picker) takes the page pad on both sides - 22px on a page 980px wide or more, 16px under it -
-// less the scrollbar gutter on the right (stated as none here), and its controls take the rest of the floating header's
-// right inset as their margin. It spans the screen: no column margins on either side.
+// THE HEADER. A floating one ends on the content edge of the island, a page header on the page pad.
 const HEADER_BOX = { height: '54px', 'padding-top': '5px', 'padding-bottom': '5px', 'border-bottom-width': '0px' };
-const HEADER_OVER: Partial<Record<DeviceName, Expect>> = {
-  desktop: { 'padding-left': '22px', 'padding-right': '34px' }, laptop: { 'padding-left': '22px', 'padding-right': '34px' },
-  'tablet-land': { 'padding-left': '16px', 'padding-right': '18px' }, 'phone-land': { 'padding-left': '16px', 'padding-right': '18px' },
-  'tablet-port': { 'padding-left': '16px', 'padding-right': '16px' }, 'phone-port': { 'padding-left': '16px', 'padding-right': '16px' },
+const HEADER_OVER: Over = {
+  'desktop laptop': { 'padding-left': '22px', 'padding-right': '34px' },
+  'tablet-land phone-land': { 'padding-left': '16px', 'padding-right': '18px' },
+  'tablet-port phone-port': { 'padding-left': '16px', 'padding-right': '16px' },
 };
 const PAGE_WIDE = { 'padding-left': '22px', 'margin-left': '0px' }, PAGE_NARROW = { 'padding-left': '16px', 'margin-left': '0px' };
-const BUILD_HEADER_OVER: Partial<Record<DeviceName, Expect>> = {
-  desktop: { ...PAGE_WIDE, 'padding-right': '22px' }, laptop: { ...PAGE_WIDE, 'padding-right': '22px' },
-  'tablet-land': { ...PAGE_WIDE, 'padding-right': '22px' }, 'tablet-port': { ...PAGE_NARROW, 'padding-right': '16px' },
-  'phone-land': { ...PAGE_NARROW, 'padding-right': '16px' }, 'phone-port': { ...PAGE_NARROW, 'padding-right': '16px' },
+const BUILD_HEADER_OVER: Over = {
+  'desktop laptop tablet-land': { ...PAGE_WIDE, 'padding-right': '22px' },
+  'tablet-port phone-land phone-port': { ...PAGE_NARROW, 'padding-right': '16px' },
 };
-// Its controls' margin is what is left of the floating header's right inset (HEADER_OVER's padding-right) past that pad,
-// so they end where the floating headers' controls do on every device.
-const BUILD_CORNER_OVER: Partial<Record<DeviceName, Expect>> = {
-  desktop: { 'margin-right': '12px' }, laptop: { 'margin-right': '12px' }, 'tablet-land': { 'margin-right': '-4px' },
-  'tablet-port': { 'margin-right': '0px' }, 'phone-land': { 'margin-right': '2px' }, 'phone-port': { 'margin-right': '0px' },
+// Its controls' margin is what is left of the floating header's right inset (HEADER_OVER's padding-right) past that pad, so they end where the floating headers' controls do on every device.
+const BUILD_CORNER_OVER: Over = {
+  'desktop laptop': { 'margin-right': '12px' },
+  'tablet-land': { 'margin-right': '-4px' },
+  'tablet-port phone-port': { 'margin-right': '0px' },
+  'phone-land': { 'margin-right': '2px' },
 };
 
-// THE ISLAND, as the solver places it. Touch is edge to edge with no inset. The solver takes the bottom bar at
-// tablet-port and phone-port, and the sidebar at the other four.
+// THE ISLAND, as the solver places it. Touch is edge to edge with no inset.
 const ISLANDS: Record<DeviceName, Expect> = {
   desktop: { width: '380px', height: '868px', top: '16px', right: '16px', bottom: '16px', left: '1044px', '--island-size': '380px', '@data-island-placement': 'sidebar' },
   laptop: { width: '380px', height: '768px', top: '16px', right: '16px', bottom: '16px', left: '884px', '--island-size': '380px', '@data-island-placement': 'sidebar' },
@@ -1190,273 +756,177 @@ const ISLANDS: Record<DeviceName, Expect> = {
   'phone-port': { width: '390px', height: '422px', top: '422px', right: '0px', bottom: '0px', left: '0px', '--island-size': '422px', '@data-island-placement': 'bottombar' },
 };
 
-// THE CLUSTER. Its slot is the solver's answer (core/island-corner.ts): the 59px strip sits in the island while it is
-// cheap there, and the header takes it once the island is short. One 36px pill for a pointer and a finger alike.
+// THE CLUSTER. Its slot is the solver's answer (core/island-corner.ts): the 59px strip sits in the island while it is cheap there, and the header takes it once the island is short.
 const CLUSTER_POINTER = { width: '36px', height: '36px', 'font-size': '16px', 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.72)', 'border-top-left-radius': '999px' };
-const CLUSTERS: Record<DeviceName, Expect> = {
-  desktop: CLUSTER_POINTER, laptop: CLUSTER_POINTER,
-  'tablet-land': CLUSTER_POINTER, 'tablet-port': CLUSTER_POINTER,
-  'phone-land': CLUSTER_POINTER, 'phone-port': CLUSTER_POINTER,
+const CLUSTERS: Over = {
+  'desktop laptop tablet-land tablet-port phone-land phone-port': CLUSTER_POINTER,
 };
 const CORNER_ISLAND = { height: '44px', 'padding-left': '3px', 'padding-right': '3px', '@data-corner-slot': 'island' };
 const CORNER_HEADER = { height: '44px', 'padding-left': '3px', 'padding-right': '3px', '@data-corner-slot': 'header' };
-const CORNERS: Record<DeviceName, Expect> = {
-  desktop: CORNER_ISLAND, laptop: CORNER_ISLAND, 'tablet-land': CORNER_ISLAND,
-  'tablet-port': CORNER_HEADER, 'phone-land': CORNER_HEADER, 'phone-port': CORNER_HEADER,
+const CORNERS: Over = {
+  'desktop laptop tablet-land': CORNER_ISLAND,
+  'tablet-port phone-land phone-port': CORNER_HEADER,
 };
-// The editor's floating reset: 34px on a pointer and 44px on a finger, the same mark at 16px and 18px.
 
 // THE BUTTON FAMILIES at the target devices. No button family takes a separate size on touch.
-// The rows below are recorded here as they render, not as a target.
 const MATRIX_ROWS: Row[] = [
-  // THE HEADERS. The Assemble, Guided Setup and Configure headers each carry the one box.
-  ...across('the Assemble header keeps its box', '#pvTop', { ...HEADER_BOX, 'background-color': C.clear }, HEADER_OVER, { body: ASSEMBLE }),
-  ...across('the Guided Setup and Assemble static header keeps its box', '#buildTop', { ...HEADER_BOX, 'background-color': C.canvas },
-    BUILD_HEADER_OVER, { body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '0px' } }),
-  ...across('the stage picker\'s About ends on the floating header\'s right inset', '#buildTop > .island-corner', {},
-    BUILD_CORNER_OVER, { body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '0px' } }),
-  ...across('the Configure header keeps its box', '#cfgTop', { ...HEADER_BOX, 'background-color': C.clear }, HEADER_OVER,
-    { body: CONFIGURE, fill: [['#cfgTop .journey', journeyHTML('Configure')]] }),
-  // THE CLUSTER. Its strip and its slot, then the reset and share buttons it holds.
-  ...across('the island cluster strip and its slot', '#pvCorner', {}, CORNERS, { body: ASSEMBLE }),
-  ...across('the Assemble cluster reset button', '#pvReset', {}, CLUSTERS, { body: ASSEMBLE }),
-  ...across('the Configure cluster share button', '#cfgQr', {}, CLUSTERS, { body: CONFIGURE }),
-  // THE ISLAND and its drawer. The placement is the solver's, and the grid the drawer takes follows from it.
-  ...across('the Assemble island', '#pvIsland', {}, ISLANDS, { body: ASSEMBLE }),
-  ...across('the Configure island', '#cfgBar', {}, ISLANDS, { body: CONFIGURE }),
-  ...across('the playback panel keycap, at the far end of its row on a pointer and absent on touch', '#playBtn .kbd', {}, {
-    desktop: { display: 'flex', height: '18px', 'border-top-left-radius': '999px', color: 'rgba(255, 255, 255, 0.55)' }, laptop: { display: 'flex' },
-    'tablet-land': { display: 'none' }, 'tablet-port': { display: 'none' }, 'phone-land': { display: 'none' }, 'phone-port': { display: 'none' },
-  }, { body: ASSEMBLE }),
-  ...across('the parts list is one column on every device', '#pvTrackList', { display: 'block' }, {}, { body: ASSEMBLE, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']] }),
-  ...across('the transport drawer grid', '#pvDrawer .island-drawer-items', { display: 'flex', 'grid-template-columns': 'none', 'column-gap': '8px' },
-    { 'tablet-port': { display: 'grid', 'grid-template-columns': equalTracks(2), 'column-gap': '8px' },
-      'phone-port': { display: 'grid', 'grid-template-columns': equalTracks(2), 'column-gap': '8px' } }, { body: ASSEMBLE }),
-  ...across('the transport previous button', '#prev', { height: '36px', 'font-size': '14px', 'font-weight': '600', 'background-color': C.clear,
-    color: 'rgba(255, 255, 255, 0.72)', 'border-top-left-radius': '999px' }, {}, { body: ASSEMBLE }),
-  // THE FOOT, on the island's floor: 2px inside a pointer island's inset, 16px on a touch sidebar, and on a bottom bar
-  // the bar's own 22px floor under it. The tray is 44px everywhere.
-  ...across('the island foot', '#pvIsland .island-foot', { 'column-gap': '2px', 'row-gap': '12px', 'padding-top': '14px' }, {
-    desktop: { height: '78px', 'padding-bottom': '2px' }, laptop: { height: '78px', 'padding-bottom': '2px' },
-    'tablet-land': { height: '92px', 'padding-bottom': '16px' }, 'phone-land': { height: '92px', 'padding-bottom': '16px' },
-    'tablet-port': { height: '76px', 'padding-bottom': '0px', 'padding-left': '16px' }, 'phone-port': { height: '76px', 'padding-bottom': '0px', 'padding-left': '16px' },
-  }, { body: ASSEMBLE }),
-  ...across('the Assemble head starts under the strip, the header\'s clearance or the bar\'s top', '#pvHead', { 'padding-bottom': '12px', 'border-bottom-width': '0px' }, {
-    desktop: { 'padding-top': '14px' }, laptop: { 'padding-top': '14px' }, 'tablet-land': { 'padding-top': '14px' },
-    'phone-land': { 'padding-top': '4px' }, 'tablet-port': { 'padding-top': '4px' }, 'phone-port': { 'padding-top': '4px' },
-  }, { body: ASSEMBLE }),
-  // TILES, THE CHOICE STRIP, DIALOGS
-  ...across('the stage tile action foot', '#buildTiles .stagetile.done .pv', { height: '44px', 'min-height': '44px', 'font-size': '13px', 'font-weight': '500',
-    'background-color': 'rgb(32, 32, 32)', color: 'rgba(255, 255, 255, 0.72)' }, {}, { body: STAGES, fill: STAGE_FILL }),
-  ...across('the resume foot is the tray wash, in the pale accent', '#buildTiles .stagetile.inprogress .pv', { height: '44px', 'font-weight': '600',
-    'background-color': 'rgba(250, 250, 250, 0.2)', color: 'rgb(255, 255, 255)' }, {}, { body: STAGES, fill: STAGE_FILL }),
-  ...across('the step-count chip is an 11px uppercase pill 11px in from the cover\'s top right', '#buildTiles .stagetile.inprogress .chip', { top: '11px', right: '11px',
-    'padding-left': '11px', 'padding-right': '11px', 'font-size': '11px', 'text-transform': 'uppercase', 'border-top-left-radius': '999px' }, {}, { body: STAGES, fill: STAGE_FILL }),
-  // THE BILL OF MATERIALS: the parts rows read a size up on touch.
-  ...across('the drawer description type', '#bomDrawer .bomdrawer-desc', { 'font-size': '13px', 'line-height': '20px' }, {
-    'tablet-land': { 'font-size': '14px', 'line-height': '20px' }, 'tablet-port': { 'font-size': '14px', 'line-height': '20px' },
-    'phone-land': { 'font-size': '14px', 'line-height': '20px' }, 'phone-port': { 'font-size': '14px', 'line-height': '20px' } },
-    { body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]] }),
-  ...across('the parts row type', '#bomShut td.qty', { 'font-size': '13px', 'line-height': '20px' }, {
-    'tablet-land': { 'font-size': '14px', 'line-height': '20px' }, 'tablet-port': { 'font-size': '14px', 'line-height': '20px' },
-    'phone-land': { 'font-size': '14px', 'line-height': '20px' }, 'phone-port': { 'font-size': '14px', 'line-height': '20px' } },
-    { body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]] }),
-  // TWO COLUMNS ARE FOR A POINTER: Download is one column on every touch device, the package first.
-  ...across('the Download page columns', '#delivBody', { 'grid-template-columns': /^[\d.]+px$/ }, {
-    desktop: { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ }, laptop: { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ } }, { body: BUILDER + ' deliv' }),
-  ...across('the package card leads a single column', '#pkgCol', { order: '-1' }, { desktop: { order: '0' }, laptop: { order: '0' } }, { body: BUILDER + ' deliv' }),
-  // ABOUT: two cards, Licences and Versions, 16px, their rows ruled above. Two columns on a pointer wider than 980px,
-  // one column on touch with the versions first. The licence rows are the parts rows without a disclosure: the
-  // licence at the far end in the accent at 11px, 13px rows on every device.
-  ...across('the About page columns', '#aboutBody', { 'grid-template-columns': /^[\d.]+px$/, 'padding-top': '18px', 'padding-bottom': '40px' }, {
-    desktop: { 'grid-template-columns': '816px 404px' }, laptop: { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ } }, { body: BUILDER + ' about' }),
-  ...across('the versions card leads a single column', '#aboutBody .delivcol-side', { order: '-1' }, { desktop: { order: '0' }, laptop: { order: '0' } }, { body: BUILDER + ' about' }),
-  ...across('the About cards are 16px rectangles', '#verSec', { 'border-top-left-radius': '16px', 'border-bottom-right-radius': '16px' }, {}, { body: BUILDER + ' about' }),
-  ...across('a licence row is name then licence, on the card\'s inner pad', '#licRow', { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px$/,
-    'padding-left': '15px', 'padding-right': '15px', 'padding-top': '10px' }, {}, { body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES], ['#aboutVersions', ABOUT_VERSIONS]] }),
-  ...across('the licence is 11px in the accent at the far end', '#licRow td.qty', { 'grid-column-start': '2', 'font-size': '11px', color: C.accent },
-    {}, { body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES], ['#aboutVersions', ABOUT_VERSIONS]] }),
-  ...across('the licence name is the row size, a size up on touch', '#licRow td:nth-child(2)', { 'font-size': '13px', 'grid-column-start': '1' },
-    { 'tablet-land': { 'font-size': '14px' }, 'tablet-port': { 'font-size': '14px' }, 'phone-land': { 'font-size': '14px' }, 'phone-port': { 'font-size': '14px' } }, { body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES], ['#aboutVersions', ABOUT_VERSIONS]] }),
-  ...across('a card title is the 15px section size on every device', '#licSec > .delivhead h3', { 'font-size': '15px', 'font-weight': '600' }, {}, { body: BUILDER + ' about' }),
-  // THE ENTRY ROW'S ACTION: a standalone 42px pill in a wash, in the row's third column at its own width, the row 16px in
-  // from its right edge (12px under 560px), so the words take the rest instead of a fixed reserve.
-  ...across('the entry row action pill', '#buildTiles .cfgtile .pv', { height: '42px', 'padding-left': '14px', 'border-top-left-radius': '999px',
-    'background-color': 'rgba(250, 250, 250, 0.14)', color: 'rgb(255, 255, 255)', 'font-size': '13px', 'font-weight': '500', 'grid-column-start': '3', position: 'static' },
-    {}, { body: STAGES, fill: STAGE_FILL }),
-  // THE NEXT STEP IS THE PRIMARY (builder/reader-stages.ts): the lead entry's action is the lit
-  // pill Configure's Done and Download package wear, through the --entry-act roles, on every device.
-  ...across('the lead entry\'s action is the lit primary', '#buildTiles .cfgtile.entry-lead .pv', { 'background-image': /^linear-gradient\(rgb\(224, 224, 224\), rgb\(208, 208, 208\)\)$/,
-    color: C.onPrimary, 'box-shadow': /inset/, height: '42px' },
-    {}, { body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile entry-lead') + entryTile('delivtile') + '</div>']] }),
-  ...across('and the other entries keep the wash', '#buildTiles .delivtile .pv', { 'background-image': 'none', 'background-color': 'rgba(250, 250, 250, 0.14)' },
-    {}, { body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile entry-lead') + entryTile('delivtile') + '</div>']] }),
-  // THE CHOICE STRIP IS NEVER HIDDEN: every choice the build made stays on the stage picker on a phone and a short screen too
-  ...across('the stage picker keeps its strip on a phone', '#buildChoiceStrip', { display: 'grid' }, {
-  }, { body: STAGES, fixture: SHELL_CHOICES, fill: [['#buildChoiceStrip', CHOICE_CELLS(8)]] }, ['phone-land', 'phone-port']),
-  // THE BUILDER'S DIALOG IS ONE BOX, CONCENTRIC, the same on every device: 42px pill buttons set in by one 8px inset, and
-  // a 30px card (8 + 21 + its 1px edge), so the corners run parallel. The close pill sits on the same inset in the head,
-  // so its right edge is the primary button's. No head or foot band.
-  ...across('the Builder dialog card', '#udmShare', { width: '460px', 'border-top-left-radius': '30px', 'border-bottom-right-radius': '30px',
-    'background-color': 'rgb(27, 27, 27)', 'box-shadow': 'rgba(0, 0, 0, 0.6) 0px 16px 40px -12px' },
-    { 'phone-port': { width: '366px', 'max-height': '820px' }, desktop: { 'max-height': '860px' }, laptop: { 'max-height': '760px' },
-      'tablet-land': { 'max-height': '794px' }, 'tablet-port': { 'max-height': '1154px' }, 'phone-land': { 'max-height': '350px' } },
-    { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog head: the title on the left, the close pill on the inset', '#udmShare .dialog-head', { 'padding-top': '11px', 'padding-right': '11px',
-    'padding-left': '20px', 'border-bottom-width': '0px', 'background-color': C.clear }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog title', '#udmShare .dtitle', { 'font-size': '18px', 'font-weight': '700', 'padding-top': '6.3px' }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog close pill', '#udmShare .dialog-close', { width: '36px', height: '36px', 'border-top-left-radius': '999px',
-    'background-color': 'rgba(255, 255, 255, 0.04)', color: 'rgba(255, 255, 255, 0.72)' }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog close is the drawn mark, 18px in the pill\'s centre', '#udmShare .dialog-close > svg', { display: 'block', width: '18px', height: '18px',
-    color: 'rgba(255, 255, 255, 0.72)', stroke: 'rgba(255, 255, 255, 0.72)' }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog foot: the buttons on the same inset, no band', '#udmShare .dialog-foot', { 'padding-left': '8px', 'padding-right': '8px',
-    'padding-bottom': '8px', 'border-top-width': '0px', 'background-color': C.clear }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog buttons are 42px pills on a pointer and on touch', '#udmQr', { height: '42px', 'border-top-left-radius': '999px', 'padding-left': '16px',
-    'font-size': '13px', 'font-weight': '600', 'background-color': 'rgba(255, 255, 255, 0.06)', 'border-top-color': 'rgba(255, 255, 255, 0.1)', color: C.txt },
-    {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog primary is lit', '#udmCopy', { height: '42px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))',
-    'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset', color: C.onPrimary }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the Builder dialog body and its message', '#udmShare .dmsg', { 'font-size': '14px', color: 'rgba(255, 255, 255, 0.66)' }, {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  ...across('the share link row', '#udmShare .qrlink', { 'margin-top': '14px', 'padding-left': '14px', 'border-top-left-radius': '10px', 'font-size': '12px', 'text-align': 'left' },
-    {}, { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  // THE QR SHOWN: the card opens under the link in the same body, and on a short screen the body scrolls inside the
-  // card behind a 28px fade, so the dialog never grows past the screen.
-  // its side is the screen's height less the dialog's own chrome, 160 to 266px, so a landscape phone shows it whole
-  ...across('the shown QR card', '#udmShare .qrcard', { width: '266px', height: '266px', 'margin-top': '16px', 'border-top-left-radius': '10px' }, { 'phone-land': { width: '200px', height: '200px', 'margin-top': '0px' } },
-    { body: BUILDER, fixture: SHARE_DIALOG(true) }),
-  ...across('the dialog body on a short screen fades out over its last 28px', '#udmShare .dialog-body', { 'mask-image': 'none', 'padding-top': '12px', 'padding-left': '20px' },
-    { 'phone-land': { 'mask-image': 'linear-gradient(rgb(0, 0, 0) calc(100% - 28px), rgba(0, 0, 0, 0) 100%)', 'overflow-y': 'auto' } },
-    { body: BUILDER, fixture: SHARE_DIALOG(false) }),
-  // and a shown QR stands beside the words there, whole, with nothing to fade
-  ...across('a shown QR on a short screen stands beside the words, with no fade', '#udmShare .dialog-body', { 'mask-image': 'none', display: 'grid' }, {},
-    { body: BUILDER, fixture: SHARE_DIALOG(true) }, ['phone-land']),
-  ...across('the shown QR never grows the card past the screen', '#udmShare', { height: '331px' }, {}, { body: BUILDER, fixture: SHARE_DIALOG(true) }, ['phone-land']),
-  // THE INTRODUCTION. The hero is a deciding page without the selector: the same kicker, title and paragraphs at the
-  // same sizes, top-aligned and never centred. A page starts 8px under the cluster strip, on the island's content edge
-  // once the header holds the cluster, and a bottom bar starts its content 10px down and keeps a 22px floor. The type
-  // is one size on a pointer, 26px titles beside a tablet's wider island, the phone's 22px on a phone, and the tablet's
-  // bottom bar sets its paragraphs at 17px across the bar's whole width (core/studio.css, the intro block).
-  ...across('the introduction hero starts at the top of the island like a deciding page', '.intro-slide.intro-hero', { transform: 'none' }, {
-    desktop: { top: '8px', bottom: '18px' }, laptop: { top: '8px', bottom: '18px' }, 'tablet-land': { top: '8px', bottom: '18px' },
-    'phone-land': { top: '0px', bottom: '18px' }, 'tablet-port': { top: '0px', bottom: '0px' }, 'phone-port': { top: '0px', bottom: '0px' },
-  }, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('the introduction island pays the bottom bar\'s 10px top and 22px floor', '#introCol', { 'padding-top': '0px', 'padding-bottom': '0px' }, {
-    'phone-land': { 'padding-top': '60px' },
-    'tablet-port': { 'padding-top': '10px', 'padding-bottom': '22px' }, 'phone-port': { 'padding-top': '10px', 'padding-bottom': '22px' },
-  }, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('the introduction page rhythm, kicker to title to body', '.intro-slide.intro-hero', { 'row-gap': '14px' },
-    { 'tablet-port': { 'row-gap': '16px' }, 'phone-land': { 'row-gap': '8px' } }, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('the introduction kicker tracks at .11em, tighter than a page header kicker', '.intro-slide.intro-hero > .k',
-    { 'letter-spacing': '1.21px', 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', color: C.accent }, {}, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('the introduction hero title', '.intro-title', { 'font-weight': '600', 'padding-top': '0px', 'padding-left': '0px' }, {
-    desktop: { 'font-size': '28px', 'line-height': '31.36px' }, laptop: { 'font-size': '28px', 'line-height': '31.36px' },
-    'tablet-land': { 'font-size': '26px', 'line-height': '29.12px' }, 'tablet-port': { 'font-size': '28px', 'line-height': '31.36px' },
-    'phone-land': { 'font-size': '22px', 'line-height': '24.64px' }, 'phone-port': { 'font-size': '22px', 'line-height': '24.64px' },
-  }, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('a deciding page title is the hero title', '.intro-slide.on h2', { 'font-weight': '600' }, {
-    desktop: { 'font-size': '28px' }, laptop: { 'font-size': '28px' }, 'tablet-land': { 'font-size': '26px' },
-    'tablet-port': { 'font-size': '28px' }, 'phone-land': { 'font-size': '22px' }, 'phone-port': { 'font-size': '22px' },
-  }, { body: BUILDER + ' intro', fill: INTRO_DECIDING }),
-  ...across('the introduction paragraph, the hero\'s first one included', '.intro-slide.intro-hero p', { 'font-family': UI_FAMILY, 'font-size': '15px', 'line-height': '24px', color: C.muted, 'max-width': { css: '48ch' } },
-    { 'tablet-port': { 'font-size': '17px', 'line-height': '27.2px', 'max-width': 'none' }, 'phone-land': { 'font-size': '13.5px', 'line-height': '21.6px', 'max-width': { css: '48ch' } } },
-    { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('the deciding page selector is a tray of 36px pills', '.intro-slide.on .seg.fused .stab.on', { height: '36px', 'font-size': '13px', 'font-weight': '600', color: 'rgb(255, 255, 255)' }, {},
-    { body: BUILDER + ' intro', fill: INTRO_DECIDING }),
-  ...across('the chosen pill of a deciding page is the tray\'s wash, never a fill', '.intro-slide.on .seg.fused .segthumb', { 'background-color': 'rgba(250, 250, 250, 0.2)' }, {},
-    { body: BUILDER + ' intro', fill: INTRO_DECIDING }, DESKTOP_AND_PHONE),
-  ...across('the introduction dots are 9px', '#introNav button', { width: '9px', height: '9px', 'border-top-left-radius': '50%' }, {},
-    { body: BUILDER + ' intro', fill: INTRO_FILL }, DESKTOP_AND_PHONE),
-  ...across('the current dot is 1.25 times the others', '#introNav button.on', { transform: 'matrix(1.25, 0, 0, 1.25, 0, 0)', 'background-color': C.accent }, {},
-    { body: BUILDER + ' intro', fill: INTRO_FILL }, DESKTOP_AND_PHONE),
-  ...across('the dot rail stands 8px beside a sidebar and at the screen edge over a bottom bar', '#introNav', {}, {
-    desktop: { right: '404px', top: '450px' }, laptop: { right: '404px', top: '400px' }, 'tablet-land': { right: '438px', top: '417px' },
-    'phone-land': { right: '398px', top: '195px' }, 'tablet-port': { right: '6px', top: '368px' }, 'phone-port': { right: '6px', top: '238px' },
-  }, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  ...across('the introduction way-in button', '#introStart', {}, {
-    desktop: { width: '138px', height: '138px', 'font-size': '15px' }, laptop: { width: '138px', height: '138px', 'font-size': '15px' },
-    'tablet-land': { width: '138px', height: '138px', 'font-size': '15px' }, 'tablet-port': { width: '116px', height: '116px', 'font-size': '14px' },
-    'phone-land': { width: '104px', height: '104px', 'font-size': '13px' }, 'phone-port': { width: '116px', height: '116px', 'font-size': '14px' },
-  }, { body: BUILDER + ' intro', fill: INTRO_FILL }),
-  // CONFIGURE. Its tray stands 2px under a pointer island's top edge and on the strip's floor on touch; the option list
-  // starts 14px under the strip and its own 4px, 4px under the header's clearance and at a bottom bar's own top. Done
-  // is 14px under the list (12px on a bottom bar) and ends on the island's floor: 2px inside a pointer island's inset,
-  // 16px on a touch sidebar, and the bar's own 22px floor on a bottom bar. Its Enter keycap is a hairline pill on a
-  // pointer, white on the lit fill, and absent on touch.
-  ...across('the Configure tray stands on the strip\'s floor on every device, at Assemble\'s height', '#cfgCorner', {},
-    { desktop: { 'margin-top': '14px' }, laptop: { 'margin-top': '14px' }, 'tablet-land': { 'margin-top': '14px' } },
-    { body: CONFIGURE }, ['desktop', 'laptop', 'tablet-land']),
-  ...across('the Configure option list starts under the strip, the header\'s clearance or the bar\'s top', '#cfgBar .cfg-selector', { 'padding-bottom': '0px' }, {
-    desktop: { 'padding-top': '18px' }, laptop: { 'padding-top': '18px' }, 'tablet-land': { 'padding-top': '18px' },
-    'phone-land': { 'padding-top': '4px' }, 'tablet-port': { 'padding-top': '0px' }, 'phone-port': { 'padding-top': '0px' },
-  }, { body: CONFIGURE, fill: [['#cfgSel', CFG_FORM]] }),
-  ...across('the Configure island pays the bottom bar\'s 10px top and 22px floor', '#cfgBar', { 'padding-top': '0px', 'padding-bottom': '0px' }, {
-    'phone-land': { 'padding-top': '60px' },
-    'tablet-port': { 'padding-top': '10px', 'padding-bottom': '22px' }, 'phone-port': { 'padding-top': '10px', 'padding-bottom': '22px' },
-  }, { body: CONFIGURE }),
-  ...across('Done ends on the island\'s floor', '#cfgDone', { height: '42px', 'border-top-left-radius': '999px' }, {
-    desktop: { 'margin-top': '14px', 'margin-bottom': '2px' }, laptop: { 'margin-top': '14px', 'margin-bottom': '2px' },
-    'tablet-land': { 'margin-top': '14px', 'margin-bottom': '16px' }, 'phone-land': { 'margin-top': '14px', 'margin-bottom': '16px' },
-    'tablet-port': { 'margin-top': '12px', 'margin-bottom': '0px', 'margin-left': '16px' }, 'phone-port': { 'margin-top': '12px', 'margin-bottom': '0px', 'margin-left': '16px' },
-  }, { body: CONFIGURE }),
-  ...across('Done carries the Enter keycap on a pointer and none on touch', '#cfgDone .kbd', {}, {
-    desktop: { display: 'flex', height: '18px', 'border-top-left-radius': '999px', 'border-bottom-width': '1px', 'border-top-color': 'rgba(21, 21, 21, 0.35)',
-      color: C.onPrimary, 'background-color': C.clear, 'font-size': '11px', 'font-weight': '500', 'font-family': BUILDER_MONO, 'font-variant-numeric': 'tabular-nums', 'margin-left': '0px' },
-    'tablet-land': { display: 'none' }, 'phone-port': { display: 'none' },
-  }, { body: CONFIGURE }, ['desktop', 'tablet-land', 'phone-port']),
-  // BUTTON FAMILIES, at the desktop and at the phone in portrait. The phone takes a finger size only on the play bar.
-  ...across('the shared b button', '#udmB', { display: 'inline-block', 'font-family': UI_FAMILY, height: { css: 'auto' }, 'box-sizing': 'border-box', 'line-height': 'normal',
-    'border-top-width': '1px', 'border-bottom-width': '1px', 'min-height': '0px', 'max-height': 'none', 'padding-top': '4px', 'padding-right': '10px', 'padding-bottom': '4px',
-    'padding-left': '10px', 'border-top-left-radius': '999px', 'background-color': 'rgb(32, 32, 32)', color: 'rgba(255, 255, 255, 0.87)', 'font-size': '12px',
-    'font-weight': '400' }, {}, { body: BUILDER, fixture: '<button class="b" id="udmB">Apply</button>' }, DESKTOP_AND_PHONE),
+  ...across({ body: ASSEMBLE },
+    ['the Assemble header keeps its box', '#pvTop', { ...HEADER_BOX, 'background-color': C.clear }, HEADER_OVER],
+    ['the island cluster strip and its slot', '#pvCorner', {}, CORNERS],
+    ['the Assemble cluster reset button', '#pvReset', {}, CLUSTERS],
+    ['the Assemble island', '#pvIsland', {}, ISLANDS],
+    ['the playback panel keycap, at the far end of its row on a pointer and absent on touch', '#playBtn .kbd', {},
+      { desktop: { display: 'flex', height: '18px', 'border-top-left-radius': '999px', color: 'rgba(255, 255, 255, 0.55)' }, laptop: { display: 'flex' }, 'tablet-land tablet-port phone-land phone-port': { display: 'none' } }],
+    ['the transport drawer grid', '#pvDrawer .island-drawer-items', { display: 'flex', 'grid-template-columns': 'none', 'column-gap': '8px' },
+      { 'tablet-port phone-port': { display: 'grid', 'grid-template-columns': equalTracks(2), 'column-gap': '8px' } }],
+    ['the transport previous button', '#prev', { height: '36px', 'font-size': '14px', 'font-weight': '600', 'background-color': C.clear, color: 'rgba(255, 255, 255, 0.72)', 'border-top-left-radius': '999px' }],
+    ['the island foot', '#pvIsland .island-foot', { 'column-gap': '2px', 'row-gap': '12px', 'padding-top': '14px' },
+      { 'desktop laptop': { height: '78px', 'padding-bottom': '2px' }, 'tablet-land phone-land': { height: '92px', 'padding-bottom': '16px' }, 'tablet-port phone-port': { height: '76px', 'padding-bottom': '0px', 'padding-left': '16px' } }],
+    ['the Assemble head starts under the strip, the header\'s clearance or the bar\'s top', '#pvHead', { 'padding-bottom': '12px', 'border-bottom-width': '0px' },
+      { 'desktop laptop tablet-land': { 'padding-top': '14px' }, 'phone-land tablet-port phone-port': { 'padding-top': '4px' } }]),
+  ...(['delivTop', 'guideTop'] as const).flatMap(id => on({ body: BUILDER + (id === 'delivTop' ? ' deliv' : ' guide') }, ['the header has one box on every page', '#' + id, { ...HEADER_BOX, 'padding-left': '22px' }])),
+  ...across({ body: STAGES, fill: STAGE_FILL, vars: { '--sb-gutter': '0px' } },
+    ['the Guided Setup and Assemble static header keeps its box', '#buildTop', { ...HEADER_BOX, 'background-color': C.canvas }, BUILD_HEADER_OVER],
+    ['the stage picker\'s About ends on the floating header\'s right inset', '#buildTop > .island-corner', {}, BUILD_CORNER_OVER]),
+  ...across({ body: CONFIGURE, fill: [['#cfgTop .journey', journeyHTML('Configure')]] },
+    ['the Configure header keeps its box', '#cfgTop', { ...HEADER_BOX, 'background-color': C.clear }, HEADER_OVER]),
+  ...across({ body: CONFIGURE },
+    ['the Configure cluster share button', '#cfgQr', {}, CLUSTERS],
+    ['the Configure island', '#cfgBar', {}, ISLANDS],
+    ['the Configure tray stands on the strip\'s floor on every device, at Assemble\'s height', '#cfgCorner', {}, { 'desktop laptop tablet-land': { 'margin-top': '14px' } }, ['desktop', 'laptop', 'tablet-land']],
+    ['the Configure island pays the bottom bar\'s 10px top and 22px floor', '#cfgBar', { 'padding-top': '0px', 'padding-bottom': '0px' },
+      { 'phone-land': { 'padding-top': '60px' }, 'tablet-port phone-port': { 'padding-top': '10px', 'padding-bottom': '22px' } }],
+    ['Done ends on the island\'s floor', '#cfgDone', { height: '42px', 'border-top-left-radius': '999px' },
+      { 'desktop laptop': { 'margin-top': '14px', 'margin-bottom': '2px' }, 'tablet-land phone-land': { 'margin-top': '14px', 'margin-bottom': '16px' }, 'tablet-port phone-port': { 'margin-top': '12px', 'margin-bottom': '0px', 'margin-left': '16px' } }],
+    ['Done carries the Enter keycap on a pointer and none on touch', '#cfgDone .kbd', {},
+      { desktop: { display: 'flex', height: '18px', 'border-top-left-radius': '999px', 'border-bottom-width': '1px', 'border-top-color': 'rgba(21, 21, 21, 0.35)', color: C.onPrimary, 'background-color': C.clear, 'font-size': '11px', 'font-weight': '500', 'font-family': BUILDER_MONO, 'font-variant-numeric': 'tabular-nums', 'margin-left': '0px' },
+        'tablet-land phone-port': { display: 'none' } }, ['desktop', 'tablet-land', 'phone-port']]),
+  ...across({ body: ASSEMBLE, fill: [['#pvTrackList', TRACK]], mark: [['#pvTracker', 'on']] },
+    ['the parts list is one column on every device', '#pvTrackList', { display: 'block' }]),
+  ...across({ body: STAGES, fill: STAGE_FILL },
+    ['the stage tile action foot', '#buildTiles .stagetile.done .pv', { height: '44px', 'min-height': '44px', 'font-size': '13px', 'font-weight': '500', 'background-color': 'rgb(32, 32, 32)', color: 'rgba(255, 255, 255, 0.72)' }],
+    ['the resume foot is the tray wash, in the pale accent', '#buildTiles .stagetile.inprogress .pv', { height: '44px', 'font-weight': '600', 'background-color': 'rgba(250, 250, 250, 0.2)', color: 'rgb(255, 255, 255)' }],
+    ['the step-count chip is an 11px uppercase pill 11px in from the cover\'s top right', '#buildTiles .stagetile.inprogress .chip',
+      { top: '11px', right: '11px', 'padding-left': '11px', 'padding-right': '11px', 'font-size': '11px', 'text-transform': 'uppercase', 'border-top-left-radius': '999px' }],
+    ['the entry row action pill', '#buildTiles .cfgtile .pv',
+      { height: '42px', 'padding-left': '14px', 'border-top-left-radius': '999px', 'background-color': 'rgba(250, 250, 250, 0.14)', color: 'rgb(255, 255, 255)', 'font-size': '13px', 'font-weight': '500',
+        'grid-column-start': '3', position: 'static' }]),
+  ...across({ body: BUILDER + ' deliv', fill: [['#bomTable', BOM_G]] },
+    ['the drawer description type', '#bomDrawer .bomdrawer-desc', { 'font-size': '13px', 'line-height': '20px' }, { 'tablet-land tablet-port phone-land phone-port': { 'font-size': '14px', 'line-height': '20px' } }],
+    ['the parts row type', '#bomShut td.qty', { 'font-size': '13px', 'line-height': '20px' }, { 'tablet-land tablet-port phone-land phone-port': { 'font-size': '14px', 'line-height': '20px' } }]),
+  ...across({ body: BUILDER + ' deliv' },
+    ['the Download page columns', '#delivBody', { 'grid-template-columns': /^[\d.]+px$/ }, { 'desktop laptop': { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ } }],
+    ['the package card leads a single column', '#pkgCol', { order: '-1' }, { 'desktop laptop': { order: '0' } }]),
+  ...across({ body: BUILDER + ' about' },
+    ['the About page columns', '#aboutBody', { 'grid-template-columns': /^[\d.]+px$/, 'padding-top': '18px', 'padding-bottom': '40px' },
+      { desktop: { 'grid-template-columns': '816px 404px' }, laptop: { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ } }],
+    ['the versions card leads a single column', '#aboutBody .delivcol-side', { order: '-1' }, { 'desktop laptop': { order: '0' } }],
+    ['the About cards are 16px rectangles', '#verSec', { 'border-top-left-radius': '16px', 'border-bottom-right-radius': '16px' }],
+    ['a card title is the 15px section size on every device', '#licSec > .delivhead h3', { 'font-size': '15px', 'font-weight': '600' }]),
+  ...across({ body: BUILDER + ' about', fill: [['#aboutLicences', ABOUT_LICENCES], ['#aboutVersions', ABOUT_VERSIONS]] },
+    ['a licence row is name then licence, on the card\'s inner pad', '#licRow', { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px$/, 'padding-left': '15px', 'padding-right': '15px', 'padding-top': '10px' }],
+    ['the licence is 11px in the accent at the far end', '#licRow td.qty', { 'grid-column-start': '2', 'font-size': '11px', color: C.accent }],
+    ['the licence name is the row size, a size up on touch', '#licRow td:nth-child(2)', { 'font-size': '13px', 'grid-column-start': '1' }, { 'tablet-land tablet-port phone-land phone-port': { 'font-size': '14px' } }]),
+  ...across({ body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile entry-lead') + entryTile('delivtile') + '</div>']] },
+    ['the lead entry\'s action is the lit primary', '#buildTiles .cfgtile.entry-lead .pv',
+      { 'background-image': /^linear-gradient\(rgb\(224, 224, 224\), rgb\(208, 208, 208\)\)$/, color: C.onPrimary, 'box-shadow': /inset/, height: '42px' }],
+    ['and the other entries keep the wash', '#buildTiles .delivtile .pv', { 'background-image': 'none', 'background-color': 'rgba(250, 250, 250, 0.14)' }]),
+  ...across({ body: STAGES, fixture: SHELL_CHOICES, fill: [['#buildChoiceStrip', CHOICE_CELLS(8)]] },
+    ['the stage picker keeps its strip on a phone', '#buildChoiceStrip', { display: 'grid' }, {}, ['phone-land', 'phone-port']]),
+  ...across({ body: BUILDER, fixture: SHARE_DIALOG(false) },
+    ['the Builder dialog card', '#udmShare',
+      { width: '460px', 'border-top-left-radius': '30px', 'border-bottom-right-radius': '30px', 'background-color': 'rgb(27, 27, 27)', 'box-shadow': 'rgba(0, 0, 0, 0.6) 0px 16px 40px -12px' },
+      { 'phone-port': { width: '366px', 'max-height': '820px' }, desktop: { 'max-height': '860px' }, laptop: { 'max-height': '760px' }, 'tablet-land': { 'max-height': '794px' }, 'tablet-port': { 'max-height': '1154px' },
+        'phone-land': { 'max-height': '350px' } }],
+    ['the Builder dialog head: the title on the left, the close pill on the inset', '#udmShare .dialog-head',
+      { 'padding-top': '11px', 'padding-right': '11px', 'padding-left': '20px', 'border-bottom-width': '0px', 'background-color': C.clear }],
+    ['the Builder dialog title', '#udmShare .dtitle', { 'font-size': '18px', 'font-weight': '700', 'padding-top': '6.3px' }],
+    ['the Builder dialog close pill', '#udmShare .dialog-close', { width: '36px', height: '36px', 'border-top-left-radius': '999px', 'background-color': 'rgba(255, 255, 255, 0.04)', color: 'rgba(255, 255, 255, 0.72)' }],
+    ['the Builder dialog close is the drawn mark, 18px in the pill\'s centre', '#udmShare .dialog-close > svg',
+      { display: 'block', width: '18px', height: '18px', color: 'rgba(255, 255, 255, 0.72)', stroke: 'rgba(255, 255, 255, 0.72)' }],
+    ['the Builder dialog foot: the buttons on the same inset, no band', '#udmShare .dialog-foot', { 'padding-left': '8px', 'padding-right': '8px', 'padding-bottom': '8px', 'border-top-width': '0px', 'background-color': C.clear }],
+    ['the Builder dialog buttons are 42px pills on a pointer and on touch', '#udmQr',
+      { height: '42px', 'border-top-left-radius': '999px', 'padding-left': '16px', 'font-size': '13px', 'font-weight': '600', 'background-color': 'rgba(255, 255, 255, 0.06)', 'border-top-color': 'rgba(255, 255, 255, 0.1)',
+        color: C.txt }],
+    ['the Builder dialog primary is lit', '#udmCopy',
+      { height: '42px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', 'box-shadow': 'rgba(255, 255, 255, 0.18) 0px 1px 0px 0px inset', color: C.onPrimary }],
+    ['the Builder dialog body and its message', '#udmShare .dmsg', { 'font-size': '14px', color: 'rgba(255, 255, 255, 0.66)' }],
+    ['the share link row', '#udmShare .qrlink', { 'margin-top': '14px', 'padding-left': '14px', 'border-top-left-radius': '10px', 'font-size': '12px', 'text-align': 'left' }],
+    ['the dialog body on a short screen fades out over its last 28px', '#udmShare .dialog-body', { 'mask-image': 'none', 'padding-top': '12px', 'padding-left': '20px' },
+      { 'phone-land': { 'mask-image': 'linear-gradient(rgb(0, 0, 0) calc(100% - 28px), rgba(0, 0, 0, 0) 100%)', 'overflow-y': 'auto' } }]),
+  ...across({ body: BUILDER, fixture: SHARE_DIALOG(true) },
+    ['the shown QR card', '#udmShare .qrcard', { width: '266px', height: '266px', 'margin-top': '16px', 'border-top-left-radius': '10px' }, { 'phone-land': { width: '200px', height: '200px', 'margin-top': '0px' } }],
+    ['a shown QR on a short screen stands beside the words, with no fade', '#udmShare .dialog-body', { 'mask-image': 'none', display: 'grid' }, {}, ['phone-land']],
+    ['the shown QR never grows the card past the screen', '#udmShare', { height: '331px' }, {}, ['phone-land']]),
+  ...across({ body: BUILDER + ' intro', fill: INTRO_FILL },
+    ['the introduction hero starts at the top of the island like a deciding page', '.intro-slide.intro-hero', { transform: 'none' },
+      { 'desktop laptop tablet-land': { top: '8px', bottom: '18px' }, 'phone-land': { top: '0px', bottom: '18px' }, 'tablet-port phone-port': { top: '0px', bottom: '0px' } }],
+    ['the introduction island pays the bottom bar\'s 10px top and 22px floor', '#introCol', { 'padding-top': '0px', 'padding-bottom': '0px' },
+      { 'phone-land': { 'padding-top': '60px' }, 'tablet-port phone-port': { 'padding-top': '10px', 'padding-bottom': '22px' } }],
+    ['the introduction page rhythm, kicker to title to body', '.intro-slide.intro-hero', { 'row-gap': '14px' }, { 'tablet-port': { 'row-gap': '16px' }, 'phone-land': { 'row-gap': '8px' } }],
+    ['the introduction kicker tracks at .11em, tighter than a page header kicker', '.intro-slide.intro-hero > .k',
+      { 'letter-spacing': '1.21px', 'font-size': '11px', 'font-weight': '600', 'text-transform': 'uppercase', color: C.accent }],
+    ['the introduction hero title', '.intro-title', { 'font-weight': '600', 'padding-top': '0px', 'padding-left': '0px' },
+      { 'desktop laptop tablet-port': { 'font-size': '28px', 'line-height': '31.36px' }, 'tablet-land': { 'font-size': '26px', 'line-height': '29.12px' }, 'phone-land phone-port': { 'font-size': '22px', 'line-height': '24.64px' } }],
+    ['the introduction paragraph, the hero\'s first one included', '.intro-slide.intro-hero p', { 'font-family': UI_FAMILY, 'font-size': '15px', 'line-height': '24px', color: C.muted, 'max-width': { css: '48ch' } },
+      { 'tablet-port': { 'font-size': '17px', 'line-height': '27.2px', 'max-width': 'none' }, 'phone-land': { 'font-size': '13.5px', 'line-height': '21.6px', 'max-width': { css: '48ch' } } }],
+    ['the introduction dots are 9px', '#introNav button', { width: '9px', height: '9px', 'border-top-left-radius': '50%' }, {}, DESKTOP_AND_PHONE],
+    ['the current dot is 1.25 times the others', '#introNav button.on', { transform: 'matrix(1.25, 0, 0, 1.25, 0, 0)', 'background-color': C.accent }, {}, DESKTOP_AND_PHONE],
+    ['the dot rail stands 8px beside a sidebar and at the screen edge over a bottom bar', '#introNav', {},
+      { desktop: { right: '404px', top: '450px' }, laptop: { right: '404px', top: '400px' }, 'tablet-land': { right: '438px', top: '417px' }, 'phone-land': { right: '398px', top: '195px' },
+        'tablet-port': { right: '6px', top: '368px' }, 'phone-port': { right: '6px', top: '238px' } }],
+    ['the introduction way-in button', '#introStart', {},
+      { 'desktop laptop tablet-land': { width: '138px', height: '138px', 'font-size': '15px' }, 'tablet-port phone-port': { width: '116px', height: '116px', 'font-size': '14px' }, 'phone-land': { width: '104px', height: '104px', 'font-size': '13px' } }]),
+  ...across({ body: BUILDER + ' intro', fill: INTRO_DECIDING },
+    ['a deciding page title is the hero title', '.intro-slide.on h2', { 'font-weight': '600' },
+      { 'desktop laptop tablet-port': { 'font-size': '28px' }, 'tablet-land': { 'font-size': '26px' }, 'phone-land phone-port': { 'font-size': '22px' } }],
+    ['the deciding page selector is a tray of 36px pills', '.intro-slide.on .seg.fused .stab.on', { height: '36px', 'font-size': '13px', 'font-weight': '600', color: 'rgb(255, 255, 255)' }],
+    ['the chosen pill of a deciding page is the tray\'s wash, never a fill', '.intro-slide.on .seg.fused .segthumb', { 'background-color': 'rgba(250, 250, 250, 0.2)' }, {}, DESKTOP_AND_PHONE]),
+  ...across({ body: CONFIGURE, fill: [['#cfgSel', CFG_FORM]] },
+    ['the Configure option list starts under the strip, the header\'s clearance or the bar\'s top', '#cfgBar .cfg-selector', { 'padding-bottom': '0px' },
+      { 'desktop laptop tablet-land': { 'padding-top': '18px' }, 'phone-land': { 'padding-top': '4px' }, 'tablet-port phone-port': { 'padding-top': '0px' } }]),
+  ...across({ body: BUILDER, fixture: '<button class="b" id="udmB">Apply</button>' },
+    ['the shared b button', '#udmB',
+      { display: 'inline-block', 'font-family': UI_FAMILY, height: { css: 'auto' }, 'box-sizing': 'border-box', 'line-height': 'normal', 'border-top-width': '1px', 'border-bottom-width': '1px',
+        'min-height': '0px', 'max-height': 'none', 'padding-top': '4px', 'padding-right': '10px', 'padding-bottom': '4px', 'padding-left': '10px', 'border-top-left-radius': '999px', 'background-color': 'rgb(32, 32, 32)',
+        color: 'rgba(255, 255, 255, 0.87)', 'font-size': '12px', 'font-weight': '400' },
+      {}, DESKTOP_AND_PHONE]),
 ];
 
-// ── THE JOURNEY AND THE SCRIM, at the six devices (core/studio.css). The journey is on the page headers only, whole
-// or absent: every step labelled on a page 980px wide or more, none below, and never on the floating headers over the
-// scene, so no island, cluster slot or surface can move it. The island scrim is measured from the island's real edge
-// in pixels: opaque up to 40px short of it, .6 at it, clear 40px past it, right to left beside a sidebar and bottom to top
-// under a bottom bar - the reference's own stops on all six.
-// A probe is a device at a viewport the six do not reach. Its name is only a label (every probe is named 'desktop',
-// which no matrix above reads), because the six are the only names the tables are keyed by.
+// THE JOURNEY AND THE SCRIM, at the six devices (core/studio.css).
 const probe = (w: number, h: number, category: DeviceCategory): Device =>
   ({ name: 'desktop', w, h, html: category === 'desktop' ? 'dev-pointer' : 'dev-touch', category });
 const CONFIGURE_FILL = [['#cfgTop .journey', journeyHTML('Configure')]] as const;
 const scrim = (deg: number, edge: number): string => 'linear-gradient(' + deg + 'deg, rgb(21, 21, 21) 0px, rgb(21, 21, 21) ' + (edge - 40)
   + 'px, rgba(21, 21, 21, 0.6) ' + edge + 'px, rgba(21, 21, 21, 0) ' + (edge + 40) + 'px)';
 const HEADER_ROWS: Row[] = [
-  ...across('the page journey, wherever the page clears it beside the lockup', '#buildTop .journey', { display: 'flex' }, {
-    'phone-port': { display: 'none' },
-  }, { body: STAGES, fill: STAGE_FILL }),
-  ...across('the Configure header carries the journey wherever it clears the island', '#cfgTop .journey', { display: 'none' },
-    { desktop: { display: 'flex' }, laptop: { display: 'flex' }, 'tablet-land': { display: 'flex' }, 'tablet-port': { display: 'flex' } }, { body: CONFIGURE, fill: CONFIGURE_FILL }),
-  ...across('the island scrim, in pixels from the island edge', '.stage', {}, {
-    desktop: { 'background-image': scrim(270, 396) }, laptop: { 'background-image': scrim(270, 396) },
-    'tablet-land': { 'background-image': scrim(270, 430) }, 'phone-land': { 'background-image': scrim(270, 390) },
-    'tablet-port': { 'background-image': scrim(0, 512) }, 'phone-port': { 'background-image': scrim(0, 422) },
-  }, { body: ASSEMBLE, pseudo: '::before' }),
-  ...across('the island scrim takes no clicks and sits over the scene, under the island and the header', '.stage',
-    { 'pointer-events': 'none', 'z-index': '9', position: 'absolute' }, {}, { body: CONFIGURE, pseudo: '::before' }, DESKTOP_AND_PHONE),
-  // THE BOUNDARY of the page journey, either side of 980.
-  { desc: 'a pointer page at 980 keeps the journey', target: '#buildTop .journey', device: probe(980, 800, 'desktop'),
-    body: STAGES, fill: STAGE_FILL, expect: { display: 'flex' } },
-  { desc: 'a pointer page at 979 keeps the compact journey', target: '#buildTop .journey', device: probe(979, 800, 'desktop'),
-    body: STAGES, fill: STAGE_FILL, expect: { display: 'flex' } },
-  { desc: 'a pointer page at 779 hides the journey', target: '#buildTop .journey', device: probe(779, 800, 'desktop'),
-    body: STAGES, fill: STAGE_FILL, expect: { display: 'none' } },
-  // THE SAFE AREA, emulated over CDP (the page reads the inset the way env() does). A notched landscape phone keeps the
-  // island and the wordmark off the notch, the tray in the header still ends on the island pad, a bottom bar clears both
-  // sides, and the scrim measures from the edge the inset moved the island to.
-  { desc: 'a sidebar on a notched landscape phone docks clear of the right inset', target: '#cfgBar', device: deviceNamed('phone-land'),
-    body: CONFIGURE, insets: { right: 47 }, expect: { right: '47px' } },
-  { desc: 'a sidebar on a notched landscape phone carries the right inset into its header, so the tray still ends on the island pad', target: '#cfgTop', device: deviceNamed('phone-land'),
-    body: CONFIGURE, insets: { right: 47 }, expect: { 'padding-right': '65px' } },
-  { desc: 'a sidebar on a notched landscape phone keeps the wordmark clear of the left inset', target: '#cfgTop', device: deviceNamed('phone-land'),
-    body: CONFIGURE, insets: { left: 47 }, expect: { 'padding-left': '63px' } },
-  { desc: 'the scrim of a tablet sidebar measures from the edge the right inset moved the island to', target: '.stage', pseudo: '::before', device: deviceNamed('tablet-land'),
-    body: CONFIGURE, insets: { right: 47 }, expect: { 'background-image': scrim(270, 477) } },
-  { desc: 'a gesture bar taller than a bottom bar floor of 22px replaces the floor rather than adding to it', target: '#pvIsland', device: deviceNamed('phone-port'),
-    body: ASSEMBLE, insets: { bottom: 34 }, expect: { 'padding-bottom': '34px' } },
-  { desc: 'a bottom bar clears a left and a right inset on both sides', target: '#cfgBar', device: deviceNamed('phone-port'),
-    body: CONFIGURE, insets: { left: 47, right: 47 }, expect: { left: '47px', right: '47px' } },
+  ...across({ body: STAGES, fill: STAGE_FILL },
+    ['the page journey, wherever the page clears it beside the lockup', '#buildTop .journey', { display: 'flex' }, { 'phone-port': { display: 'none' } }]),
+  ...across({ body: CONFIGURE, fill: CONFIGURE_FILL },
+    ['the Configure header carries the journey wherever it clears the island', '#cfgTop .journey', { display: 'none' }, { 'desktop laptop tablet-land tablet-port': { display: 'flex' } }]),
+  ...across({ body: ASSEMBLE, pseudo: '::before' },
+    ['the island scrim, in pixels from the island edge', '.stage', {},
+      { 'desktop laptop': { 'background-image': scrim(270, 396) }, 'tablet-land': { 'background-image': scrim(270, 430) }, 'phone-land': { 'background-image': scrim(270, 390) }, 'tablet-port': { 'background-image': scrim(0, 512) },
+        'phone-port': { 'background-image': scrim(0, 422) } }]),
+  ...across({ body: CONFIGURE, pseudo: '::before' },
+    ['the island scrim takes no clicks and sits over the scene, under the island and the header', '.stage', { 'pointer-events': 'none', 'z-index': '9', position: 'absolute' }, {}, DESKTOP_AND_PHONE]),
+  ...on({ device: probe(980, 800, 'desktop'), body: STAGES, fill: STAGE_FILL },
+    ['a pointer page at 980 keeps the journey', '#buildTop .journey', { display: 'flex' }]),
+  ...on({ device: probe(979, 800, 'desktop'), body: STAGES, fill: STAGE_FILL },
+    ['a pointer page at 979 keeps the compact journey', '#buildTop .journey', { display: 'flex' }]),
+  ...on({ device: probe(779, 800, 'desktop'), body: STAGES, fill: STAGE_FILL },
+    ['a pointer page at 779 hides the journey', '#buildTop .journey', { display: 'none' }]),
+  ...on({ device: deviceNamed('phone-land'), body: CONFIGURE, insets: { right: 47 } },
+    ['a sidebar on a notched landscape phone docks clear of the right inset', '#cfgBar', { right: '47px' }],
+    ['a sidebar on a notched landscape phone carries the right inset into its header, so the tray still ends on the island pad', '#cfgTop', { 'padding-right': '65px' }]),
+  ...on({ device: deviceNamed('phone-land'), body: CONFIGURE, insets: { left: 47 } },
+    ['a sidebar on a notched landscape phone keeps the wordmark clear of the left inset', '#cfgTop', { 'padding-left': '63px' }]),
+  ...on({ device: deviceNamed('tablet-land'), body: CONFIGURE, insets: { right: 47 } },
+    ['the scrim of a tablet sidebar measures from the edge the right inset moved the island to', '.stage', { 'background-image': scrim(270, 477) }, { pseudo: '::before' }]),
+  ...on({ device: deviceNamed('phone-port'), body: ASSEMBLE, insets: { bottom: 34 } },
+    ['a gesture bar taller than a bottom bar floor of 22px replaces the floor rather than adding to it', '#pvIsland', { 'padding-bottom': '34px' }]),
+  ...on({ device: deviceNamed('phone-port'), body: CONFIGURE, insets: { left: 47, right: 47 } },
+    ['a bottom bar clears a left and a right inset on both sides', '#cfgBar', { left: '47px', right: '47px' }]),
 ];
 
 // ── the harness ─────────────────────────────────────────────────────────────────────────────────
@@ -1475,8 +945,7 @@ after(async () => {
   browser = null; context = null;
 });
 
-// The device page loads the REAL solver modules, which are ES modules, so it needs an origin to import them
-// from. The route serves the document and the compiled core/*.js the page imports, and nothing else.
+// The device page loads the REAL solver modules, which are ES modules, so it needs an origin to import them from.
 const DEVICE_ORIGIN = 'https://builder.test';
 interface FrameModules {
   ISLAND_HEADER_SELECTOR: string;
@@ -1515,21 +984,22 @@ async function pageFor(kind: 'builder' | 'device') {
   return made;
 }
 
-interface Setup { html: string; attrs: Record<string, string>; vars: Record<string, string>; body: string; fixture: string; fill: readonly (readonly [string, string])[]; mark: readonly (readonly [string, string])[]; target: string;
-  screen: readonly [number, number] | null; sync: boolean }
-async function measure(row: Row): Promise<Record<string, string>> {
-  const open = await pageFor(row.device ? 'device' : 'builder');
-  const viewport = row.device ? [row.device.w, row.device.h] as const : row.viewport ?? DEFAULT_VIEWPORT;
-  if (viewport[0] !== open.viewport[0] || viewport[1] !== open.viewport[1]) {
-    await open.page.setViewportSize({ width: viewport[0], height: viewport[1] });
-    open.viewport = viewport;
+type Open = Awaited<ReturnType<typeof pageFor>>;
+type Reading = { got: Record<string, string>; resolved: Record<string, string> } | null;
+const viewportOf = (row: Row): readonly [number, number] => row.device ? [row.device.w, row.device.h] : row.viewport ?? DEFAULT_VIEWPORT;
+const setupOf = (row: Row) => ({ html: row.html ?? row.device?.html ?? 'dev-pointer', attrs: row.attrs ?? {}, vars: row.vars ?? {}, body: row.body ?? BUILDER,
+  fixture: row.fixture ?? SHELL, fill: row.fill ?? [], mark: row.mark ?? [], screen: row.device ? viewportOf(row) : null, sync: row.device !== undefined });
+
+/** Builds the page a row describes. */
+async function lay(row: Row): Promise<Open> {
+  const open = await pageFor(row.device ? 'device' : 'builder'), [width, height] = viewportOf(row);
+  if (width !== open.viewport[0] || height !== open.viewport[1]) {
+    await open.page.setViewportSize({ width, height });
+    open.viewport = [width, height];
   }
-  // The safe area is the device's and it persists on the page, so every measurement sets all four (zero unless the row says otherwise).
+  // The safe area is the device's and it persists on the page, so every page sets all four (zero unless the row says otherwise).
   await open.cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: 0, bottom: 0, left: 0, ...row.insets } });
-  const setup: Setup = { html: row.html ?? row.device?.html ?? 'dev-pointer', attrs: row.attrs ?? {}, vars: row.vars ?? {}, body: row.body ?? BUILDER,
-    fixture: row.fixture ?? SHELL, fill: row.fill ?? [], mark: row.mark ?? [], target: row.target,
-    screen: row.device ? [row.device.w, row.device.h] : null, sync: row.device !== undefined };
-  const problem = await open.page.evaluate((s: Setup) => {
+  const problem = await open.page.evaluate(s => {
     const root = document.documentElement;
     for (const name of root.getAttributeNames()) if (name !== 'lang') root.removeAttribute(name);
     root.className = s.html;
@@ -1563,69 +1033,83 @@ async function measure(row: Row): Promise<Record<string, string>> {
       m.resetIslandFrame(); m.resetIslandCorner();
       m.syncIslandFrame(); m.syncIslandCorner();
     }
-    return s.target === ':root' || document.querySelector(s.target) ? '' : 'no element matches ' + s.target;
-  }, setup);
+    return '';
+  }, setupOf(row));
   if (problem) throw new Error(problem);
-  if (row.state) {
-    const { root } = await open.cdp.send('DOM.getDocument', { depth: 0 });
-    const { nodeId } = await open.cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: row.target });
-    await open.cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [...row.state] });
-  }
-  return open.page.evaluate(([target, pseudo, props]: [string, string | null, string[]]) => {
-    const el = target === ':root' ? document.documentElement : document.querySelector(target);
-    if (!el) return {};
-    el.getBoundingClientRect();   // flush the style and layout the setup and the forced state changed
-    // A forced :hover starts the element's transition; the spec is the state it lands in.
-    for (const animation of document.getAnimations()) { try { animation.finish(); } catch { /* an infinite animation cannot finish */ } }
-    const style = getComputedStyle(el, pseudo);
-    return Object.fromEntries(props.map(prop => [prop, prop.startsWith('@') ? document.documentElement.getAttribute(prop.slice(1)) ?? '' : style.getPropertyValue(prop).trim()]));
-  }, [row.target, row.pseudo ?? null, Object.keys(row.expect)] as [string, string | null, string[]]);
+  return open;
 }
 
-async function assertRow(row: Row): Promise<void> {
-  const got = await measure(row);
-  const references = Object.entries(row.expect).flatMap<[string, string]>(([prop, want]) =>
-    typeof want === 'object' && !(want instanceof RegExp) ? [[prop, want.css]] : []);
-  let resolved: Record<string, string> = {};
-  if (references.length) {
-    assert.ok(!row.pseudo, 'CSS references require an element, not a pseudo-element');
-    const { page } = await pageFor(row.device ? 'device' : 'builder');
-    resolved = await page.evaluate(({ target, references }) => {
-      const el = document.querySelector<HTMLElement>(target);
-      if (!el) throw new Error('no reference target ' + target);
-      const original = el.getAttribute('style');
-      const restore = () => original === null ? el.removeAttribute('style') : el.setAttribute('style', original);
-      const values: Record<string, string> = {};
-      try {
-        for (const [prop, css] of references) {
-          if (!CSS.supports(prop, css)) throw new Error('invalid CSS reference ' + prop + ':' + css);
-          el.style.setProperty(prop, css, 'important');
-          values[prop] = getComputedStyle(el).getPropertyValue(prop).trim();
-          restore();
-        }
-      } finally { restore(); }
-      return values;
-    }, { target: row.target, references });
-  }
+/** What the browser resolves for rows of the page that is laid out, or null for a row whose element is missing. */
+const read = (open: Open, rows: readonly Row[]): Promise<Reading[]> => open.page.evaluate(asked => {
+  const found = asked.map(({ target }) => target === ':root' ? document.documentElement : document.querySelector<HTMLElement>(target));
+  document.body.getBoundingClientRect();   // flush the style and layout the setup and the forced state changed
+  for (const animation of document.getAnimations()) { try { animation.finish(); } catch { /* an infinite animation cannot finish */ } }
+  const got = asked.map(({ pseudo, props }, i) => {
+    const el = found[i];
+    if (!el) return null;
+    const style = getComputedStyle(el, pseudo);
+    return Object.fromEntries(props.map(prop => [prop, prop.startsWith('@') ? document.documentElement.getAttribute(prop.slice(1)) ?? '' : style.getPropertyValue(prop).trim()]));
+  });
+  return asked.map(({ references }, i) => {
+    const el = found[i], own = got[i], resolved: Record<string, string> = {};
+    if (!el || !own) return null;
+    const original = el.getAttribute('style');
+    for (const [prop, css] of references) {
+      if (!CSS.supports(prop, css)) throw new Error('invalid CSS reference ' + prop + ':' + css);
+      el.style.setProperty(prop, css, 'important');
+      resolved[prop] = getComputedStyle(el).getPropertyValue(prop).trim();
+      if (original === null) el.removeAttribute('style'); else el.setAttribute('style', original);
+    }
+    return { got: own, resolved };
+  });
+}, rows.map(row => ({ target: row.target, pseudo: row.pseudo ?? null, props: Object.keys(row.expect),
+  references: Object.entries(row.expect).flatMap<[string, string]>(([prop, want]) => typeof want === 'object' && !(want instanceof RegExp) ? [[prop, want.css]] : []) })));
+
+async function readForced(open: Open, row: Row): Promise<Reading> {
+  if (!row.state) return (await read(open, [row]))[0] ?? null;
+  const { root } = await open.cdp.send('DOM.getDocument', { depth: 0 });
+  const { nodeId } = await open.cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: row.target });
+  if (!nodeId) return null;
+  await open.cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [...row.state] });
+  try { return (await read(open, [row]))[0] ?? null; } finally { await open.cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }); }
+}
+
+function judge(row: Row, reading: Reading): void {
+  assert.ok(reading, 'no element matches ' + row.target);
   const wrong: Record<string, string> = {}, wanted: Record<string, string> = {};
   for (const [prop, want] of Object.entries(row.expect)) {
-    const value = got[prop] ?? '';
-    const expected = typeof want === 'object' && !(want instanceof RegExp) ? resolved[prop] : want;
-    if (expected instanceof RegExp ? !expected.test(value) : value !== expected) {
-      wrong[prop] = value;
-      wanted[prop] = typeof want === 'object' && !(want instanceof RegExp) ? want.css + ' (' + expected + ')' : String(want);
-    }
+    const value = reading.got[prop] ?? '', reference = typeof want === 'object' && !(want instanceof RegExp), expected = reference ? reading.resolved[prop] : want;
+    if (expected instanceof RegExp ? expected.test(value) : value === expected) continue;
+    wrong[prop] = value;
+    wanted[prop] = reference ? want.css + ' (' + expected + ')' : String(want);
   }
   assert.deepEqual(wrong, wanted, row.desc + ' (' + row.target + (row.pseudo ?? '') + ')');
 }
 
-for (const row of [...ROWS, ...MATRIX_ROWS, ...HEADER_ROWS]) {
-  const name = row.desc + (row.also ? ' [also: ' + row.also.join(' | ') + ']' : '');
-  test(name, () => assertRow(row));
+async function measure(row: Row): Promise<Record<string, string>> {
+  const reading = await readForced(await lay(row), row);
+  assert.ok(reading, 'no element matches ' + row.target);
+  return reading.got;
 }
 
-// THE NEUTRAL HUE (core/tokens.css THE HUE). The rows above wear the Monolith pack. Without a pack the Builder draws
-// in greys: every name the pack restates resolves to a grey, and each tint channel is still its role.
+// Rows about one page are read from one page. Building it for each row took most of the run.
+const TABLE = [...ROWS, ...MATRIX_ROWS, ...HEADER_ROWS], samePage = new Map<string, Row[]>(), readings = new Map<Row, Reading>();
+const pageKey = (row: Row): string => JSON.stringify([setupOf(row), viewportOf(row), row.insets]);
+for (const row of TABLE) samePage.set(pageKey(row), [...samePage.get(pageKey(row)) ?? [], row]);
+async function tableReading(row: Row): Promise<Reading> {
+  if (!readings.has(row)) {
+    const rows = samePage.get(pageKey(row)) ?? [], open = await lay(row), still = rows.filter(({ state }) => !state);
+    (await read(open, still)).forEach((reading, i) => readings.set(still[i] as Row, reading));
+    for (const forced of rows) if (forced.state) readings.set(forced, await readForced(open, forced));
+  }
+  return readings.get(row) ?? null;
+}
+
+for (const row of TABLE) {
+  test(row.desc, async () => judge(row, await tableReading(row)));
+}
+
+// THE NEUTRAL HUE (core/tokens.css THE HUE). Without a pack every name the pack restates is a grey, and each tint channel is still its role.
 test('without a theme every hue token is a grey, and each channel is its role', async () => {
   if (!context) throw new Error('the browser is not running');
   const page = await context.newPage();
@@ -1661,58 +1145,7 @@ test('without a theme every hue token is a grey, and each channel is its role', 
   } finally { await page.close(); }
 });
 
-test('font-relative pins survive alternate fonts and still reject width, height, family and visibility regressions', async () => {
-  const rows = MATRIX_ROWS.filter(row => row.target === '.intro-slide.intro-hero p' || row.target === '#udmB');
-  const { page } = await pageFor('device');
-  const rejectsOnly = (row: Row, prop: string) => assert.rejects(() => assertRow(row), (error: unknown) => {
-    if (!(error instanceof assert.AssertionError)) return false;
-    const actual: unknown = error.actual;
-    return actual !== null && typeof actual === 'object' && Object.keys(actual).length === 1 && Object.hasOwn(actual, prop);
-  }, row.desc + ': must reject only ' + prop);
-  for (const display of ['none', 'contents']) {
-    const hidden = await page.addStyleTag({ content: '#udmB { display:' + display + ' !important }' });
-    try {
-      for (const row of rows) if (row.target === '#udmB') await rejectsOnly(row, 'display');
-    } finally { await hidden.evaluate(el => { el.parentNode?.removeChild(el); }); }
-  }
-  // The production rows must reject a changed family even when its new metrics satisfy 48ch or auto.
-  const changedFamily = await page.addStyleTag({ content: '.intro-slide p, #udmB { font-family:monospace !important }' });
-  try {
-    for (const row of rows) await rejectsOnly(row, 'font-family');
-  } finally { await changedFamily.evaluate(el => { el.parentNode?.removeChild(el); }); }
-
-  for (const family of ['serif', 'monospace']) {
-    const widths = new Set<string>();
-    // Two adjustments guarantee different metrics even if a machine maps both generic families to one face.
-    for (const adjustment of ['0.5', '1']) {
-      const override = await page.addStyleTag({ content: '.intro-slide p, #udmB { font-family:' + family
-        + ' !important; font-size-adjust:' + adjustment + ' !important }' });
-      try {
-        for (const original of rows) {
-          // This loop deliberately changes the declared family. Keep checking it against that explicit override.
-          const row = { ...original, expect: { ...original.expect, 'font-family': family } };
-          await assertRow(row);
-          const got = await measure(row);
-          if (row.target === '.intro-slide.intro-hero p' && row.device?.name === 'desktop') {
-            assert.ok(got['max-width']);
-            widths.add(got['max-width']);
-          }
-          const prop = row.target === '#udmB' ? 'height' : 'max-width';
-          const css = prop === 'height' ? (parseFloat(got.height ?? '') + 10) + 'px' : '47ch';
-          const regression = await page.addStyleTag({ content: row.target + '{' + prop + ':' + css + ' !important}' });
-          try { await rejectsOnly(row, prop); }
-          finally { await regression.evaluate(el => { el.parentNode?.removeChild(el); }); }
-        }
-      } finally { await override.evaluate(el => { el.parentNode?.removeChild(el); }); }
-    }
-    assert.equal(widths.size, 2, family + ': both metric contexts must produce different 48ch widths');
-  }
-});
-
-// THE SOLVER, TWICE. The device page runs the real module, and this test asks the pure solver the same question
-// in node, the way core/island-frame.test.ts imports it. The page measures the header band it subtracts, so node
-// is given the same band. The placement, the size and the category must agree, or the table would be pinning a
-// solver that is not the one the tests pin.
+// THE SOLVER, TWICE. The device page runs the real module, and this test asks the pure solver the same question in node, the way core/island-frame.test.ts imports it.
 test('each target device gets the placement, size and category the pure solver gives at its measured header band', async () => {
   for (const device of DEVICES) {
     const solverRow: Row = { desc: 'solver probe', target: '#pvIsland', device, body: ASSEMBLE, expect: {} };
@@ -1735,11 +1168,7 @@ test('each target device gets the placement, size and category the pure solver g
   }
 });
 
-
-// THE HEADER, MEASURED. The rows above pin the values. This pins what they cost on the screen. At each device, and in
-// a desktop window too short for the cluster strip, the floating header's content stays inside its box (nothing is
-// scrolled out of sight), and a journey it shows sits on the screen's centre and clear of the island. Where the cluster sits in the header over a sidebar, the tray ends on
-// the island's own pad, exactly where the island's rows end under it, and the island's content starts below the band.
+// THE HEADER, MEASURED. The rows above pin the values. This pins what they cost on the screen.
 test('the Configure header holds its wordmark and cluster inside its box, and a tray over a sidebar ends on the island pad', async () => {
   const cases: Array<[string, Device]> = [
     ...DEVICES.map((device): [string, Device] => [device.name, device]),
@@ -1787,10 +1216,7 @@ test('the Configure header holds its wordmark and cluster inside its box, and a 
   }
 });
 
-// THE SCISSOR, MEASURED. The scene is drawn behind the island scrim's fade and nowhere behind its opaque part. On a
-// pointer the canvas keeps the whole stage, so the camera arithmetic that reads it is untouched, and the render is
-// scissored to where the scrim turns solid: the island's edge plus --island-scrim-fade. Touch has no scissor: its
-// canvas already stops at the island's edge. core/viewport.ts scrimScissor is the real measurement.
+// THE SCISSOR, MEASURED. The scene is drawn behind the island scrim's fade and nowhere behind its opaque part.
 test('a pointer scissors its render to where the island scrim turns solid, and touch stops its canvas at the island edge', async () => {
   const cases: Array<[string, Device]> = [...DEVICES.map((device): [string, Device] => [device.name, device]),
     ['pointer 760x1000, a bottom bar', probe(760, 1000, 'desktop')]];
@@ -1821,11 +1247,7 @@ test('a pointer scissors its render to where the island scrim turns solid, and t
   }
 });
 
-// THE SHARED 4:3 CROP STAYS CLEAR OF THE SCRIM with a pointer. The island scrim's fade darkens the scene 40px past the
-// island's edge, so the clear frame the camera composes the 4:3 crop into (core/viewport-safe.ts) stops where that fade
-// begins. A touch screen draws its scene beside the island only, and those 40px would cost a phone up to a fifth of the
-// model's size, so there the frame is the whole scene. core/viewport.ts scrimFadeEdge is the real measurement. The side
-// is the one the frame solver placed the island on.
+// THE SHARED 4:3 CROP STAYS CLEAR OF THE SCRIM with a pointer.
 test('the clear frame of the shared 4:3 crop stops where the island scrim begins to fade, and is the whole scene on a touch screen', async () => {
   const cases: Array<[string, Device]> = [...DEVICES.map((device): [string, Device] => [device.name, device]),
     ['pointer 760x1000, a bottom bar', probe(760, 1000, 'desktop')], ['pointer 1200x900, a sidebar', probe(1200, 900, 'desktop')],
@@ -1855,10 +1277,7 @@ test('the clear frame of the shared 4:3 crop stops where the island scrim begins
   }
 });
 
-// A SCROLLBAR WIDER THAN THE PAGE PAD. The gutter is a user or system preference, not a bound "thin" sets, so a real
-// 30px scrollbar is laid out and the harness measures it the way builder/app.ts does. The header hands the 8px past its
-// 22px pad back as a negative margin, so the journey keeps the screen's centre, and the About keeps its 34px inset,
-// which the scrollbar does not reach.
+// A SCROLLBAR WIDER THAN THE PAGE PAD.
 test('a scrollbar wider than the page pad moves neither the page journey nor the About', async () => {
   const open = await pageFor('device');
   await open.page.evaluate(() => {
@@ -1888,10 +1307,7 @@ test('a scrollbar wider than the page pad moves neither the page journey nor the
   }
 });
 
-// THE SCROLLBAR NEVER COVERS THE ABOUT, by real input. Headless Chromium hides scrollbars by default and still reserves
-// their gutter, so a hit test passes straight through one. This page runs in a browser that draws them: a real 40px
-// scrollbar on a tablet in landscape, wider than its controls' 18px inset, and a pointer click on the About's centre.
-// The About ends at the scrollbar's edge.
+// THE SCROLLBAR NEVER COVERS THE ABOUT, by real input. Headless Chromium hides scrollbars by default and still reserves their gutter, so a hit test passes straight through one.
 test('a scrollbar wider than the controls\' inset never covers them: a real click on the About\'s centre opens it', async () => {
   const drawn = await chromium.launch({ headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] });
   const shared = pages.get('device');
@@ -1926,9 +1342,7 @@ test('a scrollbar wider than the controls\' inset never covers them: a real clic
   }
 });
 
-// THE JOURNEY, MEASURED. On every page it shows, at every device that shows it, its centre is the screen's centre. It
-// is the one position the five steps have, whichever page they are on. The two narrow pointer widths are where the
-// lockup's flank reaches its own width and pushes the journey: an offset that assumed equal flanks drifted there.
+// THE JOURNEY, MEASURED. On every page it shows, at every device that shows it, its centre is the screen's centre.
 test('the page journey sits on the screen centre on every page and every device that shows it', async () => {
   const pageCases: Array<[string, string, string]> = [['#buildTop', STAGES, 'Assemble']];
   for (const device of [...DEVICES, probe(1004, 900, 'desktop'), probe(1010, 900, 'desktop')]) {
@@ -1952,10 +1366,7 @@ test('the page journey sits on the screen centre on every page and every device 
   }
 });
 
-// A COMBINED BUILD'S PART SECTION, RUN. The device page builds a section with the real core/primitives.ts partSectionEl
-// and fills its strip with the real renderBuildChoiceStripRows, the way builder/reader-stages.ts does. Its markup is
-// PART_SECTION's, its strip is laid out the moment it is filled, its heading opens and closes its body, a closed part
-// stays closed when the same build is drawn again, and another build starts with every part open.
+// A COMBINED BUILD'S PART SECTION, RUN.
 test('a part section is the markup the rows above pin, lays out its strip at once and keeps its state for one build only', async () => {
   await measure({ desc: 'part section', target: '#buildTiles', device: deviceNamed('laptop'), body: STAGES, expect: {} });
   const open = await pageFor('device');

@@ -79,7 +79,7 @@ interface ReaderSurfaceOptions {
   exitConfig?: () => void;
   exitGroupPreview?: () => void;
   playGroup?: (group: string, start: number, end: number, from: number, stepIndexes: number[]) => void;
-  getThumbs?: (onReady: () => void) => Record<string, string>;
+  getThumbs?: (onCover: (stage: string, cover: string) => void) => Record<string, string>;
   getStageThumb?: (g: string) => string;
   storedCovers?: (project: string, guide: BuildGuide) => Record<string, string>;
   captureBuildThumb?: () => string;
@@ -123,7 +123,7 @@ export interface ReaderContext {
   loadMatrix: () => Promise<unknown>;
   enterConfig: () => void;
   playGroup: (group: string, start: number, end: number, from: number, stepIndexes: number[]) => void;
-  getThumbs: (onReady: () => void) => Record<string, string>;
+  getThumbs: (onCover: (stage: string, cover: string) => void) => Record<string, string>;
   getStageThumb: (g: string) => string;
   storedCovers: (project: string, guide: BuildGuide) => Record<string, string>;
   captureBuildThumb: () => string;

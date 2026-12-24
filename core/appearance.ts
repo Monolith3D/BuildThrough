@@ -8,7 +8,7 @@ import { runtimeResourceURL } from './data-transport.js';
 import { invalidate } from './instance.js';
 import { errorMessage, fetchApiOrStaticDoc } from './doc-loader.js';
 import { checkRecordEntries, childPath, isRecord, problemAt, requireFiniteNumber, requireNumberTuple, requireRecord } from './doc-check.js';
-import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings, type NormalizedLightSettings } from './environment.js';
+import { DEFAULT_LIGHT_SETTINGS, BUILDER_BOUNCE_ELEVATION_DEG, BUILDER_ENVIRONMENT_HEIGHT, BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE, BUILDER_ENVIRONMENT_URL, BUILDER_ENVIRONMENT_WIDTH, BUILDER_LOOK_PROFILE, buildBuilderEnvironment, environmentNeutralizationGain, environmentTintKey, environmentTintRGB, fallbackEnvironmentScale, kelvinRGB, normalizeLightSettings, builderEnvironmentLuminance, tintEnvironmentData, type LightSettings } from './environment.js';
 import { dress, type MaterialValues } from './materials.js';
 import type { BuilderMaterial } from '../types/studio-three-userdata.js';
 import { leaseOf } from './state-lease.js';
@@ -107,33 +107,14 @@ function createBuilderEnvironmentTexture(settings: LightSettings) {
   return makeEnvTexture(data, BUILDER_ENVIRONMENT_WIDTH, BUILDER_ENVIRONMENT_HEIGHT, THREE.UnsignedByteType, false);
 }
 
-function commitEnvironmentTint(settings: NormalizedLightSettings, key: string) {
+export function applyEnvironment(): void {
+  const settings = normalizeLightSettings({ ...ST.L }), key = (ST.environmentSource ? 'hdr' : environmentExhausted ? 'neutral' : 'gradient') + ':' + environmentTintKey(settings, ST.environmentSource?.neutralization);
+  if (ST._environmentTintKey === key) return;
+  ST._environmentTintKey = key;
   const previous = ST.environmentTarget;
   ST.environmentTarget = buildBuilderEnvironment<THREE.WebGLRenderTarget>(ST.pmrem, createBuilderEnvironmentTexture(settings));
   ST.scene.environment = ST.environmentTarget.texture;
-  ST._environmentTintKey = key;
-  ST._environmentPendingTintKey = null;
-  if (previous && previous !== ST.environmentTarget && typeof previous.dispose === 'function') previous.dispose();
-  if (Number.isFinite(ST.needsRender)) invalidate();
-  return true;
-}
-
-export function applyEnvironmentTint(force = false) {
-  normalizeLightSettings(ST.L);
-  const settings = { ...ST.L };
-  const key = environmentTintKey(settings, ST.environmentSource ? ST.environmentSource.neutralization : null);
-  if (!force && (ST._environmentTintKey === key || ST._environmentPendingTintKey === key)) return false;
-  if (ST._environmentTintTimer) {
-    clearTimeout(ST._environmentTintTimer);
-    ST._environmentTintTimer = null;
-  }
-  if (force || typeof setTimeout !== 'function') return commitEnvironmentTint(settings, key);
-  ST._environmentPendingTintKey = key;
-  ST._environmentTintTimer = setTimeout(() => {
-    ST._environmentTintTimer = null;
-    commitEnvironmentTint(settings, key);
-  }, 90);
-  return true;
+  previous?.dispose();
 }
 
 const markEnvironmentSource = (value: string) => {
@@ -144,7 +125,7 @@ function environmentLoadFailed() {
   environmentExhausted = true;
   markEnvironmentSource('hdr-failed');
   console.error('[builder] HDR environment unavailable after retry: ' + (ST.environmentLoadError || 'unknown error'));
-  if (ST.pmrem && ST.scene) applyEnvironmentTint(true);
+  invalidate();
   if (typeof document !== 'undefined' && document.body && !document.getElementById('environmentNotice')) {
     const notice = document.createElement('div');
     notice.id = 'environmentNotice';
@@ -176,7 +157,7 @@ export function loadBuilderEnvironment(url: string = BUILDER_ENVIRONMENT_URL): P
         ST.environmentSourceKind = `studio-small-08-hdr:${image.width}x${image.height}`;
         markEnvironmentSource(ST.environmentSourceKind);
         texture.dispose();
-        applyEnvironmentTint(true);
+        invalidate();
         resolve(true);
       } catch (error) {
         texture.dispose();
@@ -191,7 +172,6 @@ export function applyLight() {
   normalizeLightSettings(ST.L);
   const rgb = kelvinRGB(ST.L.cameraTemperature);
   for (const light of [ST.keyLight, ST.fillLight, ST.rimLight, ST.bounceLight]) if (light) light.color.setRGB(at(rgb, 0), at(rgb, 1), at(rgb, 2));
-  applyEnvironmentTint();
   placeLight(ST.keyLight, ST.L.az, ST.L.el, ST.L.cameraStrength);
   placeLight(ST.fillLight, -ST.L.az, Math.max(10, ST.L.el - 25), 0.22 * ST.L.cameraStrength);
   placeLight(ST.rimLight, 180, 60, 0.28 * ST.L.cameraStrength);

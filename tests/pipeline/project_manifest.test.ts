@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { buildManifest, componentObjects, dumpManifest, fusionPathsFromSidecar, oldFusionPaths, roundedMatrix, writeProjectManifest } from '../../pipeline/project_manifest.ts';
 import { MATRIX_EPS, rigidMatrix } from '../../pipeline/placement.ts';
 import { at, must } from '../../server/checked.ts';
-import { numberValueOf } from '../../server/json_value.ts';
+import { membersOf, numberValueOf } from '../../server/json_value.ts';
 import { importChanges, reachingParts } from '../../server/import_report.ts';
 import { parse } from '../../server/storage_json.ts';
 
@@ -464,4 +464,9 @@ test('a part the export splits into several bodies hands its id to none of them'
   // One body under the old part's path is still that part.
   const [single] = imported([['Doc:1+Mount:1+Pulley:1+Body:1', 'Pulley', [0.0, 0.0, 3.0]]]);
   assert.equal(single['Doc:1+Mount:1+Pulley:1+Body:1'], 'occ_pulley');
+});
+
+test('the members of a list, a record and a text are read alike, as the part tools of the projects ask for them', () => {
+  assert.deepEqual([membersOf(['b', 'a']), membersOf({ b: 1, a: 2 }), membersOf('ab'), membersOf(new Set([1]))], [['b', 'a'], ['b', 'a'], ['a', 'b'], [1]]);
+  assert.throws(() => membersOf(3), /expected an array, object or string/);
 });

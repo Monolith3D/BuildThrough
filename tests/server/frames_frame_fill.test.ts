@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { meshHiddenShare, meshTree } from '../../server/frames/mesh_visibility.ts';
 import type { MeshScene, PlacedMesh } from '../../server/frames/mesh_visibility.ts';
-import { CameraFrame, FIT_MARGIN, FOV_DEGREES, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, bboxCorners } from '../../server/frames/check_camera_frames.ts';
-import type { Triangle } from '../../server/frames/check_camera_frames.ts';
+import { FIT_M } from '../../core/constants.js';
+import { CameraFrame, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, bboxCorners, type Vec3 } from '../../server/frames/camera_frame.ts';
 import { rankCameraCandidates } from '../../server/frames/propose_cameras.ts';
-import type { Vec3 } from '../../server/frames/camera_path.ts';
+
+type Triangle = [Vec3, Vec3, Vec3];
 
 const unit = (a: Vec3): Vec3 => { const n = Math.hypot(...a); return [a[0] / n, a[1] / n, a[2] / n]; };
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -21,11 +22,10 @@ function fitted(dir: Vec3, solids: readonly Solid[], up: Vec3 = [0, 0, 1], roll:
   const cx = mid(xs), cy = mid(ys), cz = mid(zs);
   let need = 1;
   for (const p of points) need = Math.max(need, (dot(p, f) - cz) + Math.max(Math.abs(dot(p, right) - cx) / REFERENCE_TAN_HALF_H, Math.abs(dot(p, upward) - cy) / REFERENCE_TAN_HALF_V));
-  const distance = need * FIT_MARGIN;
+  const distance = need * FIT_M;
   const along = (scale: (axis: 0 | 1 | 2) => number): Vec3 => [scale(0), scale(1), scale(2)];
   const target = along(a => right[a] * cx + upward[a] * cy + f[a] * cz), position = along(a => target[a] + f[a] * distance);
-  return new CameraFrame({ target, position, right, up: upward, outward: f, aspect: REFERENCE_FRAME_ASPECT, fovDegrees: FOV_DEGREES,
-    tanVertical: REFERENCE_TAN_HALF_V, tanHorizontal: REFERENCE_TAN_HALF_H, distance, zoom: 1, margin: FIT_MARGIN });
+  return new CameraFrame({ target, position, right, up: upward, outward: f, distance });
 }
 
 const IDENTITY_MATRIX = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

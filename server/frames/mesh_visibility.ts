@@ -1,12 +1,10 @@
 import {
-  CameraFrame, FIT_MARGIN, FOV_DEGREES, ISO, MESH_RAY_EPS_MM, MESH_RAY_SAMPLE_FLOOR, REFERENCE_FRAME_ASPECT, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V,
-  bboxCorners, cross, norm, projectPoints, projectedMetrics, rayForFrame, rayTriangleDistance, sub, transformPoint, unit
+  CameraFrame, ISO, MESH_RAY_EPS_MM, MESH_RAY_SAMPLE_FLOOR, bboxCorners, boundsOfPoints, cross, framedPoints, norm, projectPoints, rayForFrame, rayTriangleDistance, sub, transformPoint, unit, unrotate, type Framed
 } from './camera_frame.ts';
 import type { Vec3 } from './camera_frame.ts';
 import { numAt } from '../checked.ts';
 import { into, memoWeak } from '../joins/util.ts';
 import { segmentHits } from './propose_cameras.ts';
-import { unrotate } from './camera_path.ts';
 import type { CameraStop, MeshPlacements } from './camera_path.ts';
 import type { GeometryMeshes } from '../joins/mesh_library.ts';
 
@@ -19,15 +17,64 @@ const WORLD_RIGHT = unit(cross([0, 1, 0], WORLD_OUTWARD));
 const WORLD_UP = cross(WORLD_OUTWARD, WORLD_RIGHT);
 
 export type Bounds = readonly [number, number, number, number, number, number];
-export interface MeshNode {
-  bounds: Bounds;
-  axis: 0 | 1 | 2;
-  from: number;
-  to: number;
-  low?: MeshNode;
-  high?: MeshNode
+const PLACES = 2 ** 26;
+export class MeshNode {
+  readonly bounds: Bounds;
+  readonly axis: 0 | 1 | 2;
+  readonly from: number;
+  readonly to: number;
+  private readonly cells: Float64Array;
+  private readonly leaf: number;
+  private halves: readonly [MeshNode, MeshNode] | null | undefined;
+  constructor(cells: Float64Array, from: number, to: number, leaf: number) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = from * 9; i < to * 9; i++) {
+      const v = cells[i] as number, a = i % 3;
+      if (v < (lo[a] as number)) lo[a] = v;
+      if (v > (hi[a] as number)) hi[a] = v;
+    }
+    const [x = 0, y = 0, z = 0] = hi.map((v, a) => v - (lo[a] as number));
+    this.bounds = [...lo, ...hi] as unknown as Bounds;
+    this.axis = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+    this.cells = cells;
+    this.from = from;
+    this.to = to;
+    this.leaf = leaf;
+  }
+  get low(): MeshNode | undefined { return this.split?.[0]; }
+  get high(): MeshNode | undefined { return this.split?.[1]; }
+  private get split(): readonly [MeshNode, MeshNode] | null {
+    if (this.halves !== undefined) return this.halves;
+    const { cells, from, to, axis, bounds, leaf } = this, count = to - from;
+    if (count <= leaf) return this.halves = null;
+    const low = bounds[axis], wide = 3 * (bounds[axis + 3 as 3] - low) || 1, half = from + (count >> 1), part = new Float64Array(count), was = cells.slice(from * 9, to * 9);
+    for (let i = 0; i < count; i++) {
+      const t = i * 9 + axis, along = (was[t] as number) - low + ((was[t + 3] as number) - low) + ((was[t + 6] as number) - low);
+      part[i] = Math.floor(along / wide * (PLACES - 1)) * PLACES + i;
+    }
+    part.sort();
+    for (let i = 0; i < count; i++) {
+      const source = (part[i] as number) % PLACES * 9;
+      for (let k = 0; k < 9; k++) cells[(from + i) * 9 + k] = was[source + k] as number;
+    }
+    return this.halves = [new MeshNode(cells, from, half, leaf), new MeshNode(cells, half, to, leaf)];
+  }
 }
-export interface MeshTree { root: MeshNode | null; tris: Float64Array }
+export class MeshTree {
+  readonly root: MeshNode | null;
+  readonly cells: Float64Array;
+  private whole = false;
+  constructor(tris: ArrayLike<number>, leaf: number) {
+    this.cells = Float64Array.from(tris);
+    this.root = tris.length >= 9 ? new MeshNode(this.cells, 0, Math.floor(tris.length / 9), leaf) : null;
+  }
+  get tris(): Float64Array {
+    const open = this.whole || !this.root ? [] : [this.root];
+    for (let node = open.pop(); node; node = open.pop()) if (node.low && node.high) open.push(node.low, node.high);
+    this.whole = true;
+    return this.cells;
+  }
+}
 export interface PlacedMesh { tree: MeshTree; inverse: readonly number[]; matrix?: readonly number[] }
 export interface MeshScene {
   boxes: ReadonlyMap<string, readonly [Vec3, Vec3]>;
@@ -35,39 +82,11 @@ export interface MeshScene {
   corners?(key: string): readonly Vec3[] | null
 }
 
-export function stopCamera(stop: Pick<CameraStop, 'eye' | 'target' | 'world'> & { view?: CameraStop['view']; projection?: CameraStop['projection'] }): CameraFrame {
-  return new CameraFrame({
-    target: [...stop.target], position: [...stop.eye],
-    right: unrotate(stop.world, WORLD_RIGHT), up: unrotate(stop.world, WORLD_UP), outward: unrotate(stop.world, WORLD_OUTWARD),
-    aspect: REFERENCE_FRAME_ASPECT, fovDegrees: FOV_DEGREES, tanVertical: REFERENCE_TAN_HALF_V, tanHorizontal: REFERENCE_TAN_HALF_H,
-    distance: norm(sub(stop.eye, stop.target)), zoom: stop.view?.z ?? 1, margin: FIT_MARGIN, orthographic: stop.projection === 'orthographic',
-  });
-}
+export const stopCamera = ({ target, eye, world, projection }: Pick<CameraStop, 'eye' | 'target' | 'world'> & { projection?: CameraStop['projection'] }): CameraFrame => new CameraFrame({
+  target: [...target], position: [...eye], right: unrotate(world, WORLD_RIGHT), up: unrotate(world, WORLD_UP), outward: unrotate(world, WORLD_OUTWARD), distance: norm(sub(eye, target)), orthographic: projection === 'orthographic',
+});
 
-export function meshTree(tris: ArrayLike<number>, leaf = LEAF_TRIANGLES): MeshTree {
-  const count = Math.floor(tris.length / 9), order = Float64Array.from({ length: count }, (_, i) => i), sorted = new Float64Array(count * 9), PLACES = 2 ** 26;
-  const build = (from: number, to: number): MeshNode => {
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = from; i < to; i++) for (let k = 0, at = (order[i] as number) * 9; k < 9; k++) {
-      const v = tris[at + k] as number, a = k % 3;
-      if (v < (lo[a] as number)) lo[a] = v;
-      if (v > (hi[a] as number)) hi[a] = v;
-    }
-    const [x = 0, y = 0, z = 0] = hi.map((v, a) => v - (lo[a] as number)), axis: 0 | 1 | 2 = x >= y && x >= z ? 0 : y >= z ? 1 : 2, node = { bounds: [...lo, ...hi] as unknown as Bounds, axis, from, to };
-    if (to - from <= leaf) return node;
-    const low = lo[axis] as number, wide = 3 * ((hi[axis] as number) - low) || 1, half = from + ((to - from) >> 1), part = order.subarray(from, to);
-    for (let i = 0; i < part.length; i++) {
-      const at = part[i] as number, t = at * 9 + axis, along = (tris[t] as number) - low + ((tris[t + 3] as number) - low) + ((tris[t + 6] as number) - low);
-      part[i] = Math.floor(along / wide * (PLACES - 1)) * PLACES + at;
-    }
-    part.sort();
-    for (let i = 0; i < part.length; i++) part[i] = (part[i] as number) % PLACES;
-    return { ...node, low: build(from, half), high: build(half, to) };
-  };
-  const root = count ? build(0, count) : null;
-  for (let i = 0; i < count; i++) for (let k = 0; k < 9; k++) sorted[i * 9 + k] = tris[(order[i] as number) * 9 + k] as number;
-  return { root, tris: sorted };
-}
+export const meshTree = (tris: ArrayLike<number>, leaf = LEAF_TRIANGLES): MeshTree => new MeshTree(tris, leaf);
 
 const libraryTrees = new WeakMap<GeometryMeshes, Map<string, MeshTree | null>>();
 export const releaseGeometryTrees = (library: GeometryMeshes): boolean => libraryTrees.delete(library);
@@ -99,7 +118,7 @@ export function nearestHit(origin: Vec3, direction: Vec3, mesh: MeshTree, length
   const visit = (node: MeshNode): void => {
     if ((any && found) || !crosses(node.bounds)) return;
     if (!node.low) {
-      const distance = rayTriangleDistance(origin, direction, mesh.tris, node.from, node.to);
+      const distance = rayTriangleDistance(origin, direction, mesh.cells, node.from, node.to);
       if (distance !== null && distance < best) {
         best = distance;
         found = true;
@@ -117,8 +136,8 @@ export function nearestHit(origin: Vec3, direction: Vec3, mesh: MeshTree, length
 export function partHit(origin: Vec3, direction: Vec3, part: readonly PlacedMesh[], length = Infinity, any = false): number | null {
   let best = length;
   for (const { tree, inverse } of part) {
-    const o = transformPoint(origin, inverse as number[]);
-    const tip = transformPoint([origin[0] + direction[0], origin[1] + direction[1], origin[2] + direction[2]], inverse as number[]);
+    const o = transformPoint(origin, inverse);
+    const tip = transformPoint([origin[0] + direction[0], origin[1] + direction[1], origin[2] + direction[2]], inverse);
     const distance = nearestHit(o, sub(tip, o), tree, best, any);
     if (distance !== null) {
       best = distance;
@@ -171,18 +190,17 @@ function screenRect(box: readonly [Vec3, Vec3], camera: CameraFrame): [number, n
 }
 
 function samplingCamera(camera: CameraFrame): CameraFrame {
-  const { target, position, outward, aspect, fovDegrees, tanVertical, tanHorizontal, distance, zoom, margin, near, orthographic } = camera;
-  const right = unit(cross(Math.abs(outward[2]) < 0.99 ? [0, 0, 1] : [0, 1, 0], outward));
-  return new CameraFrame({ target, position, outward, right, up: cross(outward, right), aspect, fovDegrees, tanVertical, tanHorizontal, distance, zoom, margin, near, orthographic });
+  const { target, position, outward, distance, near, orthographic } = camera, right = unit(cross(Math.abs(outward[2]) < 0.99 ? [0, 0, 1] : [0, 1, 0], outward));
+  return new CameraFrame({ target, position, outward, right, up: cross(outward, right), distance, near, orthographic });
 }
 
-export function framedShare(camera: CameraFrame, key: string, scene: MeshScene): number {
-  const corners = scene.corners?.(key), box = scene.boxes.get(key);
-  const points = corners?.length ? corners : box ? bboxCorners(box) : null;
-  if (!points) return 0;
-  const share = projectedMetrics(projectPoints(points.map(p => [...p] as Vec3), camera)).inFrameFraction as number | { value: number };
-  return typeof share === 'number' ? share : share.value;
-}
+const together = (keys: string | readonly string[], scene: MeshScene): { keys: readonly string[]; box: readonly [Vec3, Vec3] | null } => {
+  const list = typeof keys === 'string' ? [keys] : keys, boxes = list.flatMap(key => { const box = scene.boxes.get(key); return box ? [box] : []; });
+  return { keys: list, box: boundsOfPoints(boxes.flat()) };
+};
+
+export const framed = (camera: CameraFrame, subject: string | readonly string[], scene: MeshScene): Framed | null =>
+  framedPoints(together(subject, scene).keys.flatMap(key => { const corners = scene.corners?.(key), box = scene.boxes.get(key); return corners?.length ? [...corners] : box ? bboxCorners(box) : []; }), camera);
 
 const inside = (box: readonly [Vec3, Vec3], o: Vec3, d: Vec3, r: number): boolean =>
   [0, 1, 2].every(a => {
@@ -212,9 +230,9 @@ function projectedBox(sampler: CameraFrame, box: readonly [Vec3, Vec3]): ReturnT
   return known.rect;
 }
 
-export function meshHiddenShare(camera: CameraFrame, subject: string, blockers: Iterable<string>, scene: MeshScene, within?: readonly [Vec3, Vec3], attribute = false): { share: number; rays: number; by?: Record<string, number> } | null {
-  const own = scene.meshes(subject), box = within ?? scene.boxes.get(subject);
-  if (!own?.some(mesh => mesh.tree.root) || !box) return null;
+export function meshHiddenShare(camera: CameraFrame, subject: string | readonly string[], blockers: Iterable<string>, scene: MeshScene, within?: readonly [Vec3, Vec3], attribute = false): { share: number; rays: number; by?: Record<string, number> } | null {
+  const unit = together(subject, scene), own = unit.keys.flatMap(key => scene.meshes(key) ?? []), box = within ?? unit.box;
+  if (!own.some(mesh => mesh.tree.root) || !box) return null;
   const raw = screenRect(box, camera);
   if (!raw) return null;
   const fx0 = Math.max(0, raw[0]);
@@ -234,7 +252,7 @@ export function meshHiddenShare(camera: CameraFrame, subject: string, blockers: 
   const others: { key: string; box: readonly [Vec3, Vec3] }[] = [];
   for (const key of blockers) {
     const other = scene.boxes.get(key);
-    if (!other || key === subject) continue;
+    if (!other || unit.keys.includes(key)) continue;
     const seen = projectedBox(sampler, other);
     if (!seen || (seen[0] < x1 && seen[2] > x0 && seen[1] < y1 && seen[3] > y0 && seen[4] < far)) others.push({ key, box: other });
   }
@@ -287,7 +305,7 @@ function onTriangles(camera: CameraFrame, part: readonly PlacedMesh[], count: nu
   let area = 0;
   for (const { tree, matrix } of part) {
     for (let t = 0; t < tree.tris.length; t += 9) {
-      const points = projectPoints([0, 3, 6].map(k => { const p: Vec3 = [numAt(tree.tris, t + k), numAt(tree.tris, t + k + 1), numAt(tree.tris, t + k + 2)]; return matrix ? transformPoint(p, matrix as number[]) : p; }), camera);
+      const points = projectPoints([0, 3, 6].map(k => { const p: Vec3 = [numAt(tree.tris, t + k), numAt(tree.tris, t + k + 1), numAt(tree.tris, t + k + 2)]; return matrix ? transformPoint(p, matrix) : p; }), camera);
       const [a, b, c] = points;
       if (!a || !b || !c || points.some(p => !(p[2] > camera.near) || !p.every(Number.isFinite))) continue;
       const weight = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
