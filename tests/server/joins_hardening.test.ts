@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { geometryEngine, withGeometryEngine } from '../../server/joins/engine.ts';
+import { GeometryUnavailable, geometryEngine, withGeometryEngine } from '../../server/joins/engine.ts';
 import type { GeometryEngine, GeometryReadRequest } from '../../server/joins/engine.ts';
 import { freeDirections, geometryRead, testingReads } from '../../server/joins/reads.ts';
 import { Refused, emptyGraph, normalizeJoin, type Join } from '../../server/joins/model.ts';
@@ -135,6 +135,20 @@ test('the ways out of a tool are read from the CAD of the part it stands in for,
     assert.deepEqual([late?.directions, asked.length], [[], before], String(budget));
     assert.match(late?.reason ?? '', /request budget expired/);
   }
+});
+
+test('a way out the movement check cannot confirm from the seat stays free and says so', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_mover', 'Nut', [0, 0, 0], [2, 2, 2]), makeBoxOcc('occ_base', 'Slot', [-5, -5, -1], [5, 5, 3])]);
+  const join = must(normalizeJoin({ id: 'fit', verb: 'join', base: { part: { name: 'Slot' } }, inputs: [{ part: { name: 'Nut' }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), 'fit');
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins: [join] });
+  const engine: GeometryEngine = {
+    ...mockReadsEngine(sample, body => 'load' in body ? { ok: true, loaded: ['occ_mover', 'occ_base'], placed: {}, boxes: {} } : { ok: true, paths: (body as unknown as { paths: unknown[] }).paths.map(() => ({ hits: {} })), seat: { occ_base: { movers: ['occ_mover'], overlap: false } } }, 9008),
+    solidCatalog: () => Promise.reject(new GeometryUnavailable('request budget expired during CAD geometry work')),
+  };
+  const [brief] = await withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'fit')) as unknown as { directions: Json[] }[];
+  assert.deepEqual(brief?.directions.map(d => [d['clear'], d['seatConfirmed']]), Array.from({ length: 6 }, () => [true, false]));
+  const read = await withGeometryEngine(engine, () => geometryRead(project, () => model, { op: 'free-directions', config: 'cfg', part: 'occ_mover', at: 'fit' }, {}));
+  assert.deepEqual(read['directions'], brief?.directions);
 });
 
 test('a budget that runs out while the CAD loads is refused before the worker is asked again', async t => {

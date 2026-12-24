@@ -10,7 +10,7 @@ import { playedOperations } from './guide.ts';
 import { checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
 import { BitBuilder, partsListed, PartSet } from './part_set.ts';
 import { IDENTITY, standingBox, transformedBox, type FrameRotation } from './working.ts';
-import { boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
+import { add, boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
 import type { Mat } from '../numeric.ts';
 import { GeometryUnavailable, createMover, distanceAdvance, distanceBounds, distanceCommon, distanceDepth, distances, ensureMeshes, inLane, invalidateDesign, knownCatalog, laneCount, lanesFor, placementBounds, pointToSource, remainingMs, sessionInfo, solidCatalog, toSource, withGeometry, type BuildGeometry, type Catalog, type GeometryLane, type GeometryMover, type SolidRef } from './engine.ts';
 export { closeSession, killSession, sessionInfo } from './engine.ts';
@@ -507,6 +507,15 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
     settle();
   }
   return started(swept, swept.status === 'unchecked' ? null : keptNow());
+}
+
+export function checkFromSeat(project: Project, sm: SampleModel, op: Operation, movers: string[], touched: string[], out: Vec3, until: number): Promise<PieceResult> {
+  return withProofScope(async () => {
+    const catalog = await solidCatalog(project, geometrySample(sm), until), near = new Set(touched), end: Pose = { offset: op.frame, angle: 0 }, start: Pose = { offset: add(op.frame, out), angle: 0 };
+    const phase: Phase = { kind: 'line', from: start, to: end, permits: { seat: true, deflection: true, thread: op.screw }, label: 'into the seat', weight: 1 };
+    const way: Operation = { ...op, movers, present: touched, displaced: displacedOf(op).filter(([id]) => near.has(id)), hinge: null, start, end, phases: [phase], returns: false };
+    return runPiece(project, sm, catalog, { op: way, movers, phases: checkPhases(way) }, until);
+  });
 }
 
 const sweeping = new Map<string, Promise<void>>();
