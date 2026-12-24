@@ -39,7 +39,7 @@ const expectedRev = num('Graph rev (stale refused)');
 const reason = str('Physical or presentation intent');
 const replaceIntent = bool('Replace protected intent');
 const scope = str('With propose: full checks every join, not only what it changes', { enum: ['full'] });
-const editExpectedRev = num('Rev guard: graph rev, facts rev (deflection), or facts omissionsRev (omission)');
+const editExpectedRev = num('Rev guard: graph rev or facts rev (deflection)');
 const config = desc('Params, sample, family, or list (default: evaluated samples)');
 const readConfig = desc('One config: sample, params, or family (default first)');
 const readAt = desc('Join id or {join, instance?, moment?:"arrival"|"before"|"after"}');
@@ -51,7 +51,7 @@ const VERBS = ['join', 'given', 'reference', 'inspect', 'actuate', 'unscrew', 'r
 const PHASES = ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', 'Verify', null] as const;
 const READ_MODES = ['graph', 'walk', 'inventory', 'facts', 'configuration', 'catalog', 'part', 'uses', 'motions', 'brief', 'scene', 'ops'] as const;
 const GEOMETRY_OPS = ['distance', 'neighbours', 'obstruction', 'features', 'section', 'brep', 'free-directions', 'rest-faces', 'faces', 'geometry-status'] as const;
-const EDIT_OPS = ['add', 'edit', 'delete', 'move', 'batch', 'set-var', 'set-position', 'set-covers', 'set-acceptance', 'declare-deflection', 'remove-deflection', 'declare-omission', 'remove-omission', 'renumber', 'seed', 'evaluate'] as const;
+const EDIT_OPS = ['add', 'edit', 'delete', 'move', 'batch', 'set-var', 'set-position', 'set-acceptance', 'declare-deflection', 'remove-deflection', 'renumber', 'seed', 'evaluate'] as const;
 const PRESENTATION_OPS = ['set-camera', 'set-text', 'set-label', 'set-teaching', 'set-narration', 'set-presentation'] as const;
 const VERIFY_MODES = ['check', 'invariants', 'gate', 'report', 'compile'] as const;
 
@@ -105,7 +105,7 @@ const TOOLS: ToolSpec[] = [
     'Read AUTHORING.md before authoring. Pass dataset for its knowledge folder and stored preferences. Call first.',
     { dataset: str('Optional dataset id for preferences') }, []),
   toolSpec('joins_read', true,
-    'Read-only graph, CAD catalog, and dossier views: graph (rev, walk, chapters, problems, acceptances, covers, proof), walk, inventory (counts by subassembly, config default covered/"all"), facts (rev, omissionsRev, connections), configuration, catalog, part (dossier, facts, placements), uses (vars/peers, paged), motions, brief (geometry:true adds free dirs), scene, ops.', {
+    'Read-only graph, CAD catalog, and dossier views: graph (rev, walk, chapters, problems, acceptances, proof), walk, inventory (counts by subassembly), facts (rev, connections), configuration, catalog, part (dossier, facts, placements), uses (vars/peers, paged), motions, brief (geometry:true adds free dirs), scene, ops.', {
     mode: str('View', { enum: [...READ_MODES] }), dataset,
     config: desc('Config(s) or one config for catalog/scene (default: evaluated samples)'),
     filter: str('inventory subassembly glob'), name: str('catalog CAD glob', { default: '*' }),
@@ -137,24 +137,23 @@ const TOOLS: ToolSpec[] = [
     queries: { type: 'array', minItems: 1, description: 'Ordered op batch without dataset', items: { type: 'object', properties: { op: { type: 'string', enum: [...GEOMETRY_OPS] } }, required: ['op'] } },
   }, ['dataset'], [...rules('op', GEOMETRY_OPS, { distance: ['op', 'a', 'b'], obstruction: ['op'], section: ['op'], 'free-directions': ['op'], 'geometry-status': ['op'] }, ['op', 'part']), { required: ['queries'] }]),
   toolSpec('joins_edit', false,
-    'Mutate graph, declarations, revisions, or cache (affectedStages, staleCameras, stageContinuity, lint). move links after join or "rest" (bare inspect moved after a join joins it). declare-deflection uses facts rev, declare-omission uses omissionsRev. evaluate needs JOINS_PARAMETRIC_ROOT, 6 GB.', {
+    'Mutate graph, declarations, revisions, or cache (affectedStages, staleCameras, stageContinuity, lint). move links after join or "rest" (bare inspect moved after a join joins it). declare-deflection uses facts rev. Parts no guide has to place and options without a guide are marked in decision_matrix.json (background, duplicates, guide: false). evaluate needs JOINS_PARAMETRIC_ROOT, 6 GB.', {
     op: str('Mutation op', { enum: [...EDIT_OPS] }), dataset, expectedRev: editExpectedRev, reason, replaceIntent, join,
     id: str('Join id'), set: obj('edit patch (null removes)'), after: str('move target id or "rest"'), ops: arr('batch ops', OBJ_ITEM),
     name: str('Var, position, or acceptance name'),
     type: str('set-var type', { enum: ['distance', 'spread', 'view', 'zoom', 'ground', 'spacing', 'plane', 'angle', 'direction'] }),
     value: nullable(['number', 'string'], 'set-var value (null removes)'), why: str('set-var rationale'),
-    from: str('set-var view exemplar id'), selector, covers: nullable('array', 'set-covers family axes (null=all)', OBJ_ITEM),
+    from: str('set-var view exemplar id'), selector,
     acceptance: nullable('object', 'set-acceptance {components,reason,by,on}', undefined, { properties: { components: { type: 'array', items: STR_ITEM }, reason: STR_ITEM, by: STR_ITEM, on: STR_ITEM } }),
     component: str('CAD part name/pattern (*,?)'), deflects: str('Deflection kind', { enum: ['flexure', 'spring'] }), into: deflectionInto,
     maxMm: num('Default max overlap mm', { exclusiveMinimum: 0 }), replace: bool('Replace existing declaration'),
-    duplicates: arr('Joined parts or smart:<descriptor>', STR_ITEM), broad: bool('Acknowledge broad pattern'),
+    broad: bool('Acknowledge broad pattern'),
     count: num('Matched count when broad:true', { minimum: 1 }), file: str(`seed: ${SEQUENCE_DOCUMENT}`), config: obj('evaluate param map'),
   }, ['op', 'dataset'], rules('op', EDIT_OPS, {
     add: write('join'), edit: write('id', 'set'), delete: write('id'), move: write('id', 'after'),
     batch: write('ops'), 'set-var': write('name'), 'set-position': write('name', 'selector'),
-    'set-covers': write('covers'), 'set-acceptance': write('name', 'acceptance'),
+    'set-acceptance': write('name', 'acceptance'),
     'declare-deflection': rev('component', 'deflects', 'into', 'reason'), 'remove-deflection': rev('component'),
-    'declare-omission': rev('component', 'duplicates', 'reason'), 'remove-omission': rev('component'),
     renumber: rev(), seed: ['file'], evaluate: ['config'],
   })),
   toolSpec('joins_presentation', false,
@@ -223,7 +222,7 @@ function preferences(name: string): Json {
     ...Object.entries(graph.presentation.steps ?? {}).map(([step, c]) => ({ step, camera: c.camera })),
   ].filter(c => c.camera?.protected !== undefined).map(({ camera, ...at }) => ({ ...at, ...camera }));
   return {
-    dataset: name, rev: graph.rev, knowledge: { folder, files }, acceptances: graph.acceptances ?? [], covers: graph.covers ?? 'every configuration',
+    dataset: name, rev: graph.rev, knowledge: { folder, files }, acceptances: graph.acceptances ?? [],
     sharedValues: Object.fromEntries(Object.entries(graph.vars ?? {}).map(([key, v]) => [key, { value: v.value, why: v.why }])), protectedCameras,
   };
 }

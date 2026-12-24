@@ -94,11 +94,11 @@ test('a pulley that a step had turned before the first belt ran over it is put b
 
 const elsewhere = { cells: { 'belt|x': { drive: { other: 'need' as const } } } };
 /** The state Configure shows after pages that pull a belt tight and let it go a little again. */
-function inConfigure(order?: string[], more = {}): string | undefined {
+function inConfigure(order?: string[], more = {}, states: readonly (readonly [string, string])[] = [['loose', 'threaded'], ['threaded', 'tight'], ['tight', 'threaded']]): string | undefined {
   let shown: string | undefined;
   model({ pin: [0, 0, 0] });
-  const states = [['loose', 'threaded'], ['threaded', 'tight'], ['tight', 'threaded']] as const;
-  open(states.map(([from, to], i) => ({ id: 'p' + i, shows: ['pin', 'belt|x'], drawn: [['belt|x', from, to]] })), { drawn: [thing('x', 'loose')], ...more });
+  const shows = ['pin', 'belt|x'];
+  open([{ id: 'still', shows }, ...states.map(([from, to], i) => ({ id: 'p' + i, shows, drawn: [['belt|x', from, to] as [string, string, string]] }))], { drawn: [thing('x', 'loose')], ...more });
   draw(() => belt({ apply: (_from, to) => { shown = to; }, ...(order && { stateOrder: () => order }) }));
   applySmartObjectsConfigureState();
   return shown;
@@ -107,6 +107,7 @@ test('Configure shows a belt as far along as this build ever brings it', () => {
   assert.equal(inConfigure(['loose', 'threaded', 'tight']), 'tight');
   assert.equal(inConfigure(), 'threaded', 'without an order of states the last page counts');
   assert.equal(inConfigure(['something', 'else']), 'threaded');
+  assert.equal(inConfigure(['loose', 'threaded', 'tight'], {}, []), 'tight', 'a belt no page of the build moves is shown finished');
   assert.equal(inConfigure(['loose', 'threaded', 'tight'], elsewhere), undefined, 'a belt this build does not have is not solved');
 });
 

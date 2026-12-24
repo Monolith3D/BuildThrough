@@ -181,6 +181,7 @@ function pruneJsonKeys(node: unknown, keys: readonly string[], removed: string[]
 
 function pruneJsonPath(node: unknown, fieldPath: readonly string[], removed: string[], trail: string[]): void {
   const [head, ...rest] = fieldPath;
+  if (head === '*' && Array.isArray(node)) node.forEach((item, i) => pruneJsonPath(item, rest, removed, [...trail, String(i)]));
   if (!isObject(node) || head === undefined) return;
   if (head === '*') {
     for (const k of objectKeys(node)) pruneJsonPath(node[k], rest, removed, [...trail, k]);

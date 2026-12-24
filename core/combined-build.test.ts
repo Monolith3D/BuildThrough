@@ -28,9 +28,9 @@ const carrier: Side = {
     version: 1, names: { Lid: 'Top lid' }, supplyAxis: 'supply', shops: [{ id: 'metal', name: 'Metal shop' }], ordering: { Beam: { shop: 'metal', spec: 'Anodised' } },
     kits: [{ id: 'kit', name: { '*': 'Bolt kit' }, material: 'K', contents: { '*': { Bolt: 2 } } }], donors: [{ id: 'old', label: 'old carrier', parts: [{ name: 'Beam', quantity: 1 }] }],
   },
-  hidden: ['lid'], geometryMeta: { Lid: { links: [{ label: 'STL', url: 'https://github.com/example/lid/blob/main/lid.stl' }] } },
+  background: ['lid'], geometryMeta: { Lid: { links: [{ label: 'STL', url: 'https://github.com/example/lid/blob/main/lid.stl' }] } },
 };
-const slide: Side = { matrix: tree({ opt: ['O'] }, ['left', 'right', 'stop']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]], stop: [[45, 30, 0], [50, 35, 5]] }, bom: billOf({ left: 'End', right: 'End', stop: 'Stop' }), hidden: ['stop'] };
+const slide: Side = { matrix: tree({ opt: ['O'] }, ['left', 'right', 'stop']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]], stop: [[45, 30, 0], [50, 35, 5]] }, bom: billOf({ left: 'End', right: 'End', stop: 'Stop' }), background: ['stop'] };
 const pair = (min: number, max: number, assemble: PairMatrix['assemble'] = []): PairMatrix => ({
   projects: ['carrier', 'slide'], rows: [{ target: { project: 'carrier', occurrences: ['gone'] }, cells: { pair: { both: 'out' } }, replaces: true }], assemble,
   align: [{ project: 'slide', datum: { occurrences: ['beam'], min: [min, 0, 0], max: [max, 20, 20], span: 'x' } }],
@@ -116,11 +116,11 @@ test('a project that finds no place lists nothing at all: no supply, no sheet to
   }
 });
 
-test('repeated, limited, unlisted and generated parts count the same in every guide', () => {
+test('repeated, limited, twice drawn and generated parts count the same in every guide', () => {
   const plate: Side = { matrix: tree({ size: ['A', 'B'] }, ['sheet']), choices: { size: 'B' }, boxes: { sheet: [[0, 0, 0], [100, 100, 5]] }, bom: billOf({ sheet: 'Sheet' }), partNames: { version: 1, names: { Panel: 'Cut panel' } }, ds: { generated: 'panel-maker', derived: { bom: true } } };
   const foot: Side = {
-    matrix: tree({ size: ['A', 'B'] }, ['pad', 'nut', 'shelf', 'jig']), boxes: { pad: [[0, 0, 0], [10, 10, 5]], nut: [[2, 2, 5], [4, 4, 8]], shelf: [[20, 0, 0], [30, 10, 5]], jig: [[0, 0, 0], [5, 5, 5]] },
-    bom: billOf({ pad: 'Pad', nut: 'Nut', shelf: 'Shelf', jig: 'Jig' }), paths: { pad: 'corner', nut: 'corner', shelf: 'middle', jig: 'corner' }, unlisted: ['jig'],
+    matrix: tree({ size: ['A', 'B'] }, ['pad', 'nut', 'shelf', 'jig'], { rows: [{ id: 'all', section: 's', cells: {}, occurrences: ['pad', 'nut', 'shelf', 'jig'], duplicates: ['jig'] }] }), boxes: { pad: [[0, 0, 0], [10, 10, 5]], nut: [[2, 2, 5], [4, 4, 8]], shelf: [[20, 0, 0], [30, 10, 5]], jig: [[0, 0, 0], [5, 5, 5]] },
+    bom: billOf({ pad: 'Pad', nut: 'Nut', shelf: 'Shelf', jig: 'Jig' }), paths: { pad: 'corner', nut: 'corner', shelf: 'middle', jig: 'corner' },
   };
   registerGeneratorPlugin({
     id: 'panel-maker', bomLines: ({ project: { config } }) => [{ name: 'Panel', quantity: config.size === 'B' ? 3 : 1, include: '', componentId: 'panel' }],
@@ -131,6 +131,6 @@ test('repeated, limited, unlisted and generated parts count the same in every gu
 });
 
 test('a project with nothing to list hides no other list', () => {
-  const bill = inEvery(world({ sides: { carrier, slide: { ...slide, unlisted: ['left', 'right', 'stop'] } } }), () => { const rows = listed(); assert.equal(bomNativeIssue(), null); return rows; });
+  const bill = inEvery(world({ sides: { carrier, slide: { ...slide, matrix: tree({ opt: ['O'] }, [], { rows: [{ id: 'all', section: 's', cells: {}, occurrences: ['left', 'right', 'stop'], duplicates: ['left', 'right', 'stop'] }] }) } } }), () => { const rows = listed(); assert.equal(bomNativeIssue(), null); return rows; });
   assert.deepEqual(bill.map(([label]) => label), ['carrier']);
 });

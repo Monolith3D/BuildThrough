@@ -24,7 +24,7 @@ function renumbered(guide: Guide, { list, part, shift }: Numbers): Omit<Guide, '
   });
   const { parts: _parts, lists: _lists, sizes: _sizes, ...rest } = guide;
   return {
-    ...rest, atoms: guide.atoms.map(([of, name]) => [list(of), name]), hidden: guide.hidden.map(own => ({ ...own, of: list(own.of) })), ...(guide.unlisted === undefined ? {} : { unlisted: list(guide.unlisted) }),
+    ...rest, atoms: guide.atoms.map(([of, name]) => [list(of), name]),
     carts: guide.carts.map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [page, list(of), inside]) })), pages: guide.pages.map(pageOf),
     copies: guide.copies.map(copy => ({ ...copy, of: list(copy.of), ...(copy.lay ? { lay: copy.lay.map(lay) } : {}), ...(copy.by ? { by: copy.by.map(([along, across, ...only]) => [...by([along, across]), ...only] as NonNullable<typeof copy.by>[number]) } : {}), ...(copy.standsFor === undefined ? {} : { standsFor: list(copy.standsFor) }) })),
   };

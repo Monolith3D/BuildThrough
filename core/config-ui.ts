@@ -625,9 +625,6 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   const allDimStates = offeredDimensions(MATRIX_STATE.MAT).map(d => ({ dim: d.tabs ? { ...d, tab: fieldTab(MATRIX_STATE.MAT, d, CONFIGURATION_STATE.treeCfg) || '' } : d, on: dimensionApplies(d, CONFIGURATION_STATE.treeCfg) }));
   const live = ttl && MATRIX_STATE.MAT.combination ? inBuild : ttl ? liveConfigTabs(inBuild, [...allCells.map(s => ({ tab: s.axis.tab, on: s.on })), ...allDimStates.map(s => ({ tab: s.dim.tab, on: s.on }))]) : [];
   const activeTab = activeConfigTab(live);
-  if (ttl) {
-    setConfiguration('cfgPreviewTab', { ...(CONFIGURATION_STATE.cfgPreviewTab || {}), [configTabScope()]: activeTab });
-  }
   const onPage = (field: { tab?: string }) => activeTab ? fieldOnTab(field, activeTab) : !leftOut.has(field.tab || '');
   const cells = allCells.filter(s => onPage(s.axis));
   const dimStates = allDimStates.filter(s => onPage(s.dim));

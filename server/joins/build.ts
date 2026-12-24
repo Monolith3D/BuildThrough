@@ -20,7 +20,7 @@ import { openPlaybackRig } from './mesh_library.ts';
 import { type Graph, GRAPH_FORMAT, type Problem, refuse, Refused, reverseAuthoringProblems } from './model.ts';
 import { partNamesOf } from './names.ts';
 import { playedOverlaps } from './played_overlap.ts';
-import { BUILDER_ROOT, covered, fileStamp, loadProject, type Project, registryRow } from './project.ts';
+import { BUILDER_ROOT, fileStamp, loadProject, type Project, registryRow } from './project.ts';
 import { proofQueue } from './proof.ts';
 import { looseInstanceProblems, suppliedFormOf } from './resolve.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
@@ -74,8 +74,8 @@ type Physical = { status: string; findings: PhysicalIssue[]; accepted: { identit
 export type Report = Json & { steps: Json[]; standing: Problem[]; findings: Finding[]; warnings: Problem[]; physical: Physical; lint: Finding[]; open: string[] };
 interface Measured { rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> }
 let played: { of: string; measured: Measured } | null = null;
-async function measurePlayed({ project, graph, checked: { model }, inputs, made }: Compiled): Promise<Measured> {
-  const pages = joinsOf(made), codes = [...project.checkSamples.values()].filter(sample => sample.stored && covered(graph.covers, sample)).map(sample => sample.code), facts = viewJoinFacts(model), { lib } = registryRow(project.dataset, project.root), of = sha256(JSON.stringify([project.dataset, project.contentHash, lib ? fileStamp(sourceFile(project.root, String(lib))) : '', inputs, codes, [...facts], [...pages], made.guide]));
+async function measurePlayed({ project, checked: { model }, inputs, made }: Compiled): Promise<Measured> {
+  const pages = joinsOf(made), codes = [...project.checkSamples.values()].filter(sample => sample.stored).map(sample => sample.code), facts = viewJoinFacts(model), { lib } = registryRow(project.dataset, project.root), of = sha256(JSON.stringify([project.dataset, project.contentHash, lib ? fileStamp(sourceFile(project.root, String(lib))) : '', inputs, codes, [...facts], [...pages], made.guide]));
   if (played?.of === of) return played.measured;
   const rig = await openPlaybackRig(project, made.guide, { requireLib: true });
   let measured: Measured = { rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };

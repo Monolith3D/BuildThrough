@@ -14,7 +14,6 @@ interface ConfigurationFields {
   guidePhase: string;
   cfgSize: Record<string, number> | null;
   cfgTab: Record<string, string>;
-  cfgPreviewTab: Record<string, string>;
   guideRecommendation: BuilderGuideRecommendation | null;
   guideStep: number;
 }

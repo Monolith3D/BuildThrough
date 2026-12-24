@@ -147,7 +147,7 @@ export function partOf(model: GraphModel, graph: Graph, ids: readonly string[], 
   const facts = {
     fastener: fastener.length ? fastener : null, directional: directional.length ? directional : null,
     deflection: declared.length ? declared.map(d => ({ component: d.component, deflects: d.deflects, into: d.into, ...(d.maxMm !== undefined ? { maxMm: d.maxMm } : {}), reason: d.reason })) : null,
-    omitted: ids.every(id => project.omitted.has(id)), connections: head([...connections.values()].sort((a, b) => b.n - a.n), limit),
+    background: ids.every(id => project.background.has(id)), connections: head([...connections.values()].sort((a, b) => b.n - a.n), limit),
   };
   const configurations = project.samples.map(s => ({ sample: s.label, code: s.code, count: ids.filter(id => sampleHasOccurrence(s, id)).length })).filter(r => r.count);
   const joins = new Map<string, { join: string; verb: string; chapter: string; title?: string; roles: Set<string>; samples: Set<string> }>();
@@ -193,9 +193,9 @@ export function partOf(model: GraphModel, graph: Graph, ids: readonly string[], 
   };
 }
 
-function reading(names: string[], count: number, facts: { deflection: unknown; fastener: unknown; omitted: boolean; connections: { count: number } }, configs: number, samples: number, joins: number, acceptances: { reason: string; findings: number; with: string }[]): string {
+function reading(names: string[], count: number, facts: { deflection: unknown; fastener: unknown; background: boolean; connections: { count: number } }, configs: number, samples: number, joins: number, acceptances: { reason: string; findings: number; with: string }[]): string {
   const out = [`${names.join(', ')}: ${count} occurrence${count === 1 ? '' : 's'}, in ${configs} of ${samples} configurations, taken by ${joins} join${joins === 1 ? '' : 's'}.`];
-  if (facts.omitted) out.push('Declared an omitted duplicate representation.');
+  if (facts.background) out.push('Background of its row in decision_matrix.json: Configure does not draw it, and no join has to take it.');
   if (facts.deflection) out.push('Declared to deflect into its seat: the checks excuse it against its declared partners, within any declared bound.');
   if (facts.fastener) out.push('A fastener: its axis and head side are known.');
   if (facts.connections.count) out.push(`${facts.connections.count} kind${facts.connections.count === 1 ? '' : 's'} of connection.`);

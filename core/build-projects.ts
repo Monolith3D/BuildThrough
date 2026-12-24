@@ -1,6 +1,6 @@
 import type { Object3D } from 'three';
 import { manifestParts, type BomSource, type ManifestDocument } from './bom.js';
-import type { BuildConfig } from './build-lanes.js';
+import { hasGuide, type BuildConfig } from './build-lanes.js';
 import { must } from './checked.js';
 import type { DatasetRow } from './datasets.js';
 import { effectiveDimensionValues } from './dimensions.js';
@@ -97,6 +97,11 @@ function buildOf(list: readonly LoadedProject[], chosen: BuildConfig): Build {
 export const currentBuild = (config: BuildConfig = CONFIGURATION_STATE.treeCfg ?? {}): Build => buildOf(loaded().filter(project => !project.fixed), config);
 export const stageBuild = (config: BuildConfig = CONFIGURATION_STATE.treeCfg ?? {}): Build => buildOf(loaded(), config);
 export const guideOf = ({ projects }: Build): BuildProject => projects.find(project => project.role === 'guide') as BuildProject;
+
+export function hasOwnGuide(id: string): boolean {
+  const own = currentBuild().projects.find(project => project.id === id);
+  return !own || hasGuide(own.matrix, own.config);
+}
 
 export function alignmentOf(build: Build, id: string): { align: Alignment; partner: BuildProject } | null {
   for (const { projects, align } of build.pairs) for (const rule of align ?? []) if (rule.project === id && matches(rule.when, build.choices)) {

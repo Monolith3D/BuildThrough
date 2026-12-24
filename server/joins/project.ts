@@ -13,7 +13,7 @@ import { sceneOccurrences } from '../../core/placement.js';
 import { sceneTarget } from '../../core/scene-assets.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
-import { componentNames, expandDeclarations, omissionsFile, omittedOccurrences, readDeclarations, readOmissions } from './declarations.ts';
+import { componentNames, expandDeclarations, readDeclarations } from './declarations.ts';
 import { type Evaluation, type EvaluatorSpec, evaluatorSpec, listEvaluations, readEvaluation } from './evaluate.ts';
 import { storePaths } from './store.ts';
 import { into, isRecord, memoWeak, pushTo, sha256 as sha } from './util.ts';
@@ -169,7 +169,7 @@ export interface Project {
   contentHash: string;
   directionalHash?: string;
   references: Map<string, FamilyReference>;
-  omitted: Set<string>
+  background: Set<string>
 }
 
 interface RegistryRow {
@@ -191,11 +191,11 @@ export const registryRow = (dataset: string, root = BUILDER_ROOT): RegistryRow =
 export const rowFolder = (row: RegistryRow, root = BUILDER_ROOT): string => sourceFile(root, row.base || path.dirname(row.manifest ?? '') + '/');
 export const matrixFileOf = (row: RegistryRow, root = BUILDER_ROOT): string => row.matrix ? sourceFile(root, row.matrix) : path.join(rowFolder(row, root), folderName('decisionTree'));
 
-let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; partsLeftOut: (m: unknown, c: unknown) => Set<string>}> | null = null;
+let coreModules: Promise<{ matrixBuildConfigs: (m: unknown) => Record<string, string>[]; configCode: (m: unknown, c: unknown) => string; buildConfigLabel: (m: unknown, c: unknown) => string; partsLeftOut: (m: unknown, c: unknown) => Set<string>; duplicateParts: (m: unknown) => Set<string>; backgroundParts: (m: unknown) => Set<string>; hasGuide: (m: unknown, c: unknown) => boolean }> | null = null;
 const core = (root: string) => coreModules ??= (async () => {
   const lanes = await import(pathToFileURL(path.join(root, 'core', 'build-lanes.js')).href) as Json;
   const selection = await import(pathToFileURL(path.join(root, 'core', 'matrix-selection-domain.js')).href) as Json;
-  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], partsLeftOut: selection['partsLeftOut'] } as unknown as NonNullable<typeof coreModules>;
+  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], buildConfigLabel: lanes['buildConfigLabel'], partsLeftOut: selection['partsLeftOut'], duplicateParts: selection['duplicateParts'], backgroundParts: selection['backgroundParts'], hasGuide: lanes['hasGuide'] } as unknown as NonNullable<typeof coreModules>;
 })();
 
 export const paramsKey = (params: Params): string => Object.keys(params).sort().map(id => `${id}=${params[id]}`).join(',');
@@ -345,10 +345,9 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const configurationFile = path.join(partFactsDir(root, dataset), 'configuration.json');
   const evaluations = listEvaluations(root, dataset);
   const declarationsFile = path.join(storePaths(dataset, root).dir, 'deflections.json');
-  const omissionFile = omissionsFile(dataset, root);
   const sceneAssets = projectSceneAssets(root, base);
   if (sceneAssets.references.some(reference => reference.descriptor.placement)) await (await import('../plugin_runtime.ts')).ensureNodePluginsLoaded();
-  const files = [manifestFile, matrixFile, factsFile, declarationsFile, deflectionFile, bboxFile, configurationFile, omissionFile, ...evaluations.map(e => e.measure), ...sceneAssets.files, ...sceneAssets.partnerFiles];
+  const files = [manifestFile, matrixFile, factsFile, declarationsFile, deflectionFile, bboxFile, configurationFile, ...evaluations.map(e => e.measure), ...sceneAssets.files, ...sceneAssets.partnerFiles];
   const stamp = stampOf([...files, directionalFile]);
   const cacheKey = dataset + '@' + root;
   const known = projects.get(cacheKey);
@@ -403,9 +402,10 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const staticSeat = (id: string): Seat | undefined => occ.get(id);
   const allIds = [...occ.keys()], sortedIds = [...allIds].sort();
   const seatText = new Map(sortedIds.map(id => [id, id + ':' + worldText(occ.get(id)?.world) + ';']));
-  const samples: Sample[] = points.map(({ params, evaluation, tree }) => {
-    const chosen = tree ? Object.fromEntries(space.axes.map(a => [a.id, String(params[a.id] ?? '')])) : evaluation, excluded = Object.keys(chosen).length ? lib.partsLeftOut(matrix, chosen) : new Set<string>();
-    const occIds = new Set(tree ? allIds.filter(id => (occ.get(id) as Occurrence).path.some(s => s.replace(/:\d+$/, '') === tree)) : excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
+  const samples: Sample[] = points.flatMap(({ params, evaluation, tree }) => {
+    const chosen = tree ? Object.fromEntries(space.axes.map(a => [a.id, String(params[a.id] ?? '')])) : evaluation, twice = lib.duplicateParts(matrix), excluded = Object.keys(chosen).length ? lib.partsLeftOut(matrix, chosen) : twice;
+    if (!lib.hasGuide(matrix, chosen)) return [];
+    const occIds = new Set(allIds.filter(id => tree ? !twice.has(id) && (occ.get(id) as Occurrence).path.some(s => s.replace(/:\d+$/, '') === tree) : !excluded.has(id)));
     return lazySeatsHash({
       key: paramsKey(params), params, family: familyOf(space, params), label: pointLabel(space, params),
       code: tree ? builderCode(matrix, lib.configCode(matrix, chosen), params) : Object.keys(evaluation).length || !space.axes.length ? lib.configCode(matrix, evaluation) : '',
@@ -428,7 +428,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(partnerModel(root, id).dataset, root));
   const checkSamples = checkSamplesOf(space, samples, references);
-  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, references, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }
@@ -479,10 +479,8 @@ function checkSamplesOf(space: ConfigSpace, samples: readonly Sample[], referenc
   return out;
 }
 
-const modelSamples = (project: Project): Sample[] => project.samples.filter(s => s.stored);
-export const covered = (covers: readonly Readonly<Record<string, string>>[] | undefined, sample: Pick<Sample, 'params'>): boolean =>
-  !covers || covers.some(entry => Object.entries(entry).every(([axis, value]) => String(sample.params[axis] ?? '') === value));
-export const guideSamples = (project: Project, covers: readonly Readonly<Record<string, string>>[] | undefined): Sample[] => modelSamples(project).filter(s => covered(covers, s));
+export const guideSamples = (project: Project): Sample[] => project.samples.filter(s => s.stored);
+
 
 const MATCH_MM = 1.0;
 

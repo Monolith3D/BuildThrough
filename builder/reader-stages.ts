@@ -19,12 +19,12 @@ import { hasQuestionnaire } from '../core/questionnaire.js';
 import { pagePhase, persistReconcile, progForBuild, resumeFrom } from '../core/store.js';
 import { currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
 import { LOCKED_LABEL, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
-import { isPhaseSurfaceWithheldForBuild, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { cfgCode, esc, listPhrase } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
 import { fieldInBuild, matrixTabs, tabIncludeField, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
-import { currentBuild, type BuildProject } from '../core/build-projects.js';
+import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-projects.js';
 import { standsOf } from '../core/build-scene.js';
 import { memberConfig } from '../core/pairs.js';
 import { guideOfPartner } from '../core/open-guide.js';
@@ -301,7 +301,7 @@ export function createStagesScreen(R: ReaderContext) {
     return (buildParts() ?? [null]).map(part => {
       const project = part?.project ?? String(PROJECT_STATE.projKey || ''), beside = !!part && !part.guide, partner = beside ? partnerGuide(project) : null;
       const written = (beside ? currentBuild().projects.find(({ id }) => id === project)?.guide : GUIDE_STATE.GUIDE)?.pages.length;
-      const withheld = beside ? isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, partner?.open.build.config) : pathWithheld();
+      const withheld = beside ? !hasOwnGuide(project) : pathWithheld();
       return { part, project, partner, runs: beside ? partner?.runs ?? [] : stageRuns(), soon: beside ? !!partner?.comingSoon : currentStageReleaseView(project).comingSoon,
         state: !written ? 'unwritten' : withheld ? 'withheld' : part && closed(project) ? 'refused' : 'open' };
     });
@@ -317,7 +317,7 @@ export function createStagesScreen(R: ReaderContext) {
     if ((choices && !MATRIX_STATE.MAT) || R.introductionListed() || R.primerAvailable() || questionsListed()) return null;
     if (choices && !CONFIGURATION_STATE.configured) return 'config';
     if ((choices && !hasResolvedBuild()) || !['open', 'failed'].includes(downloadState())) return null;
-    return guideSections().some(({ state, runs }) => state === 'refused' || (state === 'open' && runs.length > 0)) ? null : 'deliv';
+    return guideSections().some(({ state, runs }) => state === 'withheld' || state === 'refused' || (state === 'open' && runs.length > 0)) ? null : 'deliv';
   }
   function journeyPhases(): PhaseName[] {
     const planned = R.introductionListed() || R.primerAvailable() || questionsListed();

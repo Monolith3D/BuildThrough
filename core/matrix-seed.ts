@@ -158,6 +158,8 @@ export function reconcileMatrixWithManifest(document: SeedMatrixDocument | null 
     merged.section = (sectionIdMap.get(r.section) || r.section) as string;
     merged.cells = semantics.clone(old?.cells && semantics.cells(old.cells) ? old.cells : {});
     merged.id = old && old.id !== undefined && semantics.hasId(old.id) ? old.id : freeId(r);
+    if (merged.background) merged.background = merged.background.filter(id => merged.occurrences?.includes(id) || merged.smartObjects?.includes(id));
+    if (merged.duplicates) merged.duplicates = merged.duplicates.filter(id => merged.occurrences?.includes(id));
     return merged;
   });
   const importedSectionIds = new Set(mergedSections.map(s => s.id));

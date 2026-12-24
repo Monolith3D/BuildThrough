@@ -9,7 +9,6 @@ import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js'
 import { setAuthored, type AuthoredDocument } from './state-authored.js';
 import { setBuilderDocs } from './state-builder-docs.js';
 import { setConfiguration } from './state-configuration.js';
-import { listGuide } from './state-doubles.support.ts';
 import { setGuide } from './state-guide.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
@@ -59,9 +58,6 @@ test('the open build is what the parts list, its files and the sheet are made of
   const file = (name: string) => [{ label: 'STEP', url: `https://github.com/example/project/blob/main/${name}.step` }], open = (config: Record<string, string>) => { build({ bom: { data: rows }, manifest, about: meta, config, parts: { size: { small: ['occ_a1', 'occ_a2'], large: ['occ_b1'] } } }); };
   open({ size: 'small' });
   assert.deepEqual(counts(), [['Bracket', 2]]);
-  setGuide('GUIDE', listGuide({ unlisted: ['occ|occ_a2'] }));
-  assert.deepEqual(counts(), [['Bracket', 1]], 'a part the guide keeps out of the list is not counted');
-  setGuide('GUIDE', null);
   assert.deepEqual([bomNativeIssue(), allFileParts().map(({ url }) => url)], [null, [STL]]);
   assert.match(bomCsv(), /bracket\.stl/);
 

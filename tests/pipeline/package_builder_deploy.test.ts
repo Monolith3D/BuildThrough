@@ -241,7 +241,7 @@ test('with no settings file the bundle settings keep each project folder\'s own 
     const skeleton = { version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null };
     configureProjects([]);
     assert.deepEqual(packager.builderSettings({ schemaVersion: 3, datasets: {} }), skeleton, 'without a project folder the default stays');
-    const own: Dict = { projectAvailability: false, withheldSurfacePaths: { 'builder.stage-preview': { size: ['S'] } }, projectPresentation: { thumbnailConfig: 'S-1' } };
+    const own: Dict = { projectAvailability: false, projectPresentation: { thumbnailConfig: 'S-1' } };
     const folder = path.join(directory, 'projects', 'sample-project');
     fs.mkdirSync(folder, { recursive: true });
     const settings = Object.fromEntries(Object.entries(own).map(([key, value]) => [key, { 'sample-project': value }]));

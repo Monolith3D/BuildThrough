@@ -28,7 +28,7 @@ function design(dataset: string, bodies: Record<string, Box>, connections: Conne
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: dataset, stored: true, seat: id => occ.get(id) };
   return { dataset, projectId: dataset, root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
     connections, connectionsOf: new Map([...occ.keys()].map(id => [id, connections.filter(c => c.members.some(m => m.occId === id))])),
-    evaluator: null, factsHash: dataset, contentHash: dataset, deflectionFile: '', omitted: new Set() } as unknown as Project;
+    evaluator: null, factsHash: dataset, contentHash: dataset, deflectionFile: '', background: new Set() } as unknown as Project;
 }
 function graph(dataset: string, joins: Json[]): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

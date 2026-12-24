@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DOWNLOAD_PAGE_FORMAT, type DownloadPage } from '../core/download-page.ts';
-import type { Guide } from '../core/guide.ts';
-import { publishedParts } from '../core/guide-lists.ts';
+import { duplicateParts } from '../core/matrix-selection-domain.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { PROJECT_DOCUMENT, folderFile } from '../server/project_files.ts';
 import { dumps } from '../server/storage_json.ts';
@@ -25,7 +24,6 @@ export interface PageSource {
   bom: unknown;
   partNames?: unknown;
   copy?: unknown;
-  guide?: Guide | null;
   withholding?: Withholding;
   partNameKey?: (name: string) => string;
 }
@@ -131,8 +129,8 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const data = (bom['data'] as Row[]).filter(row => !lost.has(String(row['componentId'])) && !lost.has(String(row['geomId'])))
     .map(({ mergedFrom: _merged, url: _url, external_links: _links, fileLabel: _file, ...row }) => row);
   const items = new Set(data.flatMap(row => [row['componentId'], row['geomId']]).filter(Boolean).map(String));
-  const { guide } = source, excluded = new Set(guide?.unlisted === undefined ? [] : publishedParts(guide, guide.unlisted).map(bare));
-  const occurrences = Object.fromEntries(sourceOccurrences.filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !excluded.has(bare(id)) && !gone.has(bare(id))));
+  const twice = duplicateParts(matrix);
+  const occurrences = Object.fromEntries(sourceOccurrences.filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !twice.has(bare(id)) && !gone.has(bare(id))));
   const { note: _note, _rev: _revision, source: _source, ...tree } = matrix;
   const rows = (matrix['rows'] as Row[]).map(({ id, section, kind, optAxis, optCode, when, cells, occurrences: held }) => ({
     id, section, kind, ...(optAxis === undefined ? {} : { optAxis, optCode }), ...(when === undefined ? {} : { when }), cells,
@@ -177,7 +175,7 @@ export async function writeProjectPage(folder: string, out: string, options: Pag
   const { page, report } = configuredPage({
     project, label: String(registry['projectLabel'] ?? registry['label'] ?? project), ...(intro ? { intro } : {}),
     matrix, bom: readJson(at('bom')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
-    guide: optional(at('sequence')) as Guide | null, ...(withholding ? { withholding } : {}), partNameKey: (await coreSelection()).partNameKey,
+    ...(withholding ? { withholding } : {}), partNameKey: (await coreSelection()).partNameKey,
   });
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${project}.json`);

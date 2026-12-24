@@ -32,7 +32,6 @@ import type { PlayerModel } from './player_model.ts';
 
 type Descriptor = { extends?: string;[key: string]: unknown };
 type DescriptorDoc = { format?: string; descriptors?: Record<string, Descriptor> };
-type BuilderSettings = { withheldSurfacePaths?: unknown;[key: string]: unknown };
 type CensusPart = ManifestPart & { meshFrame?: MeshFrame; narrationOnly?: boolean; sceneAsset?: { descriptor: string } };
 type CensusManifest = Record<string, ManifestEntry & { parts?: CensusPart[] }>;
 
@@ -67,7 +66,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   const matrix = JSON.parse(text(`${projectDir}/decision_matrix.json`)) as MatrixDocument;
   const guideFile = options.guideFile ?? `${areaFolderRel('sequence')}${project}.json`, guide = options.guide ?? (existsSync(pathResolve(sourceFile(root, guideFile))) ? readGuide(text(guideFile), guideFile) : NO_GUIDE);
   const settingsPath = pathResolve(sourceFile(root, BUILDER_FILES.settings));
-  const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {}) as BuilderSettings;
+  const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {});
   const descriptorPath = `${projectDir}/smart_objects.json`, { model } = options;
   if (!model && options.smartObjects == null) options.onRead?.(pathResolve(sourceFile(root, descriptorPath)));
   const descriptors: DescriptorDoc = model ? model.descriptors as DescriptorDoc ?? {} : options.smartObjects != null ? structuredClone(options.smartObjects)

@@ -34,7 +34,7 @@ function projectOf(parts: Part[]): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
   return { dataset: 'origin', projectId: 'origin', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', background: new Set() } as unknown as Project;
 }
 function graphOf(joins: Json[]): { graph: Graph; problems: Problem[] } {
   const graph = emptyGraph('origin'), problems: Problem[] = [];

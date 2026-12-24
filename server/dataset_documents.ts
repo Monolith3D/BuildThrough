@@ -140,7 +140,7 @@ export const datasetDocument = (root: string, dataset: string, kind: ProjectFile
 
 export function mergeLocalBuilderSettings(tracked: Row, local: Row, only: ReadonlySet<string> | null = null): Row {
   const out: Row = { ...tracked };
-  for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'withheldSurfacePaths', 'projectPresentation']) {
+  for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation']) {
     const add = local[key];
     if (!isRecord(add)) continue;
     const have = isRecord(tracked[key]) ? tracked[key] : {};

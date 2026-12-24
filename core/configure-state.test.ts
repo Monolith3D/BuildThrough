@@ -6,12 +6,10 @@ globalThis.location=({search:'?builder=1',pathname:'/builder.html'}) as unknown 
 
 const THREE=await import('three');
 const { ST }=await import('./state.js');
-const { setConfiguration }=await import('./state-configuration.js');
 const { setSurfaces }=await import('./state-surfaces.js');
-const { setGuide }=await import('./state-guide.js');
-const { MODEL_STATE, setModel }=await import('./state-model.js');
-const { setProject }=await import('./state-project.js');
-const { listGuide, partialBuild, registryEntries }=await import('./state-doubles.support.ts');
+const {setMatrix}=await import('./state-matrix.js');
+const { setModel }=await import('./state-model.js');
+const { partialBuild, registryEntries }=await import('./state-doubles.support.ts');
 const { applyCanonicalConfigureState }=await import('./configure-state.js');
 const { showJobs, showPage }=await import('./page-player.js');
 
@@ -37,15 +35,15 @@ const cell=new THREE.Group();
 cell.quaternion.setFromAxisAngle(new THREE.Vector3(0,0,1),0.7);
 
 test('Configure restores the canonical assembled state',()=>{
-  setModel('cells', [{group:cell}] as unknown as typeof MODEL_STATE.cells);   // no root: Configure reads the group only
+  setModel('cells', [{group:cell}] as unknown as typeof import('./state-model.js').MODEL_STATE.cells);   // no root: Configure reads the group only
   setModel('registry', new Map(registryEntries([
     ['selected',{meshes:[selected]}],
     ['turned',{meshes:[turned]}],
-    ['excluded',{meshes:[excluded]}],
+    ['occ|excluded',{meshes:[excluded]}],
     ['unselected',{meshes:[unselected]}],
     ['tmpdup|more',{meshes:[copy],narrationOnly:true}]
   ])));
-  setGuide('GUIDE', listGuide({hidden:[{parts:['excluded']}]}));
+  setMatrix('MAT', {version:1,axes:[],sections:[],rows:[{id:'around',occurrences:['excluded'],background:['excluded']}]});
   setModel('BUILD', partialBuild({config:{},out:new Set(['unselected'])}));
   ST.needsRender=0;
 
@@ -82,15 +80,4 @@ test('every playback path preserves canonical Configure state',()=>{
     assert.deepEqual(turned.quaternion.toArray(),must(turned.userData.baseQuat,'the turned base rotation').toArray(),'every playback path resolves the assembled rest orientation of a step-rotated part');
     assert.deepEqual(cell.quaternion.toArray(),new THREE.Quaternion().toArray(),'every playback path preserves canonical Configure orientation');
   }
-});
-
-test('a tab hides its own part groups, and the parts a generator draws for them',()=>{
-  setProject('projKey', 'tab-test');
-  setGuide('GUIDE', listGuide({hidden:[{parts:['excluded']},{group:'doors',parts:['turned'],tabs:['motion']}]}));
-  must(MODEL_STATE.registry.get('selected'),'the selected entry').generatedGroup='doors';
-  const build=MODEL_STATE.BUILD;
-  const shown=(tab:string)=>{ setConfiguration('cfgPreviewTab', {'tab-test':tab}); applyCanonicalConfigureState(); return [selected,turned,excluded].map(m=>m.visible); };
-  assert.deepEqual(shown('motion'),[false,false,false]);
-  assert.deepEqual(shown('doors'),[true,true,false],'a later tab brings them back, never what is always hidden');
-  assert.equal(MODEL_STATE.BUILD,build,'a tab never changes the build');
 });

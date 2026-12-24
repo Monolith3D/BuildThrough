@@ -84,11 +84,6 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     const baseId = proofInputIdentity(project);
     assert.equal(proofInputIdentity(project), baseId, 'memoized proofInputIdentity is stable when inputs are unchanged');
 
-    const omFile = path.join(storePaths(h.dataset).dir, 'omissions.json');
-    fs.writeFileSync(omFile, JSON.stringify({ rev: 1, omissions: [] }));
-    const afterOmission = proofInputIdentity(project);
-    assert.notEqual(afterOmission, baseId, 'omissions change invalidates proofInputIdentity');
-
     const cadRoot = h.root;
     const stepFile = path.join(cadRoot, 'part.step');
     const stepContent = 'ISO-10303-21;\nEND-ISO-10303-21;\n';
@@ -102,7 +97,7 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     }));
     process.env['JOINS_CAD_SOURCE_ROOT'] = cadRoot;
     const withCad = proofInputIdentity(project);
-    assert.notEqual(withCad, afterOmission, 'adding cad_sources.json and CAD root invalidates memoized sources');
+    assert.notEqual(withCad, baseId, 'adding cad_sources.json and CAD root invalidates memoized sources');
     assert.equal(proofInputIdentity(project), withCad, 'memoized native CAD sources stay stable');
 
     fs.writeFileSync(stepFile, stepContent + '/* edited */\n');

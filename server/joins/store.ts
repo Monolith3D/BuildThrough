@@ -584,7 +584,6 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
         ...record, at: new Date().toISOString(), rev: next.rev, previousRev: current.rev, reserved: true, graphSha256: sha256(storedText), previousGraphSha256: previous ? sha256(previous) : null,
         ...(renumbered ? { renumbered: { offset, floor: renumbered.floor, from: renumbered.from, to: renumbered.to, sources: renumbered.sources } } : {}),
         changes, presentation, positions, vars, joinOrder, audit: next.audit,
-        ...(differ(current.covers, next.covers) ? { covers: { before: current.covers ?? null, after: next.covers ?? null } } : {}),
         ...(differ(current.acceptances, next.acceptances) ? { acceptances: { before: current.acceptances ?? null, after: next.acceptances ?? null } } : {})
       }));
       step('receipt');
@@ -652,7 +651,6 @@ export function graphAt(dataset: string, graph: Graph, rev: number, root = BUILD
     });
     for (const p of positions) setOrDelete(at.positions, String(p.name), p.before);
     for (const v of vars) setOrDelete(at.vars ??= {}, String(v.name), v.before);
-    if (r.covers) setOrDelete(at as unknown as Record<string, unknown>, 'covers', r.covers.before);
     if (r.acceptances) setOrDelete(at as unknown as Record<string, unknown>, 'acceptances', r.acceptances.before);
     if (at.vars && !Object.keys(at.vars).length) delete at.vars;
     for (const e of presentation) {

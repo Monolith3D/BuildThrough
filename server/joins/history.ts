@@ -210,7 +210,6 @@ export interface Receipt {
   positions: unknown[] | null;
   vars: unknown[] | null;
   joinOrder: string[] | null
-  covers: { before: unknown; after: unknown } | null;
   acceptances: { before: unknown; after: unknown } | null
   previousRev: number | null;
   draft: { findings: string[]; invariants: string[]; problems: string[] } | null;
@@ -240,7 +239,7 @@ export function readReceipts(file: string): ReceiptLine[] {
       previousGraphSha256: typeof value['previousGraphSha256'] === 'string' ? value['previousGraphSha256'] : null,
       changes: arrOrNull(value['changes']), presentation: arrOrNull(value['presentation']), positions: arrOrNull(value['positions']),
       vars: arrOrNull(value['vars']), joinOrder: stringsOrNull(value['joinOrder']),
-      covers: beforeAfter(value['covers']), acceptances: beforeAfter(value['acceptances']),
+      acceptances: beforeAfter(value['acceptances']),
       previousRev: typeof value['previousRev'] === 'number' ? value['previousRev'] : null,
       draft: isRecord(value['draft']) ? { findings: stringsOrNull(value['draft']['findings']) ?? [], invariants: stringsOrNull(value['draft']['invariants']) ?? [], problems: stringsOrNull(value['draft']['problems']) ?? [] } : null,
       start, end,

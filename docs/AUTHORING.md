@@ -75,7 +75,7 @@ Plan backwards: the first removal is the last step. Insert deeper removals earli
 
 ## What a guide file holds
 
-`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them. What the guide draws itself is picked there too: a row lists it in `smartObjects` by its name in the guide (`belt|<join id>`), a stand-in scene as `asset|<descriptor>`.
+`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them. What the guide draws itself is picked there too: a row lists it in `smartObjects` by its name in the guide (`belt|<join id>`), a stand-in scene as `asset|<descriptor>`. Rows also name `background` parts (built, but not drawn in Configure, and no join has to take them), `duplicates` (drawn twice, in no build) and why (`note`). An option row with `"guide": false` has no guide.
 
 - **`parts`**: every part once. A part that plays differently for some choices (`need`, `out`) is there once for each.
 - **`lists`**: groups of parts by position, which everything else points at. `[4, -2]` is 4, 5, 6.
@@ -104,7 +104,7 @@ Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts
 - Fasten nuts straight away. Never carry, turn, or swing loose hardware, and keep loose parts on an upward face.
 - Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
 - Fit spacers and inserts into printed parts during preparation.
-- Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and omit modelling helpers with a reason.
+- Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and mark modelling helpers in the matrix.
 
 ## Cameras
 

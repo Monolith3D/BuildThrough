@@ -183,15 +183,16 @@ test('N5: a unit moves whole: moving part of it alone is refused before anything
   assert.equal(whole.ok, true, why(whole));
 });
 
-test('N6: an adoption that fails puts every file back, and can be tried again', async () => {
+test('N6: an adoption that fails puts every file back, and can be tried again', async t => {
   const dir = scenario('n6');
   // The output transaction has no physical motion to prove in this empty-document fixture.
   // The Builder's sequence cannot be written (a folder where the file goes).
   fs.mkdirSync(path.join(dir, 'written', 'enclosure.json'), { recursive: true });
-  // Write mechanics only: every part declared omitted so the empty guide holds the invariants (a test file, never
-  // a declaration the API would take).
+  // Write mechanics only: every part is background, so the empty guide holds the invariants.
   fs.mkdirSync(storePaths('enclosure').dir, { recursive: true });
-  fs.writeFileSync(path.join(storePaths('enclosure').dir, 'omissions.json'), JSON.stringify({ format: 'monolith-join-omissions-v1', rev: 1, omissions: [{ component: '*', duplicates: [], reason: 'write mechanics fixture' }] }));
+  const { background, occ } = await loadProject('enclosure');
+  for (const id of occ.keys()) background.add(id);
+  t.after(() => { background.clear(); });
   const failed = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
   assert.equal(failed.ok, false, why(failed));
   assert.ok(codes(failed).includes('SEQUENCE_WRITE_FAILED'), why(failed));

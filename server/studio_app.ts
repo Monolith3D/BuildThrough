@@ -104,7 +104,7 @@ function globalLookDoc(target: string): Dict | null {
   if (!samePath(target, builderFile(appState.dataRoot, 'globalLook'))) return null;
   return siteGlobalLook(appState.dataRoot, () => ({ ...DEFAULT_GLOBAL_LOOK })) ?? (fs.existsSync(target) ? null : DEFAULT_GLOBAL_LOOK);
 }
-const DEFAULT_BUILDER_SETTINGS: Dict = { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, withheldSurfacePaths: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
+const DEFAULT_BUILDER_SETTINGS: Dict = { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
 const SHARE_DOCS = (['sequence', 'authored', 'look', 'form', 'builderCopy'] as const).map(kind => dataArea(areaFolderRel(kind)));
 const SHARE_ROUTES = new Map(Object.entries({
   '/catalogue.json': '', '/builder-version.json': '', '/load-settings': 'name',

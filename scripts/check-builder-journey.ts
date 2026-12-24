@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type BrowserContext, type BrowserServer, type Page } from 'playwright';
 import JSZipModule from '../assets/vendor/jszip-3.10.1.mjs';
+import { configCode, hasGuide, matrixBuildConfigs, type BuildMatrix } from '../core/build-lanes.js';
 import { readBuilderRoute } from '../core/builder-route.js';
 import * as builderDataAssets from '../pipeline/builder_data_assets.ts';
 import * as builderRuntimeAssets from '../pipeline/builder_runtime_assets.ts';
@@ -59,8 +60,7 @@ function bundleJson(logical: string): unknown {
   const file = [dataId?.files[logical] ? resolve(root, builderDataAssets.address(logical, dataId.files[logical])) : null, runtimeId?.files[logical] ? resolve(root, builderRuntimeAssets.prefix(runtimeId) + logical) : null, resolve(root, logical)].find((item): item is string => item !== null && existsSync(item));
   return file ? JSON.parse(readFileSync(file, 'utf8')) as unknown : null;
 }
-const bundleSettings = bundleJson(BUILDER_FILES.settings) as { withheldSurfacePaths?: Record<string, Record<string, Record<string, string[]>>> } | null;
-const bundleRegistry = bundleJson(BUILDER_FILES.registry) as { datasets?: Record<string, { project?: string }> } | null;
+const siteRegistry = bundleJson(BUILDER_FILES.siteRegistry) as { datasets: Record<string, { base?: string; matrix?: string }> };
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const receipt: JourneyReceipt = {
   format: 'monolith-builder-journey-v1', ok: false, manifestSha256: sha(manifestBytes), datasets: manifest.datasets,
@@ -277,31 +277,29 @@ try {
       await route(datasetId, 'direct assembly link', () => p.goto(base + assembly.route), () => p.locator('#pvTitle').waitFor());
       assert.equal(await p.locator('#pvTitle').innerText(), assembly.nextStep);
     }
-    const project = bundleRegistry?.datasets?.[datasetId]?.project ?? datasetId;
-    for (const [axisKey, codes] of Object.entries(bundleSettings?.withheldSurfacePaths?.[project]?.['builder.stage-preview'] ?? {})) {
-      for (const code of codes) {
-        await p.goto(configuredURL.replace(/\/deliverables$/, '') + '/configure');
-        await ready();
-        await p.locator('#cfgDone').waitFor();
-        const label = (await p.locator(`#cfgSel [data-detail-key="${axisKey}"] button[data-val="${code}"]`).innerText()).trim() || code;
-        await pickOption(axisKey, code);
-        const closed = tile('.soontile').or(p.locator('body.deliv #bomCount'));
-        await route(datasetId, `${label} guide boundary`, async () => {
-          await p.locator('#cfgDone').click();
-          const switchBuild = p.getByRole('button', { name: 'Switch and clear', exact: true });
-          await closed.or(switchBuild).waitFor();
-          if (await switchBuild.isVisible()) await switchBuild.click();
-        }, () => closed.waitFor());
-        assert.equal(await tile('.stagetile').count(), 0);
-        const landed = await shown('deliv');
-        if (landed || await tile('.delivtile').count() > 0) {
-          await route(datasetId, `${label} BOM`, () => landed ? Promise.resolve() : tile('.delivtile').click(), bomLoaded);
-          await p.waitForFunction(() => {
-            const el = document.querySelector<HTMLButtonElement>('#dlPkg');
-            return !!el && !el.disabled && el.offsetParent !== null;
-          });
-          assert(await p.locator('#dlPkg').isEnabled(), `${label} must offer its files while its guide is withheld`);
-        }
+    const { base: folder = '', matrix: tree = `${folder}decision_matrix.json` } = siteRegistry.datasets[datasetId] ?? {}, matrix = bundleJson(tree) as BuildMatrix | null, builds = matrixBuildConfigs(matrix);
+    for (const { guide, optAxis = '', optCode = '' } of matrix?.rows ?? []) {
+      const build = guide === false && builds.find(config => config[optAxis] === optCode && !hasGuide(matrix, config));
+      if (!build) continue;
+      const label = `${optAxis} ${optCode}`;
+      await p.goto(`${base}/builder.html#${datasetId}/${configCode(matrix, build)}/configure`);
+      await ready();
+      await p.locator('#cfgDone').waitFor();
+      const closed = tile('.soontile');
+      await route(datasetId, `${label} guide boundary`, async () => {
+        await p.locator('#cfgDone').click();
+        const switchBuild = p.getByRole('button', { name: 'Switch and clear', exact: true });
+        await closed.or(switchBuild).waitFor();
+        if (await switchBuild.isVisible()) await switchBuild.click();
+      }, () => closed.waitFor());
+      assert.equal(await tile('.stagetile').count(), 0);
+      if (await tile('.delivtile').count() > 0) {
+        await route(datasetId, `${label} BOM`, () => tile('.delivtile').click(), bomLoaded);
+        await p.waitForFunction(() => {
+          const el = document.querySelector<HTMLButtonElement>('#dlPkg');
+          return !!el && !el.disabled && el.offsetParent !== null;
+        });
+        assert(await p.locator('#dlPkg').isEnabled(), `${label} must offer its files while its guide is withheld`);
       }
     }
   }

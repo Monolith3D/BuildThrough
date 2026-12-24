@@ -47,7 +47,7 @@ function project(dataset: string): Project {
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(Object.keys(boxes)), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
   return { dataset, projectId: dataset, root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', background: new Set() } as unknown as Project;
 }
 function graph(dataset: string, approach: number): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

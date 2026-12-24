@@ -332,6 +332,14 @@ export function buildConfigState(matrix: BuildMatrix | null | undefined, config:
   return { ...state, config: canonical, valid };
 }
 
+export function hasGuide(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined): boolean {
+  const marked = rowsOf(matrix).filter(row => row.kind === 'option' && row.guide === false);
+  if (!marked.length) return true;
+  const { inactiveAxes, config: chosen } = buildConfigState(matrix, config);
+  const inPlay = new Set(matrixAxes(matrix).filter(axis => !inactiveAxes.has(axis.id) && (isIncludeField(matrix, axis.id) || fieldInBuild(matrix, axis, chosen))).map(({ id }) => id));
+  return !marked.some(row => inPlay.has(row.optAxis ?? '') && chosen[row.optAxis ?? ''] === row.optCode && rowApplies(row, chosen));
+}
+
 export const buildConfigAllowed = (matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined) => buildConfigState(matrix, config).valid;
 
 interface ConfigWitness { config: BuildConfig; first: BuildConfig }

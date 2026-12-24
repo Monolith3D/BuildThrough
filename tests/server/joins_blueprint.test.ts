@@ -51,11 +51,11 @@ function occurrence(p: Part): Occurrence {
   return { key: `occ|${p.id}`, occId: p.id, geomId: p.name, name: p.name, path: [p.id], scope: [], world: [[1, 0, 0, p.at[0]], [0, 1, 0, p.at[1]], [0, 0, 1, p.at[2]], [0, 0, 0, 1]],
     box: { min: p.at.map((v, i) => v - numAt(half, i)) as Vec3, max: p.at.map((v, i) => v + numAt(half, i)) as Vec3 }, local: { min: half.map(v => -v) as Vec3, max: half }, center: [...p.at] as Vec3, fastener: null, deflection: null };
 }
-function design(parts: Part[], omitted: string[] = []): Project {
+function design(parts: Part[], background: string[] = []): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
   return { dataset: 'blueprint', projectId: 'blueprint', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set(omitted) } as unknown as Project;
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', background: new Set(background) } as unknown as Project;
 }
 function graphOf(joins: Json[], presentation: Json = {}): Graph {
   const graph = emptyGraph('blueprint'), problems: Problem[] = [];
@@ -300,7 +300,7 @@ test('invariant 2: a unit shown in part, a unit moved in part, a missing taught 
   assert.ok(codes(model).includes('2:COPY_UNPROVEN'), 'a copy without its witness');
 });
 
-test('invariant 3: a part no join names is in the rest of the machine, implicitly, and an omission accounts for it too', () => {
+test('invariant 3: a part no join names is in the rest of the machine, implicitly, and one that is background needs no join', () => {
   const { graph } = bench();
   const extra: Part = { id: 'stray', name: 'stray', at: [900, 900, 900], size: [1, 1, 1] };
   const parts = [...bench().project.occ.values()].map(o => ({ id: o.occId, name: o.name, at: o.center, size: o.box.max.map((v, i) => v - numAt(o.box.min, i)) as Vec3 }));

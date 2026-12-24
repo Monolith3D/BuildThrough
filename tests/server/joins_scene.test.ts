@@ -202,6 +202,20 @@ test('a hinge pivot is carried relative to its hinge part, and is the absolute p
   assert.equal(unknown.status, 400);
 });
 
+test('the decision matrix says which builds have a guide, which parts are drawn twice and which are background', async (t) => {
+  const dir = scenario('marks'), was = await loadProject('enclosure'), [twice = '', behind = ''] = was.occ.keys(), matrixFile = path.join(dir, 'decision_matrix.json');
+  const option = (code: string, more = {}) => ({ id: 'opt_' + code, kind: 'option', optAxis: 'finish', optCode: code, ...more }), values = [{ code: 'A', default: true }, { code: 'B' }];
+  fs.writeFileSync(matrixFile, JSON.stringify({ version: 1, axes: [{ id: 'finish', values }], sections: [], rows: [option('A'), option('B', { guide: false }), { id: 'all', occurrences: [...was.occ.keys()], duplicates: [twice], background: [behind] }] }));
+  const registryEnv = 'MONOLITH_STUDIO_LOCAL_REGISTRY', before = process.env[registryEnv], registry = JSON.parse(fs.readFileSync(String(before), 'utf8')) as { datasets: Record<string, Record<string, unknown>> };
+  registry.datasets['marks'] = { ...registry.datasets['enclosure'], project: 'marks', matrix: matrixFile };
+  process.env[registryEnv] = path.join(dir, 'datasets.json');
+  fs.writeFileSync(String(process.env[registryEnv]), JSON.stringify(registry));
+  t.after(() => { process.env[registryEnv] = before; });
+  const project = await loadProject('marks');
+  assert.deepEqual(project.samples.map(({ code }) => code), ['A']);
+  assert.deepEqual([project.samples[0]?.occIds.has(twice), project.samples[0]?.occIds.has(behind), [...project.background]], [false, true, [behind]]);
+});
+
 // A single imported STEP: its decision matrix lists no axes, so its one build is ALL, any size numbers ride after
 // ALL, and with no parametric model the scene refusal points at the reads that do answer.
 test('a project with no options is read as ALL, and with no parametric model it names the reads that answer', async (t) => {

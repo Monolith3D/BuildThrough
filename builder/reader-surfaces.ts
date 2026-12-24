@@ -8,7 +8,8 @@ import { MATRIX_STATE } from '../core/state-matrix.js';
 import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import type { BuildGuide } from '../core/guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
-import { PROJECT_STATE, projectLease } from '../core/state-project.js';
+import { currentProjectKey, PROJECT_STATE, projectLease } from '../core/state-project.js';
+import { hasOwnGuide } from '../core/build-projects.js';
 import { at } from '../core/checked.js';
 import { aggregateBom, allFileParts, generatedPackageFiles, type BomItem } from '../core/bom.js';
 import { buildSpecFromMatrix, type BuildSpec } from '../core/build-resolve.js';
@@ -22,7 +23,7 @@ import { DS_LABELS } from '../core/constants.js';
 import { DATASETS } from '../core/datasets.js';
 import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
-import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { configurableMatrix } from '../core/dimensions.js';
 import { matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
@@ -108,7 +109,6 @@ interface ReaderSurfaceOptions {
   runCommand?: (command: string, detail?: unknown) => unknown;
   guidedSetupEnabled?: () => boolean;
   deliverablesEnabled?: () => boolean;
-  pathWithheld?: () => boolean;
   packageWithheld?: () => boolean;
 }
 type ExitToBuilderFlag = 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'delivOn';
@@ -361,12 +361,12 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const onDeliverablesEscape = options.onDeliverablesEscape || backEscape;
   const onAboutEscape = options.onAboutEscape || backEscape;
   const onPrimerEscape = options.onPrimerEscape || backEscape;
-  const packageWithheld = options.packageWithheld || (() => isPhaseSurfaceWithheldForBuild('builder.download', String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg));
+  const packageWithheld = options.packageWithheld || (() => false);
   const offeredFileParts = () => packageWithheld() ? [] : allFileParts();
   const offeredWholeBuild = () => !packageWithheld() && stepDownloadOffered();
   const guidedSetup = options.guidedSetupEnabled || deployGuidedSetupEnabled;
   const deliverables = options.deliverablesEnabled || deployDeliverablesEnabled;
-  const pathWithheld = options.pathWithheld || (() => isPhaseSurfaceWithheldForBuild('builder.stage-preview', String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg));
+  const pathWithheld = () => !hasOwnGuide(currentProjectKey());
   const labels: ReaderSurfaceLabels = {
     configureStart: 'Configure', deliverablesOpen: 'Open', play: 'Play', resume: 'Resume', replay: 'Replay', done: 'Done',
     jumpTitle: 'Jump ahead?', jumpMessage: (g: string) => 'Earlier stages are not finished yet. Open "' + g + '" anyway?', jumpConfirm: 'Open anyway', ...options.labels,

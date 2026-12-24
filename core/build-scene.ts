@@ -45,7 +45,7 @@ function endMove({ min, max }: Box3, { axis, mid, delta }: Span): number | null 
 }
 
 function shownParts(build: Build, project: BuildProject): (key: string, entry: BuilderRegistryEntry) => boolean {
-  const out = leftOut(build, project), hides = configureHides(project);
+  const out = leftOut(build, project), hides = configureHides(project.matrix);
   return (key, entry) => !entry.narrationOnly && !out.has(key) && !hides(key);
 }
 
@@ -187,7 +187,7 @@ function arrange(build: Build, view: View): void {
   pushed = [];
   for (const project of partners) {
     seatParts(build, project, onPages);
-    if (!onPages && project.guide?.drawn.length) applySmartObjectsConfigureState(configureHides(project), project.registry, guideOfPartner(build, project));
+    if (!onPages && project.guide?.drawn.length) applySmartObjectsConfigureState(configureHides(project.matrix), project.registry, guideOfPartner(build, project));
   }
   drawSizes(build, view);
   if (onPages) syncCopies();

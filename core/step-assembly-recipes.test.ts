@@ -104,9 +104,9 @@ test('a station made from a recipe is the station its one file gives, in every b
   const variants = { '1-P': 'panel_mount', '1-E': 'extrusion_mount', '5-FI': 'fixed_mount' }, [sizes, mounts] = [['1', '5'], ['P', 'E', 'FI']];
   const matrixWith = (folder: string, ext: string) => ({
     schema: 2, axes: [['size', sizes], ['mount', mounts]].map(([id, codes]) => ({ id, label: id, values: (codes as string[]).map((code, i) => ({ code, label: code, ...(!i && { default: true }) })) })),
-    rows: Object.entries(variants).map(([code, variant]) => { const [size, mount] = code.split('-'); return { id: variant, name: variant, section: 'Ducts', occurrences: ['occ-' + variant], files: [{ url: `${ADDON}${folder}/${variant}.${ext}` }], cells: { size: Object.fromEntries(sizes.map(own => [own, own === size ? 'need' : 'out'])), mount: Object.fromEntries(mounts.map(own => [own, own === mount ? 'need' : 'out'])) } }; }),
+    rows: [{ id: 'around', name: 'around', section: 'Ducts', cells: {}, occurrences: ['occ-frame'], background: ['occ-frame'] }, ...Object.entries(variants).map(([code, variant]) => { const [size, mount] = code.split('-'); return { id: variant, name: variant, section: 'Ducts', occurrences: ['occ-' + variant], files: [{ url: `${ADDON}${folder}/${variant}.${ext}` }], cells: { size: Object.fromEntries(sizes.map(own => [own, own === size ? 'need' : 'out'])), mount: Object.fromEntries(mounts.map(own => [own, own === mount ? 'need' : 'out'])) } }; })],
   }) as unknown as MatrixDocument;
-  const [byFile, byRecipe] = [matrixWith('CAD', 'step'), matrixWith('CAD/Recipes', 'json')], guide = listGuide({ hidden: [{ parts: ['occ|occ-frame'] }] });
+  const [byFile, byRecipe] = [matrixWith('CAD', 'step'), matrixWith('CAD/Recipes', 'json')], guide = listGuide();
   const parts: ManifestPart[] = [...Object.values(variants), 'frame'].map(name => ({ occId: 'occ-' + name, comp: name, path: name + ':1', m: [...IDENTITY] }));
   setMatrix('MAT', byFile);
   setProject('DS', datasetRow({ project: 'duct-pack', base: 'p/duct-pack/' }));

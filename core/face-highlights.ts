@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { SURFACES_STATE } from './state-surfaces.js';
-import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { at } from './checked.js';
 import { dress } from './materials.js';
@@ -64,12 +63,12 @@ function validCatalog(catalog: unknown): FaceGroupCatalog | null {
   return c.format === FACE_GROUP_FORMAT && c.groups && typeof c.groups === 'object' && !Array.isArray(c.groups) ? c as FaceGroupCatalog : null;
 }
 
-export function resolveFaceGroup(record: unknown, own: unknown = GUIDE_STATE.GUIDE?.faceGroups): ResolvedFaceGroup | null {
+export function resolveFaceGroup(record: unknown): ResolvedFaceGroup | null {
   if (!record || typeof record !== 'object') return null;
   const c = record as RawFaceHighlight;
   if (Array.isArray(c.faces) && c.faces.length) return { id: '', geometry: String(c.geometry || ''), mesh: nonNegInt(c.mesh), faces: normalizedFaces(c.faces), ranges: [] };
   const id = String(c.group || '').trim();
-  const group = id && (validCatalog(own)?.groups[id] || validCatalog(MODEL_STATE.FACE_GROUPS)?.groups[id]);
+  const group = id && validCatalog(MODEL_STATE.FACE_GROUPS)?.groups[id];
   if (!group || typeof group !== 'object') return null;
   const geometry = String(group.geometry || '').trim();
   const faces = Array.isArray(group.faces) ? normalizedFaces(group.faces) : expandedFaceRanges(group.ranges);
@@ -168,19 +167,10 @@ export function syncFaceHighlights(page: BuildPage | null) {
 }
 
 export function faceAppearanceGroups(): Array<ResolvedFaceGroup & { appearance: string }> {
-  const out: Array<ResolvedFaceGroup & { appearance: string }> = [], seen = new Set<string>();
-  for (const catalog of [validCatalog(MODEL_STATE.FACE_GROUPS), validCatalog(GUIDE_STATE.GUIDE?.faceGroups)]) {
-    if (!catalog) continue;
-    for (const [id, group] of Object.entries(catalog.groups)) {
-      if (!group || typeof group !== 'object' || seen.has(id)) continue;
-      const appearance = String(group.appearance || '').trim();
-      if (!APPEARANCE_SIG_RE.test(appearance)) continue;
-      const resolved = resolveFaceGroup({ group: id }, catalog);
-      if (resolved) {
-        seen.add(id);
-        out.push({ ...resolved, appearance });
-      }
-    }
+  const out: Array<ResolvedFaceGroup & { appearance: string }> = [];
+  for (const [id, group] of Object.entries(validCatalog(MODEL_STATE.FACE_GROUPS)?.groups ?? {})) {
+    const appearance = String(group?.appearance || '').trim(), resolved = APPEARANCE_SIG_RE.test(appearance) ? resolveFaceGroup({ group: id }) : null;
+    if (resolved) out.push({ ...resolved, appearance });
   }
   return out;
 }

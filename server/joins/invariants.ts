@@ -149,7 +149,7 @@ type CheckedOperation = Pick<Operation, 'copy' | 'instance' | 'join' | 'kind' | 
 type CheckedMove = Pick<Move, 'kind' | 'phase' | 'train' | 'at'> & { ops: readonly CheckedOperation[] };
 type CheckedBeat = Pick<Beat, 'kind' | 'continues' | 'workingSet'> & { moves: readonly CheckedMove[] };
 type CheckedState = Pick<StepState, 'start' | 'finish' | 'away' | 'hiddenInstalled' | 'beats' | 'active' | 'bench' | 'represented' | 'smart'> & { played: ShapedInstance | null; finished: readonly ShapedInstance[]; plan: readonly CheckedBeat[] };
-interface CheckedGuide { walk: readonly string[]; steps: readonly GuideStep[]; rest: boolean; arrives: readonly string[]; omitted: readonly string[] }
+interface CheckedGuide { walk: readonly string[]; steps: readonly GuideStep[]; rest: boolean; arrives: readonly string[]; background: readonly string[] }
 interface CheckedBuild {
   sample: Pick<Sample, 'label' | 'occIds'>; admitted: readonly boolean[]; copies: Copies; frames: ReadonlyMap<string, { kind: string }>; owner: ReadonlyMap<string, { join: string }>;
   nodes: ReadonlyMap<string, ShapedNode>; states: ReadonlyMap<string, CheckedState>; operations: ReadonlyMap<string, readonly CheckedOperation[]>
@@ -175,7 +175,7 @@ export function modelInvariants(model: GraphModel): Found {
     if (p.code === 'TRAY_RESULT') out.violations.push({ invariant: 2, code: p.code, join: p.join, sample: sm.sample.label, message: p.message, ...(p.subject ? { part: p.subject } : {}) });
     if (p.code === 'JOINED_TWICE') out.violations.push({ invariant: 3, code: p.code, join: p.join, sample: sm.sample.label, message: p.message });
   }
-  const guide: CheckedGuide = { walk: model.walk, steps: model.steps, rest: !!restJoinOf(model.graph), arrives: model.walk.filter(id => stored.some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => i.arrivals.length))), omitted: [...model.project.omitted].sort() };
+  const guide: CheckedGuide = { walk: model.walk, steps: model.steps, rest: !!restJoinOf(model.graph), arrives: model.walk.filter(id => stored.some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => i.arrivals.length))), background: [...model.project.background].sort() };
   const known = memoWeak(checkedBuilds, model.project, () => new Map<string, { text: string; found: Found }>()), text = sha256(JSON.stringify(guide)), check = buildChecker(model.project, guide);
   for (const { sample, copies, frames, owner, nodes, states, operations } of stored) {
     const build: CheckedBuild = { sample, admitted: model.steps.map(step => !!admission.get(step.key)?.has(sample.key)), copies, frames, owner, nodes, states, operations }, own = buildText(text, model.walk, build), was = known.get(sample.key), now = was?.text === own ? was : { text: own, found: check(build) };
@@ -186,11 +186,11 @@ export function modelInvariants(model: GraphModel): Found {
   return out;
 }
 
-function buildChecker(project: Pick<Project, 'occ'>, { walk, steps, rest, arrives, omitted }: CheckedGuide): (build: CheckedBuild) => Found {
+function buildChecker(project: Pick<Project, 'occ'>, { walk, steps, rest, arrives, background }: CheckedGuide): (build: CheckedBuild) => Found {
   let violations: Violation[] = [], information: Violation[] = [];
   const name = (p: string): string => occName(project, p);
   const few = (ids: readonly string[]): string => ids.slice(0, 3).map(name).join(', ');
-  const walkAt = new Map(walk.map((id, i) => [id, i])), arriving = new Set(arrives), leftOut = new Set(omitted);
+  const walkAt = new Map(walk.map((id, i) => [id, i])), arriving = new Set(arrives), leftOut = new Set(background);
   const stepsOf = new Map<string, GuideStep[]>();
   const taughtByJoin = new Map<string, (GuideStep | undefined)[]>();
   const copiesByStage = new Map<string, { at: number; key: string }[]>();
@@ -760,7 +760,7 @@ function buildChecker(project: Pick<Project, 'occ'>, { walk, steps, rest, arrive
     }
     for (const p of sampleOccIds) {
       const owner = sm.owner.get(p);
-      if (!owner && !leftOut.has(p) && !rest) violations.push({ invariant: 3, code: 'PART_UNACCOUNTED', sample, part: p, message: `${name(p)} (${p}) is named by no join and declared by no omission` });
+      if (!owner && !leftOut.has(p) && !rest) violations.push({ invariant: 3, code: 'PART_UNACCOUNTED', sample, part: p, message: `${name(p)} (${p}) is named by no join and is no background part of its row in decision_matrix.json` });
       else if (owner && !shownEver.has(p) && !isRest(sm.nodes.get(owner.join)?.join)) violations.push({ invariant: 3, code: 'NEVER_SHOWN', join: owner.join, sample, part: p, message: `${name(p)} (${p}) is named by ${owner.join} and shown by no step` });
     }
   }

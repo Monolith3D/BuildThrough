@@ -344,10 +344,10 @@ test('a fully reverse graph is held as before: a forward construct is found as i
 });
 
 // What a standing given holds is its resolved parts in each configuration, however they are selected: a write that
-// makes it hold a part it did not, through a position, a selector edit or the configurations covered, is found, and
+// makes it hold a part it did not, through a position, or a selector edit, is found, and
 // one that only drops parts finds nothing. (No selector field takes a var: vars are distances, directions, views and the
 // like, so a var never changes which parts anything holds.)
-test('a standing given that comes to hold a new part through a position or the configurations covered is found', async () => {
+test('a standing given that comes to hold a new part through a position is found', async () => {
   const held = { id: 'top_tape', verb: 'given', parts: [{ position: 'target' }] };
   store([held, tapeTop], 3, { positions: { target: { name: '*_seal_tape_lid' } } });
   assert.deepEqual((await ask({ op: 'report' })).migration?.todo.map(p => p.join), ['top_tape']);
@@ -356,9 +356,6 @@ test('a standing given that comes to hold a new part through a position or the c
   // Retargeted to what it already holds, or to nothing more, it is no worse.
   const same = await ask({ op: 'set-position', expectedRev: 3, reason: 'Name the top tape by its part.', name: 'target', selector: { name: '*_seal_tape_lid', in: ['*_Lid'] } });
   assert.equal(same.ok, true, JSON.stringify(same).slice(0, 600));
-  // A guide covering one family, made to cover another: the given holds parts in configurations it did not.
-  store([topTape, tapeTop], 3, { covers: [{ family: 'FI' }] });
-  await foundNew({ op: 'set-covers', covers: [{ family: 'FI' }, { family: 'FL' }] }, 'top_tape', /held by top_tape at FL /);
 });
 
 test('narrowing a standing given to fewer parts finds nothing, widening it again is found', async () => {

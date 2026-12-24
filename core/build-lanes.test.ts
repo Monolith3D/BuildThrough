@@ -1,7 +1,7 @@
 // The choices of a decision matrix: which go together, what gives way, how a build is named, and the code in its address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldInBuild, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldInBuild, hasGuide, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix } from './build-lanes.js';
 import { at } from './checked.js';
 import type { MatrixRow } from './matrix-selection-domain.js';
 
@@ -17,6 +17,16 @@ test('a build is allowed when no choice rules out another, and a choice without 
   const config = { shape: 'square', layout: 'compact', joint: 'hinged', cover: 'closed' };
   assert.deepEqual([buildConfigAllowed(dependent, config), matrixBuildConfigs(dependent).length, canonicalBuildConfig(dependent, config)], [true, 9, { ...config, joint: 'fixed', cover: 'open' }]);
   assert.deepEqual([{ ...config, layout: 'wide' }, { ...config, shape: 'round' }].map(own => buildConfigLabel(dependent, own)), ['Square · Wide · Closed', 'Round · Compact · Hinged'], 'nor is it in the name of the build');
+});
+
+test('an option without a guide closes the builds that ask for it, not those where its choice does not count', () => {
+  const tree = { axes: [axis('shape', 'round square'), axis('joint', 'fixed hinged')], rows: [rule('shape=square', { joint: 'fixed hinged' }), rule('joint=fixed', {}, { guide: false })] };
+  assert.deepEqual(matrixBuildConfigs(tree).map(config => [config.shape, config.joint, hasGuide(tree, config)]), [['round', 'fixed', false], ['round', 'hinged', true], ['square', 'fixed', true]]);
+  const some = { ...tree, rows: [rule('joint=fixed', {}, { guide: false, when: { shape: ['square'] } })] };
+  assert.deepEqual(['round', 'square'].map(shape => hasGuide(some, { shape, joint: 'fixed' })), [true, false], 'a row for some builds closes only those');
+  const door = { tabs: [{ id: 'door', label: 'Door' }], axes: [{ ...axis('with_door', 'Y N'), tab: 'door' }, { ...axis('hinge', 'left right'), tab: 'door' }], rows: [rule('hinge=left', {}, { guide: false })] };
+  assert.deepEqual(['Y', 'N'].map(code => hasGuide(door, { with_door: code, hinge: 'left' })), [false, true], 'nor does a choice of a tab that is left out');
+  assert.deepEqual([hasGuide({ ...door, rows: [rule('with_door=Y', {}, { guide: false })] }, { with_door: 'Y', hinge: 'left' }), hasGuide(null, {})], [false, true]);
 });
 
 test('a choice that is ruled out moves to the next one, unless it was just picked, then the other one moves', () => {

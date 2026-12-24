@@ -49,7 +49,6 @@ export interface BuilderRegistryEntry {
   narrationSourceKeys?: string[];
   sceneAsset?: { descriptor: string };
   replacedBySmartObject?: boolean;
-  generatedGroup?: string;
   smartObject?: { record: import('./guide.js').DrawnThing; instance: import('./smart-objects.js').SmartObjectInstance };
   name?: string;
   comp?: string | undefined;

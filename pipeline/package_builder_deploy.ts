@@ -491,7 +491,7 @@ export function builderSettings(registry: Registry, settings: Dict | null = null
   const entries = datasetEntries(registry);
   const projectIds = new Set(entries.map(([id, row]) => projectOf(id, row)));
   const allowed = new Set([...projectIds, ...entries.map(([, row]) => String(row.seq)), ...entries.map(([id]) => id)]);
-  for (const field of ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'projectPresentation', 'phaseSurfaces']) {
+  for (const field of ['projectAvailability', 'unlistedSurfaces', 'projectPresentation', 'phaseSurfaces']) {
     const value = document[field];
     if (isObject(value)) document[field] = objectFrom(objectKeys(value).filter(k => allowed.has(k)).map(k => [k, value[k]] as const));
   }

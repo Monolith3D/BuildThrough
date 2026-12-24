@@ -26,7 +26,7 @@ export function proofInputIdentity(project: Project): string {
     matrixFileOf(row, project.root), factsFileOf(project.root, project.dataset), project.deflectionFile,
     path.join(base, 'derived/bbox_index.json'), path.join(partFactsDir(project.root, project.dataset), 'configuration.json'),
     path.join(base, 'fusion_identity.json'), path.join(base, 'cad_sources.json'),
-    path.join(paths.dir, 'deflections.json'), path.join(paths.dir, 'omissions.json'), paths.history, ...evalMeasures,
+    path.join(paths.dir, 'deflections.json'), paths.history, ...evalMeasures,
   ]);
   if (engine && engine !== 'opencascade' && engine !== 'solidcraft') files.add(engine.includes('#') ? engine.slice(0, engine.lastIndexOf('#')) : engine);
   const missing: string[] = [], nativeSources = geometryEngine().buildSources === nativeBuildSources;

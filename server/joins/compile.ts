@@ -126,7 +126,7 @@ class Compiler {
 
   private alike(one: number, other: number): void {
     const [a, b] = [one, other].map(at => this.samples[at]?.sample.label ?? '') as [string, string];
-    if (!this.errors.some(p => p.code === 'BUILDS_ALIKE' && p.sample === a)) this.errors.push({ code: 'BUILDS_ALIKE', sample: a, message: `${a} and ${b} make the same choices in the decision matrix and play different pages: no reader could be given the right ones`, alternatives: ['give the matrix the choice that tells them apart', 'cover only one of them'] });
+    if (!this.errors.some(p => p.code === 'BUILDS_ALIKE' && p.sample === a)) this.errors.push({ code: 'BUILDS_ALIKE', sample: a, message: `${a} and ${b} make the same choices in the decision matrix and play different pages: no reader could be given the right ones`, alternatives: ['give the matrix the choice that tells them apart'] });
   }
 
   private foldedBuild({ sample }: SampleModel): FoldedBuild {
@@ -162,10 +162,10 @@ class Compiler {
     this.layCopies(looks);
     const carts = this.carts();
     this.nameCopies(carts);
-    const report = this.report(), hidden = [...model.project.omitted].filter(id => this.samples.some(sm => sm.sample.occIds.has(id) && !sm.owner.has(id)));
+    const report = this.report();
     this.lint(looks, report.steps);
     const guide: Guide = {
-      format: GUIDE_FORMAT, rev: model.graph.rev, dataset: model.graph.dataset, ...(model.graph.covers ? { covers: model.graph.covers.map(entry => ({ ...entry })) } : {}), parts: book.parts, lists: book.lists, ...(sizes?.shifts.length ? { sizes: { grid: sizes.grid, shifts: sizes.shifts } } : {}), atoms: this.atoms(), hidden: hidden.length ? [{ group: 'grp_omitted_duplicates', of: book.list(hidden) }] : [], carts,
+      format: GUIDE_FORMAT, rev: model.graph.rev, dataset: model.graph.dataset, parts: book.parts, lists: book.lists, ...(sizes?.shifts.length ? { sizes: { grid: sizes.grid, shifts: sizes.shifts } } : {}), atoms: this.atoms(), carts,
       copies: this.copies.map(({ copy }) => copy), drawn: [...this.drawn.values()].map(({ thing }) => thing),
       stages: this.stages.map(({ id, label, steps }) => { const phase = steps.map(step => presentationOf(model.graph, step.join).phase).find(Boolean); return { id, label, ...(phase ? { phase } : {}), graph: true as const }; }), pages,
     };

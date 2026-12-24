@@ -55,7 +55,7 @@ export const PROJECT_FILES = {
   partNames: { place: project('part_names.json'), ships: 'present', publish: true },
   members: { place: project('members.json'), ships: 'present', publish: true },
   xyBeltPaths: { place: project('xy_belt_paths.json'), ships: 'present', publish: true },
-  decisionTree: { place: project(PROJECT_BASE_FILES.matrix), field: 'matrix', ships: 'declared', publish: true, payload: true, authoringFields: [['source'], ['note']] },
+  decisionTree: { place: project(PROJECT_BASE_FILES.matrix), field: 'matrix', ships: 'declared', publish: true, payload: true, authoringFields: [['source'], ['note'], ['rows', '*', 'note']] },
   form: { place: area('_forms', 'seq', 'form.json'), field: 'form', ships: ['builder.guide'], declared: true, publish: true, payload: true, authoringFields: [['questionProtocol']] },
   bom: { place: derived(DERIVED_FILES.bom, 'bom'), ships: 'declared', publish: true, payload: true },
   provenance: { place: derived(DERIVED_FILES.provenance, 'provenance'), ships: ['builder.download'], declared: true, publish: true, payload: true },
@@ -220,7 +220,7 @@ export const MATERIALS_ENV = 'BUILDER_MATERIALS';
 export const LIBRARY_PART_NAMES_ENV = 'BUILDER_LIBRARY_PART_NAMES';
 export const PROJECT_DOCUMENT = 'project.json';
 export const PROJECT_FORMAT = 'builder-project-v1';
-export const PROJECT_SETTINGS = ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
+export const PROJECT_SETTINGS = ['projectAvailability', 'unlistedSurfaces', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
 const MODEL = 'model/';
 const GUIDE = 'guide/';
 const ASSETS = 'assets/';

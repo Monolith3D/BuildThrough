@@ -27,7 +27,7 @@ const { setProject } = await import('./state-project.js');
 const { SETTINGS_STATE } = await import('./state-settings.js');
 
 const [ID, OTHER, RUNTIME] = ['a', 'b', 'd'].map(letter => letter.repeat(64)) as [string, string, string];
-const FILE = 'variants/_sequence/sample.json', guide = listGuide({}), text = JSON.stringify(guide), HASH = createHash('sha256').update(text).digest('hex'), SRI = 'sha256-' + createHash('sha256').update(text).digest('base64');
+const FILE = 'variants/_sequence/sample.json', guide = listGuide(), text = JSON.stringify(guide), HASH = createHash('sha256').update(text).digest('hex'), SRI = 'sha256-' + createHash('sha256').update(text).digest('base64');
 /** Opens a page of a packaged Builder with the lists it carries, or a page of a local one. */
 function page({ bundle, data, version = 1, runtime, runtimeText, absent }: { bundle?: string; data?: unknown; version?: number; runtime?: Record<string, string>; runtimeText?: string; absent?: string[] } = {}): void {
   const lists: Record<string, string | undefined> = {

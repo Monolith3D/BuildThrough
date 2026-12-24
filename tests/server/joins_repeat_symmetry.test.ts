@@ -43,7 +43,7 @@ function fixture(holeOffset=0,shift=0,meshPresent=true){
   fs.writeFileSync(path.join(root,'manifest.json'),JSON.stringify({'model:1':{objects:Object.fromEntries([...occ.values()].map(p=>[p.geomId,'components/'+p.geomId+'.obj'])),parts:[...occ.values()].map(p=>({occId:p.occId,geomId:p.geomId,comp:p.geomId}))}}));
   if(meshPresent)fs.writeFileSync(path.join(root,'library.glb'),writeGlb([['body',box([20,20,2])],['tube',mesh]]));
   const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:id=>occ.get(id)};
-  const project={dataset:'fixture',projectId:'fixture',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},references:new Map(),connections:[],connectionsOf:new Map(),omitted:new Set(),contentHash:'one',factsHash:'one',evaluator:null} as unknown as Project;
+  const project={dataset:'fixture',projectId:'fixture',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},references:new Map(),connections:[],connectionsOf:new Map(),background:new Set(),contentHash:'one',factsHash:'one',evaluator:null} as unknown as Project;
   const graph=emptyGraph('fixture'),problems:Problem[]=[];
   const join=normalizeJoin({id:'fit',base:{part:{occ:['bodyA','bodyB']}},inputs:[{part:{occ:['tubeA','tubeB']},how:{kind:'place',dir:'+z',distance:20}}]},problems);assert.ok(join);assert.deepEqual(problems,[]);graph.joins=[join];graph.presentation={steps:{fit:{title:'Fit the tube',copies:'Build the other unit'}}};
   const model=buildModel(project,graph),sm=model.samples[0];assert.ok(sm);

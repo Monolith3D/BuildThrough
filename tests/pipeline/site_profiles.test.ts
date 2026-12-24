@@ -11,7 +11,6 @@ import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
-import { NO_GUIDE } from '../../server/guide_file.ts';
 import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile, projectsRegistry } from '../../server/project_files.ts';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
@@ -261,7 +260,7 @@ const SOURCE = {
     version: 1, _rev: 4, note: 'authoring note', codeOrder: ['drive'],
     axes: [{ id: 'drive', label: 'Drive', values: [{ code: 'a', label: 'A', default: true, codeParts: ['A'] }] }],
     sections: [{ id: 'sec', label: 'Frame assembly', sourcePath: '_Frame' }],
-    rows: [{ id: 'row', name: 'Frame', section: 'sec', kind: 'subassembly', sourcePath: '_Frame', occurrences: ['occ_screw', 'occ_plate', 'occ_spare'], cells: { drive: { a: 'need' } }, files: [{ label: 'STEP', url: 'files/Frame.step' }] }],
+    rows: [{ id: 'row', name: 'Frame', section: 'sec', kind: 'subassembly', sourcePath: '_Frame', occurrences: ['occ_screw', 'occ_plate', 'occ_spare'], duplicates: ['occ_spare'], cells: { drive: { a: 'need' } }, files: [{ label: 'STEP', url: 'files/Frame.step' }] }],
   },
   bom: {
     schemaVersion: 2,
@@ -273,7 +272,6 @@ const SOURCE = {
     rules: { categories: { default: 'self-sourced', order: ['sheet metal', 'self-sourced'], rules: [{ cat: 'sheet metal', names: ['Side_plate'] }] } },
   },
   partNames: { version: 1, names: { 'M3x8 BHCS': 'Machine Screw', Side_plate: 'Side plate' }, ordering: { 'M3x8 BHCS': { shop: 'fasteners', file: 'files/screw.step', fileLabel: 'STEP' } } },
-  guide: { ...NO_GUIDE, parts: ['occ|occ_plate', 'occ|occ_spare'], lists: [[1]], unlisted: 0 },
 };
 
 test('a page keeps every line of the bill of materials by name and count, and nothing of the model', () => {

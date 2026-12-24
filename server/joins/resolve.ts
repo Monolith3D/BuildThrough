@@ -767,7 +767,7 @@ type Read = readonly [read: (at: At) => unknown, seen: unknown];
 interface Fork { state: number; trail: readonly Read[]; read?: (at: At) => unknown; next?: Map<unknown, Fork>; done?: { node: NodeModel; acts: ((at: At) => void)[] } }
 interface Forks { from: Fork | null; nodes: Map<string, NodeModel> }
 
-const inventoryOf = (project: Project, sample: Sample): string[] => [...sample.occIds].filter(id => !project.omitted.has(id) && !isStandIn(id));
+const inventoryOf = (project: Project, sample: Sample): string[] => [...sample.occIds].filter(id => !project.background.has(id) && !isStandIn(id));
 
 function claim(ctx: Ctx, join: Join, named: readonly string[], role: 'base' | 'input' | 'given' | 'reference', where: string = role): void {
   ctx.act(claiming(ctx.project, join, [...named], role, where));
@@ -864,7 +864,7 @@ function suppliedSelection(project: Project, graph: Graph, sample: Sample, form:
 
 export function suppliedFormOf(project: Project, graph: Graph, join: Join): string[] {
   if (join.verb !== 'given' || !join.parts?.length) return [];
-  const samples = guideSamples(project, graph.covers);
+  const samples = guideSamples(project);
   const listed = new Map(samples.map(sample => [sample, new Set((join.parts ?? []).flatMap(sel => resolveIds(project, graph, sample, sel)))]));
   const nameOf = (id: string): string => project.occ.get(id)?.name ?? id;
   const strip = (segment: string): string => segment.replace(/:\d+$/, '');
@@ -2579,7 +2579,7 @@ function straightenArrivals(node: NodeModel): void {
 
 export interface MechanicsModel { model: GraphModel; structural: Problem[]; expansion: Problem[] }
 
-export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project, authored.covers)): MechanicsModel {
+export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project)): MechanicsModel {
   const table = occTable(project);
   return sharingParts(() => {
     const graph = resolveMechanics(authored).graph;
@@ -2680,7 +2680,7 @@ export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
   return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...base.expansion, ...cameras.problems] };
 }
 
-export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project, authored.covers)): GraphModel => finishModel(buildMechanics(project, authored, samples), authored);
+export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = guideSamples(project)): GraphModel => finishModel(buildMechanics(project, authored, samples), authored);
 
 function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept['settled']): void {
   const families = new Map<string, SampleModel[]>();
@@ -3034,7 +3034,7 @@ function connectionOrder(project: Project, at0: Laying & Pick<At, 'problems'>, w
         if (member.role === 'fastener' || mid === screw) continue;
         if (pres?.has(mid) || baseAndStart?.has(mid) || (minOrder.get(mid) ?? Infinity) < a.order || (!!a.stackScrew && (minStackSub.get(`${a.order}\0${a.stackScrew}\0${mid}`) ?? Infinity) < a.sub)) continue;
         if (nutsOf.get(screw)?.some(on => member.role === 'clamped' ? thereForNut(mid, on) : on.nut.occ.includes(mid))) continue;
-        if (!at0.sample.occIds.has(mid) || (member.role === 'clamped' && (project.omitted.has(mid) || a.held || a.short || blindLater(mid, screw) || blindLater(screw, mid)))) continue;
+        if (!at0.sample.occIds.has(mid) || (member.role === 'clamped' && (project.background.has(mid) || a.held || a.short || blindLater(mid, screw) || blindLater(screw, mid)))) continue;
         const key = `${screw}|${mid}`;
         if (reported.has(key)) continue;
         reported.add(key);

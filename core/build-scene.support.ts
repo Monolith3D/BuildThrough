@@ -35,8 +35,7 @@ export interface Side extends Partial<Pick<LoadedProject, 'bom' | 'guide' | 'par
   matrix: MatrixDocument;
   boxes?: Record<string, [min: Vec, max: Vec]>;
   paths?: Record<string, string>;
-  hidden?: string[];
-  unlisted?: string[];
+  background?: string[];
   choices?: Record<string, string>;
   ds?: DeepPartial<Omit<DatasetRow, 'generated'>> & { generated?: string };
 }
@@ -70,13 +69,13 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setSurfaces('configOn', false);
   setSurfaces('introScene', false);
   setMatrix('MAT', null);
-  const partners = Object.entries(sides).flatMap(([id, { matrix, boxes = {}, paths, hidden = [], unlisted = [], ds: row, bom = null, partNames = null, sizes = null, geometryMeta = {}, manifest = { all: { parts: Object.keys(boxes).map(part => ({ occId: part, comp: part, name: part, path: paths?.[part] ?? id })) } }, ...more }]) => {
-    const cell = new THREE.Group(), ds = datasetRow({ id, project: id, base: `p/${id}/`, ...row } as DeepPartial<DatasetRow>), names = (parts: string[]) => parts.map(part => 'occ|' + part);
+  const partners = Object.entries(sides).flatMap(([id, { matrix: own, boxes = {}, paths, background = [], ds: row, bom = null, partNames = null, sizes = null, geometryMeta = {}, manifest = { all: { parts: Object.keys(boxes).map(part => ({ occId: part, comp: part, name: part, path: paths?.[part] ?? id })) } }, ...more }]) => {
+    const cell = new THREE.Group(), ds = datasetRow({ id, project: id, base: `p/${id}/`, ...row } as DeepPartial<DatasetRow>), matrix = { ...own, rows: own.rows.map(row => ({ ...row, background: background.filter(part => row.occurrences?.includes(part)) })) };
     const registry: LoadedProject['registry'] = new Map(Object.entries(boxes).map(([part, box]) => {
       const mesh = boxPart(part, box);
       cell.add(mesh);
       return ['occ|' + part, { meshes: [mesh], shapes: [mesh.geometry], name: part, comp: part, occId: part, path: paths?.[part] ?? id, m: matrixAt(box, 10) }];
-    })), shown = listGuide({ hidden: [{ parts: names(hidden) }], unlisted: names(unlisted) });
+    })), shown = listGuide();
     ST.spreadRoot.add(cell);
     if (id !== guide) return [loadedProject(id, { ds, registry, cell, matrix, guide: shown, bom, partNames, sizes, geometryMeta, manifest, ...more })];
     setProject('projKey', id);

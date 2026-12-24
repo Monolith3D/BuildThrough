@@ -31,7 +31,7 @@ function fixture(together = false) {
   });
   const project = { dataset: 'configured-copy', projectId: 'configured-copy', root: process.cwd(), occ, samples,
     checkSamples: new Map(samples.map(s => [s.key, s])), references: new Map(), space: { axes: [{ id: 'kind', values: ['narrow', 'wide'] }], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'made', contentHash: 'made', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'made', contentHash: 'made', deflectionFile: '', background: new Set() } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = [
     { id: 'first', base: { result: 'rest' }, inputs: [{ part: { occ: ['slider'] }, how: { kind: 'place', dir: '+z', distance: 20 } }], name: 'Guide unit', chapter: 'Carriage work' },

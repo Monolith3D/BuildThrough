@@ -52,7 +52,7 @@ const choices = {
   fan: ['held', 'screw', ''], fanAct: ['', 'back', 'out'], fanTight: ['', 'bench', 'mounted'], frameA: ['', 'offset'], side: ['', 'waits 20', 'rocks 20', 'rocks 35', 'rocks 20 alone', 'rocks 35 alone', 'turned'], lever: [20, 30], slide: ['', 'at once', 'after plug'],
   nuts: ['', 'loose', 'together', 'short'], stop: ['', 'before', 'after'], nutCopies: [undefined, false], pegs: ['', 'plain', 'short 4', 'short 7'], pegCopies: [undefined, false], lids: ['', 'on', 'on short'], home: ['', 'both', 'first'], key: ['', 'one', 'two'],
   donor: ['', 'given 20', 'given 30', 'rocks 20', 'rocks 40', 'seen', 'with cup', 'with cup'], belt: ['', 'loose', 'wrapped', 'tight'], mountDir: ['+z', '+y'], mountD: [60, 90], mountKind: ['place', 'path', 'rock'], order: [false, true], look: [false, true],
-  teach: ['', 'one batch', 'two batches', 'at once', 'stops', 'no magazine'], continues: [false, true], early: [false, true], chapter: ['Bench', 'Other'], restA: ['', 'BOTTOM', 'TOP', 'hand'], restB: ['', 'FRONT', 'hand'], covers: ['', '', 'A', 'C', 'D', 'CD'],
+  teach: ['', 'one batch', 'two batches', 'at once', 'stops', 'no magazine'], continues: [false, true], early: [false, true], chapter: ['Bench', 'Other'], restA: ['', 'BOTTOM', 'TOP', 'hand'], restB: ['', 'FRONT', 'hand'],
   title: ['a', 'b'], repeat: ['Repeat it', 'And the others'], labels: [false, true], view: ['', 'FRONT', 'FRONT+RIGHT+TOP'], zoom: [1, 1.4], why: ['x', 'y'],
 } as const;
 export type Choices = { [K in keyof typeof choices]: (typeof choices)[K][number] };
@@ -127,7 +127,6 @@ export function guideFrom(o: Choices): Graph {
   const steps: Record<string, Json> = { posts: { title: o.title, ...camera }, rings: { copies: o.repeat, ...(o.teach ? { teaching: taught[o.teach] } : {}), ...(o.continues ? { continues: 'posts' } : {}) }, nuts: { copies: o.repeat, ...(o.nutCopies === false ? alone : {}) }, pegs: { title: o.title, copies: o.repeat, ...(o.pegCopies === false ? alone : {}) }, mount: { ...camera }, act: o.labels ? { labels: { 0: 'one', 1: 'two' } } : {} };
   const graph = graphOf(joins, Object.fromEntries(Object.entries(steps).filter(([id, step]) => ids.has(id) && Object.keys(step).length)));
   graph.positions = { spots: { occ: o.postD === 20 ? ['post1'] : ['post1', 'post2'] } };
-  if (o.covers) graph.covers = Array.from(o.covers, v => ({ v }));
   return graph;
 }
 

@@ -38,7 +38,7 @@ function makeBoxOcc(id: string, name: string, min: Vec3, max: Vec3): Occurrence 
 function syntheticProject(parts: Occurrence[]): { project: Project; sample: Sample } {
   const occ = new Map(parts.map(p => [p.occId, p]));
   const sample: Sample = { key: 'cfg', params: {}, family: 'cfg', label: 'cfg', code: 'cfg', evaluation: 'cfg', occIds: new Set(occ.keys()), seatsHash: 'h', stored: true, seat: id => occ.get(id) };
-  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [], source: 'declared' }, checkSamples: new Map([['cfg', sample]]), evaluator: null, deflectionFile: '', factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', references: new Map(), omitted: new Set() };
+  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [], source: 'declared' }, checkSamples: new Map([['cfg', sample]]), evaluator: null, deflectionFile: '', factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', references: new Map(), background: new Set() };
   return { project, sample };
 }
 

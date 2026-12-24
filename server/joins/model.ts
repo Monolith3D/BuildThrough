@@ -217,7 +217,6 @@ interface Presentation {
   chapterOrder?: string[];
   steps?: Record<string, StepPresentation>
 }
-export type Cover = Record<string, string>
 export interface ProjectAcceptance {
   name: string;
   components: string[];
@@ -234,7 +233,6 @@ export interface Graph {
   joins: Join[];
   presentation: Presentation;
   audit?: { since: number };
-  covers?: Cover[];
   acceptances?: ProjectAcceptance[]
 }
 export interface Problem {
@@ -387,11 +385,6 @@ function normalizeVarRef(value: unknown, where: string, problems: Problem[], joi
     else shape(problems, join, `${where}.mirror is ${MIRROR_PLANES.join(' or ')}, or {var: name} of a plane`);
   }
   return out;
-}
-export function normalizeCovers(value: unknown, problems: Problem[]): Cover[] | null {
-  const valid = isNonEmptyList(value, (e): e is Record<string, string | number> => isRecord(e) && Object.keys(e).length > 0 && Object.entries(e).every(([k, v]) => /^[\w-]{1,60}$/.test(k) && (isNonEmptyStr(v) || isFiniteNum(v))));
-  return valid ? value.map(e => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, String(v)])))
-    : shape(problems, undefined, 'covers is a list of configurations by their family values, each {axis id: value} with at least one value, such as [{"material": "M", "belt": "9"}]');
 }
 export function normalizeProjectAcceptance(name: string, value: unknown, problems: Problem[]): ProjectAcceptance | null {
   const text = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
@@ -1238,10 +1231,10 @@ export function presentationReferences(graph: Pick<Graph, 'presentation'>): { fr
   for (const [name, chapter] of Object.entries(graph.presentation?.chapters ?? {})) for (const choice of coverChoices(chapter.cover)) out.push({ from: `presentation.chapters.${name}.cover`, join: choice.join });
   return out;
 }
-export function physicalOf({ dataset, positions, joins, covers, presentation: { chapterOrder, steps } }: Graph): Graph {
+export function physicalOf({ dataset, positions, joins, presentation: { chapterOrder, steps } }: Graph): Graph {
   const plays = Object.entries(steps ?? {}).flatMap(([id, { teaching, continues, labels }]): [string, StepPresentation][] => teaching || continues || labels ? [[id, { ...(teaching ? { teaching } : {}), ...(continues ? { continues } : {}), ...(labels ? { labels } : {}) }]] : []);
   return {
-    ...emptyGraph(dataset), positions, ...(covers ? { covers } : {}), presentation: { ...(chapterOrder ? { chapterOrder } : {}), ...(plays.length ? { steps: Object.fromEntries(plays) } : {}) },
+    ...emptyGraph(dataset), positions, presentation: { ...(chapterOrder ? { chapterOrder } : {}), ...(plays.length ? { steps: Object.fromEntries(plays) } : {}) },
     joins: joins.map(({ intent: _why, ...join }) => join.rests ? { ...join, rests: heldInHand(join.rests) ? { hand: true, reason: '' } : { face: join.rests.face, reason: '' } } : join),
   };
 }

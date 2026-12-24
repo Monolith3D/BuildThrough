@@ -11,7 +11,7 @@ const flat = { dims: [], values: [0] };
 const guide = (): Guide => guideOf([
   { id: 'fit', stage: 'Work', title: 'Fit the pin', shows: ['occ|pin'], moves: [move], view: { r: [0, 0, 0, 1], z: 1.2 } },
   { id: 'look', stage: 'Work', title: 'Look at it', shows: ['occ|pin'], opens: ['occ|pin'], moving: [], work: 1 },
-], { dataset: 'demo', rev: 7, sizes: { grid: { x: [1, 2] }, shifts: [[flat, flat, { dims: ['x'], values: [0, 1] }]] }, atoms: [[0, 'Pin']], unlisted: 0, copies: [{ id: 'more', of: 0, page: 1, copies: 1, offset: [0, 0, 9], by: [[0, null, { drive: { front: 'need' } }]] }] });
+], { dataset: 'demo', rev: 7, sizes: { grid: { x: [1, 2] }, shifts: [[flat, flat, { dims: ['x'], values: [0, 1] }]] }, atoms: [[0, 'Pin']], copies: [{ id: 'more', of: 0, page: 1, copies: 1, offset: [0, 0, 9], by: [[0, null, { drive: { front: 'need' } }]] }] });
 
 test('a guide written and read back is the same, one row for each page, part and list', () => {
   const own = guide(), text = guideText(own), rows = text.split('\n');
@@ -32,7 +32,6 @@ test('a file with something missing is refused in plain words', () => {
     ['page fit move 0 needs from and to, or a turn about a point', (_own, page) => { page.moves = [{ of: 0, start: 0, ms: 500 }]; }],
     ['page look needs an id of its own', (_own, page) => { page.id = 'look'; }],
     ['page fit view must be 4 numbers', (_own, page) => { page.view = { r: [0, 0, 1] as never }; }],
-    ['unlisted names list 9, which is missing', own => { own.unlisted = 9; }],
     ['copy more names page 9, which is missing', own => { must(own.copies[0], 'a copy').page = 9; }],
     ['copy more names size step 9, which is missing', own => { must(own.copies[0], 'a copy').by = [[null, 9]]; }],
     ['copy more must mark choices need or out', own => { must(own.copies[0], 'a copy').by = [[0, null, { drive: { front: 'yes' as never } }]]; }],

@@ -51,12 +51,5 @@ export function loadStatus(fields: Partial<AuthoredLoadStatus> & {reason: string
   return {detail: '', recoveryAvailable: false, ...fields};
 }
 
-/** A published guide without pages: the parts Configure hides and the ones no parts list names. */
-export function listGuide({hidden = [], unlisted = []}: {hidden?: {group?: string; parts?: string[]; tabs?: string[]}[]; unlisted?: string[]}): Guide {
-  const parts: string[] = [], lists: number[][] = [];
-  const list = (keys: string[]) => lists.push(keys.map(key => parts.push(key) - 1)) - 1;
-  return {
-    format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], carts: [], copies: [], drawn: [], stages: [], pages: [],
-    hidden: hidden.map(({group = 'kept out of view', parts: keys = [], tabs}) => ({group, of: list(keys), ...(tabs ? {tabs} : {})})), unlisted: list(unlisted),
-  };
-}
+/** A published guide without pages. */
+export const listGuide = (): Guide => ({ format: GUIDE_FORMAT, rev: 1, parts: [], lists: [], atoms: [], carts: [], copies: [], drawn: [], stages: [], pages: [] });

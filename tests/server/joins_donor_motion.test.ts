@@ -44,7 +44,7 @@ function design(physical: Piece[], donors: Donor[], configs: { label: string; do
       seat: (id: string) => occIds.has(id) || narration.has(id) ? occ.get(id) : undefined };
   });
   return { dataset: 'boxes', projectId: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(),
-    space: { axes: [{ id: 'cfg', values: configs.map(c => c.label) }], dimensions: [], source: 'matrix' }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    space: { axes: [{ id: 'cfg', values: configs.map(c => c.label) }], dimensions: [], source: 'matrix' }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', background: new Set() } as unknown as Project;
 }
 const near = (got: readonly number[] | undefined, want: readonly number[], what: string): void => assert.ok(!!got && got.length === want.length && got.every((v, i) => Math.abs(v - (want[i] as number)) <= 1e-4), `${what}: ${JSON.stringify(got)} is not ${JSON.stringify(want)}`);
 /** A turn about a unit axis, in degrees, as the quaternion [x, y, z, w]. */

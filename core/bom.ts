@@ -1,8 +1,6 @@
 import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
-import { publishedParts } from './guide-lists.js';
-import type { Guide } from './guide.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
@@ -319,7 +317,6 @@ const BOM_ISSUE_MESSAGES: Record<string, string> = {
   'bom-identity-mismatch': 'The selected manifest parts do not match the generated BOM identities.'
 };
 export const bomNativeIssue = () => ST._bomNativeIssue || null;
-export const bomExcludedMembers = (guide: Guide | null | undefined): Set<string> => new Set(guide?.unlisted === undefined ? [] : publishedParts(guide, guide.unlisted).map(stripOcc));
 
 type SizeTerm = (value: (axis: string) => number) => number;
 const SIZE_TOKEN = /\s*(\d+(?:\.\d*)?|\.\d+|[A-Za-z_]\w*|[-+*/()])\s*/y;
@@ -502,10 +499,10 @@ export function supplyRows(source: BomSource | null | undefined = bomSource(), c
 
 const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
 function memberOf(build: Build, project: BuildProject): BomMember {
-  const { id, role, guide, partNames, config } = project, unlisted = bomExcludedMembers(guide), stand = alignmentOf(build, id);
+  const { id, role, partNames, config } = project, stand = alignmentOf(build, id);
   const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
-    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project).filter(part => !unlisted.has(part)),
+    project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project),
     geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, supply: name => supplyQuantity(name, { build, project }), optional: build.projects.length > 1,
   };
 }

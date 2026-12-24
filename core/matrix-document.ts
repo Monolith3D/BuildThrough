@@ -150,7 +150,7 @@ function validateRow(row: unknown, path: string, codesByAxis: AxisCodes, section
   if (problems.length) return problems;
   const record = row as Record<string, unknown>;
   problems.push(...requireString(record.id, childPath(path, 'id'), { nonEmpty: true }),
-    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'vkey', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath']));
+    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'vkey', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath', 'note']));
   if (typeof record.section === 'string' && record.section && !sections.has(record.section))
     problems.push(problemAt(childPath(path, 'section'), 'names a section the tree does not declare: ' + JSON.stringify(record.section)));
   if (typeof record.optAxis === 'string' && record.optAxis) {
@@ -165,6 +165,12 @@ function validateRow(row: unknown, path: string, codesByAxis: AxisCodes, section
   }
   if (record.occurrences !== undefined) problems.push(...requireStringArray(record.occurrences, childPath(path, 'occurrences'), { nonEmpty: true }));
   if (record.smartObjects !== undefined) problems.push(...requireStringArray(record.smartObjects, childPath(path, 'smartObjects'), { nonEmpty: true }));
+  for (const mark of ['background', 'duplicates']) if (record[mark] !== undefined) {
+    const markPath = childPath(path, mark), named = [record.occurrences, ...mark === 'background' ? [record.smartObjects] : []].flatMap(list => Array.isArray(list) ? list as unknown[] : []);
+    problems.push(...requireStringArray(record[mark], markPath, { nonEmpty: true }));
+    if (Array.isArray(record[mark])) for (const id of record[mark]) if (!named.includes(id)) problems.push(problemAt(markPath, 'names a part the row does not have: ' + JSON.stringify(id)));
+  }
+  if (record.guide !== undefined && !(record.guide === false && record.kind === 'option')) problems.push(problemAt(childPath(path, 'guide'), 'is false on an option whose builds have no assembly guide, or left out'));
   if (record.files !== undefined) problems.push(...checkArrayItems(record.files, childPath(path, 'files'), (file, filePath) => {
     const shape = requireRecord(file, filePath);
     if (shape.length) return shape;

@@ -107,9 +107,9 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
   assert.match(selectorDesc, /seatedIn/);
 
   assert.match(editDesc, /bare inspect moved after a join/i);
-  assert.match(editProps?.['expectedRev']?.description ?? '', /facts.*rev.*omissionsRev/s);
+  assert.match(editProps?.['expectedRev']?.description ?? '', /facts.*rev/s);
   assert.match(editDesc, /declare-deflection.*facts.*rev/);
-  assert.match(editDesc, /declare-omission.*omissionsRev/);
+  assert.match(editDesc, /decision_matrix\.json.*background, duplicates, guide: false/);
 
   const geometryTool = tools.get('joins_geometry');
   const geoDesc = geometryTool?.description ?? '';

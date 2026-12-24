@@ -46,7 +46,7 @@ function fixture(dataset: string) {
   const project: Project = { dataset, projectId: dataset, root: path.resolve(import.meta.dirname, '../..'), occ: new Map(),
     space: { axes: [{ id: 'family', values: ['T'] }], dimensions: [{ id: 'size', min: 10, max: 20, step: 10, default: 10 }], source: 'declared' },
     samples: [sample], checkSamples: new Map(), evaluator: null, deflectionFile: '', factsHash: '', connections: [], connectionsOf: new Map(),
-    contentHash: '', omitted: new Set(), references: new Map([['family=T', { family: 'family=T', sample,
+    contentHash: '', background: new Set(), references: new Map([['family=T', { family: 'family=T', sample,
       evaluation: readEvaluation(reference, sample.key), byNumber: new Map([['T_1', 'box'], ['T_2', 'curve'], ['T_3', 'rigid'], ['T_4', 'tolerance'], ['T_5', 'absent']]),
       offset: [10, -20, 0.5], residualMm: 0, deviations: [] }]]) };
   return { project, params, entry };

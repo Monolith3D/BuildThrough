@@ -2,7 +2,7 @@ import { AUTHORED_STATE } from './state-authored.js';
 import { currentProjectKey } from './state-project.js';
 import { SETTINGS_STATE } from './state-settings.js';
 import { asRecord, isRecord } from './doc-check.js';
-import { isLocalReview, localPathsShown } from './deploy-flags.js';
+import { isLocalReview } from './deploy-flags.js';
 import { isPhaseName } from './primitives.js';
 import { setDimensionSurfaceGate } from './dimensions.js';
 import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.js';
@@ -40,16 +40,6 @@ export const isPhaseSurfaceEnabled = (surfaceId: string, projectKey = '') => con
 export function isPhaseSurfaceUnlisted(surfaceId: string, projectKey = '') {
   if (isLocalReview()) return false;
   return asRecord(asRecord(SETTINGS_STATE.BUILDER_SETTINGS?.unlistedSurfaces)?.[projectKey])?.[surfaceId] === true;
-}
-export const isPhaseSurfaceWithheldForBuild = (surfaceId: string, projectKey: string, config: Record<string, unknown> | null | undefined) =>
-  !localPathsShown() && surfacePathWithheld(SETTINGS_STATE.BUILDER_SETTINGS, surfaceId, projectKey, config);
-export function surfacePathWithheld(settings: unknown, surfaceId: string, projectKey: string, config: Record<string, unknown> | null | undefined): boolean {
-  if (!config || typeof config !== 'object') return false;
-  const axes = asRecord(asRecord(asRecord(asRecord(settings)?.withheldSurfacePaths)?.[projectKey])?.[surfaceId]);
-  return !!axes && Object.keys(axes).some(axisId => {
-    const codes = axes[axisId], code = config[axisId];
-    return Array.isArray(codes) && code != null && codes.some(entry => typeof entry === 'string' && entry === String(code));
-  });
 }
 export const isPhaseSurfaceAvailable = (surfaceId: string, projectKey = currentProjectKey()) =>
   !!phaseSurfaceById(surfaceId) && (isLocalReview() || isPhaseSurfaceEnabled(surfaceId, projectKey));
