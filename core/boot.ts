@@ -255,7 +255,7 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   if (scene) await overlayProjectMembers(library, ds);
   await loadBelts(smartObjects, ds);
   const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizes(ds), alone = code ? readBuildCode(matrix, code) : undefined;
-  if (code && !alone) throw new Error(id + ' has no build ' + code);
+  if (code && !alone?.exact) throw new Error(id + ' has no build ' + code);
   if (sizes?.failure) throw sizes.failure;
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = scene || ds.generated ? buildShared(manifestParts(manifest), library, registry) : undefined;

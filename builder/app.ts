@@ -48,7 +48,7 @@ import { leaveForProjects } from '../core/projects-home.js';
 import { isPhaseSurfaceAvailable, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { mountShellHTML } from '../core/primitives.js';
 import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
-import { builderRouteUrl, legacyAddressToHash, readBuilderRoute } from '../core/builder-route.js';
+import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
 import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
@@ -700,10 +700,6 @@ function wireControls() {
 }
 
 async function applyInitialRoute() {
-  try {
-    const translated = legacyAddressToHash(location);
-    if (translated) history.replaceState(history.state, '', translated);
-  } catch (_) {}
   const sp = new URLSearchParams(location.search);
   const route = readBuilderRoute(location);
   const code = route.code;
