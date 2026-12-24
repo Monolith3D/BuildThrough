@@ -32,27 +32,24 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
   const modules:Record<string,unknown>={
     './belt-driver/index.js':{loadBeltDescriptorData:()=>{events.push('belts');return Promise.resolve();}},
   };
-  const ensureBrowserPlugins=async(need?:string)=>{
-    if(need) imports.push('plugin:'+need);
-    if(need==='generator:frame'){
-      registeredScenes.set('frame',{
-        id:'frame',phase:'before-contributors',applies:d=>d?.generated==='frame',
-        load:async()=>{events.push('sections');events.push('hardware');await Promise.all([sections.promise,hardware.promise]);},
-        sync:()=>({registryChanged:false}),dispose:()=>{}
-      });
-      registeredScenes.set('printer-gantry',{
-        id:'printer-gantry',phase:'after-contributors',applies:d=>d?.generated==='frame',
-        load:async()=>{events.push('gantry');await gantry.promise;},
-        sync:()=>({registryChanged:false}),dispose:()=>{}
-      });
-    }
+  const loadSitePlugins=async()=>{
+    registeredScenes.set('frame',{
+      id:'frame',phase:'before-contributors',applies:d=>d?.generated==='frame',
+      load:async()=>{events.push('sections');events.push('hardware');await Promise.all([sections.promise,hardware.promise]);},
+      sync:()=>({registryChanged:false}),dispose:()=>{}
+    });
+    registeredScenes.set('printer-gantry',{
+      id:'printer-gantry',phase:'after-contributors',applies:d=>d?.generated==='frame',
+      load:async()=>{events.push('gantry');await gantry.promise;},
+      sync:()=>({registryChanged:false}),dispose:()=>{}
+    });
   };
   const dependencies={
     THREE:{Group:class{visible=true;}},
     ST,PROJECT_STATE:ST,setProject:(key:string,value:unknown)=>(ST[key]=value),MODEL_STATE:ST,setModel:(key:string,value:unknown)=>(ST[key]=value),
     projectLease:()=>{ const ds=ST.DS; return {current:()=>ds===ST.DS}; },window:{},console,Promise,Error,
     __import:async(specifier:string)=>{imports.push(specifier);return modules[specifier];},
-    loadSitePlugins:async()=>false,ensureBrowserPlugins,
+    loadSitePlugins,
     registerSceneGenerator:(g:{id:string;phase:string;applies:(d:Record<string,unknown>)=>boolean;load:()=>Promise<void>;sync:()=>{registryChanged:boolean};dispose:()=>void})=>{registeredScenes.set(g.id,g);},
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
@@ -137,7 +134,7 @@ test('empty projects request no resources',async()=>{
   assert.deepEqual(f.events,[]);
 });
 
-test('plain projects load neither the frame generator nor the belt driver; belt descriptors load only the belt driver',async()=>{
+test('a project loads the belt driver only for a belt of its own',async()=>{
   const plain=fixture({generated:''});
   plain.settle();
   await plain.boot.loadDataset(plain.loader,plain.hooks);
@@ -147,10 +144,6 @@ test('plain projects load neither the frame generator nor the belt driver; belt 
   await belted.boot.loadDataset(belted.loader,belted.hooks);
   assert.deepEqual(belted.imports,['./belt-driver/index.js']);
   assert.ok(belted.events.includes('belts'));
-  const legacyBelted=fixture({generated:'',smartDescriptors:{'demo/xy':{kind:'belt',model:'xy-belt'},'demo/z':{kind:'belt',model:'z-belt'}}});
-  legacyBelted.settle();
-  await legacyBelted.boot.loadDataset(legacyBelted.loader,legacyBelted.hooks);
-  assert.deepEqual(legacyBelted.imports,['./belt-driver/index.js','plugin:belt:xy-belt','plugin:belt:z-belt']);
 });
 
 // A project loaded in place while this one waits (core/state-project.ts projectLease): the stale load

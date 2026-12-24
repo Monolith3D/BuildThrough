@@ -43,7 +43,7 @@ export interface MatrixDimension {
   tabs?: string[];
   surface?: string
 }
-export interface MatrixTab { id: string; label: string; include?: string; guide?: boolean }
+export interface MatrixTab { id: string; label: string; guide?: boolean }
 export interface BuildMatrix {
   combination?: import('./pairs.js').Combination;
   constraints?: { cells: NonNullable<MatrixRow['cells']>; when: Record<string,string[]>; reason: string }[];
@@ -54,41 +54,17 @@ export interface BuildMatrix {
   tabs?: MatrixTab[]
 }
 
-const INCLUDE_FIELD_PREFIX = 'with_';
 export const SINGLE_BUILD_CODE = 'ALL';
 export const matrixAxes = (matrix: BuildMatrix | null | undefined): MatrixAxis[] => matrix && Array.isArray(matrix.axes) ? matrix.axes : [];
 export const matrixTabs = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefined): MatrixTab[] => matrix && Array.isArray(matrix.tabs) ? matrix.tabs : [];
 const rowsOf = (matrix: BuildMatrix | null | undefined) => matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
 const axisValue = (axis: MatrixAxis, code: string | undefined) => (axis.values || []).find(value => value.code === code);
 const codeCase = (value: unknown) => String(value == null ? '' : value).toUpperCase();
-const tabIncluded = (matrix: BuildMatrix | null | undefined, tab: MatrixTab | undefined, config: Readonly<Record<string, unknown>> | null | undefined) => {
-  const include = tabIncludeField(matrix, tab);
-  return !(include && String((config || {})[include] ?? '') === 'N');
-};
 
-export const isIncludeField = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefined, fieldId: string): boolean =>
-  fieldId.startsWith(INCLUDE_FIELD_PREFIX) || matrixTabs(matrix).some(tab => tab.include === fieldId);
-
-export function tabIncludeField(matrix: Pick<BuildMatrix, 'axes' | 'tabs'> | null | undefined, tab: MatrixTab | null | undefined): string | undefined {
-  if (!tab) return undefined;
-  if (tab.include) return tab.include;
-  if ('combination' in (matrix ?? {})) return undefined;
-  const derived = INCLUDE_FIELD_PREFIX + tab.id, axes = matrixAxes(matrix);
-  return axes.some(axis => axis.id === derived) ? derived : axes.find(axis => axis.tab === tab.id && axis.id.startsWith(INCLUDE_FIELD_PREFIX))?.id;
-}
-
-export function fieldInBuild(matrix: BuildMatrix | null | undefined, field: { id: string; tab?: string; tabs?: string[] }, config: Readonly<Record<string, unknown>> | null | undefined) {
-  if (isIncludeField(matrix, field.id)) return false;
-  return tabIncluded(matrix, matrixTabs(matrix).find(item => item.id === fieldTab(matrix, field, config)), config);
-}
-
-export function fieldTab(matrix: BuildMatrix | null | undefined, field: { tab?: string; tabs?: string[] }, config: Readonly<Record<string, unknown>> | null | undefined): string | undefined {
+export function fieldTab(matrix: BuildMatrix | null | undefined, field: { tab?: string; tabs?: string[] }): string | undefined {
   if (!field.tabs?.length) return field.tab;
   const tabs = matrixTabs(matrix);
-  return field.tabs.find(id => {
-    const tab = tabs.find(item => item.id === id);
-    return !!tab && tabIncluded(matrix, tab, config);
-  }) ?? field.tabs[0];
+  return field.tabs.find(id => tabs.some(tab => tab.id === id)) ?? field.tabs[0];
 }
 
 export const fieldOnTab = (field: { tab?: string } | null | undefined, tabId: string) => !(field && typeof field.tab === 'string' ? field.tab : '') || field?.tab === tabId;
@@ -216,11 +192,11 @@ export function canonicalBuildConfig(matrix: BuildMatrix | null | undefined, con
   return out;
 }
 
-const rowApplies = (row: MatrixRow, config: BuildConfig | null | undefined) => !row.when || Object.entries(row.when).every(([id, codes]) => codes.includes(config?.[id] ?? ''));
-const optionRulesOut = (rows: MatrixRow[] | undefined, axisId: string, code: string | undefined, config?: BuildConfig | null, strict = false) =>
-  code != null && (rows ?? []).some(row => (strict ? rowApplies(row, config) : !row.when) && row.cells?.[axisId]?.[code] === 'out');
+const rowApplies = (row: Pick<MatrixRow, 'when'>, config: BuildConfig | null | undefined) => !row.when || Object.entries(row.when).every(([id, codes]) => codes.includes(config?.[id] ?? ''));
+const optionRulesOut = (rows: MatrixRow[] | undefined, axisId: string, code: string | undefined) =>
+  code != null && (rows ?? []).some(row => !row.when && row.cells?.[axisId]?.[code] === 'out');
 
-export function resolveBuildConfig(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined, sticky?: string, strict = false): BuildConfig {
+export function resolveBuildConfig(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined, sticky?: string): BuildConfig {
   const axes = matrixAxes(matrix);
   let out = canonicalBuildConfig(matrix, config);
   if (!axes.length) return out;
@@ -233,22 +209,13 @@ export function resolveBuildConfig(matrix: BuildMatrix | null | undefined, confi
       out = state.config;
       let changed = false;
       const kept = keep ? out[keep.id] : undefined;
-      const blocked = !keep || kept == null || (strict ? axes.some(a => isIncludeField(matrix, a.id) && optionRulesOut(options.get(a.id + '|' + out[a.id]), keep.id, kept, out, true)) : state.inactiveAxes.has(keep.id));
+      const blocked = !keep || kept == null || state.inactiveAxes.has(keep.id);
       if (keep && kept != null && !blocked && state.exclusions.has(keep.id + '|' + kept)) {
         for (const axis of axes) {
-          if (axis.id === keep.id || isIncludeField(matrix, axis.id) || !optionRulesOut(options.get(axis.id + '|' + out[axis.id]), keep.id, kept, out, strict)) continue;
-          const room = (axis.values || []).filter(value => !optionRulesOut(options.get(axis.id + '|' + value.code), keep.id, kept, { ...out, [axis.id]: value.code }, strict));
+          if (axis.id === keep.id || !optionRulesOut(options.get(axis.id + '|' + out[axis.id]), keep.id, kept)) continue;
+          const room = (axis.values || []).filter(value => !optionRulesOut(options.get(axis.id + '|' + value.code), keep.id, kept));
           const choice = room.find(value => !state.exclusions.has(axis.id + '|' + value.code)) ?? room[0];
           if (choice && choice.code !== out[axis.id]) { out[axis.id] = choice.code; changed = true; }
-        }
-        if (strict && !changed) for (const hit of axes.flatMap(a => options.get(a.id + '|' + out[a.id]) ?? [])) {
-          if (!hit.when || !rowApplies(hit, out) || hit.cells?.[keep.id]?.[kept] !== 'out') continue;
-          for (const [condId, codes] of Object.entries(hit.when)) if (condId !== keep.id && !isIncludeField(matrix, condId)) {
-            const room = (axes.find(a => a.id === condId)?.values || []).filter(v => !codes.includes(v.code));
-            const choice = room.find(v => !state.exclusions.has(condId + '|' + v.code)) ?? room[0];
-            if (choice && choice.code !== out[condId]) { out[condId] = choice.code; changed = true; break; }
-          }
-          if (changed) break;
         }
         if (changed) continue;
       }
@@ -437,5 +404,5 @@ const axesLabel = (axes: MatrixAxis[], config: BuildConfig, labelConfig: BuildCo
 
 export function buildConfigLabel(matrix: BuildMatrix | null | undefined, config: BuildConfig | null | undefined) {
   const state = buildConfigState(matrix, config);
-  return axesLabel(matrixAxes(matrix).filter(axis => !state.inactiveAxes.has(axis.id) && fieldInBuild(matrix, axis, state.config)), state.config, state.config);
+  return axesLabel(matrixAxes(matrix).filter(axis => !state.inactiveAxes.has(axis.id)), state.config, state.config);
 }

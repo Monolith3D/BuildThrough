@@ -174,7 +174,7 @@ test('a project folder of this checkout is written out in the project folder\'s 
 
 test('a site is packaged with the Builder\'s settings, each project\'s own entries, then the profile\'s switches', () => {
   temporary(dir => {
-    const folders = [projectFolder(dir, 'widget', { phaseSurfaces: { 'builder.verify': false } }), projectFolder(dir, 'gadget', { projectAvailability: true })];
+    const folders = [projectFolder(dir, 'widget', { phaseSurfaces: { 'builder.download': false } }), projectFolder(dir, 'gadget', { projectAvailability: true })];
     const profile: Profile = {
       theme: FIXTURE_THEME, projects: [],
       switches: { projectAvailability: { gadget: false }, phaseSurfaces: { widget: { 'builder.step-download': true } }, stageReleases: { widget: 'all', gadget: 'released' }, deployFlags: {}, withheldOptions: {} },
@@ -182,7 +182,7 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
     const settings = siteSettings({ ...profile, projectOrder: ['gadget', 'widget', 'docs'] }, folders);
     assert.deepEqual(settings['projectOrder'], ['gadget', 'widget', 'docs']);
     assert.deepEqual(settings['projectAvailability'], { gadget: false });
-    assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.verify': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
+    assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.download': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
     assert.deepEqual(settings['stageReleases'], { widget: { first: true, second: true } }, '"all" ships every stage of its sequence');
     const wildcard = siteSettings({ ...profile, switches: { ...profile.switches, stageReleases: { '*': 'all', gadget: 'released' } } }, folders);
     assert.deepEqual(wildcard['stageReleases'], { widget: { first: true, second: true } }, '"*" applies across unlisted projects while per-project "released" overrides it');

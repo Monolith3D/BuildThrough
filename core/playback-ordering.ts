@@ -7,7 +7,6 @@ export interface OccurrencePart {
   componentId?: string;
   geomId?: string;
   name?: string;
-  sourcePath?: string;
   path?: string
 }
 export type OrderingBox = readonly [readonly number[], readonly number[]];

@@ -8,7 +8,6 @@ import { putBack } from './meshlib.js';
 import { guideOfPartner } from './open-guide.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
 import { generatorPlugin, generatorReferenceBox } from './project-plugins.js';
-import { PROJECTS } from './projects.js';
 import type { Box3 } from './size-recipe.js';
 import { atSize, boxAround, boxAsLoaded, drawSizes, type View } from './sizing.js';
 import { applySmartObjectsConfigureState } from './smart-objects.js';
@@ -22,7 +21,7 @@ interface Span { readonly axis: Axis; readonly mid: number; readonly delta: numb
 export interface DatumSpanShift extends Span { readonly offsets: ReadonlyMap<string, number> }
 interface Stand { readonly frame: THREE.Matrix4; readonly poses: readonly THREE.Matrix4[] | null; readonly span: DatumSpanShift | null }
 interface Placed extends Stand { readonly world: THREE.Matrix4 }
-interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly lost: ReadonlySet<string>; readonly refused: ReadonlySet<string>; readonly problems: readonly { id: string; message: string }[] }
+interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly lost: ReadonlyMap<string, Error>; readonly refused: ReadonlySet<string> }
 const TOLERANCE_MM = 0.05;
 
 function transform(place: Place, size: Record<string, number>) {
@@ -51,16 +50,16 @@ function shownParts(build: Build, project: BuildProject): (key: string, entry: B
 
 function workOut(build: Build, view: View): Stands {
   const point = (v: readonly number[]) => new THREE.Vector3().fromArray(v), guide = guideOf(build), sized = new Map(build.projects.map(project => [project.id, atSize(build, project, view)]));
-  const placed = new Map<string, Placed | null>(), placing = new Set<string>(), problems: { id: string; message: string }[] = [];
+  const placed = new Map<string, Placed | Error>(), placing = new Set<string>();
   const boxOf = ({ id, registry }: BuildProject, part: string): Box3 | null => {
     const entry = registry.get(occurrenceRegistryKey(part)), box = entry ? boxAsLoaded(entry) : null;
     return box && (sized.get(id)?.boxOf(part, box) ?? box);
   };
-  const place = (project: BuildProject): Placed | null => {
+  const place = (project: BuildProject): Placed => {
     const found = alignmentOf(build, project.id), still = new THREE.Matrix4();
     if (!found) return { frame: still, world: still, poses: null, span: null };
     const { align, partner } = found, { datum } = align, base = placeOf(partner);
-    if (!base) return null;
+    if (base instanceof Error) throw base;
     let shift = new THREE.Vector3(), span: DatumSpanShift | null = null;
     if (datum) {
       const chosen = selectedOccurrenceIds(partner.matrix, partner.config), at = datum.occurrences.find(part => chosen.has(part));
@@ -93,27 +92,28 @@ function workOut(build: Build, view: View): Stands {
     const frame = base.world.clone().multiply(new THREE.Matrix4().setPosition(shift));
     return { frame, world: poses?.[0] ? frame.clone().multiply(poses[0]) : frame, poses, span };
   };
-  const placeOf = (project: BuildProject): Placed | null => {
-    const { id } = project;
+  const placeOf = (project: BuildProject): Placed | Error => {
+    const { id } = project, was = placed.get(id);
     if (placing.has(id)) throw new Error('Circular alignment between projects.');
-    if (!placed.has(id)) {
-      placing.add(id);
-      try { placed.set(id, place(project)); }
-      catch (error) { placed.set(id, null); problems.push({ id, message: (error as Error).message }); }
-      placing.delete(id);
-    }
-    return placed.get(id) ?? null;
+    if (was) return was;
+    placing.add(id);
+    let found: Placed | Error;
+    try { found = place(project); } catch (error) { found = error as Error; }
+    placing.delete(id);
+    placed.set(id, found);
+    return found;
   };
   const partners = guide.cell ? build.projects.filter(({ role, cell }) => role !== 'guide' && cell) : [], stands = new Map<string, Stand>();
-  const lost = new Set((partners.length ? [guide, ...partners] : []).flatMap(project => placeOf(project) ? [] : [project.id])), home = placed.get(guide.id);
-  if (home) {
+  const lost = new Map((partners.length ? [guide, ...partners.filter(({ role }) => view !== 'pages' || role !== 'out')] : []).flatMap(project => { const at = placeOf(project); return at instanceof Error ? [[project.id, at] as const] : []; })), home = placed.get(guide.id), stays = home && !(home instanceof Error);
+  if (stays) {
     const back = home.world.clone().invert();
-    for (const [id, at] of placed) if (at) stands.set(id, { ...at, frame: back.clone().multiply(at.frame) });
+    for (const [id, at] of placed) if (!(at instanceof Error)) stands.set(id, { ...at, frame: back.clone().multiply(at.frame) });
   }
-  return { stands, lost, refused: home ? lost : new Set(partners.map(({ id }) => id)), problems };
+  if (lost.size) console.warn('[builder] projects without a place', lost);
+  return { stands, lost, refused: new Set(stays ? lost.keys() : partners.map(({ id }) => id)) };
 }
 
-const ALONE: Stands = { stands: new Map(), lost: new Set(), refused: new Set(), problems: [] };
+const ALONE: Stands = { stands: new Map(), lost: new Map(), refused: new Set() };
 let known: { of: readonly unknown[]; answer: Stands }[] = [];
 export function standsOf(build: Build, view: View = 'configure'): Stands {
   if (build.projects.length < 2) return ALONE;
@@ -122,7 +122,6 @@ export function standsOf(build: Build, view: View = 'configure'): Stands {
   if (!kept) known = [{ of, answer }, ...known.slice(0, 3)];
   return answer;
 }
-export const placementProblems = (): string[] => standsOf(currentBuild()).problems.map(({ id, message }) => (PROJECTS[id]?.label || id) + ': ' + message);
 
 let copies: THREE.Group[] = [], pushed: THREE.Mesh[] = [], revision = 0, accompanied = false, arranged: readonly unknown[] | null = null;
 export const stageRevision = (): string => [revision, MODEL_STATE.arrivals].join('/');

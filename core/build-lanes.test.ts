@@ -1,7 +1,7 @@
 // The choices of a decision matrix: which go together, what gives way, how a build is named, and the code in its address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldInBuild, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldOnTab, fieldTab, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, type BuildConfig, type BuildMatrix } from './build-lanes.js';
 import { at } from './checked.js';
 import type { MatrixRow } from './matrix-selection-domain.js';
 
@@ -41,27 +41,12 @@ test('a rule can depend on a third choice, says why it applies, and keeps as muc
   assert.deepEqual([picked.a, picked.b, resolveBuildConfig(rules, { a: 'a3', b: 'b1', c: 'X1_Y1' }).c], ['a3', 'b2', 'X1_Y2']);
 });
 
-const tabbed: BuildMatrix = {
-  tabs: [{ id: 'core', label: 'Core', include: 'with_core' }, { id: 'addon', label: 'Addon' }, { id: 'extra', label: 'Extra' }, { id: 'named', label: 'Named' }],
-  axes: [axis('with_core', 'Y* N', { tab: 'core' }), axis('mode', 'S:Single D:Dual', { tab: 'core', labelsWhen: { with_addon: { Y: { S: 'Single beside it' } } } }), axis('with_addon', 'Y* N', { tab: 'addon' }), axis('addon_style', 'S:Standard H', { tab: 'addon' }), axis('with_extra_part', 'Y* N', { tab: 'extra' }), axis('extra_finish', 'B:Black S:Silver', { tab: 'extra' }), axis('with_named', 'Y N')],
-  rows: [rule('with_addon=Y', { mode: 'S' })],
-};
-test('whether a project is in the build is no choice of Configure, and a pick there never takes one out', () => {
-  assert.deepEqual(['with_core', 'with_addon', 'with_extra_part', 'mode'].map(id => isIncludeField(tabbed, id)), [true, true, true, false]);
-  assert.deepEqual([...(tabbed.tabs ?? []), null].map(tab => tabIncludeField(tabbed, tab)), ['with_core', 'with_addon', 'with_extra_part', 'with_named', undefined]);
-  assert.equal(isIncludeField({ tabs: [{ id: 'base', label: 'Base', include: 'enable_base' }] }, 'enable_base'), true);
-  const all = { with_core: 'Y', mode: 'D', with_addon: 'Y', addon_style: 'H', with_extra_part: 'Y', extra_finish: 'B', with_named: 'Y' }, [style, finish] = [{ id: 'addon_style', tab: 'addon' }, { id: 'extra_finish', tab: 'extra' }];
-  assert.deepEqual([fieldInBuild(tabbed, { id: 'with_addon', tab: 'addon' }, all), fieldInBuild(tabbed, style, all), fieldInBuild(tabbed, style, { ...all, with_addon: 'N' }), fieldInBuild(tabbed, finish, { ...all, with_extra_part: 'N' })], [false, true, false, false]);
-  assert.deepEqual([all, { ...all, with_addon: 'N', with_extra_part: 'N' }].map(config => buildConfigLabel(tabbed, config)), ['Dual · H · Black', 'Dual']);
-  const picked = resolveBuildConfig(tabbed, { ...all, mode: 'S' }, 'mode');
-  assert.deepEqual([picked.with_addon, picked.mode], ['Y', 'D']);
-});
-
 test('a field is on the page of a project that is in the build, and a value can have another name beside another project', () => {
-  const on = (with_core: string, with_addon: string) => fieldTab(tabbed, { tabs: ['core', 'addon'] }, { with_core, with_addon }), mode = tabbed.axes?.[1], named = (code: number | null, config: BuildConfig) => axisValueLabel(mode, code === null ? null : mode?.values[code], config);
-  assert.deepEqual([on('N', 'Y'), on('N', 'N')], ['addon', 'core']);
+  const mode = axis('mode', 'S:Single D', { tab: 'core', labelsWhen: { addon: { Y: { S: 'Single beside it' } } } }), tabbed: BuildMatrix = { tabs: [{ id: 'core', label: 'Core' }, { id: 'addon', label: 'Addon' }], axes: [mode] };
+  const named = (code: number | null, config: BuildConfig) => axisValueLabel(mode, code === null ? null : mode.values[code], config);
+  assert.deepEqual([['gone', 'addon'], ['core', 'addon'], ['gone']].map(tabs => fieldTab(tabbed, { tabs })), ['addon', 'core', 'gone']);
   assert.deepEqual([fieldOnTab({ tab: 'core' }, 'core'), fieldOnTab({ tab: 'core' }, 'addon'), fieldOnTab({}, 'addon')], [true, false, true]);
-  assert.deepEqual([named(0, { with_addon: 'Y' }), named(0, { with_addon: 'N' }), named(null, {}), axisValueLabel(tabbed.axes?.[3], tabbed.axes?.[3]?.values[1], {})], ['Single beside it', 'Single', '', 'H']);
+  assert.deepEqual([named(0, { addon: 'Y' }), named(0, { addon: 'N' }), named(null, {}), named(1, {})], ['Single beside it', 'Single', '', 'D']);
 });
 
 const PROFILE = { id: 'profile', codeFields: ['front', 'rear'], values: ['A1 A1', 'A1 B1', 'B1 B1'].map(parts => ({ code: parts.replace(' ', '_'), codeParts: parts.split(' ') })) };

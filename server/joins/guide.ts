@@ -361,7 +361,6 @@ export interface CopyPattern {
   rowOffset: Vec3;
   slot: number
   kind?: 'context';
-  clip?: string;
   sources: Set<string>;
   standsFor: Set<string>;
   destinations?: { source: string; target: string }[];
@@ -699,7 +698,7 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
       for (const represented of state.represented ?? []) extras.add(narrationDuplicateTarget(copyPattern(model, sm, step, represented, out.patterns, out.sets, stageKey, faces.get(step.join), copyGeomMemo).id));
       for (const p of state.context?.participants ?? []) {
         if (p.kind === 'occurrence') {
-          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(p.clip ? { clip: p.clip } : {}) }));
+          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set() }));
           p.sources.forEach(s => pattern.sources.add(occurrenceTarget(s)));
           into(out.sets, step.key, () => new Map()).set(p.id, pattern);
         }

@@ -36,11 +36,10 @@ import type { BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { refreshTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
-import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
-import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
+import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomDocument, type ManifestDocument } from './bom.js';
+import { loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
-import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
 interface BootHooks {
   loadProjectData: () => Promise<void>;
@@ -51,13 +50,6 @@ type DocumentValidator = (document: unknown) => string[];
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));
 const hasBeltDescriptor = (doc: unknown) => objectDoc(doc) && objectDoc(doc.descriptors) && Object.values(doc.descriptors).some(entry => objectDoc(entry) && entry.kind === 'belt');
-const beltModelsOf = (doc: unknown): Set<string> => {
-  const models = new Set<string>();
-  if (objectDoc(doc) && objectDoc(doc.descriptors)) {
-    for (const entry of Object.values(doc.descriptors)) if (objectDoc(entry) && entry.kind === 'belt' && typeof entry.model === 'string') models.add(entry.model);
-  }
-  return models;
-};
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error || '');
 const bindingsOf = (doc: { bindings?: Record<string, string> } | null | undefined) => doc?.bindings && typeof doc.bindings === 'object' ? doc.bindings : {};
 
@@ -184,7 +176,7 @@ const projectSmartObjects = (ds: DatasetRow) => fetchOptionalJson<unknown>(ds.sm
 
 async function loadBelts(doc: unknown, { base }: DatasetRow): Promise<void> {
   if (!hasBeltDescriptor(doc)) return;
-  const [belts] = await Promise.all([import('./belt-driver/index.js'), ...[...beltModelsOf(doc)].filter(m => m !== 'path-belt').map(m => ensureBrowserPlugins('belt:' + m))]);
+  const [belts] = await Promise.all([import('./belt-driver/index.js'), loadSitePlugins()]);
   await belts.loadBeltDescriptorData(doc, base, url => fetchRequiredJson<unknown>(url, 'Belt paths'));
 }
 
@@ -221,13 +213,6 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   (window as Window & { __meshLib?: MeshLibrary }).__meshLib = library;
   buildShared([...manifestParts(manifest), ...narration], library);
   const ds = PROJECT_STATE.DS;
-  const pluginNeeds: string[] = [];
-  if (ds.generated) pluginNeeds.push('generator:' + String(ds.generated));
-  if (ds.stepAdapter && !stepAdapterFor(String(ds.project || ds.id || 'project'), ds)) pluginNeeds.push('step:' + String(ds.stepAdapter));
-  if (pluginNeeds.length) {
-    await Promise.all(pluginNeeds.map(need => ensureBrowserPlugins(need)));
-    owned();
-  }
   for (const generator of sceneGenerators()) if (!generator.applies(ds)) generator.dispose();
   await loadPartNames(String(PROJECT_STATE.DS.base || ''), PROJECT_STATE.DS.partNames !== false);
   owned();
@@ -259,7 +244,7 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
   const [model, tree, bom, partNames, { guide }, { document: { geometryMeta, geometryAppearances } }] = await Promise.all([
     ds.empty ? sized(ds) : Promise.all([projectModel(loader, ds), projectBindings(ds), projectSmartObjects(ds)]),
-    fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomSource>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
+    fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomDocument>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
     readPartNames(ds.base, ds.partNames !== false), fetchGuide(ds.seq || id), fetchBuilderProject(ds.seq || id),
   ]);
   const [{ manifest, scene } = { manifest: null, scene: null }, bindings, smartObjects = null] = model ?? [], library = buildMeshLib(scene ?? new THREE.Group());

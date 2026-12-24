@@ -4,7 +4,6 @@ export interface MatrixRow {
   name?: string;
   kind?: string;
   source?: string;
-  vkey?: string;
   sourcePath?: string;
   section?: string;
   optAxis?: string;

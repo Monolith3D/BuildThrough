@@ -37,10 +37,6 @@ export function phaseSurfaceAvailability(capabilities: Record<string, boolean> =
 }
 
 export const isPhaseSurfaceEnabled = (surfaceId: string, projectKey = '') => configuredSurfaceEnabled(surfaceId, projectKey, SETTINGS_STATE.BUILDER_SETTINGS?.phaseSurfaces ?? {});
-export function isPhaseSurfaceUnlisted(surfaceId: string, projectKey = '') {
-  if (isLocalReview()) return false;
-  return asRecord(asRecord(SETTINGS_STATE.BUILDER_SETTINGS?.unlistedSurfaces)?.[projectKey])?.[surfaceId] === true;
-}
 export const isPhaseSurfaceWithheldForBuild = (surfaceId: string, projectKey: string, config: Record<string, unknown> | null | undefined) =>
   !localPathsShown() && surfacePathWithheld(SETTINGS_STATE.BUILDER_SETTINGS, surfaceId, projectKey, config);
 export function surfacePathWithheld(settings: unknown, surfaceId: string, projectKey: string, config: Record<string, unknown> | null | undefined): boolean {
@@ -53,7 +49,5 @@ export function surfacePathWithheld(settings: unknown, surfaceId: string, projec
 }
 export const isPhaseSurfaceAvailable = (surfaceId: string, projectKey = currentProjectKey()) =>
   !!phaseSurfaceById(surfaceId) && (isLocalReview() || isPhaseSurfaceEnabled(surfaceId, projectKey));
-export const isPhaseSurfaceOffered = (surfaceId: string, projectKey = currentProjectKey()) =>
-  isPhaseSurfaceAvailable(surfaceId, projectKey) && !isPhaseSurfaceUnlisted(surfaceId, projectKey);
 
-setDimensionSurfaceGate({ available: (id, project) => isPhaseSurfaceAvailable(id, project), offered: (id, project) => isPhaseSurfaceOffered(id, project) });
+setDimensionSurfaceGate(isPhaseSurfaceAvailable);

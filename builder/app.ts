@@ -22,7 +22,7 @@ import { at } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
 import { DATASETS } from '../core/datasets.js';
 import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadDataset, loadPartners, setBuildState } from '../core/boot.js';
-import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
+import { sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
 import { loadBuilderProject } from '../core/builder-project.js';
 import { builderSourceRevisions, installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
 import { staticBundleId } from '../core/data-transport.js';
@@ -109,6 +109,7 @@ window.addEventListener('unhandledrejection', e => reportRuntimeFailure(String((
 
 const hideLoading = (): unknown => hideLoadOverlayAfterSettled();
 const hideLoadingNow = (): void => { hideLoadOverlayNow(); };
+
 const refreshBuild = (): void => {
   if (MODEL_STATE.BUILD) {
     forgetFits();
@@ -121,10 +122,6 @@ async function loadGuide(): Promise<void> {
   const project = projectLease(), load = beginGuideLoad();
   const [{ guide, failure, staticFallback }] = await Promise.all([fetchGuide(PROJECT_STATE.DS.seq || ''), MATRIX_STATE.MAT || !PROJECT_STATE.DS.matrix ? null : loadMatrix().catch(() => null)]);
   if (!guide && (failure || staticBundleId())) throw new Error('Assembly instructions unavailable: ' + (failure || 'the guide is missing'));
-  for (const kind of new Set(guide?.drawn.filter(object => object.context !== undefined || isContextGeneratorKind(object.kind)).map(object => object.kind))) {
-    await ensureBrowserPlugins('context:' + kind);
-    await contextGeneratorByKind(kind)?.prepareBrowser?.({ onReady: refreshBuild, ...(guide ? { guide } : {}) });
-  }
   if (!project.current() || !load.current()) throw new Error('Assembly load superseded');
   setGuide('GUIDE', guide);
   setGuide('_guideStaticFallback', staticFallback);

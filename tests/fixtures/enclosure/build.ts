@@ -456,17 +456,7 @@ const bbox = {
   geometries: Object.fromEntries([...components.values()].map(c => [geomId(c.name), { objects: [objects[c.name]], nodes: [meshName(c.name)], bounds: [c.size.map(v => -v / 2), c.size.map(v => v / 2)], extentsMm: c.size, vertices: 8, triangles: 12 }])),
 };
 const appearances = { schema: 1, source: { kind: 'fixture', document: 'Synthetic enclosure' }, materials: { 'Fixture grey': { appearanceIds: [], hasTexture: false, properties: [] } }, aliases: {}, map: Object.fromEntries([...components.keys()].sort().map(name => [name, 'Fixture grey'])) };
-// A generated frame project beside it: a frame context (core/frame-context.ts) resolves its frame through the tree of
-// the registered dataset its generator draws, the frame questions and a host gantry's (core/frame-tree.support.ts).
-const FRAME_DATASET = 'frame-tree';
-const FRAME_DIR = path.join(HERE, 'projects', FRAME_DATASET);
-const registry = { schemaVersion: 3, datasets: { [FRAME_DATASET]: {
-  project: FRAME_DATASET, projectLabel: 'Frame tree fixture', label: 'Frame tree fixture', generated: 'frame',
-  manifest: rel(path.join(FRAME_DIR, 'manifest.json')), base: rel(FRAME_DIR) + '/', seq: FRAME_DATASET, instanced: true,
-  lib: rel(path.join(FRAME_DIR, 'shared.glb')), matrix: rel(path.join(FRAME_DIR, 'decision_matrix.json')),
-  appearances: rel(path.join(FRAME_DIR, 'appearances.json')), derivedDir: rel(path.join(FRAME_DIR, 'derived')) + '/',
-  derived: { bom: false, provenance: false },
-}, [DATASET]: {
+const registry = { schemaVersion: 3, datasets: { [DATASET]: {
   project: DATASET, projectLabel: 'Enclosure fixture', label: 'Enclosure fixture',
   manifest: rel(path.join(PROJECT_DIR, 'manifest.json')), base: rel(PROJECT_DIR) + '/', seq: DATASET, instanced: true,
   lib: rel(path.join(PROJECT_DIR, 'shared.glb')), matrix: rel(path.join(PROJECT_DIR, 'decision_matrix.json')),
@@ -492,10 +482,4 @@ write(path.join(JOINS_DIR, 'facts.json'), facts);
 write(path.join(JOINS_DIR, 'configuration.json'), configuration, 1);
 write(path.join(JOINS_DIR, 'directional.json'), directionalFacts, 1);
 write(path.join(JOINS_DIR, 'deflections.json'), deflections, 1);
-// Preserve the committed frame-tree fixture decision matrix when regenerating the enclosure fixture.
-const frameMatrixFile = path.join(FRAME_DIR, 'decision_matrix.json');
-if (!fs.existsSync(frameMatrixFile)) write(frameMatrixFile, { version: 1, axes: [], sections: [], rows: [] });
-write(path.join(FRAME_DIR, 'manifest.json'), { [`${FRAME_DATASET}:1`]: { doc: FRAME_DATASET, variant: FRAME_DATASET, objects: {}, parts: [] } });
-write(path.join(FRAME_DIR, 'appearances.json'), { ...appearances, map: {} });
-write(path.join(FRAME_DIR, 'shared.glb'), writeGlb([]));
 console.log(`${DATASET}: ${parts.length} parts in ${SAMPLES.length} trees, ${components.size} geometries, ${connections.length} connections`);

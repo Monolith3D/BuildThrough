@@ -1,5 +1,5 @@
 import type { Object3D } from 'three';
-import { manifestParts, type BomSource, type ManifestDocument } from './bom.js';
+import { manifestParts, type BomDocument, type ManifestDocument } from './bom.js';
 import type { BuildConfig } from './build-lanes.js';
 import { must } from './checked.js';
 import type { DatasetRow } from './datasets.js';
@@ -36,7 +36,7 @@ export interface LoadedProject {
   smartObjects: unknown;
   matrix: MatrixDocument | null;
   guide: Guide | null;
-  bom: BomSource | null;
+  bom: BomDocument | null;
   partNames: PartNamesDocument | null;
   sizes: ProjectSizes | null;
   geometryMeta: NonNullable<AuthoredDocument['geometryMeta']>;

@@ -32,10 +32,8 @@ export const PHASE_SURFACES: PhaseSurface[] = [
   { id: 'builder.downloads-only', phase: 'Configure', label: 'Downloads only', note: 'Options and downloads, with no 3D model', projectScoped: true, defaultOff: true },
   { id: 'builder.download', deployFlag: 'deliverables', phase: 'Download', label: 'Download package', note: 'Files and BOM from the current build', capability: 'download' },
   { id: 'builder.step-download', deployFlag: 'deliverables', phase: 'Download', label: 'STEP download', note: 'The configured build as one STEP file', projectScoped: true, defaultOff: true },
-  { id: 'builder.prepare', deployFlag: 'deliverables', phase: 'Prepare', label: 'Prepare checks', note: 'Checks before assembly', capability: 'prepare' },
   { id: 'builder.stage-tiles', phase: 'Assemble', label: 'Assembly stages', note: 'Stage picker', capability: 'stages' },
-  { id: 'builder.stage-preview', phase: 'Assemble', label: 'Stage playback', note: 'Animated assembly instructions', capability: 'stages' },
-  { id: 'builder.verify', phase: 'Verify', label: 'Verify', note: 'Post-assembly checks', capability: 'verify' }
+  { id: 'builder.stage-preview', phase: 'Assemble', label: 'Stage playback', note: 'Animated assembly instructions', capability: 'stages' }
 ];
 
 export function phaseSurfaceById(id: string) {

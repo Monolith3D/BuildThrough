@@ -4,7 +4,7 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
-import { buildConfigLabel, configCode, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { buildConfigLabel, configCode, matrixAxes, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
 import { upgradeConfigCode } from './project-plugins.js';
 
@@ -41,7 +41,6 @@ export function keepWanted(matrix: BuildMatrix, config: BuildConfig, wanted: Bui
 let cfgIntent: BuildConfig | null = null, cfgIntentLeft = '';
 export function forgetCfgIntent() { cfgIntent = null; }
 export function pickCfgValue(axisId: string, value: string) {
-  if (isIncludeField(MATRIX_STATE.MAT, axisId)) return CONFIGURATION_STATE.treeCfg;
   if (!cfgIntent || JSON.stringify(CONFIGURATION_STATE.treeCfg) !== cfgIntentLeft) cfgIntent = { ...CONFIGURATION_STATE.treeCfg };
   cfgIntent[axisId] = value;
   CONFIGURATION_STATE.treeCfg[axisId] = value;

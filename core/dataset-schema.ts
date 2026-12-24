@@ -9,7 +9,6 @@ export const SITE_REGISTRY = 'variants/_registry/datasets.json';
 export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } as const;
 export type DerivedKey = keyof typeof DERIVED_FILES;
 export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBindings: 'material_bindings.json', faceGroups: 'face_groups.json', smartObjects: 'smart_objects.json' } as const;
-export const GENERATORS = ['frame'] as const;
 export const ROW_FIELDS: ReadonlySet<string> = new Set([
   'project', 'slug', 'previousSlugs', 'projectLabel', 'label', 'seq', 'instanced', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
   'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'stepAdapter', 'kitRepository', 'recipeVersion', 'geometry',
@@ -46,7 +45,7 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
     const v = row[f];
     if (typeof v !== 'string' || !v.trim()) fail(`missing ${f}`);
   }
-  for (const [f, re, msg] of [['repo', REPO_RE, 'repo must be owner/name'], ['kitRepository', REPO_RE, 'kitRepository must be owner/name'], ['stepAdapter', DATASET_ID_RE, 'stepAdapter must be an adapter id'], ['recipeVersion', RECIPE_VERSION_RE, 'recipeVersion must be a version slug']] as const)
+  for (const [f, re, msg] of [['repo', REPO_RE, 'repo must be owner/name'], ['kitRepository', REPO_RE, 'kitRepository must be owner/name'], ['stepAdapter', DATASET_ID_RE, 'stepAdapter must be an adapter id'], ['generated', DATASET_ID_RE, 'generated must be a generator id'], ['recipeVersion', RECIPE_VERSION_RE, 'recipeVersion must be a version slug']] as const)
     if (row[f] !== undefined && (typeof row[f] !== 'string' || !re.test(row[f]))) fail(msg);
   if (row.repoLicense !== undefined && (typeof row.repoLicense !== 'string' || !row.repoLicense.trim() || row.repoLicense.length > 60 || /[\r\n]/.test(row.repoLicense))) fail('repoLicense must be one short line');
   if (row.description !== undefined) {
@@ -54,7 +53,6 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
     if (row.description.length > DESCRIPTION_MAX) fail(`description longer than ${DESCRIPTION_MAX} characters`);
     if (/[\r\n]/.test(row.description)) fail('description must be one line');
   }
-  if (row.generated !== undefined && !(GENERATORS as readonly unknown[]).includes(row.generated)) fail(`generated must be one of: ${GENERATORS.join(', ')}`);
   const derived = record(row.derived);
   if (!derived) fail('derived must be an object');
   for (const [k, v] of Object.entries(derived)) {

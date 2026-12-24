@@ -3,7 +3,6 @@ import path from 'node:path';
 import { type DrawnThing, GUIDE_FORMAT, type Guide, type GuideCart, type GuideCopy, type GuidePage, type PageLay, type PageMove, type PageSet } from '../../core/guide.ts';
 import { type GizmoFace, viewTurn } from '../../core/gizmo-views.ts';
 import { readList } from '../../core/guide-lists.ts';
-import { contextGenerator } from '../../core/project-plugins.js';
 import { descriptorFields } from '../../core/smart-descriptor.js';
 import '../builder_contexts.ts';
 import { projectFolder } from '../dataset_documents.ts';
@@ -121,7 +120,6 @@ class Compiler {
     for (const step of model.steps) for (const sm of this.samples) for (const p of sm.states.get(step.key)?.active ? sm.states.get(step.key)?.context?.participants ?? [] : []) if (p.kind === 'smart' && !this.drawn.has(p.target)) {
       add({ key: p.target, id: p.id, kind: p.target.slice(0, p.target.indexOf('|')), descriptor: p.descriptor, role: 'narration' }, '', { from: p.source });
     }
-    for (const thing of generatedContexts(model, this.samples)) add(thing, thing.initialState);
   }
 
   private alike(one: number, other: number): void {
@@ -331,7 +329,7 @@ class Compiler {
     if (smart) return [smart, ...this.samples.flatMap(sm => (sm.states.get(step.key)?.context?.participants ?? []).flatMap(p => p.kind === 'smart' && 'result' in ref && p.source === ref.result ? [p.target] : []))].slice(-1);
     const own = 'result' in ref ? model.samples.flatMap(sm => (sm.nodes.get(ref.result)?.instances ?? []).filter(inst => !ref.in || inst.origin.some(id => resolveSelector(model.project, model.graph, sm.sample, { name: '*', in: ref.in as string[] }).includes(id))).flatMap(inst => inst.partsAfter)) : model.samples.flatMap(sm => resolveSelector(model.project, model.graph, sm.sample, ref.part));
     const keys = new Set(own.map(keyOf)), views = new Set<string>();
-    for (const sm of this.samples) for (const p of sm.states.get(step.key)?.context?.participants ?? []) if ((p.kind === 'occurrence' && p.sources.some(id => keys.has(keyOf(id)))) || (p.kind === 'generated' && 'result' in ref && ref.result === step.join)) views.add(p.target);
+    for (const sm of this.samples) for (const p of sm.states.get(step.key)?.context?.participants ?? []) if (p.kind === 'occurrence' && p.sources.some(id => keys.has(keyOf(id)))) views.add(p.target);
     return [...(views.size ? views : keys)];
   }
   private twins(key: string, set: readonly string[]): string[] {
@@ -363,10 +361,10 @@ class Compiler {
   }
 
   private addCopy(id: string, stage: number, page: number, step: GuideStep, lay: PageLay[]): void {
-    const pattern = this.patterns[stage]?.find(own => own.id === id) as CopyPattern, sources = [...pattern.sources].map(bareOf), { copies, offset, columns, rowOffset, slot, destinations, kind, clip, standsFor } = pattern, name = this.scenes.sets.get(step.key)?.get(id)?.name;
+    const pattern = this.patterns[stage]?.find(own => own.id === id) as CopyPattern, sources = [...pattern.sources].map(bareOf), { copies, offset, columns, rowOffset, slot, destinations, kind, standsFor } = pattern, name = this.scenes.sets.get(step.key)?.get(id)?.name;
     this.copies.push({ stage, pattern, copy: {
       id, of: this.book.ordered(sources.sort(byKey)), ...(name ? { name: `${copies}x ${name}` } : {}), ...(lay.length ? { lay } : {}), page, copies, offset,
-      ...(kind === 'context' || destinations ? {} : { ...(columns ? { columns } : {}), rowOffset, slot }), ...(destinations ? { destinations } : {}), ...(standsFor.size ? { standsFor: this.book.ordered([...standsFor].sort().map(bareOf)) } : {}), ...(kind === 'context' ? { context: true as const } : {}), ...(clip ? { clip } : {}),
+      ...(kind === 'context' || destinations ? {} : { ...(columns ? { columns } : {}), rowOffset, slot }), ...(destinations ? { destinations } : {}), ...(standsFor.size ? { standsFor: this.book.ordered([...standsFor].sort().map(bareOf)) } : {}), ...(kind === 'context' ? { context: true as const } : {}),
     } });
   }
   private layCopies(looks: readonly RowLook[]): void {
@@ -560,21 +558,3 @@ const faceGroupsOf = (model: GraphModel): Record<string, { geometry: string; mes
     return {};
   }
 });
-
-function generatedContexts(model: GraphModel, samples: readonly SampleModel[]): DrawnThing[] {
-  const dimensions = new Set(model.project.space.dimensions.map(d => d.id)), names = model.project.space.axes.map(axis => axis.id);
-  return model.graph.joins.flatMap(join => {
-    const declared = join.context, gen = declared?.generator && declared.region !== undefined ? contextGenerator(declared.generator) : null, step = model.steps.find(own => own.join === join.id)?.key ?? '';
-    if (!declared?.generator || !gen) return [];
-    const resolved = samples.flatMap(sm => { const own = sm.states.get(step)?.active ? sm.nodes.get(join.id)?.context?.participants.find(p => p.kind === 'generated') : undefined; return own?.kind === 'generated' ? [{ params: sm.sample.params, target: own.target, input: own.frame.input }] : []; });
-    if (!resolved[0]) return [];
-    const clashes = (axes: readonly string[]): number => resolved.reduce((n, a, i) => n + resolved.slice(i + 1).filter(b => axes.every(axis => String(a.params[axis]) === String(b.params[axis])) && JSON.stringify(a.input) !== JSON.stringify(b.input)).length, 0);
-    const axes = Object.values(gen.hostAxes ?? {}).filter(axis => names.includes(axis)), left = names.filter(axis => !dimensions.has(axis) && !axes.includes(axis));
-    while (clashes(axes) && left.length) { const best = left.reduce((b, axis) => clashes([...axes, axis]) < clashes([...axes, b]) ? axis : b); axes.push(best); left.splice(left.indexOf(best), 1); }
-    const inputs = new Map<string, { when: Record<string, Set<string>>; input: unknown }>();
-    for (const { params, input } of resolved) { const entry = into(inputs, JSON.stringify(input), () => ({ when: Object.fromEntries(axes.map(axis => [axis, new Set<string>()])), input })); for (const axis of axes) entry.when[axis]?.add(String(params[axis] ?? '')); }
-    const compiled = gen.compileRecord({ generator: declared.generator, region: declared.region, ...(declared.choices ? { choices: declared.choices } : {}), ...(declared.compare ? { compare: declared.compare } : {}), ...(declared.standoff ? { standoff: declared.standoff } : {}), ...(declared.subjects ? { subjects: declared.subjects } : {}) },
-      [...inputs.values()].map(({ when, input }) => ({ when: Object.fromEntries(Object.entries(when).map(([axis, codes]) => [axis, [...codes].sort()])), input })));
-    return [{ key: resolved[0].target, id: join.id, kind: gen.smartKind, descriptor: gen.id, role: 'narration' as const, initialState: compiled.initialState, context: compiled.context }];
-  });
-}

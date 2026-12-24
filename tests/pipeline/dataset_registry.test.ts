@@ -245,15 +245,13 @@ test('the mesh library and the decision tree are project-local', () => {
     'cross-project decision tree was accepted');
 });
 
-test('generated names a known generator', () => {
-  // A generated project draws its parts from a rule at run time. The field is
-  // a closed list: a value no module answers to would boot an empty project.
+test('generated names the plugin generator that draws the project', () => {
   const row = registry.defaultDatasetRow('sample-project');
   assert.ok(!('generated' in registry.normalizeDatasetRow('sample-project', row)));
   assert.equal(registry.normalizeDatasetRow('sample-project', { ...row, generated: 'frame' }).generated, 'frame');
-  for (const bad of ['panel', '', true, null, ['frame']]) {
+  for (const bad of ['Not an id', '', true, null, ['frame']]) {
     assert.throws(() => registry.normalizeDatasetRow('sample-project', { ...row, generated: bad }),
-      (error: unknown) => error instanceof registry.DatasetRegistryError && error.message.includes('generated must be one of: frame'),
+      (error: unknown) => error instanceof registry.DatasetRegistryError && error.message.includes('generated must be a generator id'),
       `generated=${JSON.stringify(bad)} was accepted`);
   }
 });
@@ -303,7 +301,7 @@ test('the Builder and the Node tools accept and refuse the same rows', () => {
     [{ sceneLibraries: ['variants/library/sample-asset/shared.glb'] }, /sceneLibraries must name content-addressed/],
     [{ partNames: 'false' }, /partNames must be boolean/],
     [{ instanced: false }, /instanced must be true/],
-    [{ generated: 'unknown' }, /generated must be one of: frame/],
+    [{ generated: 'Not an id' }, /generated must be a generator id/],
     [{ repo: 'no-slash' }, /repo must be owner\/name/],
     [{ repoLicense: 'two\nlines' }, /repoLicense must be one short line/],
     [{ description: 'x'.repeat(201) }, /description longer than 200/],

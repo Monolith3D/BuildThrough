@@ -156,19 +156,18 @@ test('one load brings the guide and what it draws, and opens it last',async()=>{
   const run=async(answer:object,{bundle=false,MAT=null as object|null}={})=>{
     const calls:string[]=[],state:Record<string,unknown>={DS:{seq:'example',matrix:'tree'},MAT};
     const load=runInNewContext('('+guideLoader+')',{
-      PROJECT_STATE:state,MATRIX_STATE:state,BUILDER_DOCS_STATE:state,refreshBuild(){},
+      PROJECT_STATE:state,MATRIX_STATE:state,BUILDER_DOCS_STATE:state,
       projectLease:()=>({current:()=>true}),beginGuideLoad:()=>({current:()=>true}),staticBundleId:()=>bundle,
       fetchGuide:async(name:string)=>{calls.push('guide:'+name);return {guide:null,failure:'',staticFallback:bundle,...answer};},
       loadMatrix:()=>{calls.push('matrix');return Promise.reject(new Error('asked again when a page needs it'));},
-      isContextGeneratorKind:(kind:string)=>kind==='frame-context',ensureBrowserPlugins:async(need:string)=>{calls.push(need);},contextGeneratorByKind:()=>null,
       builderSourceRevisions:()=>({}),setGuide(key:string,value:unknown){state[key]=value;},
       syncSmartObjectRegistry(){calls.push('drawn');},openGuideOfBuild(){calls.push('open');},
     }) as ()=>Promise<void>;
     await load();
     return {calls,state};
   };
-  const guide={drawn:[{kind:'belt'},{kind:'frame-context'},{kind:'frame-context'}]},loaded=await run({guide});
-  assert.deepEqual(loaded.calls,['guide:example','matrix','context:frame-context','drawn','open']);
+  const guide={drawn:[{kind:'belt'}]},loaded=await run({guide});
+  assert.deepEqual(loaded.calls,['guide:example','matrix','drawn','open']);
   assert.equal(loaded.state.GUIDE,guide);
   assert.ok(!(await run({guide},{MAT:{}})).calls.includes('matrix'),'a loaded decision tree is not read again');
   assert.equal((await run({})).state.GUIDE,null,'a local project without a guide opens empty');

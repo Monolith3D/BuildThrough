@@ -491,7 +491,7 @@ export function builderSettings(registry: Registry, settings: Dict | null = null
   const entries = datasetEntries(registry);
   const projectIds = new Set(entries.map(([id, row]) => projectOf(id, row)));
   const allowed = new Set([...projectIds, ...entries.map(([, row]) => String(row.seq)), ...entries.map(([id]) => id)]);
-  for (const field of ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'projectPresentation', 'phaseSurfaces']) {
+  for (const field of ['projectAvailability', 'withheldSurfacePaths', 'projectPresentation', 'phaseSurfaces']) {
     const value = document[field];
     if (isObject(value)) document[field] = objectFrom(objectKeys(value).filter(k => allowed.has(k)).map(k => [k, value[k]] as const));
   }
@@ -553,7 +553,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const sceneLibraries = new Set(sceneAssets.references.filter(ref => !ref.asset.project).map(ref => ref.asset.library));
     if (sceneLibraries.size) row.sceneLibraries = [...sceneLibraries].sort(compareCodePoints);
     else delete row.sceneLibraries;
-    const generated = row.generated === 'frame', required: string[] = [];
+    const generated = isFilled(row.generated), required: string[] = [];
     for (const kind of PROJECT_FILE_KINDS) {
       const entry = spec(kind);
       const ships = entry.ships;
@@ -1668,7 +1668,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     sequences.add(String(row.seq));
     if (isFilled(row.form)) forms.add(String(row.form).replace(/\\/g, '/')); else withheld.push(`${id}: builder.guide`);
     if (!(isFilled(row.derived) && isFilled((row.derived as Dict).bom))) withheld.push(`${id}: builder.download`);
-    generated ||= row.generated === 'frame' || fs.existsSync(path.join(outDir, String(row.base), folderName('members')));
+    generated ||= isFilled(row.generated) || fs.existsSync(path.join(outDir, String(row.base), folderName('members')));
     for (const name of objectKeys(dsreg.DERIVED_FILES)) {
       const relative = path.join(row.derivedDir as string, must(dsreg.DERIVED_FILES[name], `derived file name ${name}`)).split(path.sep).join('/');
       derivedPossible.add(relative);

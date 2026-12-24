@@ -133,7 +133,7 @@ function highlightMeshes(target: string, entry: BuilderRegistryEntry, registry: 
   const meshes = [...(entry.meshes || [])];
   registry.forEach(copy => {
     if (copy.narrationSourceKeys?.includes(target))
-      for (const mesh of copy.meshes || []) if (mesh.userData?.narrationSourceKey === target && !mesh.userData.narrationOwnedGeometry) meshes.push(mesh);
+      for (const mesh of copy.meshes || []) if (mesh.userData?.narrationSourceKey === target) meshes.push(mesh);
   });
   return meshes;
 }

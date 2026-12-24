@@ -35,7 +35,6 @@ export interface PanelSpec {
   holeDiaMm: number;
   holes: readonly { u: number; v: number }[]
 }
-export interface PlateWindow { u: readonly [number, number]; v: readonly [number, number] }
 export interface GasketSpec extends PanelSpec { ringWidthMm: number; ringWidthVMm?: number }
 export interface RailHoles {
   zMm: readonly number[];
@@ -267,53 +266,6 @@ export function plateSection(plate: PlateOutline): SectionProfile {
   plate.holes.forEach(hole => curves.push({ t: 'circle', c: [hole.u, hole.v], r: plate.holeDiaMm / 2 }));
   return { name: 'plate', curves };
 }
-
-function clipLoop(points: readonly LoopPoint[], inside: (p: LoopPoint) => boolean, cut: (a: LoopPoint, b: LoopPoint) => LoopPoint): LoopPoint[] {
-  const out: LoopPoint[] = [];
-  points.forEach((p, i) => {
-    const prev = at(points, (i + points.length - 1) % points.length);
-    const now = inside(p);
-    if (now !== inside(prev)) out.push(cut(prev, p));
-    if (now) out.push(p);
-  });
-  return out;
-}
-export function panelWindowOutline(panel: PanelSpec, window: PlateWindow, arcToleranceMm: number = DEFAULT_ARC_TOLERANCE_MM): LoopPoint[] {
-  positive(arcToleranceMm, 'arcToleranceMm');
-  const halfW = positive(panel.widthMm, 'panel width') / 2;
-  const halfH = positive(panel.heightMm, 'panel height') / 2;
-  const [u0, u1] = window.u;
-  const [v0, v1] = window.v;
-  if (!(u0 < u1 && v0 < v1) || u1 <= -halfW || u0 >= halfW || v1 <= -halfH || v0 >= halfH) return [];
-  let outer = roundedRectLoop(panel.widthMm, panel.heightMm, panel.cornerRadiusMm, arcToleranceMm);
-  const lerp = (a: LoopPoint, b: LoopPoint, t: number): LoopPoint => ({ u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t, smooth: false });
-  if (u0 > -halfW) outer = clipLoop(outer, p => p.u >= u0, (a, b) => lerp(a, b, (u0 - a.u) / (b.u - a.u)));
-  if (u1 < halfW) outer = clipLoop(outer, p => p.u <= u1, (a, b) => lerp(a, b, (u1 - a.u) / (b.u - a.u)));
-  if (v0 > -halfH) outer = clipLoop(outer, p => p.v >= v0, (a, b) => lerp(a, b, (v0 - a.v) / (b.v - a.v)));
-  if (v1 < halfH) outer = clipLoop(outer, p => p.v <= v1, (a, b) => lerp(a, b, (v1 - a.v) / (b.v - a.v)));
-  outer = outer.filter((p, i) => {
-    const q = at(outer, (i + 1) % outer.length);
-    return Math.hypot(q.u - p.u, q.v - p.v) > JOIN_TOLERANCE_MM;
-  });
-  return outer.length >= 3 && loopArea(outer) > AREA_EPS ? outer : [];
-}
-export function panelWindowLoops(panel: PanelSpec, window: PlateWindow, arcToleranceMm: number = DEFAULT_ARC_TOLERANCE_MM): SectionLoop[] {
-  const outer = panelWindowOutline(panel, window, arcToleranceMm);
-  if (!outer.length) throw new RangeError('frame-geometry: the window leaves no plate');
-  const [u0, u1] = window.u;
-  const [v0, v1] = window.v;
-  const r = positive(panel.holeDiaMm, 'panel hole diameter') / 2;
-  const loops: SectionLoop[] = [makeLoop('outer', outer)];
-  for (const h of panel.holes || []) {
-    const inside = h.u - r >= u0 && h.u + r <= u1 && h.v - r >= v0 && h.v + r <= v1;
-    const outside = h.u + r <= u0 || h.u - r >= u1 || h.v + r <= v0 || h.v - r >= v1;
-    if (!inside && !outside) throw new RangeError(`frame-geometry: the window cuts through the hole at (${h.u}, ${h.v})`);
-    if (inside) loops.push(makeLoop('hole', circlePoints(h.u, h.v, r, arcToleranceMm, false)));
-  }
-  return loops;
-}
-export const panelWindowMesh = (panel: PanelSpec, window: PlateWindow, arcToleranceMm: number = DEFAULT_ARC_TOLERANCE_MM): MeshData =>
-  prismMesh(panelWindowLoops(panel, window, arcToleranceMm), panel.thicknessMm, 'edge', 'face');
 
 function gasketFrame(gasket: GasketSpec) {
   const ringU = positive(gasket.ringWidthMm, 'gasket ring width');

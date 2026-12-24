@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
-import { buildModel, contextAt } from '../../server/joins/resolve.ts';
-import { type ContextGeneratorPlugin, registerContextGenerator } from '../../core/project-plugins.js';
+import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { stepAdmission } from '../../server/joins/guide.ts';
 
@@ -30,13 +29,4 @@ test('a look belongs to the builds that have what it looks at, whatever it borro
   assert.ok(key);
   assert.deepEqual([...stepAdmission(model).get(key) ?? []], ['B']);
   assert.deepEqual(compileGraph(model).steps.find(s => s.join === 'second')?.samples, ['B']);
-});
-
-test('a generated scene a row leaves out is not even asked for in that build', () => {
-  const corner: Pick<ContextGeneratorPlugin, 'id' | 'smartKind' | 'normalizeDeclared'> = { id: 'corner', smartKind: 'corner-view', normalizeDeclared: raw => ({ region: raw['region'], problems: [] }) };
-  registerContextGenerator(corner as ContextGeneratorPlugin);
-  const problems: Problem[] = [], join = normalizeJoin({ id: 'look', verb: 'inspect', chapter: 'Inspect', context: { generator: 'corner', region: { at: 'left' }, reason: 'What is around it' } }, problems);
-  assert.ok(join, JSON.stringify(problems));
-  const asked = (without: string[]): string[] => { const found: Problem[] = []; contextAt({ root: process.cwd() }, { params: {}, label: 'A', without: new Set(without) }, join, found); return found.map(({ code }) => code); };
-  assert.deepEqual([asked([]), asked(['corner-view|look'])], [['CONTEXT_GENERATOR'], []]);
 });

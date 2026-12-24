@@ -1,7 +1,7 @@
 import { currentBuild, guideOf, isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.js';
 import { BuildGuide, type Guide, type GuideBuild } from './guide.js';
 import { buildHas, partsOf } from './in-build.js';
-import { copyFits, isCopy } from './copies.js';
+import { isCopy } from './copies.js';
 import { atSize, spotAtSize } from './sizing.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { setCursor } from './state-cursor.js';
@@ -12,7 +12,7 @@ import type { BuilderRegistryEntry } from './state.js';
 
 function openedFor(guide: Guide, config: Record<string, string>, registry: ReadonlyMap<string, BuilderRegistryEntry>, has: (key: string) => boolean, size: Pick<GuideBuild, 'size' | 'spot'> = {}): BuildGuide {
   const own = partsOf(registry, has);
-  return new BuildGuide(guide, { config, has: key => isCopy(key) ? copyFits(key, guide, config) : own(key), ...size });
+  return new BuildGuide(guide, { config, has: key => isCopy(key) || own(key), ...size });
 }
 
 let opened: readonly unknown[] = [];

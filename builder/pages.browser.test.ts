@@ -36,7 +36,7 @@ const BOOT = `
     conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
     model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
     docs.setBuilderDocs('_delivFailures', {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { preflight: {}, bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl' })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl' })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
     docs.setBuilderDocs('PRIMER', primer ? { title: 'Before you build', lead: 'Read this', sections: [] } : null);
     names.setPartNames(table);
@@ -103,7 +103,7 @@ test('a page has a tile for what the project has, and the first stage waits for 
     ['a guide kept back, its download failed', { ...KEPT, bom: 'failed' }, ['cfgtile', 'delivtile', 'soontile locked']],
     ['a guide kept back, no downloads', { ...KEPT, bom: 'failed', download: false }, ['cfgtile', 'soontile locked']],
     ['no guide yet, no downloads', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], download: false }, ['cfgtile', 'soontile locked']],
-    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {}, vkey: 'frames' }] }, ['cfgtile', 'delivtile', 'soontile locked']],
+    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {} }] }, ['cfgtile', 'delivtile', 'soontile locked']],
   ];
   for (const [name, given, tiles] of cases) {
     const page = await open({ rows: ROWS, guide: ONE, ...given });
@@ -127,7 +127,7 @@ test('a locked download opens nothing and says so', async () => {
 test('a parts list that did not load is asked for again when the page opens again, and only then', async () => {
   const own = await page(), asks: number[] = [], says = (what: RegExp) => own.locator('.delivtile .meta', { hasText: what }).waitFor(), list = '**/projects/demo/bom.json';
   let status = 503;
-  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: [{ name: 'Bracket', category: 'Parts', quantity: 1 }] }) : route.fulfill({ status }); });
+  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: { data: [{ name: 'Bracket', category: 'Parts', quantity: 1 }] } }) : route.fulfill({ status }); });
   await open({ rows: ROWS, guide: ONE, bom: 'failed' });
   await says(/did not load/);
   await does(null, ['buildBuildTiles']);

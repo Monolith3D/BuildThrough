@@ -95,7 +95,7 @@ function inScene(project: ReturnType<typeof design>): (size: Size) => ReturnType
     const shape = new THREE.BoxGeometry(...max.map((v, i) => v - (min[i] ?? 0)) as [number, number, number]);
     return [`occ|${id}`, { meshes: [], shapes: [shape], name, occId: id, m: world.flat().map((v, i) => [3, 7, 11].includes(i) ? v / 10 : v) }];
   })) as never);
-  setDimensionSurfaceGate({ available: () => true, offered: () => true });
+  setDimensionSurfaceGate(() => true);
   setConfiguration('treeCfg', { size: 'one' });
   setMatrix('SIZES', { sizer: recipeSizer, doc: must(readSizeRecipe(project), 'the size recipe') });
   return size => { setConfiguration('cfgSize', { ...size }); const build = currentBuild(), own = guideOf(build); return sizing.spotAtSize(own, sizing.atSize(build, own, 'pages')); };

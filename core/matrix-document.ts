@@ -150,7 +150,7 @@ function validateRow(row: unknown, path: string, codesByAxis: AxisCodes, section
   if (problems.length) return problems;
   const record = row as Record<string, unknown>;
   problems.push(...requireString(record.id, childPath(path, 'id'), { nonEmpty: true }),
-    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'vkey', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath']));
+    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath']));
   if (typeof record.section === 'string' && record.section && !sections.has(record.section))
     problems.push(problemAt(childPath(path, 'section'), 'names a section the tree does not declare: ' + JSON.stringify(record.section)));
   if (typeof record.optAxis === 'string' && record.optAxis) {

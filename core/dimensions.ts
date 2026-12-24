@@ -1,26 +1,23 @@
-import { codeHeadLength, isIncludeField, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { codeHeadLength, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
 
-interface DimensionSurfaceGate { available(surface: string, project?: string): boolean; offered(surface: string, project?: string): boolean }
+type DimensionSurfaceGate = (surface: string, project?: string) => boolean;
 let surfaceGate: DimensionSurfaceGate | null = null;
 export const setDimensionSurfaceGate = (gate: DimensionSurfaceGate | null): void => { surfaceGate = gate; };
 
-function surfacePasses(ask: 'available' | 'offered', matrix: BuildMatrix | null | undefined, dimension: MatrixDimension, project?: string): boolean {
+function surfaceOpen(matrix: BuildMatrix | null | undefined, dimension: MatrixDimension, project?: string): boolean {
   const { surface } = dimension;
   if (!surface) return true;
   const owners = matrix?.combination && dimension.tabs?.length ? dimension.tabs : [project];
-  return owners.some(owner => !!surfaceGate?.[ask](surface, owner));
+  return owners.some(owner => !!surfaceGate?.(surface, owner));
 }
 
 export function matrixDimensions(matrix: BuildMatrix | null | undefined, project?: string): MatrixDimension[] {
   const declared = Array.isArray(matrix?.dimensions) ? matrix.dimensions : [];
-  return declared.some(d => d?.surface) ? declared.filter(d => surfacePasses('available', matrix, d, project)) : declared;
+  return declared.some(d => d?.surface) ? declared.filter(d => surfaceOpen(matrix, d, project)) : declared;
 }
 
-export const offeredDimensions = (matrix: BuildMatrix | null | undefined): MatrixDimension[] =>
-  matrixDimensions(matrix).filter(d => surfacePasses('offered', matrix, d));
-
 export const configurableMatrix = (matrix: BuildMatrix | null | undefined): boolean =>
-  matrixAxes(matrix).some(axis => !sizeKeyed(axis) && !isIncludeField(matrix, axis.id) && (axis.values?.length ?? 0) > 1) || offeredDimensions(matrix).some(({ min, max }) => max > min);
+  matrixAxes(matrix).some(axis => !sizeKeyed(axis) && (axis.values?.length ?? 0) > 1) || matrixDimensions(matrix).some(({ min, max }) => max > min);
 
 const boundsMatch = (when: Record<string, string[]> | undefined, config: Record<string, unknown> | null | undefined): boolean => {
   if (!when || typeof when !== 'object' || !config) return false;

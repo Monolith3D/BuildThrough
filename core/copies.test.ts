@@ -5,16 +5,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { Quat, Vec } from './guide.js';
-import { model, open, pose, thing } from './model.support.ts';
+import { model, open, pose } from './model.support.ts';
 
 const { must } = await import('./checked.js');
-const { copiesStandFor, geometryWindow } = await import('./copies.js');
+const { copiesStandFor } = await import('./copies.js');
 const { dress } = await import('./materials.js');
-const { openGuideOfBuild } = await import('./open-guide.js');
 const { showPage } = await import('./page-player.js');
-const { registerContextGenerator } = await import('./project-plugins.js');
 const { setAuthored } = await import('./state-authored.js');
-const { setConfiguration } = await import('./state-configuration.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setSettings } = await import('./state-settings.js');
@@ -58,48 +55,6 @@ test('a copy for another place lies there, turned as the part in that place', ()
   open([{ id: 'one', shows: ['a', 'tmpdup|more'] }], { copies: [{ id: 'more', parts: ['a'], copies: 1, offset: HOME, destinations: [{ source: 'a', target: 'there' }] }] });
   showPage(0, 0);
   assert.deepEqual(drawn().map(pose), [[-150, 0, 50, ...quarter]]);
-});
-
-test('a copy that looks at one corner is cut to it, and a build without that corner has no such copy', () => {
-  model({ a: HOME });
-  registerContextGenerator({ id: 'corner', smartKind: 'corner', clipWindow: (_: unknown, { side }: Record<string, string>) => side === 'left' ? { min: [-9, -9, -9], max: [0, 9, 9] } : null } as never);
-  const show = (side: string): number[][] => {
-    setConfiguration('treeCfg', { side });
-    open([{ id: 'one', shows: ['a', 'tmpdup|more'] }], { copies: [{ id: 'more', parts: ['a'], copies: 1, offset: HOME, clip: 'corner|x' }], drawn: [thing('x', 'on', { key: 'corner|x', kind: 'corner' })] });
-    openGuideOfBuild();
-    showPage(0, 0);
-    return drawn().map(({ geometry }) => { geometry.computeBoundingBox(); return [geometry.boundingBox?.min.x ?? 0, geometry.boundingBox?.max.x ?? 0]; });
-  };
-  assert.deepEqual(show('left'), [[-5, 0]]);
-  assert.deepEqual(show('right'), []);
-});
-
-/** The faces of a cut part that lie in the cut at height `z`, by their middles and their area together. */
-function section(source: THREE.BufferGeometry, z: number, box: [Vec, Vec]) {
-  const p = geometryWindow(source, new THREE.Matrix4(), { min: box[0], max: box[1] }).getAttribute('position'), corner = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i), middles: THREE.Vector3[] = [];
-  let area = 0;
-  for (let i = 0; i < p.count; i += 3) {
-    const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
-    if ([a, b, c].some(point => Math.abs(point.z - z) > 1e-6)) continue;
-    middles.push(a.clone().add(b).add(c).divideScalar(3));
-    area += b.sub(a).cross(c.sub(a)).length() / 2;
-  }
-  return { area, middles };
-}
-test('a cut is closed with the real section of the part, and its holes stay open', () => {
-  assert.ok(Math.abs(section(new THREE.BoxGeometry(100, 3, 400), 10, [[-20, -3, -10], [20, 3, 10]]).area - 120) < 1e-5, '40 wide and 3 thick');
-  const ring = section(new THREE.TorusGeometry(10, 3, 8, 32), 0, [[-20, -20, 0], [20, 20, 2]]);
-  assert.ok(Math.abs(ring.area - 32 * Math.sin(Math.PI / 16) * (13 ** 2 - 7 ** 2) / 2) < 1e-3);
-  assert.ok(ring.middles.every(({ x, y }) => Math.hypot(x, y) > 6.9));
-});
-
-test('cutting a copy leaves its part whole and keeps what its surface needs', () => {
-  const source = new THREE.BoxGeometry(191.5, 3, 403), before = [...source.getAttribute('position').array], placement = new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(195, -215, 0);
-  const cut = geometryWindow(source, placement, { min: [190, -240, -20], max: [200, -180, 20] }), box = cut.boundingBox?.clone().applyMatrix4(placement), { count } = cut.getAttribute('position');
-  assert.deepEqual([box?.min.toArray(), box?.max.toArray()].map(corner => corner?.map(Math.round)), [[194, -240, -20], [197, -180, 20]]);
-  assert.deepEqual([cut.getAttribute('normal').count, cut.getAttribute('uv').count, cut.groups.length > 0], [count, count, true]);
-  assert.deepEqual([...source.getAttribute('position').array], before);
-  assert.equal(geometryWindow(source, placement, { min: [1000, 1000, 1000], max: [1001, 1001, 1001] }).getAttribute('position').count, 0);
 });
 
 const library = (mats: Record<string, number[]>) => { setSettings('MATERIAL_REFERENCE_DOC', { version: 2, mats: Object.fromEntries(Object.entries(mats).map(([id, color]) => [id, { color }])) }); };

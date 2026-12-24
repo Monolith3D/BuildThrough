@@ -85,7 +85,6 @@ export interface GuideCopy {
   destinations?: { source: string; target: string }[];
   standsFor?: number;
   context?: true;
-  clip?: string;
 }
 export interface DrawnThing {
   key: string;
@@ -95,7 +94,6 @@ export interface DrawnThing {
   initialState: string;
   role?: 'build' | 'narration';
   represents?: string[];
-  context?: unknown;
 }
 
 export interface Guide {

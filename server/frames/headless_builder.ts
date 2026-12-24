@@ -25,7 +25,7 @@ import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
 import { sceneOccurrences } from '../../core/placement.js';
 import { openSceneAsset, sceneAssetDescriptors } from '../../core/scene-assets.js';
-import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
+import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { syncSceneAssetSeats } from '../../core/scene-asset-runtime.js';
 import { NO_GUIDE, readGuide } from '../guide_file.ts';
 import type { PlayerModel } from './player_model.ts';
@@ -44,12 +44,7 @@ function stubDriver(descriptors: DescriptorDoc, geometry: THREE.BufferGeometry):
     create({ record }) {
       const own = table[record.descriptor];
       const descriptor = own?.extends ? { ...table[own.extends], ...own } : own;
-      const gen = contextGeneratorByKind(record.kind);
-      if (gen) {
-        if (gen.specProblems(record.context).length) return null;
-      } else if (record.context !== undefined || !descriptor) {
-        return null;
-      }
+      if (!descriptor) return null;
       return { meshes: [new THREE.Mesh(geometry, new THREE.MeshBasicMaterial())], apply() {} };
     },
   };

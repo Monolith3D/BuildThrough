@@ -113,9 +113,9 @@ test('trying the parts list again asks past the memory of the browser, for the s
   setProject('DS', datasetRow({ seq: 'sample', derivedPaths: { bom } }));
   setBuilderDocs('_deliv', null);
   setBuilderDocs('_delivFailures', {});
-  const asked = serve({ [bom]: [{ name: 'Part', quantity: 1 }], [names]: doc }), reader = createReaderSurfaces({ $: () => null, enterSurface: () => undefined, exitSurface: () => undefined, historyEnabled: false });
+  const asked = serve({ [bom]: { data: [{ name: 'Part', quantity: 1 }] }, [names]: doc }), reader = createReaderSurfaces({ $: () => null, enterSurface: () => undefined, exitSurface: () => undefined, historyEnabled: false });
   await reader.loadDeliverables();
-  await reader.loadDeliverables({ force: true, kind: 'bom' });
+  await reader.loadDeliverables({ force: true });
   await loadPartNames('variants/projects/sample/');
   assert.deepEqual(asked.map(({ url, options }) => [url, options.cache, options.integrity]), [[`${bom}?v=${HASH}`, 'default', SRI], [`${bom}?v=${HASH}`, 'no-store', SRI], [`${names}?v=${HASH}`, 'default', SRI]]);
   assert.ok(asked.slice(0, 2).every(({ options }) => options.signal instanceof AbortSignal));

@@ -14,7 +14,6 @@ const dom = installFakeDom('cfgSel');
 type Options = Parameters<typeof buildConfigPanel>[0];
 
 const axis = (id: string, codes: string, more = {}) => ({ id, label: id, values: codes.split(' ').map((code, i) => ({ code, label: code, ...(i === 0 && { default: true }) })), ...more });
-const included = (id: string, more = {}) => ({ id, label: id, values: [{ code: 'Y', label: 'Included', default: true }, { code: 'N', label: 'Not included' }], ...more });
 /** Shows a tree with these choices. The answer draws it again after a change, as the Builder does. */
 function show(tree: { axes: object[]; [more: string]: unknown }, config: Record<string, string>, size: Record<string, number> | null = null, options: Partial<Options> = {}) {
   setMatrix('MAT', { version: 1, sections: [], rows: [], ...tree } as never);
@@ -31,8 +30,8 @@ function sized(id: string) {
   return { cell, well, up: () => up?.onclick(), says: () => [input.value, !input.disabled, !down?.disabled, !up?.disabled] };
 }
 
-test('a field with one value left stays, one with none is closed, and what a build includes is never a field', () => {
-  const axes = [axis('finish', 'matte satin gloss'), axis('mount', 'fixed flying'), axis('size', 'small large'), axis('power', 'low high'), included('with_mod')], before = JSON.stringify(axes);
+test('a field with one value left stays, one with none is closed, and nothing is changed by looking', () => {
+  const axes = [axis('finish', 'matte satin gloss'), axis('mount', 'fixed flying'), axis('size', 'small large'), axis('power', 'low high')], before = JSON.stringify(axes);
   assert.deepEqual(configurableAxisStates(axes, new Set(['finish|gloss', 'mount|flying', 'size|small', 'size|large'])).map(state => [state.axis.id, state.on]), [['finish', true], ['mount', true], ['size', false], ['power', true]]);
   assert.deepEqual([configurableAxisStates(null, new Set()), JSON.stringify(axes)], [[], before]);
 });
@@ -47,17 +46,15 @@ test('a page chosen before the first frame stays chosen, and the tabs are one st
   renderConfigHead(head, [], '', 'cfgSel', draw);
   assert.equal(tabStrip(dom.tabs).list, null);
 });
-test('each page shows its own fields, and the page of something left out is gone', () => {
-  const choose = show({ tabs: [{ id: 'base', label: 'Base', include: 'with_base' }, { id: 'mod', label: 'Mod' }, { id: 'extra', label: 'Extra' }],
-    axes: [included('with_base', { tab: 'base' }), axis('drive', 'two all', { tab: 'base' }), included('with_mod', { tab: 'mod' }), axis('mod_handles', 'none handle', { tab: 'mod' }), included('with_extra_mod', { tab: 'extra' }), axis('extra_style', 'flat ribbed', { tab: 'extra' }), included('with_orphan')] },
-  { with_base: 'Y', drive: 'all', with_mod: 'Y', mod_handles: 'none', with_extra_mod: 'Y', extra_style: 'flat', with_orphan: 'Y' });
+test('each page shows its own fields', () => {
+  show({ tabs: [{ id: 'base', label: 'Base' }, { id: 'mod', label: 'Mod' }, { id: 'extra', label: 'Extra' }],
+    axes: [axis('drive', 'two all', { tab: 'base' }), axis('mod_handles', 'none handle', { tab: 'mod' }), axis('extra_style', 'flat ribbed', { tab: 'extra' })] },
+  { drive: 'all', mod_handles: 'none', extra_style: 'flat' });
   assert.deepEqual(tabStrip(dom.tabs).labels, ['Base', 'Mod', 'Extra']);
   for (const [page, field] of [['base', 'drive'], ['mod', 'mod_handles'], ['extra', 'extra_style']] as const) {
     tabStrip(dom.tabs).click(page); dom.flushFrames();
-    assert.deepEqual([shown(), dom.host.querySelectorAll('.stab').some(button => /included/i.test(button.textContent))], [[field], false]);
+    assert.deepEqual(shown(), [field]);
   }
-  choose({ with_mod: 'N', with_extra_mod: 'N' });
-  assert.deepEqual([tabStrip(dom.tabs).labels, shown()], [[], ['drive']]);
 });
 test('a size goes by its own step within the range the other choices leave, and says when no size like it is kept', () => {
   const mode = axis('mode', 'free locked'), locked = { when: { mode: ['locked'] } };

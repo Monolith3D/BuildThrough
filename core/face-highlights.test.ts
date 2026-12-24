@@ -53,15 +53,14 @@ test('Configure shows no marks', () => {
   assert.deepEqual(marks(a), []);
 });
 
-test('the copies of a marked part are marked too, but not one that is cut and has other faces', () => {
+test('the copies of a marked part are marked too', () => {
   const { a } = model({ a: [0, 0, 0], b: [0, 20, 0] });
   open([{ ...marked(), shows: ['a', 'b', 'tmpdup|more'] }], { copies: [{ id: 'more', parts: ['a', 'b'], copies: 2, offset: [30, 0, 0] }] });
   showPage(0, 0);
-  const [whole, cut, ...ofB] = MODEL_STATE.registry.get('tmpdup|more')?.meshes ?? [];
-  assert.ok(whole && cut && ofB.length === 2);
-  cut.userData.narrationOwnedGeometry = true;
+  const [one, two, ...ofB] = MODEL_STATE.registry.get('tmpdup|more')?.meshes ?? [];
+  assert.ok(one && two && ofB.length === 2);
   mark(0);
-  assert.deepEqual([a, whole, cut, ...ofB].map(mesh => marks(mesh).length), [1, 1, 0, 0, 0]);
+  assert.deepEqual([a, one, two, ...ofB].map(mesh => marks(mesh).length), [1, 1, 1, 0, 0]);
 });
 
 test('a mark behind its part is drawn last and is never covered, other marks can be', () => {

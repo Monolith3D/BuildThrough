@@ -5,12 +5,12 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as u
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor } = await import('./bom.js');
-const { arrangePages, placementProblems } = await import('./build-scene.js');
+const { arrangePages } = await import('./build-scene.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
-const { beamLength, beamSizer, billOf, configure, openBuild, tree } = await import('./build-scene.support.ts');
+const { beamLength, beamSizer, billOf, configure, openBuild, tree, unplaced } = await import('./build-scene.support.ts');
 const { projectChoiceRows } = await import('../builder/reader-stages.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
@@ -37,7 +37,7 @@ const pair = (min: number, max: number, assemble: PairMatrix['assemble'] = []): 
 });
 const world = (more: Partial<World> = {}): World => ({ sides: { carrier, slide }, pairs: [pair(-50, 50)], size: { length: 200 }, ...more });
 
-setDimensionSurfaceGate({ available: () => true, offered: () => true });
+setDimensionSurfaceGate(() => true);
 registerSupplyQuantity('beltLength', ({ build: { size: { length = 0 } }, project: { config } }) => ({ quantity: config.supply === 'K' ? length / 50 : 0 }));
 const named = (ids: string[]) => installProjectSelectorHooks({
   projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }], buildParts: project => ids.map(id => ({ label: id, project: id, guide: id === project })),
@@ -66,7 +66,7 @@ test('the parts list names the same kits, files, shops and reused parts whicheve
 
 test('a sizer gets the project it sizes, whichever guide is open', () => {
   asked.length = 0;
-  inEvery(world({ sides: { carrier: { ...carrier, choices: { supply: 'S' } }, slide } }), () => { configure(); return placementProblems(); });
+  inEvery(world({ sides: { carrier: { ...carrier, choices: { supply: 'S' } }, slide } }), () => { configure(); return unplaced(); });
   assert.ok(asked.length > 1);
   for (const one of asked) assert.deepEqual(one, ['carrier', 'S', 200]);
 });
@@ -77,7 +77,7 @@ test('a parts list leaves out a project that finds no place, whatever is or was 
   const stages = () => [() => undefined, configure, () => applyCanonicalConfigureState({ baseline: true }), arrangePages].map(stage => { stage(); return listed().map(([label]) => label); });
   for (const assemble of [[{ project: 'slide', partner: 'carrier' }], undefined]) {
     assert.deepEqual(inEvery(wide(200, assemble), stages), Array(4).fill(['carrier', 'slide']));
-    for (const guide of ['slide', 'carrier']) { openBuild(guide, wide(100, assemble)); assert.deepEqual(placementProblems(), ['slide: A part crosses both ends.'], `with the guide of the ${guide} open`); }
+    for (const guide of ['slide', 'carrier']) { openBuild(guide, wide(100, assemble)); assert.deepEqual(unplaced(), ['slide: A part crosses both ends.'], `with the guide of the ${guide} open`); }
     assert.deepEqual(stages(), Array(4).fill(['carrier']));
   }
 });
@@ -85,7 +85,7 @@ test('a parts list leaves out a project that finds no place, whatever is or was 
 test('each project lists its own options and sizes as when it stands alone, whichever guide is open', () => {
   const sides = { carrier: { ...carrier, choices: { supply: 'K' } }, slide: { ...slide, matrix: tree({ supply: ['S', 'K'], opt: ['O'] }, ['left', 'right', 'stop']), choices: { supply: 'S' } } }, said = (project?: string) => projectChoiceRows(project).map(({ label, value }) => [label, value]);
   const ofCarrier = (_: string, project = PROJECT_STATE.projKey) => project === 'carrier';
-  setDimensionSurfaceGate({ available: ofCarrier, offered: ofCarrier });
+  setDimensionSurfaceGate(ofCarrier);
   try {
     const together = inEvery(world({ sides }), () => Object.fromEntries(Object.keys(sides).map(id => [id, said(id)])));
     const both = { carrier: [['supply', 'K'], ['Length', '200']], slide: [['supply', 'S'], ['opt', 'O']] };
@@ -96,7 +96,7 @@ test('each project lists its own options and sizes as when it stands alone, whic
       setProject('projKey', id);
       assert.deepEqual(said(), both[id as keyof typeof both], `${id} alone`);
     }
-  } finally { setDimensionSurfaceGate({ available: () => true, offered: () => true }); }
+  } finally { setDimensionSurfaceGate(() => true); }
 });
 
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {

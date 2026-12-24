@@ -227,7 +227,7 @@ function showConfigured(project: string, page: DownloadPage, configure: NonNulla
   setPartNames(configure.partNames);
   const copy = (configure.copy as BuilderCopyDocument | undefined) || { version: 1, _rev: 0, records: {} };
   setBuilderDocs('BUILDER_COPY', page.intro ? { ...copy, records: { ...copy.records, 'builder.page.download-bom': { ...copy.records['builder.page.download-bom'], intro: page.intro } } } : copy);
-  setBuilderDocs('_deliv', { bom: configure.bom as never, preflight: {}, sourceFailed: false, failures: {} });
+  setBuilderDocs('_deliv', { bom: configure.bom as never, sourceFailed: false, failures: {} });
   const surfaces = createReaderSurfaces({
     $: id => document.getElementById(id),
     enterSurface: (id, onKey: (e: KeyboardEvent) => ModeKeyResult) => {

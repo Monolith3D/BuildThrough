@@ -216,7 +216,7 @@ test('a projects root takes the place of the checkout\'s datasets, each file at 
     }
     assert.equal(projectAddress(path.join(root, 'core', 'datasets.registry.json')), null);
     assert.throws(() => projectAddress(path.join(folder, PROJECT_DOCUMENT)), /no bundle address names it/);
-    assert.equal(JSON.stringify(settingsWithProjects({ version: 1, phaseSurfaces: { tracked: { 'builder.verify': false } }, cfgCameraDir: null })),
+    assert.equal(JSON.stringify(settingsWithProjects({ version: 1, phaseSurfaces: { tracked: { 'builder.download': false } }, cfgCameraDir: null })),
       JSON.stringify({ version: 1, phaseSurfaces: { kept: { 'builder.step-download': true } }, cfgCameraDir: null }), 'its own entries in place of every project\'s, where the map was');
   });
 });

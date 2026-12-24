@@ -1,5 +1,5 @@
 import type { Mesh } from 'three';
-import type { BomSource } from './bom.js';
+import type { BomDocument } from './bom.js';
 import type { BuildProject, LoadedProject } from './build-projects.js';
 import type { DatasetRow } from './datasets.js';
 import type { Vec } from './guide.js';
@@ -11,7 +11,8 @@ import type { BuilderRegistryEntry } from './state.js';
 import { datasetRow, listGuide, loadedProject, type DeepPartial } from './state-doubles.support.ts';
 
 const THREE = await import('three');
-const { combinedMatrix, setPartners, stageBuild } = await import('./build-projects.js');
+const { combinedMatrix, currentBuild, setPartners, stageBuild } = await import('./build-projects.js');
+const { standsOf } = await import('./build-scene.js');
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { setBuildState } = await import('./boot.js');
 const { must } = await import('./checked.js');
@@ -46,7 +47,7 @@ export const tree = (axes: Record<string, string[]>, occurrences: string[], more
   version: 1, sections: [{ id: 'all', label: 'All' }], axes: Object.entries(axes).map(([id, codes]) => ({ id, label: id, values: codes.map(code => ({ code, label: code })) })),
   rows: [{ id: 'parts', name: 'Parts', section: 'all', cells: {}, occurrences }], ...more,
 });
-export const billOf = (parts: Record<string, string>, rules: object = {}): BomSource => ({
+export const billOf = (parts: Record<string, string>, rules: object = {}): BomDocument => ({
   schemaVersion: 2, data: [...new Set(Object.values(parts))].map(name => ({ name, componentId: name, category: 'bought' })),
   occurrences: Object.fromEntries(Object.entries(parts).map(([id, name]) => [id, { item: name, unit: id }])), rules,
 });
@@ -71,7 +72,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setSurfaces('introScene', false);
   setMatrix('MAT', null);
   const partners = Object.entries(sides).flatMap(([id, { matrix, boxes = {}, paths, hidden = [], unlisted = [], ds: row, bom = null, partNames = null, sizes = null, geometryMeta = {}, manifest = { all: { parts: Object.keys(boxes).map(part => ({ occId: part, comp: part, name: part, path: paths?.[part] ?? id })) } }, ...more }]) => {
-    const cell = new THREE.Group(), ds = datasetRow({ id, project: id, base: `p/${id}/`, ...row } as DeepPartial<DatasetRow>), names = (parts: string[]) => parts.map(part => 'occ|' + part);
+    const cell = new THREE.Group(), ds = datasetRow({ id, project: id, base: `p/${id}/`, ...row }), names = (parts: string[]) => parts.map(part => 'occ|' + part);
     const registry: LoadedProject['registry'] = new Map(Object.entries(boxes).map(([part, box]) => {
       const mesh = boxPart(part, box);
       cell.add(mesh);
@@ -101,6 +102,8 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setBuildState(buildSpecFromMatrix(CONFIGURATION_STATE.treeCfg));
   return id => must(stageBuild().projects.find(project => project.id === id), id);
 }
+/** Which projects of the build find no place, and why. */
+export const unplaced = (): string[] => [...standsOf(currentBuild()).lost].map(([id, { message }]) => id + ': ' + message);
 export function configure(sized = true): void {
   setSurfaces('configOn', sized);
   applyCanonicalConfigureState();

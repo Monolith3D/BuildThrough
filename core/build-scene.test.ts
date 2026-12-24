@@ -6,7 +6,7 @@ globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
 const { geometryArrived, setBuildState } = await import('./boot.js');
-const { arrangePages, pageContext, placementProblems, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
+const { arrangePages, pageContext, showPartners, stageRevision, standsOf } = await import('./build-scene.js');
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { currentBuild, partnerOf, setPartners } = await import('./build-projects.js');
 const { fitSamples } = await import('./consumer-fit.js');
@@ -23,7 +23,7 @@ const { defCfg } = await import('./config-resolve.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree } = await import('./build-scene.support.ts');
+const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree, unplaced } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
@@ -34,7 +34,7 @@ test('a build looks the same whichever of its guides is open, at every size', ()
     const framed: string[] = [], seen = Object.keys(world.sides).map(guide => {
       openBuild(guide, world);
       configure();
-      assert.deepEqual(placementProblems(), [], guide);
+      assert.deepEqual(unplaced(), [], guide);
       if (guide === 'chassis') assert.deepEqual(parts().map(mesh => [mesh.userData.partKey, ...middleOf(mesh)].join(' ')).sort(), [
         `occ|left ${String(-corner)} -140 10`, `occ|pad ${String(-corner - 10)} -45 -15`, `occ|pad ${String(corner + 10)} 45 -15`, 'occ|panel 0 63 40', 'occ|plate 0 0 5', `occ|right ${String(corner)} -140 10`,
       ]);
@@ -69,7 +69,7 @@ test('a project that finds no place is left out and named', () => {
   const told = (guide: string) => {
     const at = openBuild(guide, { ...only(everyAlignment(200), 'chassis', 'clips'), pairs: [{ projects: ['chassis', 'clips'], rows: [], align: [{ project: 'clips', datum: { occurrences: ['plate'], min: [-50, 0, 0], max: [50, 200, 10], span: 'x' } }] }] });
     configure();
-    return [placementProblems(), at(guide === 'clips' ? 'chassis' : 'clips').cell?.visible, fitSamples().box.max.toArray()];
+    return [unplaced(), at(guide === 'clips' ? 'chassis' : 'clips').cell?.visible, fitSamples().box.max.toArray()];
   };
   assert.deepEqual(told('chassis'), [['clips: The matching parts differ in size.'], false, [100, 50, 10]], 'and the camera frames what is drawn');
   assert.deepEqual(told('clips'), [['clips: The matching parts differ in size.'], false, [60, 20, 20]], 'the open project stays, whichever of the two has the rule');
@@ -79,21 +79,21 @@ test('a guide with a part across both ends is not pushed apart at all', () => {
   const { sides, ...world } = only(everyAlignment(200), 'chassis', 'clips'), clips = must(sides.clips, 'clips');
   const at = openBuild('clips', { ...world, sides: { ...sides, clips: { ...clips, matrix: tree({ opt: ['O'] }, ['left', 'rod']), boxes: { ...clips.boxes, rod: [[-60, 0, 0], [60, 20, 20]] } } } });
   configure();
-  assert.deepEqual([middleOf(partOf(at('clips'), 'left')), placementProblems()], [[-50, 10, 10], ['clips: A part crosses both ends.']]);
+  assert.deepEqual([middleOf(partOf(at('clips'), 'left')), unplaced()], [[-50, 10, 10], ['clips: A part crosses both ends.']]);
 });
 
-test('a project that stands on one without a place is left out with it, and only the one at fault is named', () => {
+test('a project that stands on one without a place is left out with it, for the same reason', () => {
   const { chassis, clips } = everyAlignment(200).sides, crossing: Side = { ...must(clips, 'clips'), matrix: tree({ opt: ['O'] }, ['left', 'rod']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], rod: [[-60, 0, 0], [60, 20, 20]] } };
   const knob: Side = { matrix: tree({ kind: ['K'] }, ['cap']), boxes: { cap: [[0, 0, 0], [5, 5, 5]] } }, world = {
     ...everyAlignment(200), sides: { chassis: must(chassis, 'chassis'), clips: crossing, knob },
     pairs: [everyAlignment(200).pairs[0] as PairMatrix, { projects: ['clips', 'knob'], rows: [], align: [{ project: 'knob', points: [{ at: [0, 0, 20] }] }] } as PairMatrix],
   };
-  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [placementProblems(), [...standsOf(currentBuild()).lost].sort(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
-  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.'], ['clips', 'knob'], false, false], guide);
+  const told = (guide: string) => { const at = openBuild(guide, world); configure(); return [unplaced().sort(), [...standsOf(currentBuild()).lost.keys()].sort(), ...['chassis', 'clips', 'knob'].filter(id => id !== guide).map(id => at(id).cell?.visible)]; };
+  for (const guide of ['chassis', 'clips', 'knob']) assert.deepEqual(told(guide), [['clips: A part crosses both ends.', 'knob: A part crosses both ends.'], ['clips', 'knob'], false, false], guide);
   const around = { ...world, pairs: [...world.pairs, { projects: ['chassis', 'knob'], rows: [], align: [{ project: 'chassis', points: [{ at: [0, 0, 0] }] }] } as PairMatrix], sides: { ...world.sides, clips: must(clips, 'clips') } };
   openBuild('chassis', around);
   configure();
-  assert.deepEqual(placementProblems(), ['clips: Circular alignment between projects.']);
+  assert.deepEqual(unplaced().sort(), ['chassis', 'clips', 'knob'].map(id => id + ': Circular alignment between projects.'));
 });
 
 test('a plugin that registers late still decides where the projects stand', () => {
@@ -101,9 +101,9 @@ test('a plugin that registers late still decides where the projects stand', () =
   try {
     registerGeneratorPlugin({ id: 'chassis' });
     openBuild('chassis', only(everyAlignment(200), 'chassis', 'shell'));
-    assert.deepEqual(placementProblems(), ['shell: The matching outlines are unavailable.']);
+    assert.deepEqual(unplaced(), ['shell: The matching outlines are unavailable.']);
   } finally { registerGeneratorPlugin(chassis); }
-  assert.deepEqual(placementProblems(), []);
+  assert.deepEqual(unplaced(), []);
 });
 
 test('without pages a guide lies in its place as in Configure, however often it is drawn and whatever was drawn before', () => {
@@ -126,11 +126,11 @@ test('a project finds its place when the part it stands on has arrived', () => {
   shape.deleteAttribute('position');
   shape.boundingBox = null;
   geometryArrived();
-  assert.deepEqual(placementProblems(), ['clips: The matching part has no geometry.']);
+  assert.deepEqual(unplaced(), ['clips: The matching part has no geometry.']);
   assert.ok(fitSamples().pts.every(Number.isFinite), 'and the camera waits for it');
   shape.setAttribute('position', triangles);
   geometryArrived();
-  assert.deepEqual(placementProblems(), []);
+  assert.deepEqual(unplaced(), []);
 });
 
 test('a scene generator draws into its own project, from its own choices', () => {
@@ -168,7 +168,7 @@ const beside: PairMatrix = {
   projects: ['rail', 'slider'], rows: [out('rail', 'old'), out('slider', 'dummy')], assemble: [{ project: 'slider', partner: 'rail' }],
   align: [{ project: 'slider', datum: { occurrences: ['beam'], min: [-50, 0, 0], max: [50, 20, 20], span: 'x' } }],
 };
-setDimensionSurfaceGate({ available: () => true, offered: () => true });
+setDimensionSurfaceGate(() => true);
 const seenOn = (at: ReturnType<typeof openBuild>, page: string) => {
   arrangePages();
   showPartners(pageContext(key => key === 'occ|' + page));

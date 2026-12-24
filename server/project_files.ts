@@ -68,8 +68,6 @@ export const PROJECT_FILES = {
   sizeRecipe: { place: project('size_recipe.json'), ships: ['builder.parametric-scene'], publish: true },
   frameHardware: { place: project('hardware.glb'), ships: 'generated', publish: true },
   frameCatalog: { place: project('frame_catalog.json'), ships: 'generated', publish: true },
-  printerPreview: { place: project('gantry-preview.glb'), ships: 'generated', publish: true },
-  printerPreviewRecord: { place: project('gantry-preview.json'), ships: 'generated', publish: true },
   thumbnail: { place: project('thumbnail.jpg'), ships: 'built', publish: true, payload: true },
   thumbnailRecord: { place: project('thumbnail.json'), ships: 'never', publish: true },
   bomRules: { place: project('bom_rules.json'), ships: 'never', publish: true },
@@ -220,7 +218,7 @@ export const MATERIALS_ENV = 'BUILDER_MATERIALS';
 export const LIBRARY_PART_NAMES_ENV = 'BUILDER_LIBRARY_PART_NAMES';
 export const PROJECT_DOCUMENT = 'project.json';
 export const PROJECT_FORMAT = 'builder-project-v1';
-export const PROJECT_SETTINGS = ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
+export const PROJECT_SETTINGS = ['projectAvailability', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
 const MODEL = 'model/';
 const GUIDE = 'guide/';
 const ASSETS = 'assets/';

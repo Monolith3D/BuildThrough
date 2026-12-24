@@ -25,7 +25,7 @@ const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { partialBuild } = await import('./state-doubles.support.ts');
 const { syncTransparentEdges } = await import('./transparent-material.js');
 
-setDimensionSurfaceGate({ available: () => true, offered: () => true });
+setDimensionSurfaceGate(() => true);
 const HOME: Vec = [0, 0, 0], STANDARD = { build_x: 250, build_y: 250, build_z: 250 }, steps = [250, 300, 350, 400, 450, 500, 550, 600];
 const BOXES: Record<string, [size: Vec, seat: Vec]> = { post: [[20, 20, 430], [-195, -195, 215]], beam: [[300, 10, 10], [0, 0, 100]], nut: [[6, 6, 6], [150, 0, 50]], twin: [[6, 6, 6], [-150, 0, 50]], foot: [[10, 10, 10], [0, -195, 0]] };
 const still = { dims: [], values: [0] }, along = (step: number) => ({ dims: ['build_x'], values: steps.map((_, i) => i * step) });
@@ -148,9 +148,9 @@ test('the sizes of a project are read by the sizer its dimensions name, and a mi
   registerSizer({ surface: 'own', file: 'own.json', onPages: false, problems: doc => (doc as { fits?: boolean }).fits ? [] : ['does not fit'], at: () => null });
   const read = async (folder: string, surface = 'own') => { const sizes = await readSizes({ dimensions: [{ id: 'length', surface }] } as never, 'p/' + folder); return sizes && [sizes.sizer.file, sizes.doc, !!sizes.failure]; };
   assert.deepEqual([await read('good'), await read('none'), await read('good', 'other')], [['own.json', { fits: true }, false], ['own.json', null, false], null]);
-  setDimensionSurfaceGate({ available: () => false, offered: () => false });
+  setDimensionSurfaceGate(() => false);
   assert.deepEqual(await read('good'), ['own.json', { fits: true }, false], 'the switch says whether a size is offered, not whether a project has one: another project may offer it');
-  setDimensionSurfaceGate({ available: () => true, offered: () => true });
+  setDimensionSurfaceGate(() => true);
   assert.equal(told.mock.callCount(), 0);
   assert.deepEqual([await read('wrong'), await read('broken'), told.mock.callCount()], [['own.json', null, true], ['own.json', null, true], 2]);
 });
