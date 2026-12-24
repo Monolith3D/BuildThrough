@@ -12,7 +12,7 @@ import { setConfiguration } from './state-configuration.js';
 import { listGuide } from './state-doubles.support.ts';
 import { setGuide } from './state-guide.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
-import { setModel } from './state-model.js';
+import { MODEL_STATE, setModel } from './state-model.js';
 
 const rows: BomItem[] = [{ name: 'Bracket', category: 'Parts', quantity: 3, componentId: 'cmp_a', geomId: 'geo_a' }, { name: 'Spacer', category: 'Parts', quantity: 1, componentId: 'cmp_b', geomId: 'geo_b' }];
 const manifestOf = (parts: Record<string, string>): ManifestDocument => ({ assembly: { parts: Object.entries(parts).map(([occId, componentId]) => ({ occId, name: componentId, componentId })) } });
@@ -122,6 +122,22 @@ test('the sheet has a column only for what a line of it says', () => {
   assert.equal(open(belt), sheet(COLUMNS + ',Unit', 'NEMA17 S45R,1,Parts,,,,', '"GT2 belt, 9/10 mm",3.5,self-sourced,,,,m'));
   assert.equal(open(silent, { name: 'Glue', category: 'self-sourced', note: 'Labelled "spare".' }), sheet(COLUMNS + ',Unit,Note', 'NEMA17 S45R,1,Parts,,,,,', 'Glue,,self-sourced,,,,,"Labelled ""spare""."', '"GT2 belt, 9/10 mm",3.5,self-sourced,,,,m,'));
   answer = {};
+});
+
+test('the list of a build is worked out once, and again when shapes of it arrive or it has a part more', () => {
+  setModel('registry', new Map());
+  let quantity = 3;
+  registerSupplyQuantity('beltLength', () => ({ quantity }));
+  build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies: [{ name: 'Belt', category: 'self-sourced', quantityFrom: 'beltLength' }] } } as BomDocument });
+  const first = currentBomRows();
+  quantity = 4;
+  assert.equal(currentBomRows(), first);
+  for (const comes of [() => { setModel('arrivals', (MODEL_STATE.arrivals ?? 0) + 1); }, () => { MODEL_STATE.registry.set('belt|drawn', { meshes: [], name: 'belt' }); }]) {
+    comes();
+    assert.deepEqual(counts(), [['NEMA17 S45R', 1], ['Belt', quantity++]]);
+  }
+  MODEL_STATE.registry.clear();
+  registerSupplyQuantity('beltLength', () => ({}));
 });
 
 test('the sheet says where to order, in the order of the shops, and no cell can run as a formula', () => {

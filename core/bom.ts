@@ -528,25 +528,39 @@ export function memberBomRows(member: BomMember): BomItem[] {
 export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
-export function currentBomRows(build: Build = currentBuild()): BomItem[] {
-  const parts = buildParts();
-  return listedProjects(build).flatMap(project => {
+interface BuildList { of: readonly unknown[]; rows: BomItem[]; issue: typeof ST._bomNativeIssue; files?: GeneratedPackageFile[] }
+const listed = new WeakMap<Build, BuildList>();
+function listOf(build: Build): BuildList {
+  const of = [standsOf(build), MODEL_STATE.arrivals, ...build.projects.map(({ registry }) => registry?.size)], known = listed.get(build);
+  if (known?.of.every((value, i) => value === of[i])) {
+    ST._bomNativeIssue = known.issue;
+    return known;
+  }
+  const parts = buildParts(), rows = listedProjects(build).flatMap(project => {
     const { id, ds, role, partNames } = project, section = parts?.find(p => p.project === id)?.label;
     const generated = generatorBomLines({ build, project }).map(line => {
       const row: BomItem = { name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId };
       return role === 'guide' ? row : { ...row, project:id, orderingFiles:orderingFileLinks(row, partNames) };
     });
-    const rows = ds?.generated && !ds.derived?.bom ? [] : memberBomRows(memberOf(build, project));
-    return [...rows,...generated].map(row => section ? {...row,section} : row);
+    const own = ds?.generated && !ds.derived?.bom ? [] : memberBomRows(memberOf(build, project));
+    return [...own,...generated].map(row => section ? {...row,section} : row);
   });
+  const list: BuildList = { of, rows, issue: ST._bomNativeIssue };
+  listed.set(build, list);
+  return list;
 }
+export const currentBomRows = (build: Build = currentBuild()): BomItem[] => listOf(build).rows;
 
 export function generatedPackageFiles(): GeneratedPackageFile[] {
-  const parts = buildParts(), build = currentBuild();
+  const list = listOf(currentBuild());
+  return list.files ??= packageFilesOf(currentBuild(), list.rows);
+}
+function packageFilesOf(build: Build, rows: readonly BomItem[]): GeneratedPackageFile[] {
+  const parts = buildParts();
   const generated = listedProjects(build).flatMap(project => generatorCutFiles({ build, project }).map(file => ({
     folder:(parts?.find(p => p.project === project.id)?.label || project.ds.label || project.id) + '/DXFs', name:file.name, text:file.text
   })));
-  const sheets = currentBomRows(build).flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
+  const sheets = rows.flatMap(row => row.cutOutline ? [{ folder: packageFolder({ ...row, fileFolder: 'DXFs' }), name: String(row.name) + '.dxf', text: plateDxf(row.cutOutline) }] : []);
   const taken = new Set<string>();
   return [...generated, ...sheets].map(file => {
     const stem = file.name.slice(0, -4).replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').replace(/^[\s.]+|[\s.]+$/g, '') || 'sheet';

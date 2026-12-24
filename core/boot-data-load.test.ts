@@ -91,6 +91,6 @@ test('an empty project loads nothing and leaves the edits of the page alone', as
   setAuthored('AUTHORED', {v:1,_rev:0,steps:{},groups:{},geometryRoles:{},roleGroup:{},deletedKeys:{},
     inserts:[{id:'ins_previous'}],_insSeq:1});
   const previous=JSON.stringify(AUTHORED_STATE.AUTHORED), refuse=()=>Promise.reject(new Error('an empty project asks for nothing'));
-  await loadDataset({loadAsync:refuse}, {loadProjectData:refuse,loadGuide:refuse,fitAll:()=>{}});
+  await loadDataset({loadAsync:refuse}, {loadProjectData:refuse,loadGuide:refuse});
   assert.equal(JSON.stringify(AUTHORED_STATE.AUTHORED),previous);
 });

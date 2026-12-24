@@ -1,29 +1,29 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { at as itemAt, must } from '../server/checked.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { ROOT, atBase, projectFoldersAt, run, sha256 } from './pinned_guides.ts';
 export { ROOT };
 import type { CameraProjection, CameraRig, CameraStop, MeshPlacements } from '../server/frames/camera_path.ts';
-import { loadCore } from '../server/frames/studio_checkout.ts';
 import { upOf } from '../server/frames/camera_frame.ts';
 export { upOf };
 import { registryDocument } from '../server/dataset_documents.ts';
 import { PROJECTS_ENV, bundlePath, projectCheckFile, projectFile, projectFolders, sourceFile } from '../server/project_files.ts';
 import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
-import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
+import { readGuide } from '../server/guide_file.ts';
 import { profilePluginFolders } from './site.ts';
 import { TRUNK_REF, gitText, withProjects } from './script_utils.ts';
 
-type Json = Record<string, unknown>;
 const FORMAT = 'monolith-played-cameras-v1';
 const POSITION = 1e3;
 const DIRECTION = 1e6;
 export const MM = 0.01;
 export const DEG = 0.01;
 export const ALL_UP_TO = 50;
+const BUILDS_EACH = 8;
 
 export type Camera =
   | [number, number, number, number, number, number, number, number, number]
@@ -86,20 +86,13 @@ export function releasedDatasets(root = ROOT, site?: string | null): string[] {
 }
 const sequenceOf = (root: string, dataset: string, folders: readonly string[] = projectFoldersAt()): string => bundlePath(dataset, registryAt(root, folders).datasets[dataset] ?? {}, 'sequence');
 
-export const cameraPathModule = (root: string): string => {
-  const moved = path.join(root, 'server', 'frames', 'camera_path.ts');
-  return fs.existsSync(moved) ? moved : path.join(root, 'scripts', 'frames', 'camera_path.ts');
-};
-
 async function withRig<T>(root: string, dataset: string, work: (rig: CameraRig, sequenceSha256: string) => T | Promise<T>): Promise<T> {
   const folders = projectFoldersAt();
-  await ensureNodePluginsLoaded({ builderRoot: root });
   return withProjects(folders, async () => {
     const row = registryAt(root, folders).datasets[dataset];
     if (!row) throw new Error(`${dataset} is not in ${root}'s registry`);
-    const { cameraRig } = await import(pathToFileURL(cameraPathModule(root)).href) as { cameraRig: (...a: unknown[]) => Promise<CameraRig> };
-    const bytes = fs.readFileSync(sourceFile(root, sequenceOf(root, dataset, folders)));
-    const rig = await cameraRig(root, root, row.project ?? dataset, JSON.parse(bytes.toString('utf8')) as Json);
+    const file = sourceFile(root, sequenceOf(root, dataset, folders)), bytes = fs.readFileSync(file), { cameraRig } = await import('../server/frames/camera_path.ts');
+    const rig = await cameraRig(root, row.project ?? dataset, readGuide(bytes.toString('utf8'), file));
     try {
       return await work(rig, sha256(bytes));
     } finally { rig.close(); }
@@ -110,11 +103,25 @@ const coverIn = (rig: CameraRig, codes: readonly string[]): string[] => {
   const steps = rig.steps();
   return coverOf(codes, code => steps.flatMap((s, at) => rig.admits(code, at) ? [s.key] : []));
 };
-const play = (root: string, dataset: string, wanted: string[] | null): Promise<{ total: number; sequenceSha256: string; played: Played }> => withRig(root, dataset, (rig, sequenceSha256) => {
-  const codes = rig.codes();
-  const played: Played = {};
-  for (const code of wanted ?? coverIn(rig, codes)) played[code] = codes.includes(code) ? rig.path(code).map(stop => [stop.key, cameraOf(stop)]) : [];
-  return { total: codes.length, sequenceSha256, played };
+interface Side { total: number; sequenceSha256: string; played: Played }
+export const inTurns = (codes: readonly string[], processes: number): string[][] => {
+  const count = Math.max(1, Math.min(processes, Math.ceil(codes.length / BUILDS_EACH))), size = Math.ceil(codes.length / count);
+  return Array.from({ length: count }, (_, i) => codes.slice(i * size, (i + 1) * size));
+};
+async function playBeside(root: string, dataset: string, codes: readonly string[], scratch: string, name: string): Promise<Played> {
+  const list = path.join(scratch, `${name}-codes.json`), out = path.join(scratch, `${name}.json`);
+  fs.writeFileSync(list, JSON.stringify(codes));
+  await promisify(execFile)(process.execPath, [...process.execArgv, import.meta.filename, 'play', '--root', root, '--dataset', dataset, '--codes', list, '--out', out, '--alone'], { maxBuffer: 1 << 28 });
+  return (JSON.parse(fs.readFileSync(out, 'utf8')) as Side).played;
+}
+const play = (root: string, dataset: string, wanted: string[] | null, alone = false): Promise<Side> => withRig(root, dataset, async (rig, sequenceSha256) => {
+  const codes = new Set(rig.codes()), all = wanted ?? coverIn(rig, [...codes]), [own = [], ...others] = inTurns(all, alone ? 1 : Math.min(4, Math.ceil(os.availableParallelism() / 4))), scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'played-beside-'));
+  try {
+    const beside = Promise.all(others.map((group, i) => playBeside(root, dataset, group, scratch, String(i)))), played: Played = {};
+    beside.catch(() => {});
+    for (const code of own) played[code] = codes.has(code) ? [...rig.path(code).map((stop): [string, Camera] => [stop.key, cameraOf(stop)]), ...rig.covers(code).flatMap(({ stage, stop: look }): [string, Camera][] => { const stop = look(); return stop.distance > 0 ? [[`cover ${stage}`, cameraOf(stop)]] : []; })] : [];
+    return { total: codes.size, sequenceSha256, played: Object.assign(played, ...await beside) as Played };
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 });
 
 export type Pose = [number, number, number, number, number, number, number, number, number];
@@ -123,8 +130,7 @@ export interface Page { stage: string; title: string; key: string; detail: PageD
 export interface PlayedPages { sequenceSha256: string; filmed: string[]; pages: Page[]; builds: Record<string, number[]>; names: Record<string, string> }
 const PAGE_TIMES = [0, 0.5, 1];
 
-const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, async (rig, sequenceSha256) => {
-  const [{ MODEL_STATE }] = await loadCore(root, ['state-model.js']);
+const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, (rig, sequenceSha256) => {
   const codes = rig.codes().filter(code => prefixes.some(p => code.startsWith(p))), steps = rig.steps();
   const filmed = new Set([...(wanted ?? []).filter(code => codes.includes(code)), ...coverIn(rig, codes)]);
   const pages: Page[] = [], places = new Map<string, number>(), builds: Record<string, number[]> = {}, names: Record<string, string> = {};
@@ -147,7 +153,7 @@ const playPages = (root: string, dataset: string, prefixes: readonly string[], w
       const parts = new Set(rig.scene(code, at).finish), change = partsChange(before, stage, parts);
       before = { stage, parts };
       const detail = { camera: cameras.get(at) ?? null, moves: movesOf(code, at), ...change };
-      for (const key of [...Object.keys(detail.moves), ...detail.adds, ...detail.drops]) names[key] ??= String(MODEL_STATE.registry.get(key)?.name ?? key);
+      for (const key of [...Object.keys(detail.moves), ...detail.adds, ...detail.drops]) names[key] ??= rig.name(key);
       return detail;
     };
     builds[code] = admitted.map(at => {
@@ -177,7 +183,7 @@ function runPlayer(root: string, dataset: string, codes: string[] | null, scratc
   const out = path.join(scratch, `${dataset}-${sha256(root).slice(0, 8)}-${Date.now()}.json`);
   const list = path.join(scratch, `${dataset}-codes.json`);
   if (codes) fs.writeFileSync(list, JSON.stringify(codes));
-  const command = [process.execPath, '--max-old-space-size=6144', path.join(ROOT, 'scripts', 'played_cameras.ts'), 'play', '--root', root, '--dataset', dataset, '--out', out, ...(codes ? ['--codes', list] : []), ...builds.flatMap(b => ['--builds', b])];
+  const command = [process.execPath, '--max-old-space-size=6144', path.join(root, 'scripts', 'played_cameras.ts'), 'play', '--root', root, '--dataset', dataset, '--out', out, ...(codes ? ['--codes', list] : []), ...builds.flatMap(b => ['--builds', b])];
   const env = { ...process.env };
   if (folders.length) env[PROJECTS_ENV] = folders.join(path.delimiter); else delete env[PROJECTS_ENV];
   const plugins = pluginsRoots();
@@ -186,14 +192,14 @@ function runPlayer(root: string, dataset: string, codes: string[] | null, scratc
   return JSON.parse(fs.readFileSync(out, 'utf8'));
 }
 
-const playIn = (root: string, dataset: string, codes: string[] | null, scratch: string, folders: readonly string[]): Awaited<ReturnType<typeof play>> => runPlayer(root, dataset, codes, scratch, folders) as Awaited<ReturnType<typeof play>>;
+const playIn = (root: string, dataset: string, codes: string[] | null, scratch: string, folders: readonly string[]): Side => runPlayer(root, dataset, codes, scratch, folders) as Side;
 
 export function playedPages(dataset: string, folders: readonly string[], builds: readonly string[], codes: string[] | null): PlayedPages {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'played-pages-'));
   try { return runPlayer(ROOT, dataset, codes, scratch, folders, builds) as PlayedPages; } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 }
 
-export function pinOf(dataset: string, sequence: string, recordedAt: string, side: Awaited<ReturnType<typeof play>>, declared: Record<string, string> = {}): Pin {
+export function pinOf(dataset: string, sequence: string, recordedAt: string, side: Side, declared: Record<string, string> = {}): Pin {
   const cameras: Record<string, Camera[]> = {};
   const codes: Record<string, [string, number][]> = {};
   for (const [code, stops] of Object.entries(side.played)) {
@@ -326,10 +332,11 @@ export async function main(argv: string[]): Promise<number> {
       .option('--codes', { help: 'play: a JSON list of configurations (default the cover)' })
       .option('--builds', { action: 'append', help: 'play: the start of a configuration code, to write whole pages instead of cameras (repeatable)' })
       .option('--out', { help: 'play: where its cameras are written' })
+      .option('--alone', { action: 'store_true', help: 'play: every build in this process' })
       .parse(takePluginsOption(argv));
     if (args.command === 'play') {
       const codes = args.codes ? JSON.parse(fs.readFileSync(String(args.codes), 'utf8')) as string[] : null;
-      fs.writeFileSync(String(args.out), JSON.stringify(await ((args.builds as string[] | null)?.length ? playPages(path.resolve(String(args.root)), String(args.dataset), args.builds as string[], codes) : play(path.resolve(String(args.root)), String(args.dataset), codes))));
+      fs.writeFileSync(String(args.out), JSON.stringify(await ((args.builds as string[] | null)?.length ? playPages(path.resolve(String(args.root)), String(args.dataset), args.builds as string[], codes) : play(path.resolve(String(args.root)), String(args.dataset), codes, Boolean(args.alone)))));
       return 0;
     }
     const cliProjects = args.projects as string[] | null;

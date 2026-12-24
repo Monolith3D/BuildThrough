@@ -6,7 +6,7 @@ export interface PlayerFields {
   animOn: boolean;
   hlUnits: BuilderHighlightUnit[];
   manualJobs: BuilderManualJob[];
-  _hlPrev: Set<string>;
+  _hlPrev: Map<string, number>;
   _fade: Map<string, number>;
   builderPlaySteps: number[];
   paused: boolean;

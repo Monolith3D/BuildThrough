@@ -1,7 +1,7 @@
 // The pictures of the stages: how a tile is drawn and scaled down, what stands before the camera, and what happens when the project changes meanwhile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Camera, Object3D, PerspectiveCamera, WebGLRenderTarget } from 'three';
+import type { Camera, Color, Object3D, PerspectiveCamera, WebGLRenderTarget } from 'three';
 import { at, must } from './checked.js';
 import { model, open, type NamedPage } from './model.support.ts';
 
@@ -15,55 +15,46 @@ const { openTestGuide } = await import('./guide.support.ts');
 const { datasetRow } = await import('./state-doubles.support.ts');
 const { setProject } = await import('./state-project.js');
 const { setSurfaces } = await import('./state-surfaces.js');
-const { contextMaxSamples, createThumbCaptureTarget, outputPassDefines, OUTPUT_PASS_FRAGMENT } = await import('./thumb-target.js');
+const { createThumbCaptureTarget, outputPassDefines, OUTPUT_PASS_FRAGMENT } = await import('./thumb-target.js');
 
 const W = 800, H = 450, SCENE = {} as Object3D, VIEW = {} as Camera;
 /** A renderer that notes what it is asked, and shows `seen` each scene it draws. */
-function renderer({ context = { MAX_SAMPLES: 1, getParameter: () => 8 }, fails = false, seen }: { context?: unknown; fails?: boolean; seen?: (camera: Camera) => void } = {}) {
+function renderer({ alpha = 31, fails = false, seen }: { alpha?: number; fails?: boolean; seen?: (camera: Camera) => void } = {}) {
   const calls: string[] = [], before = {} as WebGLRenderTarget;
+  let clear = [0xabcdef, 1];
   return {
-    calls, getContext: () => { if (context === 'lost') throw new Error('context lost'); return context; }, getRenderTarget: () => before,
+    calls, getRenderTarget: () => before,
     setRenderTarget: (target: WebGLRenderTarget | null) => { calls.push(target === before ? 'back' : `to ${String(target?.width)}x${String(target?.height)}`); },
     render: (_scene: Object3D, camera: Camera) => { calls.push('draw'); if (fails) throw new Error('render failed'); if (camera instanceof THREE.PerspectiveCamera) seen?.(camera); },
-    readRenderTargetPixels: (_target: WebGLRenderTarget, _x: number, _y: number, w: number, h: number) => { calls.push(`read ${w}x${h}`); },
-    getClearColor: () => undefined, getClearAlpha: () => 1, setClearColor: () => undefined,
+    readRenderTargetPixels: (_target: WebGLRenderTarget, _x: number, _y: number, w: number, h: number, into: Uint8Array) => { calls.push(`read ${w}x${h}`); into.fill(alpha); },
+    getClearColor: (into: Color) => into.set(at(clear, 0)), getClearAlpha: () => at(clear, 1), setClearColor: (color: Color | number, alpha: number) => { clear = [new THREE.Color(color).getHex(), alpha]; },
   };
 }
-/** The canvases of a page. Each drawImage is noted with its smoothing. */
-function canvases(alpha = 31) {
-  const drawn: unknown[][] = [], pixels = (w: number, h: number, value = 0) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(value) });
+/** A page with canvases that draw nothing. */
+function canvases() {
   const canvas = () => {
     const own = { width: 0, height: 0, getContext: () => context, toDataURL: () => 'picture' };
-    const known: Record<string, unknown> = { canvas: own, createImageData: (w: number, h: number) => pixels(w, h), getImageData: (_x: number, _y: number, w: number, h: number) => pixels(w, h, alpha),
-      drawImage: (_from: unknown, ...box: number[]) => { drawn.push([...box, known.imageSmoothingEnabled, known.imageSmoothingQuality]); } };
+    const known: Record<string, unknown> = { canvas: own, createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) };
     const context: unknown = new Proxy(known, { get: (target, key: string) => target[key] ?? (() => ({ addColorStop: () => undefined })) });
     return own;
   };
-  Object.assign(globalThis, { getComputedStyle: () => ({ getPropertyValue: () => '' }), document: { createElement: canvas, body: { classList: { contains: () => false } }, documentElement: { dataset: {} }, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null } });
-  return drawn;
+  Object.assign(globalThis, { getComputedStyle: () => ({ getPropertyValue: () => '' }), requestAnimationFrame: (run: () => void) => setImmediate(run), document: { createElement: canvas, body: { classList: { contains: () => false } }, documentElement: { dataset: {} }, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null } });
 }
 
 /** Puts the open guide before a renderer. */
-function show(seen: (camera: Camera) => void): void {
+function show(seen: (camera: Camera) => void, options: { alpha?: number; fails?: boolean } = {}): string[] {
+  const page = renderer({ ...options, seen });
   const [keyLight, fillLight, rimLight] = [0, 1, 2].map(() => new THREE.DirectionalLight());
-  Object.assign(ST, { _thumbCache: null, scene: new THREE.Scene().add(ST.spreadRoot), L: { ...DEFAULT_LIGHT_SETTINGS }, keyLight, fillLight, rimLight, _envQ: new THREE.Quaternion(), lightCenter: new THREE.Vector3(), lightRadius: 1, pmrem: { fromEquirectangular: () => ({ texture: null, dispose: () => undefined }) }, renderer: renderer({ seen }) });
+  Object.assign(ST, { _thumbCache: null, scene: new THREE.Scene().add(ST.spreadRoot), L: { ...DEFAULT_LIGHT_SETTINGS }, keyLight, fillLight, rimLight, _envQ: new THREE.Quaternion(), lightCenter: new THREE.Vector3(), lightRadius: 1, pmrem: { fromEquirectangular: () => ({ texture: null, dispose: () => undefined }) }, renderer: page });
+  return page.calls;
 }
 
-test('a tile is drawn at twice its size and scaled down once, smoothly', () => {
-  const drawn = canvases(), page = renderer(), target = createThumbCaptureTarget(page, W, H);
-  assert.deepEqual([target.width, target.height, target.renderWidth, target.renderHeight, target.samples, target.supersampled], [W, H, 1600, 900, 0, true]);
-  const pixels = target.capture(SCENE, VIEW);
-  assert.deepEqual(page.calls, ['to 1600x900', 'draw', 'to 1600x900', 'draw', 'back', 'read 1600x900'], 'the scene, then its tones, and only then it is read, from the frame it was drawn in');
-  assert.deepEqual(drawn, [[0, 0, 1600, 900, 0, 0, W, H, true, 'high']]);
-  assert.deepEqual([pixels.length, pixels[0]], [W * H * 4, 31]);
+test('a tile is drawn at twice its size, and only the finished tile is read', () => {
+  const page = renderer(), target = createThumbCaptureTarget(page, W, H), pixels = target.capture(SCENE, VIEW);
+  assert.deepEqual(page.calls, ['to 1600x900', 'draw', 'to 800x450', 'draw', 'back', 'read 800x450'], 'the scene, then its tones, and only then it is read');
+  assert.deepEqual([target.width, target.height, pixels.length, pixels[0]], [W, H, W * H * 4, 31]);
   assert.equal(target.capture(SCENE, VIEW), pixels, 'its memory is used again');
   target.dispose();
-});
-
-test('more samples are taken only when asked for and as far as the graphics card goes', () => {
-  const samples = (options: object) => createThumbCaptureTarget(renderer(), W, H, options).samples;
-  assert.deepEqual([{ samples: 4, maxSamples: 2 }, { samples: 4, maxSamples: 0 }, { samples: 1, maxSamples: 8 }, { samples: 4 }].map(samples), [2, 0, 0, 4]);
-  assert.deepEqual([undefined, {}, null, 'lost'].map(context => contextMaxSamples(renderer({ context }))), [8, 0, 0, 0]);
 });
 
 test('a picture that cannot be drawn is an error, and the screen gets its place back', () => {
@@ -73,10 +64,11 @@ test('a picture that cannot be drawn is an error, and the screen gets its place 
 });
 
 test('a tile has the tones of the model on the screen', () => {
-  assert.deepEqual([{ toneMapping: THREE.AgXToneMapping, outputColorSpace: THREE.SRGBColorSpace }, { toneMapping: THREE.ACESFilmicToneMapping, outputColorSpace: THREE.LinearSRGBColorSpace }, {}].map(look => Object.keys(outputPassDefines(look))),
-    [['AGX_TONE_MAPPING', 'SRGB_TRANSFER'], ['ACES_FILMIC_TONE_MAPPING'], ['SRGB_TRANSFER']]);
-  const steps = ['texture2D(tDiffuse', 'if(color.a>0.0) color.rgb/=color.a;', '#ifdef LINEAR_TONE_MAPPING', '#ifdef SRGB_TRANSFER'].map(step => OUTPUT_PASS_FRAGMENT.indexOf(step));
+  assert.deepEqual([{ toneMapping: THREE.AgXToneMapping, outputColorSpace: THREE.SRGBColorSpace }, { toneMapping: THREE.ACESFilmicToneMapping, outputColorSpace: THREE.LinearSRGBColorSpace }, { toneMapping: THREE.NoToneMapping, outputColorSpace: THREE.SRGBColorSpace }, {}].map(look => outputPassDefines(look)),
+    [{ SUPERSAMPLE: '2', AGX_TONE_MAPPING: '', SRGB_TRANSFER: '' }, { SUPERSAMPLE: '2', ACES_FILMIC_TONE_MAPPING: '' }, { SUPERSAMPLE: '2', SRGB_TRANSFER: '' }, { SUPERSAMPLE: '2', SRGB_TRANSFER: '' }]);
+  const steps = ['texture2D(tDiffuse', 'if(color.a>0.0) color.rgb/=color.a;', '#ifdef LINEAR_TONE_MAPPING', '#ifdef SRGB_TRANSFER', 'void main', 'sum+=vec4(color.rgb*color.a,color.a);'].map(step => OUTPUT_PASS_FRAGMENT.indexOf(step));
   assert.ok(at(steps, 0) >= 0 && steps.every((step, i) => !i || step > at(steps, i - 1)), 'a see-through edge gets its own colour back before the tones are set, or it turns dark: ' + steps.join());
+  assert.doesNotMatch(OUTPUT_PASS_FRAGMENT.slice(at(steps, 4)), /ToneMapping|texture2D/, 'the four samples of a pixel are averaged as they are seen, so one bright sample does not whiten it');
 });
 
 test('the picture of a stage shows its last page at its end, framed in 4:3 as playback leaves it, on every screen', () => {
@@ -106,29 +98,38 @@ test('the picture of a stage shows its last page at its end, framed in 4:3 as pl
   assert.ok(referenceFovDegrees(360 / 390) > REFERENCE_FOV_DEGREES, 'although its own view is wider');
 });
 
-test('the pictures of the stages stop when the project changes, and the page on screen comes back', { timeout: 20_000 }, async () => {
+test('each picture of a stage is shown at once and gives the view back, and they stop when the project changes', { timeout: 20_000 }, async () => {
   canvases();
   Object.assign(document.documentElement, { dataset: { builderBundle: 'c'.repeat(64) } });
-  for (const change of ['never', 'at once', 'after one'] as const) {
-    const kept = new Map<string, string>();
-    Object.assign(globalThis, { sessionStorage: { get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } } });
-    model({ a: [0, 0, 0] });
-    const guide = open([{ id: 'one', shows: ['a'] }, { id: 'two', shows: ['a'] }]);
-    guide.stages.push({ id: 'more', label: 'More' });
-    at(guide.pages, 1).stage = 1;
-    openTestGuide(guide);
-    setSurfaces('builderOn', true);
-    setProject('DS', datasetRow({ seq: 'one' }));
-    setCursor('cur', 1);
-    const other = () => { setProject('DS', datasetRow({ seq: 'two' })); };
-    show(() => { if (change === 'after one') other(); });
-    ensureConsumerBuildThumbs();
-    if (change === 'at once') other();
-    while (ST._thumbCache?.running !== false) await new Promise(resolve => setImmediate(resolve));
-    const cache = must(ST._thumbCache as unknown as { running: boolean; complete: boolean; thumbs: object } | null, 'the pictures');
-    assert.equal(kept.size, change === 'never' ? 1 : 0, change + ': only a finished set is kept for the next visit');
-    assert.deepEqual([Object.keys(cache.thumbs).length, cache.complete, cache.running, CURSOR_STATE.cur], [{ never: 2, 'at once': 0, 'after one': 1 }[change], change === 'never', false, change === 'after one' ? 0 : 1], change + ': the page the reader was on comes back, or the one the new project is on');
-  }
+  const { warn } = console;
+  console.warn = () => undefined;
+  try {
+    for (const [change, on, made] of [['never', 0, ['Stage', 'More']], ['at once', 0, []], ['after one', 1, ['Stage']], ['a picture fails', 1, []]] as const) {
+      const kept = new Map<string, string>();
+      Object.assign(globalThis, { sessionStorage: { get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } } });
+      const { b } = model({ a: [0, 0, 0], b: [200, 0, 0] });
+      const guide = open([{ id: 'one', shows: ['a'] }, { id: 'two', shows: ['a', 'b'] }]);
+      guide.stages.push({ id: 'more', label: 'More' });
+      at(guide.pages, 1).stage = 1;
+      openTestGuide(guide);
+      setSurfaces('builderOn', true);
+      setProject('DS', datasetRow({ seq: 'one' }));
+      setCursor('cur', on);
+      setCursor('t', 0.5);
+      const other = () => { setProject('DS', datasetRow({ seq: 'two' })); }, shown: string[] = [];
+      const calls = show(() => { if (change === 'after one') other(); }, { fails: change === 'a picture fails' });
+      Object.assign(ST, { fitAspect: null });
+      Object.assign(ST.cameraP, { aspect: 2.2, fov: 41 });
+      const view = () => [ST.fitAspect, ST.cameraP.aspect, ST.cameraP.fov, ST.renderer.getClearColor(new THREE.Color()).getHex(), ST.renderer.getClearAlpha(), CURSOR_STATE.cur, CURSOR_STATE.t], screen = view();
+      ensureConsumerBuildThumbs((stage, cover) => { shown.push(stage); assert.deepEqual([cover, view()], ['picture', screen], 'a stage opened between two pictures is framed for the screen'); });
+      if (change === 'at once') other();
+      while (ST._thumbCache?.running !== false) await new Promise(resolve => setImmediate(resolve));
+      const cache = must(ST._thumbCache as unknown as { complete: boolean; error: string; thumbs: object } | null, 'the pictures');
+      assert.deepEqual([shown, Object.keys(cache.thumbs), cache.complete, cache.error, kept.size], [made, made, change === 'never', change === 'a picture fails' ? 'render failed' : '', change === 'never' ? 1 : 0], change + ': only a finished set is kept for the next visit');
+      assert.deepEqual([view(), change === 'at once' || b.visible], [screen, change === 'at once' || on === 1], change + ': the page the reader was on comes back');
+      assert.equal(calls.at(-1), { never: 'draw', 'at once': undefined, 'after one': 'read 800x450', 'a picture fails': 'back' }[change], change + ': the screen is drawn again once all are made');
+    }
+  } finally { console.warn = warn; }
 });
 
 test('the picture of a build holds all of it in the middle, seen as before, and an empty one is no picture', () => {
@@ -147,10 +148,10 @@ test('the picture of a build holds all of it in the middle, seen as before, and 
   console.warn = () => undefined;
   try {
     for (const [alpha, picture] of [[0, ''], [255, 'picture']] as const) {
-      canvases(alpha);
+      canvases();
       model({ a: [0, 0, 0] });
       let away = 0;
-      show(view => { away ||= view.position.distanceTo(ST.controls.target); });
+      show(view => { away ||= view.position.distanceTo(ST.controls.target); }, { alpha });
       assert.equal(captureConfiguredBuildThumb(), picture);
       assert.ok(away > 10 && away < 4000, String(away));
       assert.deepEqual(ST.camera.position.toArray(), [0, 0, 100], 'and the view on the screen comes back');

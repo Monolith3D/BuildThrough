@@ -51,12 +51,19 @@ const phaseOf = (phase: unknown) => isPhaseName(phase) ? phase : 'Assemble';
 export const stagePhase = (g: string) => phaseOf(GUIDE_STATE.GUIDE?.stages.find(stage => stage.label === g)?.phase);
 export const pagePhase = (page: BuildPage) => phaseOf(page.stage.phase);
 
-const live = new WeakMap<BuildGuide, Record<string, LiveGroup>>();
+const live = new WeakMap<BuildGuide, Record<string, LiveGroup>>(), listSigs = new WeakMap<Guide, number[]>();
+function listSigsOf(guide: Guide): number[] {
+  const known = listSigs.get(guide);
+  if (known) return known;
+  const parts = guide.parts.map(part => hashSig(JSON.stringify(part))), lists = guide.lists.map(list => readList(list).reduce((h, at) => mix(h, parts[at] ?? 0), HASH_START));
+  listSigs.set(guide, lists);
+  return lists;
+}
 export function liveGroups(open: BuildGuide | null = GUIDE_STATE.OPEN): Record<string, LiveGroup> {
   if (!open) return {};
   const known = live.get(open);
   if (known) return known;
-  const parts = open.guide.parts.map(part => hashSig(JSON.stringify(part))), lists = open.guide.lists.map(list => readList(list).reduce((h, at) => mix(h, parts[at] ?? 0), HASH_START)), stages = new Map<string, string[]>();
+  const lists = listSigsOf(open.guide), stages = new Map<string, string[]>();
   for (const { id, stage: { label }, page: { shows, opens = shows } } of open.pages) stages.set(label, [...stages.get(label) ?? [], [id, lists[opens], lists[shows]].join('|')]);
   const groups = Object.fromEntries([...stages].map(([g, sigs]) => [g, { n: sigs.length, fp: sigs.length + ':' + hashSig(sigs.join('~')).toString(36) }]));
   live.set(open, groups);

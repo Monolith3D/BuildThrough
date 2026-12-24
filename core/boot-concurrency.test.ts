@@ -74,7 +74,7 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
   };
   const boot=runInNewContext(executable,dependencies) as BootUnderTest;
   const loader={loadAsync:(path:string)=>{events.push('asset:'+path);return mesh.promise;}};
-  const hooks={loadProjectData:note('project'),fitAll:note('fit'),loadGuide:note('guide')};
+  const hooks={loadProjectData:note('project'),loadGuide:note('guide')};
   const settle=()=>{docs.resolve();mesh.resolve({scene});narration.resolve([]);sections.resolve();hardware.resolve();gantry.resolve();};
   return {boot,loader,hooks,ST,ds,events,imports,docs,mesh,narration,sections,hardware,gantry,scene,manifest,settle};
 }
@@ -92,7 +92,7 @@ for(const first of ['documents','mesh']) test('independent project reads overlap
   assert.equal(f.ST.MANIFEST,f.manifest);
   assert.equal(f.events.filter(event=>event.startsWith('asset:')).length,1);
   assert.deepEqual(f.events.filter(event=>!event.startsWith('fetch:')&&!event.startsWith('asset:')),
-    ['mesh-library','build','names','project','copy','center','look','materials','fit','light','guide','shapes','sections','hardware','gantry','faces']);
+    ['mesh-library','build','names','project','copy','center','look','materials','light','guide','shapes','sections','hardware','gantry','faces']);
 });
 
 test('generated assets overlap and come with the shapes of the build, and all settle before the picture is made',async()=>{

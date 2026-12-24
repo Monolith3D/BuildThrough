@@ -96,7 +96,7 @@ export function environmentSourceWhite(source: EnvironmentPixels | null | undefi
   const width = Math.trunc(Number(source && source.width) || 0);
   const height = Math.trunc(Number(source && source.height) || 0);
   if (!data || typeof data.length !== 'number' || width <= 0 || height <= 0 || data.length < width * height * 4) throw new TypeError('environment source must contain width x height RGBA pixels');
-  const half = data instanceof Uint16Array;
+  const values = data instanceof Uint16Array ? halfValues() : null, read = (i: number): number => values ? values[data[i] as number] as number : Number(data[i]);
   let sumR = 0;
   let sumG = 0;
   let sumB = 0;
@@ -106,9 +106,9 @@ export function environmentSourceWhite(source: EnvironmentPixels | null | undefi
     if (solid <= 0) continue;
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
-      const r = half ? halfToFloat(at(data, i)) : Number(data[i]);
-      const g = half ? halfToFloat(at(data, i + 1)) : Number(data[i + 1]);
-      const b = half ? halfToFloat(at(data, i + 2)) : Number(data[i + 2]);
+      const r = read(i);
+      const g = read(i + 1);
+      const b = read(i + 2);
       if (!(Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b))) continue;
       const cr = Math.max(0, r);
       const cg = Math.max(0, g);
@@ -193,6 +193,9 @@ export function floatToHalf(value: number) {
   return sign | (exponent << 10) | (fraction >> 13);
 }
 
+let _halfValues: Float32Array | null = null;
+const halfValues = (): Float32Array => _halfValues ??= Float32Array.from({ length: 0x10000 }, (_, half) => halfToFloat(half));
+
 let _tintScratch: Uint16Array | null = null;
 
 export function tintEnvironmentData(source: ArrayLike<number> | null | undefined, rgb: unknown) {
@@ -200,13 +203,11 @@ export function tintEnvironmentData(source: ArrayLike<number> | null | undefined
   const tint = normalizedEnvironmentTint(rgb);
   if (source instanceof Uint16Array) {
     if (!_tintScratch || _tintScratch.length !== source.length) _tintScratch = new Uint16Array(source.length);
-    const half = _tintScratch;
-    for (let i = 0; i < source.length; i += 4) {
-      half[i] = floatToHalf(halfToFloat(at(source, i)) * at(tint, 0));
-      half[i + 1] = floatToHalf(halfToFloat(at(source, i + 1)) * at(tint, 1));
-      half[i + 2] = floatToHalf(halfToFloat(at(source, i + 2)) * at(tint, 2));
-      half[i + 3] = at(source, i + 3);
-    }
+    const half = _tintScratch, values = halfValues();
+    half.set(source);
+    tint.forEach((share, channel) => {
+      for (let i = channel; i < source.length; i += 4) half[i] = floatToHalf(values[source[i] as number] as number * share);
+    });
     return half;
   }
   const data = new Float32Array(source.length);
