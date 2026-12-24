@@ -33,9 +33,12 @@ function resolveExternalProjectDir(dataset: string, explicitDir: string | null):
   return match ? { dir: match.folder, missing: false } : { dir: null, missing: true };
 }
 
+/** The joins an import reaches. A guide may draw parts of other projects, so the ones given with --projects stay beside it. */
 function joinsForProject(dataset: string, reaching: readonly string[], projectDir: string | null): Promise<AffectedJoin[] | null> {
   if (projectDir === null) return Promise.resolve(affectedJoins(dataset, reaching, ROOT));
-  return fs.existsSync(path.join(projectDir, PROJECT_DOCUMENT)) ? Promise.resolve(withProjectsEnv(() => affectedJoins(dataset, reaching, ROOT), [projectDir])) : Promise.resolve(null);
+  if (!fs.existsSync(path.join(projectDir, PROJECT_DOCUMENT))) return Promise.resolve(null);
+  const others = projectFolders().filter(p => p.id !== dataset).map(p => p.folder);
+  return Promise.resolve(withProjectsEnv(() => affectedJoins(dataset, reaching, ROOT), [projectDir, ...others]));
 }
 
 function candidateManifest(job: Dict): string | null {

@@ -12,6 +12,7 @@ import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
 import { main } from '../../scripts/import_project.ts';
 import { resolvePath } from '../../server/files.ts';
+import { emptyGraph } from '../../server/joins/model.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects, projectFolders, projectsRegistry } from '../../server/project_files.ts';
 import { parse } from '../../server/storage_json.ts';
 import * as builderImport from '../../server/studio_import.ts';
@@ -224,6 +225,36 @@ test('re-import --promote into an existing external project folder preserves set
     assert.deepEqual(Object.values(afterManifest).flatMap(entry => entry.parts.map(part => part.occId)), beforeOccIds);
     assert.equal(fs.readFileSync(registryPath, 'utf8'), registryBefore);
     assert.equal(fs.existsSync(path.join(room.root, 'variants', 'projects')), false);
+  } finally {
+    fs.rmSync(externalRoot, { recursive: true, force: true });
+  }
+});
+
+test('an import whose guide draws a part of another project opens the guide with that project', { skip }, async () => {
+  const state = path.join(room.root, 'state'), other = 'other-fixture';
+  const externalRoot = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ext-partner-')));
+  const [projectDir, otherDir] = ['demo', 'other'].map(name => path.join(externalRoot, name, 'Builder')) as [string, string];
+  const run = async (dataset: string, dir: string, ...more: string[]): Promise<Dict> => {
+    let output = '';
+    const code = await withEnv({ [STATE_ROOT_ENV]: state, [PROJECTS_ENV]: undefined }, () => main([dataset, '--project-dir', dir, ...more, '--json'], text => { output += text; }));
+    assert.equal(code, 0, output);
+    return JSON.parse(output) as Dict;
+  };
+  try {
+    for (const [dataset, dir] of [[DATASET, projectDir], [other, otherDir]] as const) {
+      fs.mkdirSync(path.join(state, 'intake', dataset), { recursive: true });
+      await writeBoxStep(path.join(state, 'intake', dataset, 'source.step'));
+      await run(dataset, dir, '--promote');
+    }
+    const drawn = Object.values(readJson(path.join(otherDir, 'model/manifest.json')) as Record<string, { parts: { occId: string }[] }>).flatMap(entry => entry.parts.map(part => part.occId));
+    const asset = 'variants/library/unit/asset.json', still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    fs.mkdirSync(path.join(projectDir, 'assets/unit'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'assets/unit/asset.json'), JSON.stringify({ format: 'monolith-scene-asset-v1', id: 'unit', label: 'Unit', project: other, occurrences: drawn }));
+    fs.writeFileSync(path.join(projectDir, 'model/smart_objects.json'), JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: { unit: { kind: 'asset', role: 'narration', asset, label: 'Unit', registration: still } } }));
+    fs.writeFileSync(path.join(projectDir, 'guide/joins/graph.json'), JSON.stringify(emptyGraph(DATASET)));
+    assert.deepEqual((await run(DATASET, projectDir, '--projects', otherDir)).joins, []);
+    // The project's own folder among the given ones is no second project.
+    assert.deepEqual((await run(DATASET, projectDir, '--projects', otherDir, '--projects', projectDir)).joins, []);
   } finally {
     fs.rmSync(externalRoot, { recursive: true, force: true });
   }
