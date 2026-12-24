@@ -133,7 +133,7 @@ def face_info(face):
 def load(state, request):
     parts = F.lru_touch(state.setdefault('designs', {}), request['key'], DESIGNS_KEPT, dict)
     known = F.ensure(state.setdefault('sources', {}), request['source'])
-    unloaded = {f: {k: v for k, v in request.get(f, {}).items() if k not in parts} for f in ('occ', 'named', 'local')}
+    unloaded = {f: {k: v for k, v in request.get(f, {}).items() if k not in parts} for f in ('occ', 'local')}
     found, why = F.parts_of(known, {**unloaded, **{f: request.get(f, {}) for f in ('partFrames', 'transforms', 'without')}}) if any(unloaded.values()) else ({}, {})
     triangles = 0
     for occ, items in found.items():

@@ -9,7 +9,7 @@ import { bomItemInSource, bomLists, itemDisplayName, manifestParts } from '../bo
 import { DS_LABELS } from '../projects.js';
 import { projectFileLabel } from '../project-selector.js';
 import { isLocalHost } from '../deploy-flags.js';
-import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
+import { isPhaseSurfaceAvailable } from '../phase-surfaces.js';
 import { at, must } from '../checked.js';
 import { currentBuild, guideOf, type BuildProject } from '../build-projects.js';
 import type { PluginContext } from '../project-plugins.js';
@@ -65,7 +65,7 @@ export interface StepAssemblyContext {
   readonly sourceUrl: (url: string) => string | null;
   readonly nameOf: (comp: string, occId?: string) => string;
   readonly members?: readonly { readonly context: StepAssemblyContext; readonly poses: readonly Matrix16[]; readonly datumSpan?: DatumSpanShift }[];
-  readonly alignmentError?: string;
+  readonly misplaced?: Error;
 }
 export interface StepAssemblyOptions {
   fileName?: string;
@@ -124,7 +124,7 @@ export function linksStepFiles(matrix: { rows?: readonly { files?: readonly { ur
 const offersStep = ({ id, ds, matrix }: BuildProject): boolean => {
   const adapter = stepAdapterFor(id, ds);
   return !!(id && matrix && adapter && (adapter.sourcesFromTree === false || linksStepFiles(matrix))
-    && (isPhaseSurfaceOffered(STEP_DOWNLOAD_SURFACE, id) || (isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE, id) && urlParams().has('stepdownload'))));
+    && isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE, id));
 };
 export const stepDownloadOffered = (): boolean => currentBuild().projects.every(offersStep);
 
@@ -323,12 +323,12 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   const contexts = projects.map(contextOf), lead = contexts[projects.indexOf(guideOf(build))];
   if (!lead || contexts.includes(null)) return null;
   if (projects.length < 2) return lead;
-  const { stands, problems: [problem] } = standsOf(build);
+  const { stands, lost } = standsOf(build), [misplaced] = lost.values();
   const members = (contexts as StepAssemblyContext[]).map(context => {
     const stand = stands.get(context.project), poses = stand ? stand.poses?.map(pose => stand.frame.clone().multiply(pose)) ?? [stand.frame] : [];
     return Object.freeze({ context, poses: Object.freeze(poses.map(pose => Object.freeze(toRowMajorClean(pose)))), ...(stand?.span ? { datumSpan: stand.span } : {}) });
   });
-  return Object.freeze({ ...lead, members: Object.freeze(members), ...(problem ? { alignmentError: problem.message } : {}) });
+  return Object.freeze({ ...lead, members: Object.freeze(members), ...(misplaced ? { misplaced } : {}) });
 }
 const runAdapterManifest = async (mc: StepAssemblyContext): Promise<StepManifest> => mc.adapter.manifest({ ...mc, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await fetchSmartObjects(mc.base), fetchJson: path => fetchJson(path, true) });
 
@@ -338,7 +338,7 @@ export async function assembleBuildStep(onProgress: (progress: StepDownloadProgr
   onProgress({ phase: 'prepare', fraction: 0, text: 'Preparing the parts list' });
   const context = 'snapshot' in options ? options.snapshot : captureStepAssemblyContext(options.fileName !== undefined ? { fileName: options.fileName } : {});
   if (!context) throw new Error('Open a build first.');
-  if (context.alignmentError) throw new Error(context.alignmentError);
+  if (context.misplaced) throw context.misplaced;
   const fileName = options.fileName || context.fileName;
   const manifest = context.members?.length
     ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context) }))))

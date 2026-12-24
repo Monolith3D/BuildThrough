@@ -1,16 +1,12 @@
 import type * as THREE from 'three';
 import type { BuildMatrix } from './build-lanes.js';
+import type { SavedRoute } from './builder-route.js';
 import type { Build, BuildProject } from './build-projects.js';
 import type { DatasetRow } from './datasets.js';
-import type { Guide } from './guide.js';
+import type { Box3 } from './size-recipe.js';
 
 export const OVERLAY_LAYER = 1;
 const PLUGIN_MODULE_RE = /^\.\/(?:_runtime\/[a-f0-9]{64}\/)?plugins\/[a-z0-9][a-z0-9-]*\/.+\.m?js$/;
-
-export interface ContextBox {
-  min: [number, number, number];
-  max: [number, number, number];
-}
 
 export interface PluginContext { readonly build: Build; readonly project: BuildProject }
 
@@ -30,7 +26,7 @@ export interface GeneratorCutFile {
 }
 
 export interface ConfigNoticeContext {
-  dataset: { generated?: unknown; printer?: unknown } | null | undefined;
+  dataset: { generated?: unknown } | null | undefined;
   matrix: BuildMatrix;
   config: Record<string, string>;
   activeTab: string;
@@ -46,8 +42,7 @@ export interface GeneratorPlugin {
   readonly id: string;
   bomLines?(of: PluginContext): GeneratorBomLine[];
   cutFiles?(of: PluginContext): GeneratorCutFile[];
-  contributorReferenceBox?(of: PluginContext): ContextBox | null;
-  upgradeConfigCode?(matrix: BuildMatrix, code: unknown): unknown;
+  contributorReferenceBox?(of: PluginContext): Box3 | null;
   configNotices?(ctx: ConfigNoticeContext): ConfigNoticeItem[];
   previewKeys?(row: { componentId?: string }, registry: ReadonlyMap<string, { name?: string }>): string[] | null;
 }
@@ -60,73 +55,13 @@ export interface SceneGeneratorLoadContext {
 export interface SceneGeneratorPlugin {
   readonly id: string;
   readonly phase: 'before-contributors' | 'after-contributors';
-  applies(ds: { generated?: unknown; printer?: unknown } | null | undefined): boolean;
+  applies(ds: { generated?: unknown } | null | undefined): boolean;
   load(ctx: SceneGeneratorLoadContext): Promise<void>;
   sync(of: PluginContext): { registryChanged: boolean };
   dispose(): void;
   boxKey?(): string;
   syncCameraLayers?(camera: THREE.Camera | null | undefined): void;
   showOverlayLayers?(camera: THREE.Camera): () => void;
-}
-
-export interface ContextDeclared {
-  generator: string;
-  region?: unknown;
-  choices?: Record<string, string>;
-  compare?: Record<string, string>;
-  standoff?: Record<string, number>;
-  subjects?: string[];
-}
-
-export interface ContextProblem {
-  code: string;
-  message: string;
-  alternatives?: string[];
-}
-
-export type ContextSampleResult =
-  | { ok: true; input: unknown; box: ContextBox; subject: boolean }
-  | { ok: false; problem: ContextProblem };
-
-export interface ContextBrowserHost {
-  onReady?: (() => void) | null;
-  guide?: Guide;
-}
-
-export interface ContextNodeHost {
-  builderRoot: string;
-  standardComponentsDir: string | null;
-  readBytes: (relative: string) => Uint8Array;
-}
-
-export interface ContextGeneratorPlugin {
-  readonly id: string;
-  readonly smartKind: string;
-  readonly hostAxes?: Readonly<Record<string, string>>;
-  normalizeDeclared(raw: Readonly<Record<string, unknown>>): {
-    region?: unknown;
-    standoff?: Record<string, number>;
-    problems: string[];
-  };
-  specProblems(spec: unknown): string[];
-  resolveSample(args: {
-    matrix: BuildMatrix;
-    hostParams: Readonly<Record<string, unknown>>;
-    declared: ContextDeclared;
-    sampleLabel: string;
-    joinId: string;
-  }): ContextSampleResult;
-  compileRecord(
-    declared: ContextDeclared,
-    inputs: readonly { when: Record<string, string[]>; input: unknown }[],
-  ): { initialState: string; context: unknown };
-  clipWindow(
-    spec: unknown,
-    config: Readonly<Record<string, string>>,
-    dimensions: Readonly<Record<string, number>>,
-  ): ContextBox | null;
-  prepareBrowser?: (host: ContextBrowserHost) => Promise<void>;
-  prepareNode?: (host: ContextNodeHost) => Promise<void>;
 }
 
 export interface ScenePlacement {
@@ -145,8 +80,6 @@ type SupplyMeasure = (of: PluginContext) => SupplyAnswer;
 
 const generators = new Map<string, GeneratorPlugin>();
 const scenes = new Map<string, SceneGeneratorPlugin>();
-const contextsById = new Map<string, ContextGeneratorPlugin>();
-const contextsByKind = new Map<string, ContextGeneratorPlugin>();
 const placements = new Map<string, ScenePlacementRule>();
 const supplies = new Map<string, SupplyMeasure>();
 
@@ -184,18 +117,6 @@ export function scenePlacementMatrix(placement: Readonly<ScenePlacement> | undef
   return matrix;
 }
 
-export function registerContextGenerator(plugin: ContextGeneratorPlugin): void {
-  contextsById.set(plugin.id, plugin);
-  contextsByKind.set(plugin.smartKind, plugin);
-}
-export const contextGenerator = (id: unknown): ContextGeneratorPlugin | null =>
-  typeof id === 'string' && id ? contextsById.get(id) ?? null : null;
-export const contextGeneratorByKind = (kind: unknown): ContextGeneratorPlugin | null =>
-  typeof kind === 'string' && kind ? contextsByKind.get(kind) ?? null : null;
-export const registeredContextGeneratorIds = (): string[] => [...contextsById.keys()].sort();
-export const isContextGeneratorKind = (kind: unknown): boolean => contextGeneratorByKind(kind) !== null;
-export const contextTarget = (kind: string, id: string): string => `${kind}|${id}`;
-
 export function syncCameraLayers(camera: THREE.Camera | null | undefined): void {
   for (const scene of scenes.values()) scene.syncCameraLayers?.(camera);
 }
@@ -228,14 +149,8 @@ export function generatorCutFiles(of: PluginContext): GeneratorCutFile[] {
   return generatorOf(of)?.cutFiles?.(of) ?? [];
 }
 
-export function generatorReferenceBox(of: PluginContext): ContextBox | null {
+export function generatorReferenceBox(of: PluginContext): Box3 | null {
   return generatorOf(of)?.contributorReferenceBox?.(of) ?? null;
-}
-
-export function upgradeConfigCode(matrix: BuildMatrix | null | undefined, code: unknown, ds: { generated?: unknown; printer?: unknown } | null | undefined): unknown {
-  if (!matrix) return code;
-  const plugin = generatorPlugin(ds?.generated);
-  return plugin?.upgradeConfigCode ? plugin.upgradeConfigCode(matrix, code) : code;
 }
 
 export function pluginConfigNotices(ctx: ConfigNoticeContext): ConfigNoticeItem[] {
@@ -269,36 +184,25 @@ export function readDeclaredPluginUrls(): string[] | null {
   return urls;
 }
 
-type SavedRoute = Pick<import('./builder-route.js').BuilderRoute,'project' | 'code'>;
-type RouteResolver = (route: SavedRoute) => SavedRoute | null;
-const resolvers: RouteResolver[] = [];
-export async function savedRoute(route: SavedRoute) {
-  await loadSitePlugins();
-  for (const resolve of resolvers) {
-    const next = resolve(route);
+interface SitePlugin { register?: () => void | Promise<void>; resolveSavedRoute?: (route: SavedRoute) => SavedRoute | null }
+let fetched: Promise<SitePlugin[]> | null = null, plugins: SitePlugin[] = [];
+export function fetchSitePlugins(): Promise<SitePlugin[]> {
+  const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : new URL('..', import.meta.url).href;
+  return fetched ??= Promise.all((readDeclaredPluginUrls() ?? []).map(relative => {
+    const moduleUrl = new URL(relative, base).href;
+    return import(moduleUrl) as Promise<SitePlugin>;
+  })).then(found => plugins = found);
+}
+
+export function movedBuild(route: SavedRoute): SavedRoute | null {
+  for (const plugin of plugins) {
+    const next = plugin.resolveSavedRoute?.(route);
     if (next) return next;
   }
   return null;
 }
 
-let sitePluginsPromise: Promise<boolean> | null = null;
-export function loadSitePlugins(): Promise<boolean> {
-  if (sitePluginsPromise) return sitePluginsPromise;
-  sitePluginsPromise = (async () => {
-    const urls = readDeclaredPluginUrls();
-    if (!urls) return false;
-    const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : new URL('..', import.meta.url).href;
-    for (const rel of urls) {
-      const moduleUrl = new URL(rel, base).href;
-      const mod = await import(moduleUrl) as { register?: () => void | Promise<void>; resolveSavedRoute?: RouteResolver };
-      if (mod.resolveSavedRoute) resolvers.push(mod.resolveSavedRoute);
-      if (typeof mod.register === 'function') await mod.register();
-    }
-    return true;
-  })();
-  return sitePluginsPromise;
-}
-
-export async function ensureBrowserPlugins(_need?: string): Promise<void> {
-  await loadSitePlugins();
+let registered: Promise<void> | null = null;
+export function loadSitePlugins(): Promise<void> {
+  return registered ??= fetchSitePlugins().then(async found => { for (const plugin of found) await plugin.register?.(); });
 }

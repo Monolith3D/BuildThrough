@@ -18,7 +18,6 @@ import * as extensions from './extensions.ts';
 import { AuthorizationError, LOCAL_ACTOR } from './studio_authz.ts';
 import * as localState from './studio_local_state.ts';
 import * as revisionHistory from './studio_revision_history.ts';
-import * as builderProjectProjection from '../pipeline/builder_project_projection.ts';
 import * as builderVersion from '../pipeline/builder_version.ts';
 import * as datasetRegistry from '../pipeline/dataset_registry.ts';
 import { configureRegistryBackupRoot } from '../pipeline/dataset_registry_write.ts';
@@ -104,12 +103,12 @@ function globalLookDoc(target: string): Dict | null {
   if (!samePath(target, builderFile(appState.dataRoot, 'globalLook'))) return null;
   return siteGlobalLook(appState.dataRoot, () => ({ ...DEFAULT_GLOBAL_LOOK })) ?? (fs.existsSync(target) ? null : DEFAULT_GLOBAL_LOOK);
 }
-const DEFAULT_BUILDER_SETTINGS: Dict = { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, withheldSurfacePaths: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
-const SHARE_DOCS = (['sequence', 'authored', 'look', 'form', 'builderCopy'] as const).map(kind => dataArea(areaFolderRel(kind)));
+const DEFAULT_BUILDER_SETTINGS: Dict = { version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
+const SHARE_DOCS = (['sequence', 'look', 'form', 'builderCopy'] as const).map(kind => dataArea(areaFolderRel(kind)));
 const SHARE_ROUTES = new Map(Object.entries({
   '/catalogue.json': '', '/builder-version.json': '', '/load-settings': 'name',
-  '/load-builder-project': 'dataset', '/load-builder-copy': 'dataset', '/load-form': 'dataset', '/load-look': 'dataset',
-  '/load-sequence': 'dataset', '/load-configuration': 'dataset', '/source-revisions': 'dataset',
+  '/load-builder-copy': 'dataset', '/load-form': 'dataset', '/load-look': 'dataset',
+  '/load-sequence': 'dataset', '/source-revisions': 'dataset',
 }));
 
 function sharedNames(registry: Dict): { keys: Set<string>; projects: Set<string> } {
@@ -149,7 +148,7 @@ export const DEFAULT_PORT = 8785;
 const SHARED_UI_ASSETS: Record<string, string> = Object.fromEntries(
   ['monolith-ui-contracts.css', 'monolith-ui-primitives.css', 'monolith-ui-primitives.js'].map(f => [`assets/${f}`, path.join(APP_DIR, 'assets', f)]),
 );
-const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'frameCatalog', 'thumbnail', 'payload'];
+const OPTIONAL_PROJECT_FILES: readonly ProjectFileKind[] = ['faceGroups', 'smartObjects', 'partDetails', 'members', 'partNames', 'introduction', 'primer', 'sizeRecipe', 'frameCatalog', 'thumbnail', 'payload'];
 const PAIR_INDEX = `${DATA_DIR}_pairs/index.json`;
 
 function injectAbsentFiles(html: string, files: readonly string[]): string {
@@ -161,7 +160,7 @@ function injectAbsentFiles(html: string, files: readonly string[]): string {
 extensions.provideRevisionHistory(revisionHistory);
 const APP_TAG = appTagOf(import.meta.url);
 const rootDirs = (root: string) => ({
-  studioDir: root, dataRoot: root, authDir: areaFolder(root, 'authored'), lookDir: areaFolder(root, 'look'),
+  studioDir: root, dataRoot: root, lookDir: areaFolder(root, 'look'),
   builderCopyDir: areaFolder(root, 'builderCopy'), formDir: areaFolder(root, 'form'),
   settingsDir: path.dirname(builderFile(root, 'settings')), sequenceDir: areaFolder(root, 'sequence'),
 });
@@ -260,7 +259,7 @@ export function memoryReport(): Dict {
 
 export const extensionServices = (): extensions.HostServices => ({
   appDir: APP_DIR, stateRoot: localState.stateLayout(APP_DIR).root,
-  dataRoot: () => appState.dataRoot, studioDir: () => appState.studioDir, sequenceDir: () => appState.sequenceDir, authDir: () => appState.authDir,
+  dataRoot: () => appState.dataRoot, studioDir: () => appState.studioDir, sequenceDir: () => appState.sequenceDir,
   sequenceFile: (dataset: unknown): string => BuilderRequest.sequenceFile(dataset),
   revisions: { context: revisionHistory.revisionContext, validateMeta: revisionHistory.validateMeta },
   errors: { AuthorizationError, OSError: FileSystemError, RuntimeError: OperationError, StaleRevError, ValueError: InputError },
@@ -463,10 +462,10 @@ class BuilderRequest {
     return p;
   }
 
-  private static datasetFile(dir: string, dataset: unknown, invalidLabel: string, checkSlash = true, fallback = ''): string {
+  private static datasetFile(dir: string, dataset: unknown, invalidLabel: string, fallback = ''): string {
     const raw = filledText(dataset, fallback);
     const bad = invalidLabel === 'settings' ? 'missing/invalid settings name' : 'missing/invalid dataset';
-    if (checkSlash && (raw.includes('/') || raw.includes('\\') || raw.includes('..'))) throw new InputError(bad);
+    if (raw.includes('/') || raw.includes('\\') || raw.includes('..')) throw new InputError(bad);
     const clean = raw.replace(/[^A-Za-z0-9_-]/g, '');
     if (!clean) throw new InputError(bad);
     const target = resolvePath(path.join(dir, clean + '.json'));
@@ -484,14 +483,14 @@ class BuilderRequest {
     return BuilderRequest.datasetFile(appState.sequenceDir, dataset, 'sequence');
   }
 
-  private docPath(kind: 'sequence' | 'look' | 'builderCopy' | 'form' | 'settings' | 'auth', dataset: unknown): string {
-    const dirs: Record<typeof kind, [string, string, boolean, string]> = {
-      sequence: [appState.sequenceDir, 'sequence', true, ''], look: [appState.lookDir, 'look', true, ''],
-      builderCopy: [appState.builderCopyDir, 'builder copy', true, ''], form: [appState.formDir, 'form', true, ''],
-      settings: [appState.settingsDir, 'settings', true, 'builder'], auth: [appState.authDir, 'authored', false, ''],
+  private docPath(kind: 'sequence' | 'look' | 'builderCopy' | 'form' | 'settings', dataset: unknown): string {
+    const dirs: Record<typeof kind, [string, string, string]> = {
+      sequence: [appState.sequenceDir, 'sequence', ''], look: [appState.lookDir, 'look', ''],
+      builderCopy: [appState.builderCopyDir, 'builder copy', ''], form: [appState.formDir, 'form', ''],
+      settings: [appState.settingsDir, 'settings', 'builder'],
     };
-    const [dir, label, checkSlash, fallback] = dirs[kind];
-    return BuilderRequest.datasetFile(dir, dataset, label, checkSlash, fallback);
+    const [dir, label, fallback] = dirs[kind];
+    return BuilderRequest.datasetFile(dir, dataset, label, fallback);
   }
 
   async handle(): Promise<void> {
@@ -520,20 +519,13 @@ class BuilderRequest {
     const route = this.route();
     const routes: Record<string, () => void | Promise<void>> = {
       '/catalogue.json': () => this.catalogueGet(),
-      '/load-builder-project': () => this.jsonRoute(() => {
-        const dataset = this.query('dataset');
-        const target = this.docPath('auth', dataset);
-        return { ok: true, doc: builderProjectProjection.projectAuthoredDoc(fs.existsSync(target) ? parse(readText(target)) : {}, dataset) };
-      }),
       '/load-look': () => this.loadDoc('look', { staleIsConflict: true, transform: target => globalLookDoc(target) ?? parse(readText(target)), missing: globalLookDoc }),
       '/load-builder-copy': () => this.loadDoc('builderCopy'),
       '/load-form': () => this.loadDoc('form'),
       '/load-settings': () => this.loadDoc('settings', { param: 'name', fallback: 'builder', transform: target => builderSettings(target) ?? parse(readText(target)), missing: target => builderSettings(target) }),
       '/load-sequence': () => this.loadGuide(),
-      '/load-configuration': async () => { if (await this.requireBuilderCode()) await this.loadConfiguration(); },
       '/source-revisions': () => this.jsonRoute(() => {
-        const dataset = this.query('dataset');
-        return { ok: true, doc: { project: documentRevision(this.docPath('auth', dataset)), sequence: documentRevision(this.docPath('sequence', dataset)) } };
+        return { ok: true, doc: { sequence: documentRevision(this.docPath('sequence', this.query('dataset'))) } };
       }),
       ['/' + builderVersion.FILE_NAME]: () => this.sendJson(200, builderVersion.builderVersion(APP_DIR, true)),
       '/admin/memory': () => this.sendJson(200, memoryReport()),
@@ -866,14 +858,6 @@ class BuilderRequest {
     try {
       const target = this.docPath('sequence', this.query('dataset')), bytes = isFile(target) ? readBytes(target) : null;
       this.sendBytes(200, 'application/json', `{"ok":true,"doc":${bytes?.toString('utf8') ?? JSON.stringify(NO_GUIDE)}${bytes ? `,"sourceHash":"${crypto.createHash('sha256').update(bytes).digest('hex')}"` : ''}}`);
-    } catch (error) { this.sendJson(400, { ok: false, error: errorText(error) }); }
-  }
-
-  private async loadConfiguration(): Promise<void> {
-    try {
-      const { sceneForBuilder } = await import('./joins/scene.ts');
-      const out = await sceneForBuilder(this.query('dataset'), this.query('config'), { evaluate: this.query('evaluate') === '1' && !appState.readonly });
-      this.sendJson(out.status, out.body);
     } catch (error) { this.sendJson(400, { ok: false, error: errorText(error) }); }
   }
 

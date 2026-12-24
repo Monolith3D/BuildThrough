@@ -56,6 +56,25 @@ export function useReleased(...also: string[]): () => void {
 }
 
 /**
+ * The released project from a folder of its own under `into`, where only the builds with these options have a guide: a
+ * compile through the API then takes a moment instead of every build.
+ */
+export function onlyGuidesOf(dataset: string, options: Readonly<Record<string, string>>, into: string): void {
+  const own = projectFolders().find(({ id }) => id === dataset)?.folder;
+  if (!own) return;
+  const folder = path.join(into, dataset), link = (dir: string, but: string): void => {
+    fs.mkdirSync(path.join(folder, dir), { recursive: true });
+    for (const name of fs.readdirSync(path.join(own, dir))) if (name !== but) fs.symlinkSync(path.join(own, dir, name), path.join(folder, dir, name));
+  };
+  link('', 'model');
+  link('model', 'decision_matrix.json');
+  const matrix = JSON.parse(fs.readFileSync(path.join(own, 'model/decision_matrix.json'), 'utf8')) as { rows: { optAxis?: string; optCode?: string; guide?: false }[] };
+  for (const row of matrix.rows) if (row.optAxis && options[row.optAxis] && options[row.optAxis] !== row.optCode) row.guide = false;
+  fs.writeFileSync(path.join(folder, 'model/decision_matrix.json'), JSON.stringify(matrix));
+  configureProjects([folder]);
+}
+
+/**
  * What a test file reads at its top in place of a released project's document that is not here: every property and
  * every call give the same stand-in, iterating it gives nothing and it reads as an empty string, so the file's
  * setup runs while each test that needs the document skips with the reason `released` gave.

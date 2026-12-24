@@ -50,8 +50,8 @@ test('the document routes answer the guide of the registered mount', async () =>
       assert.equal(reply.headers['cache-control'], 'no-store');
       assert.deepEqual([guide.format, guide.rev, reply.json.sourceHash], ['buildthrough-guide-v1', 3, hash]);
       assert.deepEqual((await served.request('GET', '/variants/_sequence/alias.json')).json, guide);
-      // The freshness route answers both revisions.
-      assert.deepEqual((await served.request('GET', '/source-revisions?dataset=alias')).json, { ok: true, doc: { project: null, sequence: 3 } });
+      // The freshness route answers the revision of the guide.
+      assert.deepEqual((await served.request('GET', '/source-revisions?dataset=alias')).json, { ok: true, doc: { sequence: 3 } });
     } finally {
       await served.close();
     }

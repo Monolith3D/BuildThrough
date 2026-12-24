@@ -12,6 +12,8 @@ import { BomRules, BomRulesError, bomItemsDocument, loadRules, rulesFromBomDocum
 import * as dsreg from './dataset_registry.ts';
 import { got, must } from '../server/checked.ts';
 import { dataFolder, projectAddress } from '../server/project_files.ts';
+import { PROJECT_BASE_FILES } from '../core/dataset-schema.ts';
+import { duplicateParts, type MatrixRow } from '../core/matrix-selection-domain.ts';
 
 export { sha256 };
 type Dict = Record<string, unknown>;
@@ -53,7 +55,11 @@ export const manifestParts = (manifest: unknown): Dict[] => readManifestParts(ma
   onInvalidEntry: id => { throw new RefreshError(`manifest entry ${show(id)} must contain a parts array`); },
   onInvalidPart: id => { throw new RefreshError(`manifest entry ${show(id)} contains a non-object part`); },
 });
-export const bomDocument = (manifest: unknown, rules: BomRules = new BomRules()): Dict => bomItemsDocument(manifestParts(manifest), rules);
+export const bomDocument = (manifest: unknown, rules: BomRules = new BomRules(), twice: ReadonlySet<unknown> = new Set()): Dict => bomItemsDocument(manifestParts(manifest).filter(({ occId }) => !twice.has(occId)), rules);
+function drawnTwice(manifestPath: string): ReadonlySet<string> {
+  const matrix = path.join(path.dirname(manifestPath), PROJECT_BASE_FILES.matrix);
+  return duplicateParts(fs.existsSync(matrix) ? readJson(matrix) as { rows?: MatrixRow[] } : null);
+}
 
 function bomRulesFor(manifestPath: string, bomPath: string | null = null): BomRules {
   if (fs.existsSync(rulesPathFor(manifestPath))) return loadRules(manifestPath);
@@ -103,7 +109,7 @@ export function generateDatasetArtifacts(datasetId: string, options: {
   const outputs = new Map<string, string>();
   if (declared.bom) {
     const target = path.join(options.outputDir, must(dsreg.DERIVED_FILES.bom, 'BOM file name'));
-    writeJson(target, bomDocument(readJson(options.manifestPath), loadRules(options.manifestPath)));
+    writeJson(target, bomDocument(readJson(options.manifestPath), loadRules(options.manifestPath), drawnTwice(options.manifestPath)));
     outputs.set('bom', target);
   }
   if (declared.provenance) {
@@ -128,7 +134,7 @@ export function validateGenerated(datasetId: string, options: { manifestPath: st
   const bomPath = artifacts.get('bom');
   if (bomPath !== undefined && contentNames.has('bom')) {
     try {
-      if (!jsonEquals(readJson(bomPath), bomDocument(readJson(manifestPath), bomRulesFor(manifestPath, bomPath)))) issues.push(`${datasetId}: BOM does not match manifest`);
+      if (!jsonEquals(readJson(bomPath), bomDocument(readJson(manifestPath), bomRulesFor(manifestPath, bomPath), drawnTwice(manifestPath)))) issues.push(`${datasetId}: BOM does not match manifest`);
     }
     catch (e) {
       if (!(e instanceof BomRulesError)) throw e;

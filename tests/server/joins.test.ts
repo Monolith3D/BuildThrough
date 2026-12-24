@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
-import { readGuide } from '../../server/guide_file.ts';
 import { openGuide, standsOf } from './opened_guide.support.ts';
 
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-test-'));
@@ -20,12 +19,11 @@ process.env['JOINS_STORE_DIR'] = store;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(store, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(store, 'project-revisions');
 // Deflection facts written through the API land in the scratch folder, never in the dataset.
-process.env['JOINS_DEFLECTION_FILE'] = path.join(store, 'part_deflection.json');
 // Writing the Builder sequence lands in the scratch folder too, and no geometry process is ever started.
 process.env['JOINS_SEQUENCE_DIR'] = path.join(store, 'written');
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
-const { fixtureHandle: handle } = await import('./joins_fixture.ts');
+const { compiledGuide, fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { normalizeJoin } = await import('../../server/joins/model.ts');
 
 type Json = Record<string, any>;
@@ -51,23 +49,23 @@ test('a malformed join is refused before anything resolves', () => {
   assert.ok(retired.some(p => /each is not part of a join/.test(p.message)), 'each is retired: copies are instances');
 });
 
-test('the enclosure is one parametric design: families and sizes, seven stored samples, one check sample per family', async () => {
+test('the enclosure is one parametric design: families and sizes, one sample per family', async () => {
   const answer = await handle({ op: 'configuration', dataset: 'enclosure' }) as Json;
   assert.equal(answer['ok'], true, JSON.stringify(answer).slice(0, 300));
   assert.deepEqual(answer['space'].axes, [{ id: 'family', values: ['FL', 'FI'] }]);
   assert.deepEqual(answer['space'].dimensions.map((d: Json) => [d.id, d.min, d.max, d.step]), [['build_x', 250, 600, 50], ['build_y', 250, 600, 50], ['build_z', 250, 600, 50]]);
-  assert.equal(answer['samples'].filter((x: Json) => x.stored).length, 7);
+  assert.equal(answer['samples'].length, 2);
   // A family's sizes differ by their straights, never by their joins: each family is checked at one sample.
   assert.deepEqual(answer['checkedAt'], { FL: 'FL 250x250x250', FI: 'FI 250x250x250' });
   assert.equal(answer['coverage'], undefined, 'no coverage points: nothing is checked per size');
-  // A configuration is parameter values. A point nothing has evaluated is refused, naming the nearest samples.
+  // A configuration is parameter values. A size its CAD is not drawn at is refused, naming the samples.
   const far = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 600, build_y: 600, build_z: 600 }, name: '*back_sheet' }) as Json;
   assert.equal(far['ok'], false);
-  assert.ok(codes(far).includes('UNEVALUATED'));
-  assert.ok(far['problems'][0].alternatives.includes('config: "FI 350x350x250"'));
-  const near = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 300, build_y: 300, build_z: 250 }, name: '*back_sheet' }) as Json;
+  assert.ok(codes(far).includes('UNKNOWN_CONFIG'));
+  assert.ok(far['problems'][0].alternatives.includes('config: "FI 250x250x250"'));
+  const near = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 250, build_y: 250, build_z: 250 }, name: '*back_sheet' }) as Json;
   assert.equal(near['ok'], true);
-  assert.equal(near['sample'], 'FI 300x300x250');
+  assert.equal(near['sample'], 'FI 250x250x250');
 });
 
 test('the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration', async () => {
@@ -132,15 +130,6 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
   assert.ok(codes(stale as Json).includes('STALE_REVISION'));
   assert.equal(rev, before, 'no refused write changed the revision');
 
-  // A part only one stored size has is not a refusal at the write (no check is per size), and the
-  // compile finds the configuration that would play a step its family's check sample does not.
-  const only = await write({ op: 'add', join: { id: 'only_fi350', base: { result: 'rear_install' }, inputs: [{ part: { name: 'FI_350_wall_sheet_L' }, how: { kind: 'place', dir: '-x', distance: 20 } }] } });
-  assert.equal(only.ok, true, String(JSON.stringify(only['problems'])).slice(0, 300));
-  const unchecked = await handle({ op: 'compile', dataset: 'enclosure', write: false, report: 'full' }) as Json;
-  assert.equal(unchecked['ok'], true, JSON.stringify(unchecked).slice(0, 600));
-  assert.ok((unchecked['findings'] as Json[]).some(p => p.code === 'UNCHECKED_PLAYBACK' && p.kind === 'compile' && p.sample === 'FI 350x350x250' && /checked at FI 250x250x250/.test(p.message)), JSON.stringify(unchecked['findings']).slice(0, 400));
-  assert.equal((await write({ op: 'delete', id: 'only_fi350' })).ok, true);
-
   // A screw before the parts it clamps (verified connection) is refused.
   const order = await write({ op: 'edit', id: 'vertical_prep', set: { inputs: [
     { part: { name: 'M3 nut', parent: 'FI_*' }, how: { kind: 'place', dir: 'outward', distance: 20 } },
@@ -157,17 +146,17 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
   assert.deepEqual([...new Set(walk['steps'].map((s: Json) => s.join))], ['corner_prep', 'vertical_prep', 'back_sheet', 'vertical_install', 'rear_install']);
   assert.ok(walk['steps'].length > 4, 'independent installations expose their own displayed operation heads');
   const fixed = walk['steps'].find((s: Json) => s.join === 'vertical_prep');
-  // Split verticals: every fixed-frame size (the 300 Cube's are the longer FI_300mm halves), no FL.
+  // Split verticals: the fixed frame, no FL.
   assert.deepEqual(fixed.families, ['FI'], 'the split verticals are a fixed-frame step');
-  assert.deepEqual(fixed.samples, ['FI 250x250x250', 'FI 300x300x250', 'FI 300x300x300', 'FI 350x350x250']);
+  assert.deepEqual(fixed.samples, ['FI 250x250x250']);
   for (const step of walk['steps'].filter((s: Json) => !String(s.join).startsWith('vertical_'))) assert.deepEqual(step.families, ['FL', 'FI'], `${step.join} plays in both families`);
 
   // One guide for every configuration.
   const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
   assert.equal(compiled['ok'], true, JSON.stringify(compiled).slice(0, 1200));
-  const guide = readGuide(fs.readFileSync(compiled['sequence'], 'utf8'), 'the compiled guide'), { loadProject } = await import('../../server/joins/project.ts'), project = await loadProject('enclosure');
+  const guide = await compiledGuide(), { loadProject } = await import('../../server/joins/project.ts'), project = await loadProject('enclosure');
   const nameOf = (part: string): string => project.occ.get(part.slice(4))?.name ?? '', installs = new Map<string, Set<string>>();
-  for (const { label, occIds, params } of project.samples.filter(sample => sample.stored)) {
+  for (const { label, occIds, params } of project.samples) {
     const pages = openGuide(guide, { has: part => occIds.has(part.slice(4)) }).pages, of = (join: string) => pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`));
     // Each rear clamp waits with its screw in a row, the screw last.
     const waits = of('back_sheet').flatMap(page => page.moves.filter(move => move.how.queue)), screws = waits.filter(move => move.how.screw);
@@ -232,9 +221,6 @@ test('deflection facts are declared through the API by name pattern, refused whe
   assert.equal(declared['ok'], true, JSON.stringify(declared).slice(0, 400));
   // One declaration covers the tape of every size and family.
   assert.ok(declared['declaration'].components.includes('FI_300_seal_tape_back') && declared['declaration'].components.includes('FL_250_seal_tape_back'));
-  const file = JSON.parse(fs.readFileSync(process.env['JOINS_DEFLECTION_FILE'] as string, 'utf8'));
-  assert.equal(file.format, 'monolith-part-deflection-v1');
-  assert.ok(file.parts.every((p: Json) => p.declaredAs.component === '*_seal_tape_*' && !p.component.includes('*')), 'the file names components, as every reader expects');
   assert.equal(declared['rev'], 1);
   const nothing = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'latch_pin_x60', deflects: 'flexure', into: ['*_rear_pannel'], reason: 'A clip.' } as never) as Json;
   assert.ok(codes(nothing).includes('UNKNOWN_PART'), JSON.stringify(nothing).slice(0, 300));
@@ -254,7 +240,7 @@ test('deflection facts are declared through the API by name pattern, refused whe
 });
 
 test('a path waypoint can be moves along relative directions, resolved for each copy of a template', async () => {
-  const brief = await handle({ op: 'brief', dataset: 'enclosure', config: 'FI 300x300x250', join: {
+  const brief = await handle({ op: 'brief', dataset: 'enclosure', config: 'FI 250x250x250', join: {
     base: { name: 'FI_*_upright_a_x6', in: '*Left_Flap*' },
     inputs: [{ part: { name: 'M3X16 SHCS', parent: 'FI_*' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 13 }, { dir: 'base:+x', distance: 20 }], [{ dir: 'head', distance: 13 }]] } }],
   } } as never) as Json;
@@ -314,12 +300,12 @@ test('review fixes: refusals that used to be accepted, a stale write-sequence, a
   assert.ok(codes(await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev - 1 } as never) as Json).includes('STALE_REVISION'), 'build names the revision it ships');
   const preview = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
   assert.equal(preview.ok, true);
-  const shipped = readGuide(fs.readFileSync(preview['sequence'], 'utf8'), 'the compiled guide');
+  const shipped = await compiledGuide();
   assert.ok(shipped.pages.some(page => page.title === 'Clip the rear panel on'));
   assert.equal(shipped.rev, rev);
   // With no CAD source, a check answers unchecked, and its family is not called checked. A stored size
   // names its family, which is checked once, at its check sample.
-  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 300x300x250', joins: ['rear_install'] } as never) as Json;
+  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', joins: ['rear_install'] } as never) as Json;
   assert.equal(checked['ok'], true, JSON.stringify(checked).slice(0, 300));
   const families = checked['families'] as Json[];
   assert.deepEqual(families.map(f => [f.family, f.checkedAt]), [['FI', 'FI 250x250x250']]);

@@ -160,12 +160,11 @@ export class CategoryRules {
 }
 
 class SupplyItem {
-  readonly name: string; readonly category: string; readonly when: Record<string, string[]>;
+  readonly name: string; readonly category: string;
   readonly unit: string; readonly quantity: number | undefined; readonly quantityFrom: string; readonly note: string;
-  constructor(f: { name: string; category: string; when?: Record<string, string[]>; unit?: string; quantity?: number | undefined; quantityFrom?: string; note?: string }) {
+  constructor(f: { name: string; category: string; unit?: string; quantity?: number | undefined; quantityFrom?: string; note?: string }) {
     this.name = f.name;
     this.category = f.category;
-    this.when = f.when ?? {};
     this.unit = f.unit ?? '';
     this.quantity = f.quantity;
     this.quantityFrom = f.quantityFrom ?? '';
@@ -174,29 +173,15 @@ class SupplyItem {
   static fromDocument(document: unknown): SupplyItem {
     if (!isObject(document)) throw new BomRulesError('each supplies entry must be an object');
     const text = (k: string, req = false): string => trimText(reqStr(document, k, `supplies.${k} must be a ${req ? 'non-empty ' : ''}string`, req));
-    const rawWhen = ownValue(document, 'when', {});
-    if (!isObject(rawWhen)) throw new BomRulesError('supplies.when must be an object of axis -> accepted codes');
-    const when: Record<string, string[]> = {};
-    for (const axis of objectKeys(rawWhen)) {
-      const codes = rawWhen[axis];
-      if (!trimText(axis)) throw new BomRulesError('supplies.when keys must be non-empty axis ids');
-      if (!nonEmptyStrings(codes) || !codes.length) throw new BomRulesError(`supplies.when['${axis}'] must be a non-empty list of codes`);
-      setKey(when, trimText(axis), sorted(codes.map(trimText)));
-    }
+    if (document.when !== undefined) throw new BomRulesError("supplies.when is gone: name the supply as supply|<name> in the smartObjects of a decision matrix row");
     const quantity = document.quantity, quantityFrom = text('quantityFrom');
     if (quantity !== undefined && (typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity <= 0 || quantityFrom)) {
       throw new BomRulesError('supplies.quantity must be a positive integer without quantityFrom');
     }
-    return new SupplyItem({ name: text('name', true), category: text('category', true), when, unit: text('unit'), quantity, quantityFrom, note: text('note') });
+    return new SupplyItem({ name: text('name', true), category: text('category', true), unit: text('unit'), quantity, quantityFrom, note: text('note') });
   }
   echo(): Dict {
     const doc: Dict = { name: this.name, category: this.category };
-    const axes = objectKeys(this.when);
-    if (axes.length) {
-      const when: Dict = {};
-      for (const a of sorted(axes)) setKey(when, a, [...(this.when[a] ?? [])]);
-      doc.when = when;
-    }
     for (const [k, v] of [['unit', this.unit], ['quantityFrom', this.quantityFrom], ['note', this.note]] as const) if (v) doc[k] = v;
     if (this.quantity !== undefined) doc.quantity = this.quantity;
     return doc;

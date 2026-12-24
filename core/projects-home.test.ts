@@ -34,7 +34,7 @@ test('the Builder lists its own projects unless a projects home takes them, or t
     for (const host of ['127.0.0.1', 'builder.example.org', '']) assert.equal(projectsListedHere(settings, host), true, JSON.stringify(settings) + ' on ' + host);
   for (const home of [{ main: MAIN }, { dev: DEV, main: MAIN }, { dev: DEV }]) {
     for (const host of ['build.example.org', 'dev.builder-preview.example', '127.0.0.1'])
-      assert.equal(projectsListedHere({ projectsHome: home, phaseSurfaces: { example: { 'builder.configure-sizing': true } } }, host), false, 'a site with a projects home leaves for it on ' + host);
+      assert.equal(projectsListedHere({ projectsHome: home, phaseSurfaces: { example: { 'builder.step-download': true } } }, host), false, 'a site with a projects home leaves for it on ' + host);
     assert.equal(projectsListedHere({ projectsHome: home, ...selector }, '127.0.0.1'), true, 'the selector lists them whatever the home');
   }
   const mainOnly = { projectsHome: { dev: 'javascript:alert(1)', main: MAIN } };

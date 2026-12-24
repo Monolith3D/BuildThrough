@@ -14,7 +14,6 @@ import type { Graph, Join, How, Teaching } from '../../server/joins/model.ts';
 import { must } from '../../server/checked.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import type { BuildPage } from '../../core/guide.ts';
-import { readGuide } from '../../server/guide_file.ts';
 import { rowLooks, type ViewRow } from '../../server/joins/views.ts';
 import { openGuide } from './opened_guide.support.ts';
 
@@ -27,13 +26,12 @@ function scenario(name: string): string {
   process.env['JOINS_STORE_DIR'] = dir;
   process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, 'state');
   process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(dir, 'project-revisions');
-  process.env['JOINS_DEFLECTION_FILE'] = path.join(dir, 'part_deflection.json');
   process.env['JOINS_SEQUENCE_DIR'] = path.join(dir, 'written');
   rev = 0;
   return dir;
 }
 scenario('boot');
-const { fixtureHandle: handle } = await import('./joins_fixture.ts');
+const { compiledGuide, fixtureHandle: handle } = await import('./joins_fixture.ts');
 const g = await import('../../core/gizmo-views.ts');
 
 type Json = Record<string, any>;
@@ -56,7 +54,7 @@ const add = async (join: Json, given?: Json): Promise<void> => {
 async function compile(): Promise<{ compiled: Json; pages: readonly BuildPage[]; page: (join: string) => BuildPage }> {
   const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string });
   assert.equal(compiled.ok, true, why(compiled));
-  const { pages } = openGuide(readGuide(fs.readFileSync(String(compiled['sequence']), 'utf8'), 'the compiled guide'));
+  const { pages } = openGuide(await compiledGuide());
   return { compiled, pages, page: join => must(pages.find(page => page.id.startsWith(`js_${join}`)), join) };
 }
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -341,9 +339,9 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   await add({ id: 'top', chapter: 'Assemble', base: { part: { name: '*_lid_sheet' } }, inputs: [{ result: 'prep_top', how: { kind: 'place', dir: '+z', distance: 100 } }] }, { view: 'FRONT+RIGHT spin-left', zoom: 1.3, projection: 'orthographic' });
   await add({ id: 'fit_rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await add({ id: 'fit_top', chapter: 'Fit', base: { result: 'fit_rear' }, inputs: [{ result: 'top', how: { kind: 'place', dir: '+z', distance: 60 } }] });
-  const { pages, page, compiled } = await compile();
+  const { pages, page } = await compile();
   const { boundaryDataHits } = await import('../../scripts/check_repository.ts');
-  assert.deepEqual(boundaryDataHits('variants/_sequence/enclosure.json', fs.readFileSync(compiled['sequence'], 'utf8')), [], 'no authoring note in the compiled guide');
+  assert.deepEqual(boundaryDataHits('variants/_sequence/enclosure.json', JSON.stringify(await compiledGuide())), [], 'no authoring note in the compiled guide');
   // The gizmo's own quaternion and the face the unit rests on. Other work after it carries that camera on.
   assert.deepEqual([page('prep_rear').view(), page('prep_rear').page.rests, page('prep_rear').page.keyed], [{ r: g.gizmoView(SIDE) }, SIDE_GROUND, true]);
   assert.deepEqual([page('prep_top').view(), page('prep_top').page.keyed], [page('prep_rear').view(), undefined]);
@@ -457,9 +455,9 @@ function hingeCameraFixture(id: string, face: GizmoFace, parts: string[][], dire
     title, heads, teaching: { batches: parts.length === 5 ? [[0], [1, 2], [3]] : [[0], [1, 2]] },
   };
 }
-/** One list per part of a hinge assembly, every stored tree's occurrence of it: the hinge, its insert, its two nuts and its pin or clips. */
+/** One list per part of a hinge assembly, the occurrence of it in every build: the hinge, its insert, its two nuts and its pin or clips. */
 const { loadProject } = await import('../../server/joins/project.ts');
-const fixtureParts = [...(await loadProject('enclosure')).occ.values()];
+const fixture = await loadProject('enclosure'), fixtureParts = [...fixture.occ.values()].filter(({ occId }) => fixture.samples.some(sample => sample.occIds.has(occId)));
 const hingeParts = (assembly: string, letter: string, last: 'pin' | 'clips' | null): string[][] => {
   const of = (name: string, instance?: number): string[] => fixtureParts
     .filter(o => o.name === name && o.path.includes(`${assembly}:1`) && (instance === undefined || o.path.at(-1) === `${name}:${instance}`)).map(o => o.occId);

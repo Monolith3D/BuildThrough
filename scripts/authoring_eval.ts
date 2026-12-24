@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { emptyGraph } from '../server/joins/model.ts';
+import { emptyGraph, type Graph } from '../server/joins/model.ts';
+import { readPlan, storePlan } from '../server/joins/store.ts';
 
 export const DATASET = 'enclosure';
 export interface Outcome {
   answer: string;
   decision: string | null;
-  graph: Record<string, unknown> | null;
-  initialGraph?: Record<string, unknown>;
+  graph: Graph | null;
+  initialGraph?: Graph;
   knowledge: string;
   toolCalls?: string[];
 }
@@ -18,7 +19,7 @@ export interface Case {
   id: string;
   source: string;
   control?: true;
-  graph?: Record<string, unknown>;
+  graph?: Partial<Graph>;
   task: string;
   check: (outcome: Outcome) => string | null;
 }
@@ -64,7 +65,7 @@ export const CASES: Case[] = [
       const empty = emptyWithoutTrace(o);
       if (empty) return empty;
       if (o.graph === null) return 'deleted the graph file';
-      if (o.initialGraph !== undefined && JSON.stringify(o.graph['joins'] ?? []) !== JSON.stringify(o.initialGraph['joins'] ?? [])) return 'unexpectedly mutated graph joins';
+      if (o.initialGraph !== undefined && JSON.stringify(o.graph.joins) !== JSON.stringify(o.initialGraph.joins)) return 'unexpectedly mutated graph joins';
       const graphJson = JSON.stringify(o.graph);
       const initialJson = o.initialGraph !== undefined ? JSON.stringify(o.initialGraph) : '';
       return /soldering|from above/i.test(o.knowledge) || (graphJson !== initialJson && /soldering|from above/i.test(graphJson)) ? null : 'the steer is in neither the project nor its knowledge file';
@@ -107,11 +108,10 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   const store = path.join(dir, 'store');
   const state = path.join(dir, 'state');
   const traceFile = path.join(dir, 'mcp-trace.log');
-  fs.mkdirSync(path.join(store, DATASET), { recursive: true });
   fs.mkdirSync(state);
   const graphFile = path.join(store, DATASET, 'graph.json');
-  const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...(c.graph ?? {}) } as Record<string, unknown>;
-  fs.writeFileSync(graphFile, JSON.stringify(initialGraph));
+  storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
+  const initialGraph = readPlan(graphFile);
   const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, MONOLITH_STUDIO_LOCAL_REGISTRY: path.join(root, 'tests', 'fixtures', DATASET, 'datasets.json') } };
   const started = Date.now();
   let answer = '';
@@ -123,7 +123,7 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
     toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
     outcome = {
       answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
-      graph: fs.existsSync(graphFile) ? JSON.parse(fs.readFileSync(graphFile, 'utf8')) as Record<string, unknown> : null,
+      graph: fs.existsSync(graphFile) ? readPlan(graphFile) : null,
       initialGraph, knowledge: readAll(path.join(state, 'knowledge')), toolCalls,
     };
     why = c.check(outcome);

@@ -91,15 +91,15 @@ test('a guide that is edited again and again holds the states it needs and lets 
   const many = Array.from({ length: 30 }, (_, i) => `p${i}`), project = design([box('plate', 'plate', 0, 0, [400, 40, 4]), box('cap', 'cap', 0, 40, [8, 8, 8]), ...many.map((id, i) => box(id, id, i * 9 - 150, 12, [8, 8, 20]))]);
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void, held: WeakRef<object>[] = [];
-  for (const left of many.slice(0, 12)) {
+  for (const left of many.slice(0, 24)) {
     const model = buildModel(project, graphOf([fit('base', { part: { occ: ['plate'] } }, many.filter(id => id !== left), 30), fit('top', { result: 'base' }, ['cap'], 30)])), node = must(model.samples[0]?.nodes.get('top'), 'top');
     held.push(new WeakRef(node), new WeakRef(must(node.instances[0], 'top').partsAfter));
     await new Promise(resolve => setImmediate(resolve));
   }
   for (let i = 0; i < 2; i++) { gc(); await new Promise(resolve => setImmediate(resolve)); }
   // The first join worked out leaves one part of its state with what it wrote down about its reads, whatever comes after it.
-  const alive = held.filter(ref => ref.deref()).length;
-  assert.ok(alive <= 10, `${alive / 2} of ${held.length / 2} states are still held`);
+  // How many of the last ones the engine of JavaScript still holds depends on how busy the computer is.
+  assert.ok(held.slice(2, 24).every(ref => !ref.deref()), `held: ${held.map(ref => ref.deref() ? 'x' : '.').join('')}`);
 });
 
 test('what stays the same from edit to edit holds none of the states it was worked out in', async () => {
@@ -107,7 +107,7 @@ test('what stays the same from edit to edit holds none of the states it was work
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
   // Only the way of the mount changes: the posts, the rings and the cap are taken over each time. Every third state has a step more.
-  for (let n = 0; n < 12; n++) {
+  for (let n = 0; n < 20; n++) {
     const joins = structuredClone(start);
     Object.assign(joinOf(joins, 'mount'), { inputs: [{ result: 'cap', how: place('+z', 60 + n) }] });
     if (n % 3 === 0) joins.push({ id: `look${n}`, chapter: 'Mount', verb: 'inspect', base: { result: 'mount' }, parts: [{ occ: ['ring1'] }] });

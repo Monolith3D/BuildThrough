@@ -34,6 +34,13 @@ test('another import adds what is new and keeps what was decided', () => {
   assert.deepEqual([document.axes, rowOf(document, 'core_body').cells, document.rows.some(({ id }) => id === 'manual_row'), rowOf(document, 'side').name, createdRows], [doc.axes, { kit: { vendor: 'need' } }, true, 'module b side mount', 1]);
 });
 
+test('an import keeps the marks of a row, without the parts that are gone', () => {
+  const doc = seedMatrixFromManifest(model(MODULES)), row = rowOf(doc, 'core_body'), kept = row.occurrences?.[0] ?? '';
+  Object.assign(row, { background: [kept, 'gone'], duplicates: ['gone'], note: 'It stands behind the frame.' });
+  const { background, duplicates, note } = rowOf(reconcileMatrixWithManifest(doc, model(MODULES)).document, 'core_body');
+  assert.deepEqual([background, duplicates, note], [[kept], [], 'It stands behind the frame.']);
+});
+
 test('a folder around the assembly changes nothing, and a stand-in row leaves when its real one arrives', () => {
   const known: SeedMatrixDocument = { version: 1, axes: [], sections: [{ id: 'sec_units', label: 'Drive units', sourceType: 'cad-section', sourcePath: '_I_Drive_units' }], rows: [{ id: 'sub_kit', name: 'Kit unit', section: 'sec_units', sourceType: 'cad-subassembly', sourcePath: '_I_Drive_units+_9_Kit_unit', cells: NEEDED, occurrences: ['old'] }] };
   const wrapped = imported(known, { fresh: 'Machined+_I_Drive_units+_9_Kit_unit+Bolt', added: 'Machined+_I_Drive_units+_10_Kit_unit+Bolt', fixture: 'Testing+Fixture+Bolt' });

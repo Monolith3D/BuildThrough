@@ -1,4 +1,3 @@
-import type { SourceRevisions } from './builder-source-freshness.js';
 import type { BuildGuide, BuildPage, Guide } from './guide.js';
 import { CURSOR_STATE } from './state-cursor.js';
 import { generation, type Lease } from './state-lease.js';
@@ -8,7 +7,6 @@ interface GuideFields {
   GUIDE: Guide | null;
   OPEN: BuildGuide | null;
   guideRev: number;
-  BUILDER_SOURCE_REVISIONS: SourceRevisions;
   _guideStaticFallback: boolean;
 }
 

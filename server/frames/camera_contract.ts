@@ -303,7 +303,7 @@ export interface StageStepState {
 }
 export interface StageModelSnapshot extends CameraGraphModel {
   uses?: ReadonlyMap<string, readonly { join: string }[]> | null; steps?: readonly { key: string; join: string; stage: string }[] | null;
-  samples?: readonly { sample: { key: string; stored: boolean }; states: ReadonlyMap<string, StageStepState> }[] | null;
+  samples?: readonly { sample: { key: string }; states: ReadonlyMap<string, StageStepState> }[] | null;
 }
 
 function valueUsesKey(value: unknown, key: 'var' | 'position', names: ReadonlySet<string>): boolean {
@@ -375,7 +375,7 @@ export function stageDigest(model: StageModelSnapshot | null): StageDigest | nul
   if (!model) return null;
   const rows = new Map<string, crypto.Hash>();
   const steps = (model.steps ?? []).map(step => ({ key: step.key, stage: stageMetaOf(step.join, model).key }));
-  for (const sm of steps.length ? (model.samples ?? []).filter(s => s.sample.stored) : []) for (const step of steps) {
+  for (const sm of steps.length ? model.samples ?? [] : []) for (const step of steps) {
     const st = sm.states.get(step.key);
     if (!st?.active) continue;
     const row = `${sm.sample.key}|${step.key}|${memoWeak(shownTexts, st, () => crypto.createHash('sha256').update(`${st.bench ? 'b' : 'm'}|${setText(st.start)}|${setText(st.finish)}`).digest('base64'))}`;
@@ -457,7 +457,6 @@ function continuityBreaks(model: StageModelSnapshot): StageContinuityBreak[] {
   if (!model.steps?.length || !model.samples?.length) return [];
   const breaks: StageContinuityBreak[] = [];
   for (const sm of model.samples) {
-    if (!sm.sample.stored) continue;
     let prev: { step: { key: string; stage: string }; visible: ReadonlySet<string>; gone: Set<string> | null } | null = null;
     for (const step of model.steps) {
       const st = sm.states.get(step.key);

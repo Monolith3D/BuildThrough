@@ -7,7 +7,6 @@
 import { openGuide, openPage, standsOf } from './opened_guide.support.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +29,7 @@ import type { PhysicalIssue } from '../../server/joins/geometry.ts';
 import { fillAcceptances } from '../../server/joins/api.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { presentOf } from '../../server/joins/operations.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-blueprint-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -51,11 +51,11 @@ function occurrence(p: Part): Occurrence {
   return { key: `occ|${p.id}`, occId: p.id, geomId: p.name, name: p.name, path: [p.id], scope: [], world: [[1, 0, 0, p.at[0]], [0, 1, 0, p.at[1]], [0, 0, 1, p.at[2]], [0, 0, 0, 1]],
     box: { min: p.at.map((v, i) => v - numAt(half, i)) as Vec3, max: p.at.map((v, i) => v + numAt(half, i)) as Vec3 }, local: { min: half.map(v => -v) as Vec3, max: half }, center: [...p.at] as Vec3, fastener: null, deflection: null };
 }
-function design(parts: Part[], omitted: string[] = []): Project {
+function design(parts: Part[], background: string[] = []): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  return { dataset: 'blueprint', projectId: 'blueprint', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set(omitted) } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+  return { dataset: 'blueprint', projectId: 'blueprint', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set(background) };
 }
 function graphOf(joins: Json[], presentation: Json = {}): Graph {
   const graph = emptyGraph('blueprint'), problems: Problem[] = [];
@@ -300,7 +300,7 @@ test('invariant 2: a unit shown in part, a unit moved in part, a missing taught 
   assert.ok(codes(model).includes('2:COPY_UNPROVEN'), 'a copy without its witness');
 });
 
-test('invariant 3: a part no join names is in the rest of the machine, implicitly, and an omission accounts for it too', () => {
+test('invariant 3: a part no join names is in the rest of the machine, implicitly, and one that is background needs no join', () => {
   const { graph } = bench();
   const extra: Part = { id: 'stray', name: 'stray', at: [900, 900, 900], size: [1, 1, 1] };
   const parts = [...bench().project.occ.values()].map(o => ({ id: o.occId, name: o.name, at: o.center, size: o.box.max.map((v, i) => v - numAt(o.box.min, i)) as Vec3 }));
@@ -562,7 +562,7 @@ test('invariant 4: a graph started from a template with an empty audit record ge
   const { project, graph } = bench();
   const paths = store.storePaths('template');
   fs.mkdirSync(path.dirname(paths.graph), { recursive: true });
-  fs.writeFileSync(paths.graph, JSON.stringify({ ...structuredClone(graph), dataset: 'template', rev: 1, audit: {} }));
+  storePlan(paths.graph, { ...structuredClone(graph), dataset: 'template', rev: 1, audit: {} });
   const report = () => { const g = store.readGraph('template'); return checkInvariants(buildModel(project, g), g, { history: paths.history, storedSha: store.storedGraphSha('template') }); };
   // Before any write it has no baseline: expected, reported without failing.
   assert.deepEqual(report().violations.filter(v => v.invariant === 4), []);
@@ -603,31 +603,6 @@ test('an acceptance a write adds is filled from its current finding, a mismatch 
   const kept = structuredClone(missing);
   assert.deepEqual(fillAcceptances(missing, kept, model, []), []);
   assert.deepEqual(kept, missing);
-});
-
-// ------------------------------------------------------------------ the retired v1 store
-
-test('a stored v1 graph is refused with what to do: it neither reads nor writes, and nothing changes', async () => {
-  const { handle } = await import('../../server/joins/api.ts');
-  const paths = store.storePaths('enclosure');
-  fs.mkdirSync(paths.dir, { recursive: true });
-  const raw = { format: 'monolith-join-graph-v1', dataset: 'enclosure', rev: 4, settings: {}, positions: {}, joins: [{ id: 'sheet', verb: 'given', parts: [{ name: '*_back_sheet' }], text: { title: 'The sheet' } }] };
-  fs.writeFileSync(paths.graph, JSON.stringify(raw));
-  const sha = (): string => crypto.createHash('sha256').update(fs.readFileSync(paths.graph)).digest('hex'), was = sha();
-  try {
-    assert.throws(() => store.readGraph('enclosure'), /GRAPH_V1_RETIRED|no longer read/);
-    for (const req of [{ op: 'invariants' }, { op: 'graph' }, { op: 'add', expectedRev: 4, reason: 'x', join: { verb: 'given', parts: [{ name: '*_lid_sheet' }] } },
-      { op: 'set-text', expectedRev: 4, reason: 'x', id: 'sheet', title: 'y' }, { op: 'build', expectedRev: 4 }, { op: 'compile' }]) {
-      const answer = await handle({ dataset: 'enclosure', ...req }) as unknown as { ok: boolean; problems: Array<{ code: string; message: string }> };
-      assert.equal(answer.ok, false, JSON.stringify(answer).slice(0, 300));
-      assert.ok(answer.problems.some(p => p.code === 'GRAPH_V1_RETIRED' && p.message.includes('monolith-join-graph-v2')), `${req.op}: ${JSON.stringify(answer.problems).slice(0, 200)}`);
-    }
-    assert.throws(() => store.commitGraph('enclosure', 4, g => g, { op: 'edit', reason: 'x' }), /GRAPH_V1_RETIRED|no longer read/);
-    assert.equal(sha(), was, 'the v1 file is never written');
-    assert.equal(fs.existsSync(paths.history), false, 'no receipt for a refused write');
-  } finally {
-    fs.rmSync(paths.dir, { recursive: true, force: true });
-  }
 });
 
 test('an engine source change is no change of proof inputs: the checker is named by its version', () => {
@@ -793,9 +768,9 @@ test('a write with a graph error and a guide invariant violation is stored, both
   const { handle } = await import('../../server/joins/api.ts');
   const paths = store.storePaths('enclosure');
   fs.mkdirSync(paths.dir, { recursive: true });
-  fs.writeFileSync(paths.graph, JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 1, presentation: {}, positions: {}, joins: [
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 1, presentation: {}, positions: {}, joins: [
     { id: 'frame', verb: 'reference', parts: [{ name: 'HFSB5-2020-*', in: ['*_Frame'] }] },
-  ] }));
+  ] });
   try {
     // A join that shows only part of the frame unit (an invariant) and takes a part that does not exist (a graph error).
     const answer = await handle({ op: 'add', dataset: 'enclosure', expectedRev: 1, reason: 'A write with an error.',

@@ -194,14 +194,14 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
     chapterOf: new Map<string, string | null>([['old_j', 'Removed'], ['u1', null], ['s3_j', 'S3']]),
     chainStart: new Map([['old_j', 'old_j'], ['u1', 'br_u1'], ['s3_j', 's3_j']]),
     steps: [{ key: 'js_s3', join: 's3_j', stage: 'S3' }],
-    samples: [{ sample: { key: 'A', stored: true }, states: new Map([['js_s3', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1']), arrivals: [] }]]) }],
+    samples: [{ sample: { key: 'A' }, states: new Map([['js_s3', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1']), arrivals: [] }]]) }],
   };
   const smAfter = {
     walk: ['u1', 's3_j'],
     chapterOf: new Map<string, string | null>([['u1', null], ['s3_j', 'S3']]),
     chainStart: new Map([['u1', 'br_u1'], ['s3_j', 's3_j']]),
     steps: [{ key: 'js_s3', join: 's3_j', stage: 'S3' }],
-    samples: [{ sample: { key: 'A', stored: true }, states: new Map([['js_s3', { active: true, bench: false, start: new Set(['p1', 'p2']), finish: new Set(['p1', 'p2']), arrivals: [] }]]) }],
+    samples: [{ sample: { key: 'A' }, states: new Map([['js_s3', { active: true, bench: false, start: new Set(['p1', 'p2']), finish: new Set(['p1', 'p2']), arrivals: [] }]]) }],
   };
   assert.deepEqual(affectedStagesOf(stageDigest(smBefore), stageDigest(smAfter), ['old_j', 'u1']), [
     { chapter: null, branch: 'br_u1', joins: ['u1'], direct: true },
@@ -218,7 +218,7 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
       { key: 'js_2', join: 'j2', stage: '\u0000br_target' },
     ],
     samples: [{
-      sample: { key: 'A', stored: true },
+      sample: { key: 'A' },
       states: new Map([
         ['js_1', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p2', 'parked']), arrivals: [] }],
         ['js_bench', { active: true, bench: true, start: new Set<string>(), finish: new Set<string>(), arrivals: [] }],

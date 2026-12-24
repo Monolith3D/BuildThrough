@@ -197,7 +197,6 @@ test('Configure option descriptions must match decision_matrix options and follo
     };
     fs.writeFileSync(matrixPath, JSON.stringify({
       axes: [
-        { id: 'with_part', values: [{ code: 'Y' }, { code: 'N' }] },
         { id: 'mode', values: [{ code: 'A' }, { code: 'B' }] },
       ],
       rows: [],
@@ -209,7 +208,7 @@ test('Configure option descriptions must match decision_matrix options and follo
       'config.option.mode.A': { body: 'First option.' },
       'config.option.mode.B': { body: '' },
     });
-    assert.deepEqual(native.validateDataset('sample-project', registry), [], 'explicit empty body and ignored with_* axis pass');
+    assert.deepEqual(native.validateDataset('sample-project', registry), [], 'an empty body written on purpose passes');
 
     writeCopy({
       'config.option.mode.A': { body: `First ${String.fromCodePoint(0x2013)} option.` },

@@ -105,7 +105,6 @@ function validateDimension(dimension: unknown, path: string, taken: Set<string>,
     if (!SLUG_ID_RE.test(record.id)) problems.push(problemAt(idPath, SLUG_ID_MSG + JSON.stringify(record.id)));
     if (taken.has(record.id)) problems.push(problemAt(idPath, 'names a field or build-code position the tree already has: ' + JSON.stringify(record.id)));
   }
-  if (record.surface !== undefined) problems.push(...requireString(record.surface, childPath(path, 'surface'), { nonEmpty: true }));
   const [min, max, step, fallback] = (['min', 'max', 'step', 'default'] as const).map(field => {
     const found = requireFiniteNumber(record[field], childPath(path, field));
     problems.push(...found);
@@ -150,7 +149,7 @@ function validateRow(row: unknown, path: string, codesByAxis: AxisCodes, section
   if (problems.length) return problems;
   const record = row as Record<string, unknown>;
   problems.push(...requireString(record.id, childPath(path, 'id'), { nonEmpty: true }),
-    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'vkey', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath']));
+    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath', 'note']));
   if (typeof record.section === 'string' && record.section && !sections.has(record.section))
     problems.push(problemAt(childPath(path, 'section'), 'names a section the tree does not declare: ' + JSON.stringify(record.section)));
   if (typeof record.optAxis === 'string' && record.optAxis) {
@@ -165,6 +164,12 @@ function validateRow(row: unknown, path: string, codesByAxis: AxisCodes, section
   }
   if (record.occurrences !== undefined) problems.push(...requireStringArray(record.occurrences, childPath(path, 'occurrences'), { nonEmpty: true }));
   if (record.smartObjects !== undefined) problems.push(...requireStringArray(record.smartObjects, childPath(path, 'smartObjects'), { nonEmpty: true }));
+  for (const mark of ['background', 'duplicates']) if (record[mark] !== undefined) {
+    const markPath = childPath(path, mark), named = [record.occurrences, ...mark === 'background' ? [record.smartObjects] : []].flatMap(list => Array.isArray(list) ? list as unknown[] : []);
+    problems.push(...requireStringArray(record[mark], markPath, { nonEmpty: true }));
+    if (Array.isArray(record[mark])) for (const id of record[mark]) if (!named.includes(id)) problems.push(problemAt(markPath, 'names a part the row does not have: ' + JSON.stringify(id)));
+  }
+  if (record.guide !== undefined && !(record.guide === false && record.kind === 'option')) problems.push(problemAt(childPath(path, 'guide'), 'is false on an option whose builds have no assembly guide, or left out'));
   if (record.files !== undefined) problems.push(...checkArrayItems(record.files, childPath(path, 'files'), (file, filePath) => {
     const shape = requireRecord(file, filePath);
     if (shape.length) return shape;

@@ -17,7 +17,7 @@ import { fixture } from './authoring_fixture.support.ts';
 import { box, writeGlb } from './glb.support.ts';
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'camera-check-'));
-for (const name of ['STORE_DIR', 'DEFLECTION_FILE']) process.env[`JOINS_${name}`] = path.join(scratch, name);
+process.env['JOINS_STORE_DIR'] = path.join(scratch, 'STORE_DIR');
 after(() => { fs.rmSync(scratch, { recursive: true, force: true }); });
 
 /** Three 10 mm blocks. */

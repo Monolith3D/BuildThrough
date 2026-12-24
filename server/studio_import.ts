@@ -468,7 +468,7 @@ function promotionGeometry(args: {
   const beside = path.join(args.generatedDir, 'project');
   const manifestPath = path.join(beside, 'manifest.json');
   makeFolders(beside);
-  for (const [name, from] of [['manifest.json', path.join(args.workDir, 'manifest.json')], ['face_groups.json', path.join(args.workDir, 'face_groups.json')], ['appearances.json', args.appearanceSource], ['bom_rules.json', path.join(path.dirname(args.liveManifestPath), folderName('bomRules'))]] as const) {
+  for (const [name, from] of [['manifest.json', path.join(args.workDir, 'manifest.json')], ['face_groups.json', path.join(args.workDir, 'face_groups.json')], ['appearances.json', args.appearanceSource], ...(['bomRules', 'decisionTree'] as const).map(kind => [folderName(kind), path.join(path.dirname(args.liveManifestPath), folderName(kind))] as const)] as const) {
     if (fs.existsSync(from)) copyWithTimes(from, path.join(beside, name));
   }
   const quantization = quantizeGlb.quantizeFile(args.promotedGlb);

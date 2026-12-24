@@ -1,50 +1,12 @@
 import type { CompileResult } from './compile.ts';
-import type { GuideStep } from './guide.ts';
 import { type Graph, type Join, type Problem, cameraOf, cameraOwnsView, continuationOwner, presentationOf } from './model.ts';
-import { type Beat, operationSignature } from './operations.ts';
 import type { PartSet } from './part_set.ts';
-import { familyLabel, modelsAt } from './project.ts';
-import type { GraphModel, SampleModel } from './resolve.ts';
-import { pushTo } from './util.ts';
+import type { SampleModel } from './resolve.ts';
 import { continuesNothing } from './views.ts';
 
 interface Found { errors: Problem[]; warnings: Problem[] }
 const EMPTY = 'the reader would look at empty space';
 const bareOf = (key: string): string => key.startsWith('occ|') ? key.slice(4) : key;
-
-export function uncheckedPlayback(model: GraphModel, samples: readonly SampleModel[], rowsOf: (step: GuideStep) => (plan: readonly Beat[]) => readonly number[]): Problem[] {
-  const byFamily = new Map<string, SampleModel[]>(), out: Problem[] = [];
-  for (const sm of samples) pushTo(byFamily, sm.sample.family, sm);
-  const groups = [...byFamily].flatMap(([family, members]) => {
-    const check = model.project.checkSamples.get(family), checked = check && modelsAt(members, [check])[0];
-    return checked && members.length > 1 ? [{ checked, others: members.filter(sm => sm !== checked), family: familyLabel(family) }] : [];
-  });
-  const beatOf = (beat: Beat): string => beat.moves.map((move, slot) => `${slot}:${move.at ?? 0}:${move.kind}:${[...new Set(move.ops.map(op => operationSignature(op, move.phase)))].sort().join(' + ')}`).join(' ; ');
-  if (groups.length) for (const step of model.steps) {
-    const rows = rowsOf(step), played = (sm: SampleModel): string[] => { const plan = sm.states.get(step.key)?.plan ?? [], own: string[] = []; if (plan.length) rows(plan).forEach((row, i) => { own[row] = beatOf(plan[i] as Beat); }); return own; };
-    for (const { checked, others, family } of groups) {
-      const reference = played(checked), text = JSON.stringify(reference);
-      for (const sm of others) {
-        const own = played(sm);
-        if (JSON.stringify(own) === text) continue;
-        const how = !reference.length ? `plays ${step.key}, which ${checked.sample.label} does not play` : !own.length ? `does not play ${step.key}, which ${checked.sample.label} plays` : `plays ${step.key} differently from ${checked.sample.label} (its moves, their motions or their behaviour)${firstDifference(reference, own)}`;
-        const across = [checked, sm].some(m => (m.operations.get(step.join) ?? []).some(op => op.fromBench));
-        out.push({
-          code: 'UNCHECKED_PLAYBACK', join: step.join, sample: sm.sample.label, message: `${sm.sample.label} ${how}${across ? ' (it moves a body across the bench from where it was built, by a distance each size lays out differently)' : ''}. The ${family} family is checked at ${checked.sample.label}, and every configuration of it plays the motion checked there`,
-          alternatives: across ? [`build what ${step.join} moves across the bench in an earlier chapter: each chapter is its own scene, so it is taken up where it is joined, not carried there`] : ['select parts by a name pattern every size shares, with * where the name carries the size', 'an occurrence list (occ) that names other parts at other sizes cannot make one guide'],
-        });
-      }
-    }
-  }
-  return out;
-}
-
-export function firstDifference(reference: readonly (string | undefined)[], timeline: readonly (string | undefined)[]): string {
-  const at = Array.from({ length: Math.max(reference.length, timeline.length) }, (_, i) => i).find(i => reference[i] !== timeline[i]);
-  if (at === undefined) return '';
-  const cut = (text: string | undefined): string => text === undefined ? 'nothing' : text.length > 240 ? `${text.slice(0, 240)}...` : text;
-  return `: beat ${at + 1} plays "${cut(timeline[at])}" here against "${cut(reference[at])}"`;
-}
 
 interface FocusRow { join: string; focus: readonly string[] | undefined; cover: readonly string[] | undefined; inherits: boolean; stage: number; shows: readonly (PartSet | undefined)[] }
 export function focusProblems(samples: readonly SampleModel[], rows: readonly FocusRow[]): Found {

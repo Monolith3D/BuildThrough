@@ -23,10 +23,8 @@ export function validateOptionCopy(datasetId: string, matrixPath: string, copyPa
     return [issue('invalid_matrix', `${datasetId}: decision_matrix is invalid`, { path: dsreg.pathForReport(matrixPath), error: errorText(e) })];
   }
   const expected = new Set<string>();
-  const includeIds = new Set(isObject(matrix) && Array.isArray(matrix.tabs)
-    ? matrix.tabs.flatMap(t => isObject(t) && typeof t.include === 'string' && t.include ? [t.include] : []) : []);
   for (const axis of isObject(matrix) && Array.isArray(matrix.axes) ? matrix.axes : []) {
-    if (!isObject(axis) || typeof axis.id !== 'string' || axis.id.startsWith('with_') || includeIds.has(axis.id) || sizeKeyed(axis) || !Array.isArray(axis.values)) continue;
+    if (!isObject(axis) || typeof axis.id !== 'string' || sizeKeyed(axis) || !Array.isArray(axis.values)) continue;
     for (const val of axis.values) if (isObject(val) && typeof val.code === 'string') expected.add(`${OPTION_COPY_PREFIX}${axis.id}.${val.code}`);
   }
   if (!expected.size) return [];

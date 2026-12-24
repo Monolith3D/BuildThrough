@@ -7,6 +7,9 @@ import type { Request, Answer } from '../../server/joins/api.ts';
 import { checkGraph } from '../../server/joins/check.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { loadProject } from '../../server/joins/project.ts';
+import { buildModel } from '../../server/joins/resolve.ts';
+import { guideText, readGuide } from '../../server/guide_file.ts';
+import type { Guide } from '../../core/guide.ts';
 import { commitGraph, readGraph } from '../../server/joins/store.ts';
 import type { Graph, StepPresentation } from '../../server/joins/model.ts';
 
@@ -58,4 +61,9 @@ export async function fixtureHandle(req: Request, hooks: Parameters<typeof apiHa
   const committed = commitGraph(dataset, current.rev, () => graph, { op: 'fixture', reason: 'Stage deliberately unmeasured data for structural and compiler tests.', replaceIntent: req['replaceIntent'] === true, decisions: [] });
   const read = await apiHandle({ op: 'graph', dataset });
   return { ...read, op: req.op, rev: committed.rev, touched: result['touched'], fixture: true, warnings: (read['problems'] as { warning?: boolean }[]).filter(p => p.warning), standing: (read['problems'] as { warning?: boolean }[]).filter(p => !p.warning), physical: { status: 'incomplete', measured: [], standing: [] } };
+}
+
+/** The guide the graph in the store compiles to, as a file of it reads. */
+export async function compiledGuide(dataset = 'enclosure'): Promise<Guide> {
+  return readGuide(guideText(compileGraph(buildModel(await loadProject(dataset), readGraph(dataset))).guide), 'the compiled guide');
 }

@@ -12,7 +12,6 @@ for (const key of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PY
 process.env['JOINS_STORE_DIR'] = root;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'written');
 const { fixtureHandle } = await import('./joins_fixture.ts');
 const { readGraph } = await import('../../server/joins/store.ts');

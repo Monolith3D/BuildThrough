@@ -20,18 +20,18 @@ const box = () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshB
 const belt = (more: Partial<SmartObjectInstance> = {}): SmartObjectInstance => ({ meshes: [box()], apply: () => undefined, ...more });
 const onePage = (drawn: DrawnThing[], shows = drawn.map(({ key }) => key)) => open([{ id: 'one', shows }], { drawn });
 
-test('a drawn thing takes the place of the parts it stands for, and gives it back when it goes', () => {
+test('a drawn thing waits unseen for a page that shows it, is drawn once, and goes with its guide', () => {
   const { 'occ|old': old } = model({ 'occ|old': [0, 0, 0] }), place = old.parent;
   let thrownAway = 0;
   onePage([thing('x', 'loose')]);
-  draw(() => belt({ replacesOccurrenceIds: ['old'], dispose: () => { thrownAway++; } }));
+  draw(() => belt({ dispose: () => { thrownAway++; } }));
   const mesh = MODEL_STATE.registry.get('belt|x')?.meshes[0];
-  assert.deepEqual([mesh?.parent, mesh?.visible, old.parent], [place, false, null], 'it waits unseen for a page that shows it');
+  assert.deepEqual([mesh?.parent, mesh?.visible], [place, false]);
   syncSmartObjectRegistry();
-  assert.deepEqual([MODEL_STATE.registry.size, thrownAway, mesh?.parent, old.parent], [2, 1, null, null], 'drawn again, not twice');
+  assert.deepEqual([MODEL_STATE.registry.size, thrownAway, mesh?.parent], [2, 1, null], 'drawn again, not twice');
   setGuide('GUIDE', null);
   syncSmartObjectRegistry();
-  assert.deepEqual([[...MODEL_STATE.registry.keys()], old.parent], [['occ|old'], place]);
+  assert.deepEqual([...MODEL_STATE.registry.keys()], ['occ|old']);
 });
 
 test('a thing that cannot be drawn is left out and named', t => {
@@ -53,12 +53,12 @@ test('a thing left aside by a transition is back at its seat on the next page', 
   assert.deepEqual(seated.position.toArray(), [1, 2, 3]);
 });
 
-test('a view of other parts beside the work neither replaces nor turns the real ones', () => {
-  const { 'occ|real': real } = model({ 'occ|real': [0, 0, 0] }), place = real.parent;
+test('a view of other parts beside the work does not turn the real ones', () => {
+  const { 'occ|real': real } = model({ 'occ|real': [0, 0, 0] });
   onePage([thing('view', 'on', { role: 'narration' })]);
-  draw(() => belt({ replacesOccurrenceIds: ['real'], drivenRotations: () => [{ key: 'occ|real', axis: new THREE.Vector3(0, 0, 1), angle: 1 }] }));
+  draw(() => belt({ drivenRotations: () => [{ key: 'occ|real', axis: new THREE.Vector3(0, 0, 1), angle: 1 }] }));
   showPage(0, 1);
-  assert.deepEqual([real.parent, real.quaternion.w, MODEL_STATE.registry.get('belt|view')?.narrationOnly], [place, 1, true]);
+  assert.deepEqual([real.quaternion.w, MODEL_STATE.registry.get('belt|view')?.narrationOnly], [1, true]);
 });
 
 test('a belt turns the pulleys it runs over by how far it went, and back', () => {
@@ -94,11 +94,11 @@ test('a pulley that a step had turned before the first belt ran over it is put b
 
 const elsewhere = { cells: { 'belt|x': { drive: { other: 'need' as const } } } };
 /** The state Configure shows after pages that pull a belt tight and let it go a little again. */
-function inConfigure(order?: string[], more = {}): string | undefined {
+function inConfigure(order?: string[], more = {}, states: readonly (readonly [string, string])[] = [['loose', 'threaded'], ['threaded', 'tight'], ['tight', 'threaded']]): string | undefined {
   let shown: string | undefined;
   model({ pin: [0, 0, 0] });
-  const states = [['loose', 'threaded'], ['threaded', 'tight'], ['tight', 'threaded']] as const;
-  open(states.map(([from, to], i) => ({ id: 'p' + i, shows: ['pin', 'belt|x'], drawn: [['belt|x', from, to]] })), { drawn: [thing('x', 'loose')], ...more });
+  const shows = ['pin', 'belt|x'];
+  open([{ id: 'still', shows }, ...states.map(([from, to], i) => ({ id: 'p' + i, shows, drawn: [['belt|x', from, to] as [string, string, string]] }))], { drawn: [thing('x', 'loose')], ...more });
   draw(() => belt({ apply: (_from, to) => { shown = to; }, ...(order && { stateOrder: () => order }) }));
   applySmartObjectsConfigureState();
   return shown;
@@ -107,18 +107,19 @@ test('Configure shows a belt as far along as this build ever brings it', () => {
   assert.equal(inConfigure(['loose', 'threaded', 'tight']), 'tight');
   assert.equal(inConfigure(), 'threaded', 'without an order of states the last page counts');
   assert.equal(inConfigure(['something', 'else']), 'threaded');
+  assert.equal(inConfigure(['loose', 'threaded', 'tight'], {}, []), 'tight', 'a belt no page of the build moves is shown finished');
   assert.equal(inConfigure(['loose', 'threaded', 'tight'], elsewhere), undefined, 'a belt this build does not have is not solved');
 });
 
-test('Configure hides a belt with the parts it stands for, by itself, or in a build without it', () => {
-  model({ 'occ|old': [0, 0, 0], pin: [0, 0, 0] });
+test('Configure hides a belt by itself, or in a build without it', () => {
+  model({ pin: [0, 0, 0] });
   const shown = (excluded?: (key: string) => boolean, more = {}) => {
     open([{ id: 'one', shows: ['pin', 'belt|x'] }], { drawn: [thing('x', 'loose')], ...more });
-    draw(() => belt({ replacesOccurrenceIds: ['old'] }));
+    draw(() => belt());
     applySmartObjectsConfigureState(excluded);
     return MODEL_STATE.registry.get('belt|x')?.meshes[0]?.visible;
   };
-  assert.deepEqual([shown(), shown(key => key === 'pin'), shown(key => key === 'occ|old'), shown(key => key === 'belt|x'), shown(undefined, elsewhere)], [true, true, false, false, false]);
+  assert.deepEqual([shown(), shown(key => key === 'pin'), shown(key => key === 'belt|x'), shown(undefined, elsewhere)], [true, true, false, false]);
 });
 
 test('a drawn part takes the narration role of its descriptor, unless it has its own', () => {

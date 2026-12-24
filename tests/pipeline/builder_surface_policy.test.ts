@@ -15,11 +15,11 @@ test('packaging keeps strict boolean settings and flag precedence', () => {
   const flags = { guidedSetup: true, deliverables: false };
   const state = scope.surfaceState('fixture', { phaseSurfaces: { fixture: {
     'builder.guide': true, 'builder.configure': 0, 'builder.step-download': true,
-    'builder.configure-sizing': 'yes', unknown: true,
+    'builder.project-selector': 'yes', unknown: true,
   } } }, flags);
   assert.ok(state['builder.guide']);
   assert.ok(state['builder.configure'], 'invalid stored values keep the established default');
-  assert.ok(!state['builder.configure-sizing']);
+  assert.ok(!state['builder.project-selector']);
   assert.ok(!state['builder.step-download']);
   assert.ok(!state['builder.download']);
   assert.ok(!('unknown' in state));
@@ -86,23 +86,16 @@ test('surface helpers: project shipping, unrecorded surfaces, shared project fil
   assert.deepEqual(scope.unrecordedSurfaces({ ...allOn, 'builder.download': 'yes' as unknown as boolean }), ['builder.download']);
   assert.throws(() => scope.withheldSurfaces(partial), /surface state does not record builder\.guide/);
 
-  // Shared project file (sizing.json) stays shipped when one owning surface is on and another is off.
-  const sizingSplit: scope.SurfaceState = {
+  const partly: scope.SurfaceState = {
     ...allOn,
-    'builder.configure-sizing': true,
     'builder.step-download': false,
-    'builder.parametric-scene': false,
     'builder.introduction': false,
     'builder.primer': false,
   };
-  assert.ok(scope.surfaceProjectFiles(sizingSplit).includes('sizing.json'));
-  assert.ok(!scope.withheldSurfaceProjectFiles(sizingSplit).includes('sizing.json'));
-  assert.ok(scope.withheldSurfaceProjectFiles(sizingSplit).includes('step_seats.json'));
-  assert.ok(scope.withheldSurfaceProjectFiles(sizingSplit).includes('introduction.json'));
-  assert.ok(scope.withheldSurfaceProjectFiles(sizingSplit).includes('primer.json'));
+  assert.ok(scope.withheldSurfaceProjectFiles(partly).includes('step_seats.json'));
+  assert.ok(scope.withheldSurfaceProjectFiles(partly).includes('introduction.json'));
+  assert.ok(scope.withheldSurfaceProjectFiles(partly).includes('primer.json'));
   assert.ok(scope.surfaceProjectFiles(allOn).includes('primer.json'));
-  assert.equal(scope.needsProfiles(sizingSplit), true);
-  assert.equal(scope.needsProfiles({ ...sizingSplit, 'builder.configure-sizing': false }), false);
 
   // scopeDatasetRow strips withheld registry fields and flips withheld derived flags without mutating input.
   const row = {

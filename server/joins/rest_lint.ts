@@ -30,7 +30,6 @@ function lonePrintedFace(model: GraphModel, joinId: string, hardware: ReadonlySe
   let agreed: GizmoFace | null = null;
   const read = new Set<Seat>();
   for (const sm of model.samples) {
-    if (!sm.sample.stored) continue;
     for (const inst of sm.nodes.get(joinId)?.instances ?? []) {
       const unitParts = (inst.startParts.length ? inst.startParts : inst.baseParts).filter(id => !hardware.has(id));
       const id = unitParts.length === 1 ? unitParts[0] : undefined;

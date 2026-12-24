@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { readBuilderRoute, legacyAddressToHash } from '../core/builder-route.js';
+import { readBuilderRoute } from '../core/builder-route.js';
 import { configurableMatrix } from '../core/dimensions.js';
 import { allLeases } from '../core/state-lease.js';
 
@@ -34,8 +34,7 @@ function fixture(hash:string,{project='example',matrixReady=false,target,ds={},m
   const hasProjectConfig=()=>!!ST.DS.matrix&&(!ST.MAT||configurableMatrix(ST.MAT));
   const takeOnlyBuild=()=>{if(!ST.MAT||hasProjectConfig()||built)return;ST.configured=true;applyMatrixBuild();};
   const run=runInNewContext('('+bootstrap+')',{
-    ST,PROJECT_STATE:ST,MATRIX_STATE:ST,SURFACES_STATE:ST,setSurfaces,CONFIGURATION_STATE:ST,setConfiguration,routeLease,projectLease,allLeases,location,URLSearchParams,readBuilderRoute,legacyAddressToHash,
-    history:{state:{},replaceState(_state:unknown,_title:unknown,url:string){location.href=new URL(url,location).href;}},
+    ST,PROJECT_STATE:ST,MATRIX_STATE:ST,SURFACES_STATE:ST,setSurfaces,CONFIGURATION_STATE:ST,setConfiguration,routeLease,projectLease,allLeases,location,URLSearchParams,readBuilderRoute,
     loadMatrix(){calls.push('matrix');return matrix.promise.then(value=>{ if(matrixDoc) ST.MAT=matrixDoc; return value; });},
     applyMatrixBuild,
     initialRouteView(_query:unknown,fallback:string,route:{view?:string}){return target||route.view||fallback;},
@@ -95,11 +94,6 @@ test('unconfigured About opens directly and a project address opens the project'
     const f=fixture(hash);await f.run();assert.deepEqual(f.calls,expected);assert.equal(f.ST.configured,false);
   }
 });
-test('legacy configured addresses are translated before destination selection',async()=>{
-  const f=fixture('?project=example&c='+code+'&view=deliv',{matrixReady:true});await f.run();
-  assert.equal(f.location.hash,'#example/'+code+'/deliverables');
-  assert.deepEqual(f.calls,['resolve-build','finish:deliv']);
-});
 // A navigation while the initial entry waits owns the surfaces: the deferred entry stands down (the
 // route lease), and so does an entry for a project that is no longer the loaded one (the project lease).
 test('a navigation during the matrix wait keeps the initial entry out',async()=>{
@@ -156,19 +150,18 @@ test('one load brings the guide and what it draws, and opens it last',async()=>{
   const run=async(answer:object,{bundle=false,MAT=null as object|null}={})=>{
     const calls:string[]=[],state:Record<string,unknown>={DS:{seq:'example',matrix:'tree'},MAT};
     const load=runInNewContext('('+guideLoader+')',{
-      PROJECT_STATE:state,MATRIX_STATE:state,BUILDER_DOCS_STATE:state,refreshBuild(){},
+      PROJECT_STATE:state,MATRIX_STATE:state,BUILDER_DOCS_STATE:state,
       projectLease:()=>({current:()=>true}),beginGuideLoad:()=>({current:()=>true}),staticBundleId:()=>bundle,
       fetchGuide:async(name:string)=>{calls.push('guide:'+name);return {guide:null,failure:'',staticFallback:bundle,...answer};},
       loadMatrix:()=>{calls.push('matrix');return Promise.reject(new Error('asked again when a page needs it'));},
-      isContextGeneratorKind:(kind:string)=>kind==='frame-context',ensureBrowserPlugins:async(need:string)=>{calls.push(need);},contextGeneratorByKind:()=>null,
-      builderSourceRevisions:()=>({}),setGuide(key:string,value:unknown){state[key]=value;},
+      setGuide(key:string,value:unknown){state[key]=value;},
       syncSmartObjectRegistry(){calls.push('drawn');},openGuideOfBuild(){calls.push('open');},
     }) as ()=>Promise<void>;
     await load();
     return {calls,state};
   };
-  const guide={drawn:[{kind:'belt'},{kind:'frame-context'},{kind:'frame-context'}]},loaded=await run({guide});
-  assert.deepEqual(loaded.calls,['guide:example','matrix','context:frame-context','drawn','open']);
+  const guide={drawn:[{kind:'belt'}]},loaded=await run({guide});
+  assert.deepEqual(loaded.calls,['guide:example','matrix','drawn','open']);
   assert.equal(loaded.state.GUIDE,guide);
   assert.ok(!(await run({guide},{MAT:{}})).calls.includes('matrix'),'a loaded decision tree is not read again');
   assert.equal((await run({})).state.GUIDE,null,'a local project without a guide opens empty');

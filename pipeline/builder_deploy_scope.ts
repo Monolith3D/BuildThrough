@@ -20,7 +20,6 @@ export const SURFACE_RUNTIME_FILES: Record<string, readonly string[]> = {
   'builder.project-selector': ['builder/project-picker.js', 'builder/card-film.js', 'core/card-films.js'],
   'builder.downloads-only': ['builder/downloads-entry.js'],
 };
-export const SURFACES_NEEDING_PROFILES: readonly string[] = ['builder.configure-sizing', 'builder.step-download', 'builder.parametric-scene'];
 
 export const scopeHooks = {
   settingsDocument: (target: string | null = null): Dict => {
@@ -59,7 +58,6 @@ function enabled(state: SurfaceState, surface: string): boolean {
 
 export const unrecordedSurfaces = (state: SurfaceState): string[] => projectSurfaces().filter(s => !Object.hasOwn(state, s) || typeof state[s] !== 'boolean');
 export const withheldSurfaces = (state: SurfaceState): string[] => projectSurfaces().filter(s => !enabled(state, s));
-export const needsProfiles = (state: SurfaceState): boolean => SURFACES_NEEDING_PROFILES.some(s => enabled(state, s));
 
 export function surfaceProjectFiles(state: SurfaceState): string[] {
   return [...new Set(Object.entries(SURFACE_PROJECT_FILES).filter(([s]) => enabled(state, s)).flatMap(([, owned]) => owned))];

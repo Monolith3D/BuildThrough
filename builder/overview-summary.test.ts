@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   buildChoiceCellHTML,
   buildChoiceRows,
-  deliverablesFacts,
   deliverablesMeta,
   selectOverviewChoiceRows,
   showCover
@@ -52,16 +51,13 @@ test('overview choice rows', () => {
   assert.deepEqual(selectOverviewChoiceRows([{id:'finish'},{id:'scale'}], [], 1).map(row=>row.id), ['finish']);
 });
 
-// The Prepare checks left the Download surface with the Prepare phase, so its tile stopped counting them.
-// It read "0 checks" on every real build anyway: no project declares a preflight document yet.
 // A BOM ROW IS AN ITEM. "Lines" is a spreadsheet word, and beside "parts" nobody could tell which
 // number was which - one item can be forty parts.
 test('a BOM row is an item', () => {
-  assert.equal(deliverablesMeta({files:2,lines:3,preflight:1}), '2 files · 3 distinct items');
+  assert.equal(deliverablesMeta({files:2,lines:3}), '2 files · 3 distinct items');
   assert.equal(deliverablesMeta({files:1,lines:1}), '1 file · 1 distinct item');
   assert.equal(deliverablesMeta({files:1,lines:6,kits:1}), '1 file · 5 distinct items · 1 kit', 'a kit is counted as a kit, as the BOM total counts it');
   assert.equal(deliverablesMeta({files:1,lines:7,kits:3,kitRows:2}), '1 file · 5 distinct items · 3 kits', 'kits count by how many the build needs: one main kit and two sub-assembly kits are 3 kits on two rows');
-  assert.equal(deliverablesFacts('supplemental'), 'Supplemental BOM');
 });
 
 test('a stage picture goes into the tile of its own stage, once', () => {

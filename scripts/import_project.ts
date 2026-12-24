@@ -35,7 +35,9 @@ function resolveExternalProjectDir(dataset: string, explicitDir: string | null):
 
 function joinsForProject(dataset: string, reaching: readonly string[], projectDir: string | null): Promise<AffectedJoin[] | null> {
   if (projectDir === null) return Promise.resolve(affectedJoins(dataset, reaching, ROOT));
-  return fs.existsSync(path.join(projectDir, PROJECT_DOCUMENT)) ? Promise.resolve(withProjectsEnv(() => affectedJoins(dataset, reaching, ROOT), [projectDir])) : Promise.resolve(null);
+  if (!fs.existsSync(path.join(projectDir, PROJECT_DOCUMENT))) return Promise.resolve(null);
+  const others = projectFolders().filter(p => p.id !== dataset).map(p => p.folder);
+  return Promise.resolve(withProjectsEnv(() => affectedJoins(dataset, reaching, ROOT), [projectDir, ...others]));
 }
 
 function candidateManifest(job: Dict): string | null {

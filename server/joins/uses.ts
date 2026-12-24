@@ -38,7 +38,7 @@ function counted(values: readonly string[]): string {
 }
 
 function workOf(model: GraphModel): Map<string, JoinWork> {
-  const samples = modelsAt(model.samples, model.project.checkSamples.values()).filter(sm => sm.sample.stored);
+  const samples = modelsAt(model.samples, model.project.checkSamples.values());
   const out = new Map<string, JoinWork>();
   for (const join of model.graph.joins) {
     if (join.verb === 'given' || join.verb === 'reference') continue;

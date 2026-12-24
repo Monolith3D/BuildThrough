@@ -60,18 +60,16 @@ test('the validator refuses bad schema, paths and fields', () => {
   assert.throws(()=>validateDatasetRegistry(unknown), /unknown fields/);
 });
 
-test('a generated project names a known generator', () => {
-  // A generated project names WHICH generator draws its parts. The list is closed: a value no module
-  // answers to would boot a project with nothing in it and no error, so it is refused at the registry.
+test('a generated project names the plugin generator that draws it', () => {
   const generated=structuredClone(sample);
   generated.datasets['sample-project'].generated='frame';
   assert.equal(validateDatasetRegistry(generated), true);
   assert.equal(must(buildDatasets(generated)['sample-project'],'the generated row').generated, 'frame');
   assert.equal(must(must(datasets,'the datasets the first test built')['sample-project'],'the sample-project row').generated, undefined, 'a baked-CAD project carries no generator');
-  for(const bad of ['panel','',true,null,['frame']]){
+  for(const bad of ['Not an id','',true,null,['frame']]){
     const broken=structuredClone(sample);
     broken.datasets['sample-project'].generated=bad;
-    assert.throws(()=>validateDatasetRegistry(broken), /generated must be one of: frame/);
+    assert.throws(()=>validateDatasetRegistry(broken), /generated must be a generator id/);
   }
 });
 

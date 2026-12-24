@@ -1,11 +1,11 @@
 import { projectKeys } from '../core/project-links.js';
 import { fetchData, runtimeResourceURL } from '../core/data-transport.js';
-import { ST } from '../core/state.js';
+import { ST, type BuilderFailure } from '../core/state.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument, type BomItem, type BomSource } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -40,10 +40,8 @@ interface ErrorWithStatus extends Error { status?: number }
 interface FailureDetailsOptions {
   title: string;
   message: string;
-  failure: FailureLike;
-  retryKind?: string
+  failure: FailureLike
 }
-interface PreflightDocument { preflight: { id?: string; title?: string; items?: unknown[] }[]; bom_mode?: string }
 interface DeliveryFileRow { url: string; name?: string; category?: string }
 interface ZipFolder { file(name: string, data: string | ArrayBuffer): void }
 interface ZipArchive extends ZipFolder {
@@ -119,10 +117,10 @@ const packagedFileName = (row: DeliveryFileRow): string => {
   const qty = Number((row as { quantity?: unknown }).quantity);
   return Number.isFinite(qty) && qty >= 1 ? Math.round(qty) + 'x_' + leaf : leaf;
 };
-const failureDetails = ({ title, message, failure, retryKind }: FailureDetailsOptions): HTMLElement => actionDetailsEl({
+const failureDetails = ({ title, message, failure }: FailureDetailsOptions): HTMLElement => actionDetailsEl({
   className: 'deliv-failure', title, message,
   rows: failure ? [{ label: 'File', value: failure.url || 'unknown' }, { label: 'Status', value: failure.status || failure.message || 'failed' }] : [],
-  actionLabel: 'Retry', actionAttrs: { 'data-deliv-retry': retryKind },
+  actionLabel: 'Retry', actionAttrs: { 'data-deliv-retry': 'bom' },
 });
 function markMissingFileRows(root: ParentNode, failedUrls: ReadonlySet<string>): void {
   root.querySelectorAll('tr.pkgmissing').forEach(row => row.classList.remove('pkgmissing'));
@@ -156,27 +154,15 @@ async function fetchWithTimeout<T>(run: (signal: AbortSignal) => Promise<Respons
   } finally { clearTimeout(timer); }
 }
 
-async function loadDeliverableItem(kind: 'bom', url: string | undefined, force: boolean, owns: () => boolean): Promise<BomSource>;
-async function loadDeliverableItem(kind: 'preflight', url: string | undefined, force: boolean, owns: () => boolean): Promise<Record<string, PreflightDocument>>;
-async function loadDeliverableItem(kind: 'bom' | 'preflight', url: string | undefined, force: boolean, owns: () => boolean): Promise<BomSource | Record<string, PreflightDocument>> {
-  const empty = kind === 'bom' ? [] : {};
-  if (!url) {
-    if (owns()) delete BUILDER_DOCS_STATE._delivFailures?.[kind];
-    return empty;
-  }
-  try {
-    const j: unknown = await fetchWithTimeout(signal => fetchData(url, (path, opts) => fetch(path, { ...opts, ...(force ? { cache: 'no-store' as const } : {}), signal })), r => r.json());
-    if (kind === 'bom') {
-      const problems = validateBomDocument(j);
-      if (problems.length) throw documentRefusal(BOM_DOCUMENT_LABEL, url, problems);
-    }
-    if (owns()) delete BUILDER_DOCS_STATE._delivFailures?.[kind];
-    if (kind !== 'bom') return j || {};
-    return j && typeof j === 'object' && !Array.isArray(j) && 'data' in j ? j as BomDocument : (Array.isArray(j) ? j : []) as BomItem[];
-  } catch (e) {
-    if (owns()) delivFailures()[kind] = fetchFailure(kind, url, e);
-    return empty;
-  }
+async function loadBom(url: string | undefined, force: boolean, owns: () => boolean): Promise<BomDocument | null> {
+  let bom: BomDocument | null = null, failure: BuilderFailure | null = null;
+  if (url) try {
+    const doc: unknown = await fetchWithTimeout(signal => fetchData(url, (path, opts) => fetch(path, { ...opts, ...(force ? { cache: 'no-store' as const } : {}), signal })), r => r.json()), problems = validateBomDocument(doc);
+    if (problems.length) throw documentRefusal(BOM_DOCUMENT_LABEL, url, problems);
+    bom = doc as BomDocument;
+  } catch (e) { failure = fetchFailure('bom', url, e); }
+  if (owns()) { if (failure) delivFailures().bom = failure; else delete BUILDER_DOCS_STATE._delivFailures?.bom; }
+  return bom;
 }
 
 function bomCounts(cats: readonly BomCategory[]): { lines: number; parts: number; kitRows: number; kits: number; looseLines: number; looseParts: number } {
@@ -430,19 +416,14 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (!opts.force && BUILDER_DOCS_STATE._deliv) return BUILDER_DOCS_STATE._deliv;
     }
     if (BUILDER_DOCS_STATE._deliv && !opts.force) return BUILDER_DOCS_STATE._deliv;
-    const paths = { ...dataset?.derivedPaths };
-    const current = BUILDER_DOCS_STATE._deliv || {};
     const request = { dataset, key, promise: Promise.resolve<unknown>(null) };
     delivPending = request;
     const owns = () => delivPending === request && PROJECT_STATE.DS === dataset && delivSourceKey() === key;
     request.promise = (async () => {
-      const [bom, pf] = await Promise.all([
-        opts.kind && opts.kind !== 'bom' ? Promise.resolve(current.bom || []) : loadDeliverableItem('bom', paths.bom, !!opts.force, owns),
-        opts.kind && opts.kind !== 'preflight' ? Promise.resolve(current.preflight || {}) : loadDeliverableItem('preflight', paths.preflight, !!opts.force, owns),
-      ]);
+      const bom = await loadBom(dataset?.derivedPaths?.bom, !!opts.force, owns);
       if (!owns()) return null;
       const failures = delivFailures();
-      setBuilderDocs('_deliv', { bom, preflight: pf, sourceFailed: Object.keys(failures).length > 0, failures });
+      setBuilderDocs('_deliv', { bom, sourceFailed: Object.keys(failures).length > 0, failures });
       return BUILDER_DOCS_STATE._deliv;
     })();
     try { return await request.promise; } finally { if (delivPending === request) delivPending = null; }
@@ -586,7 +567,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     bomRows.clear();
     const failure = bomFailure();
     if (failure) {
-      host.replaceChildren(failureDetails({ title: 'Bill of materials unavailable', message: 'The bill of materials could not be fetched.', failure, retryKind: 'bom' }));
+      host.replaceChildren(failureDetails({ title: 'Bill of materials unavailable', message: 'The bill of materials could not be fetched.', failure }));
       if (cnt) cnt.textContent = '';
       if (note) note.textContent = 'This list updates automatically from the parts in your selected configuration.';
       return;
@@ -600,11 +581,10 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (note) note.textContent = '';
       return;
     }
-    const mode = BUILDER_DOCS_STATE._deliv?.preflight?.[currentBuildId()]?.bom_mode || 'selected_config';
     const { kits, looseLines, looseParts } = bomCounts(cats);
     if (cnt) cnt.textContent = plural(looseLines, 'distinct item') + ' · ' + plural(looseParts, 'part') + (kits ? ' · ' + plural(kits, 'kit') : '');
     if (note) {
-      note.replaceChildren(htmlFragmentEl(mode === 'supplemental' ? 'This dataset marks these rows as supplemental to the primary package.' : 'This list updates automatically from the parts in your selected configuration.'));
+      note.replaceChildren(htmlFragmentEl('This list updates automatically from the parts in your selected configuration.'));
       appendBomDonorControl(note);
     }
     host.replaceChildren(htmlFragmentEl(renderBomSectionsHtml(sections, cats.length, catalogue, bomRows)));
@@ -769,11 +749,10 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (!root || root._builderResilienceBound) return;
     root._builderResilienceBound = true;
     root.addEventListener('click', e => {
-      const kind = e.target instanceof Element ? e.target.closest('[data-deliv-retry]')?.getAttribute('data-deliv-retry') : null;
-      if (kind !== 'bom' && kind !== 'preflight') return;
+      if (!(e.target instanceof Element && e.target.closest('[data-deliv-retry]'))) return;
       e.preventDefault();
-      if (kind === 'bom') $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Retrying the BOM…'));
-      void loadDeliverables({ force: true, kind }).then(() => {
+      $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Retrying the BOM…'));
+      void loadDeliverables({ force: true }).then(() => {
         buildBomTable();
         buildFilesSection();
         if (SURFACES_STATE.builderOn) R.buildBuildTiles();

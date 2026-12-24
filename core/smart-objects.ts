@@ -6,12 +6,11 @@ import { MODEL_STATE } from './state-model.js';
 import type { BuildGuide, DrawnThing } from './guide.js';
 import { narrates } from './smart-descriptor.js';
 import type { BuilderRegistryEntry } from './state.js';
-import { clamp, ease, meshOpacity, occurrenceRegistryKey } from './util.js';
+import { clamp, ease, meshOpacity } from './util.js';
 
 export interface SmartObjectInstance {
   meshes: THREE.Mesh[];
   label?: string;
-  replacesOccurrenceIds?: string[];
   apply(startState: string, endState: string, progress: number): void;
   stateOrder?(): readonly string[];
   drivenRotations?(): readonly SmartObjectDrivenRotation[];
@@ -38,8 +37,6 @@ export interface SmartObjectRuntimeRow {
 }
 const drivenQuat = new THREE.Quaternion(), smartEntranceOffset = new THREE.Vector3(), parentTurn = new THREE.Quaternion();
 const drivers = new Map<string, SmartObjectDriver>();
-const detachedStatics: { mesh: THREE.Mesh; parent: THREE.Object3D }[] = [];
-const replacedStaticEntries: BuilderRegistryEntry[] = [];
 const drawnThings: { registry: LoadedProject['registry']; key: string; entry: BuilderRegistryEntry }[] = [];
 
 export const registerSmartObjectDriver = (kind: string, driver: SmartObjectDriver) => {
@@ -72,7 +69,7 @@ export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, r
 
 export function smartObjectConfigureState(object: DrawnThing, instance?: SmartObjectInstance, guide = GUIDE_STATE.OPEN): string {
   const states = (guide?.pages ?? []).flatMap(page => page.drawn.filter(({ key }) => key === object.key).map(({ to }) => to)), order = instance?.stateOrder?.() ?? [];
-  let best = states.at(-1) ?? object.initialState, rank = -1;
+  let best = states.at(-1) ?? order.at(-1) ?? object.initialState, rank = -1;
   for (const state of states) if (order.indexOf(state) >= Math.max(0, rank)) { rank = order.indexOf(state); best = state; }
   return best;
 }
@@ -102,8 +99,8 @@ export function applySmartObjectsConfigureState(excluded?: (key: string) => bool
   registry.forEach((entry, key) => {
     const smart = entry.smartObject;
     if (!smart) return;
-    const { instance, record } = smart, replaced = (instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey).filter(part => registry.has(part));
-    const drawn = !entry.narrationOnly && !(excluded && (excluded(key) || (replaced.length > 0 && replaced.every(excluded)))) && guide?.holds(key) === true;
+    const { instance, record } = smart;
+    const drawn = !entry.narrationOnly && !excluded?.(key) && guide?.holds(key) === true;
     if (drawn) {
       const state = smartObjectConfigureState(record, instance, guide);
       seatSmartObjectMeshes(instance);
@@ -124,10 +121,6 @@ export function syncSmartObjectRegistry(): { objects: number; errors: string[] }
     registry.delete(key);
   }
   drawnThings.length = 0;
-  detachedStatics.forEach(({ mesh, parent }) => { if (!mesh.parent) parent.add(mesh); });
-  detachedStatics.length = 0;
-  replacedStaticEntries.forEach(entry => { delete entry.replacedBySmartObject; });
-  replacedStaticEntries.length = 0;
   const result = { objects: 0, errors: [] as string[] }, drawn = [openProject(), ...allPartners()].flatMap(project => drawThings(project, result));
   if (result.errors.length) console.warn('[builder] drawn objects left out', result.errors);
   dress(drawn);
@@ -152,16 +145,6 @@ function drawThings({ id, role, guide, cell, registry, smartObjects }: LoadedPro
     const entry: BuilderRegistryEntry = { meshes: instance.meshes, name: instance.label || 'Smart ' + record.kind + ' · ' + record.id, smartObject: { record, instance }, ...(narration ? { narrationOnly: true } : {}) };
     registry.set(key, entry);
     drawnThings.push({ registry, key, entry });
-    if (!narration) for (const part of new Set((instance.replacesOccurrenceIds ?? []).map(occurrenceRegistryKey))) {
-      const entry = registry.get(part);
-      if (!entry) continue;
-      entry.replacedBySmartObject = true;
-      replacedStaticEntries.push(entry);
-      for (const mesh of entry.meshes) if (mesh.parent) {
-        detachedStatics.push({ mesh, parent: mesh.parent });
-        mesh.parent.remove(mesh);
-      }
-    }
     result.objects++;
   }
   return drawn;

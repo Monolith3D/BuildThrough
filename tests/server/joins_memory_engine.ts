@@ -54,7 +54,7 @@ export function memoryEngine(catalog: Catalog, bodies = new Map<string, Box>(), 
       };
       return work({ g, mover });
     },
-    mover: (_g,hinge,rotations) => mover(hinge,rotations), ensureMeshes: async () => { calls.meshes++; }, meshParts: unavailable,
+    mover: (_g,hinge,rotations) => mover(hinge,rotations), ensureMeshes: async () => { calls.meshes++; },
     placementBounds: async (_project,_sample,_g,poses) => new Map([...catalog.solids.keys()].map(id => [id,box(id,poses)])),
     distanceBounds: async (_project,_sample,_g,pairs,poses) => {
       calls.bounds++;

@@ -15,7 +15,6 @@ import { defaultStateRoot } from '../studio_local_state.ts';
 import { withLock } from './locks.ts';
 import type { Pose } from './operations.ts';
 import { type Project, type Sample, type Seat, BUILDER_ROOT, fileStamp } from './project.ts';
-import { type SplitIndex, STEP_SLICE_FORMAT, sliceStep, splitStep } from './stepslice.ts';
 import { addTo, atomicWriteFile, errMsg, into, isRecord, pushTo, realOf, sha256 } from './util.ts';
 import { type Box, type Vec3, invertRigid, len, mul, rowsOf, sub, transformBox } from './vec.ts';
 import { multiply } from '../../core/matrix.ts';
@@ -236,7 +235,6 @@ interface SourcePart {
   file: string;
   path: string;
   without?: string[];
-  names?: string[];
   local?: number[];
   partFrame?: number[];
   transform?: number[]
@@ -251,11 +249,10 @@ function boundBelow(bound: readonly (readonly [file: string, path: string])[]): 
     return without.length ? { without } : {};
   };
 }
-export function sourcePartsRequest(parts: RequestedPart[]): { occ: Record<string, string>; without?: Record<string, string[]>; named: Record<string, string[]>; local: Record<string, number[]>; partFrames?: Record<string, number[]>; transforms?: Record<string, number[]> } {
+export function sourcePartsRequest(parts: RequestedPart[]): { occ: Record<string, string>; without?: Record<string, string[]>; local: Record<string, number[]>; partFrames?: Record<string, number[]>; transforms?: Record<string, number[]> } {
   return {
-    occ: Object.fromEntries(parts.filter(p => !p.names && !p.local).map(p => [p.id, p.path])),
+    occ: Object.fromEntries(parts.filter(p => !p.local).map(p => [p.id, p.path])),
     ...(parts.some(p => p.without) ? { without: Object.fromEntries(parts.flatMap(p => p.without ? [[p.id, p.without]] : [])) } : {}),
-    named: Object.fromEntries(parts.filter(p => p.names).map(p => [p.id, p.names as string[]])),
     local: Object.fromEntries(parts.filter(p => p.local).map(p => [p.id, p.local as number[]])),
     ...(parts.some(p => p.partFrame) ? { partFrames: Object.fromEntries(parts.flatMap(p => p.partFrame ? [[p.id, p.partFrame]] : [])) } : {}),
     ...(parts.some(p => p.transform) ? { transforms: Object.fromEntries(parts.filter(p => p.transform).map(p => [p.id, present(p.transform, 'required scene asset value')])) } : {}),
@@ -390,7 +387,7 @@ export function buildSources(project: Project, build: Sample, requested: Iterabl
     const partner = project.partners?.get(id);
     if (!partner) throw new GeometryUnavailable(`the parts shared by ${id} need its project`);
     const wanted = new Set(requestedIds.flatMap(item => { const from = project.occ.get(item)?.narration?.source; return from && 'project' in from && from.project === id ? [from.occId] : []; }));
-    const sample = partner.samples.find(item => !item.geometry && [...wanted].every(occId => item.occIds.has(occId)));
+    const sample = partner.samples.find(item => [...wanted].every(occId => item.occIds.has(occId)));
     if (!sample) throw new GeometryUnavailable(`no build of ${id} holds every part it shares here`);
     const made = buildSources(partner, { ...sample, occIds: wanted, seat: occId => sample.seat(occId) }, wanted);
     partnerBuilds.set(id, made);
@@ -403,7 +400,6 @@ export function buildSources(project: Project, build: Sample, requested: Iterabl
       if (!occurrence || !narration) continue;
       const transform = narration.transform.slice(), seat = build.seat(id);
       if (seat) for (let axis = 0; axis < 3; axis++) transform[axis * 4 + 3] = present(transform[axis * 4 + 3], 'required scene asset value') + present(present(seat.world[axis], 'required scene asset value')[3], 'required scene asset value') - present(present(occurrence.world[axis], 'required scene asset value')[3], 'required scene asset value');
-      if (build.geometry) for (let axis = 0; axis < 3; axis++) transform[axis * 4 + 3] = present(transform[axis * 4 + 3], 'source translation') - present(build.geometry.offset[axis], 'evaluation offset');
       if ('project' in narration.source) {
         const part = partnerParts(narration.source.project).source.get(narration.source.occId);
         if (!part) throw new GeometryUnavailable(`${narration.source.project} has no CAD source for ${narration.source.occId}`);
@@ -419,11 +415,6 @@ export function buildSources(project: Project, build: Sample, requested: Iterabl
     return { ...result, files: [...files].sort(), source };
   };
   if (requestedIds.length && requestedIds.every(id => project.occ?.get(id)?.narration)) return withNarration({ files: [], source: new Map() });
-  if (build.geometry) {
-    const step = build.geometry.step;
-    if (!fs.existsSync(step)) throw new GeometryUnavailable(`the evaluation ${step} is missing`);
-    return withNarration({ files: [step], source: new Map([...build.geometry.solids].map(([id, names]) => [id, { file: step, path: '', names }])) });
-  }
   const folder = projectFolder(project.root, project.projectId);
   const imported = readCadSources(folder);
   const files = new Set<string>(), source = new Map<string, SourcePart>();
@@ -772,8 +763,7 @@ export async function ensureMeshes(project: Project, build: Sample, g: BuildGeom
   if (!need.length) return;
   const t0 = performance.now(), { source } = buildSources(project, build, need);
   for (const [file, parts] of groupByFile(need, source)) {
-    const from = parts.some(p => p.names) ? await evaluationSlice(project, file, parts.flatMap(p => p.names ?? []), deadline) : file;
-    const answer = requireOk(await flattenWorkerOf().request({ scene: true, key: g.meshKey, source: from, ...sourcePartsRequest(parts) }, remainingMs(deadline, timeoutMs)), `tessellating ${path.basename(file)}`);
+    const answer = requireOk(await flattenWorkerOf().request({ scene: true, key: g.meshKey, source: file, ...sourcePartsRequest(parts) }, remainingMs(deadline, timeoutMs)), `tessellating ${path.basename(file)}`);
     if (g.meshGen !== flattenWorkerOf().generation) {
       g.meshed = new Set();
       g.meshGen = flattenWorkerOf().generation;
@@ -873,27 +863,6 @@ function flatDir(project: Project): string {
   return dir;
 }
 
-const splits = new Map<string, SplitIndex>();
-async function evaluationSplit(project: Project, step: string, deadline?: number): Promise<{ index: SplitIndex; dir: string }> {
-  remainingMs(deadline);
-  const dir = path.join(defaultStateRoot(project.root), 'joins', 'split', project.dataset, `${path.basename(path.dirname(step))}-${fileSha(step).slice(0, 16)}`);
-  const known = splits.get(dir);
-  if (known) return { index: known, dir };
-  const index = await withLock(dir + '.lock', () => {
-    remainingMs(deadline);
-    const value = splitStep(step, dir);
-    remainingMs(deadline);
-    return value;
-  }, remainingMs(deadline, 600000));
-  splits.set(dir, index);
-  return { index, dir };
-}
-export async function evaluationSlice(project: Project, step: string, names: Iterable<string>, deadline?: number): Promise<string> {
-  const { index, dir } = await evaluationSplit(project, step, deadline);
-  remainingMs(deadline);
-  return sliceStep(index, dir, names, path.join(path.dirname(dir), 'slices'));
-}
-
 async function once<T>(file: string, make: () => Promise<T>, read: () => T, deadline?: number): Promise<T> {
   remainingMs(deadline);
   if (fs.existsSync(file)) {
@@ -913,9 +882,8 @@ async function once<T>(file: string, make: () => Promise<T>, read: () => T, dead
 const FLAT_STEP_FORMAT = 'joins-flat-step-2';
 async function flatParts(project: Project, file: string, parts: RequestedPart[], deadline?: number): Promise<{ step: string; placed: Record<string, number[]>; why: Record<string, string>; ms: number }> {
   remainingMs(deadline);
-  const named = parts.some(p => p.names);
-  const asked = parts.map(p => `${p.id}=${p.local ? JSON.stringify(p.local) : named ? JSON.stringify(p.names ?? []) : pathKey(p)}${p.partFrame ? ':' + JSON.stringify(p.partFrame) : ''}`);
-  const key = sha256(FLAT_STEP_FORMAT + '|' + (named ? STEP_SLICE_FORMAT + '|' : '') + fileSha(file) + '|' + asked.sort().join(';')).slice(0, 32);
+  const asked = parts.map(p => `${p.id}=${p.local ? JSON.stringify(p.local) : pathKey(p)}${p.partFrame ? ':' + JSON.stringify(p.partFrame) : ''}`);
+  const key = sha256(FLAT_STEP_FORMAT + '|' + fileSha(file) + '|' + asked.sort().join(';')).slice(0, 32);
   const dir = flatDir(project);
   const step = path.join(dir, `${key}.step`);
   const meta = path.join(dir, `${key}.json`);
@@ -927,8 +895,7 @@ async function flatParts(project: Project, file: string, parts: RequestedPart[],
   return once(meta, async () => {
     const t0 = performance.now();
     const out = `${step}.${process.pid}.${randomBytes(4).toString('hex')}.partial`;
-    const source = named ? await evaluationSlice(project, file, parts.flatMap(p => p.names ?? []), deadline) : file;
-    const answer = requireOk(await flattenWorkerOf().request({ source, ...sourcePartsRequest(parts), out }, remainingMs(deadline)), `flattening ${path.basename(file)}`);
+    const answer = requireOk(await flattenWorkerOf().request({ source: file, ...sourcePartsRequest(parts), out }, remainingMs(deadline)), `flattening ${path.basename(file)}`);
     fs.renameSync(out, step);
     atomicWriteFile(meta, JSON.stringify({ placed: answer['placed'], missing: answer['missing'], why: answer['why'] ?? {} }));
     return { step, placed: answer['placed'] as Record<string, number[]>, why: (answer['why'] ?? {}) as Record<string, string>, ms: performance.now() - t0 };
@@ -1092,17 +1059,6 @@ export async function addParts(sc: SolidCraftProcess, project: Project, build: S
       entry.bodies = [...entry.bodies, ...bodies];
       g.occurrence.set(id, entry);
     }
-    if (build.geometry) {
-      for (const p of parts) if (!g.occurrence.has(p.id)) {
-        g.unmapped.push(p.id);
-        g.unmappedWhy.set(p.id, flat.why[p.id] ?? `${path.basename(file)} has no solid named ${(p.names ?? []).join(', ')}`);
-      }
-      g.rotation = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-      g.translation = [...build.geometry.offset];
-      g.residualMm = build.geometry.residualMm;
-      g.fitted = true;
-      continue;
-    }
     const frames = parts.flatMap(p => {
       const placed = flat.placed[p.id];
       const occ = build.seat(p.id);
@@ -1203,7 +1159,7 @@ function catalogPlaceNow(project: Project, build: Sample): CatalogPlace {
   const ids = [...build.occIds].sort();
   const sceneFiles = new Set([...source.values()].filter(part => part.transform).map(part => part.file));
   const keyPaths = new Map<string, string>();
-  const keyPath = (file: string): string => into(keyPaths, file, () => proxyKeys.get(file) ?? (build.geometry || sceneFiles.has(file) ? file : catalogSourcePath(file)));
+  const keyPath = (file: string): string => into(keyPaths, file, () => proxyKeys.get(file) ?? (sceneFiles.has(file) ? file : catalogSourcePath(file)));
   const orderedFiles = [...files].sort((a, b) => {
     const x = keyPath(a);
     const y = keyPath(b);
@@ -1211,16 +1167,16 @@ function catalogPlaceNow(project: Project, build: Sample): CatalogPlace {
   });
   const request = ids.map(id => {
     const s = source.get(id);
-    return s ? `${id}=${keyPath(s.file)}:${s.local ? JSON.stringify(s.local) : s.names ? JSON.stringify(s.names) : pathKey(s)}${s.partFrame ? ':pf=' + JSON.stringify(s.partFrame) : ''}${s.transform ? ':tr=' + JSON.stringify(s.transform) : ''}` : `${id}=none`;
+    return s ? `${id}=${keyPath(s.file)}:${s.local ? JSON.stringify(s.local) : pathKey(s)}${s.partFrame ? ':pf=' + JSON.stringify(s.partFrame) : ''}${s.transform ? ':tr=' + JSON.stringify(s.transform) : ''}` : `${id}=none`;
   }).join(';');
-  const key = sha256((build.geometry ? `catalog-eval-2|${STEP_SLICE_FORMAT}|` : 'catalog-1|') + orderedFiles.map(fileSha).join('|') + '|' + request).slice(0, 32);
-  return { key: `${key}|${build.seatsHash}|${String(build.geometry?.offset)}`, file: path.join(catalogDir(project), `${build.key.replace(/[^A-Za-z0-9=,_-]+/g, '_')}-${key}.json`), ids, files, source };
+  const key = sha256('catalog-1|' + orderedFiles.map(fileSha).join('|') + '|' + request).slice(0, 32);
+  return { key: `${key}|${build.seatsHash}`, file: path.join(catalogDir(project), `${build.key.replace(/[^A-Za-z0-9=,_-]+/g, '_')}-${key}.json`), ids, files, source };
 }
 
 type PartAnswer = { solids?: unknown; why?: unknown };
 const partAnswers = new Map<string, PartAnswer>();
 const PART_ANSWERS_KEPT = 200000;
-const partKeyOf = (sha: string, part: RequestedPart): string => JSON.stringify([sha, part.names ? 'named' : part.local ? 'local' : 'occ', part.names ?? part.local ?? pathKey(part), part.partFrame ?? null, part.transform ?? null]);
+const partKeyOf = (sha: string, part: RequestedPart): string => JSON.stringify([sha, part.local ? 'local' : 'occ', part.local ?? pathKey(part), part.partFrame ?? null, part.transform ?? null]);
 async function readParts(file: string, parts: RequestedPart[], deadline?: number): Promise<void> {
   const sha = fileSha(file);
   if (partAnswers.size + parts.length > PART_ANSWERS_KEPT) partAnswers.clear();
@@ -1238,7 +1194,7 @@ async function readParts(file: string, parts: RequestedPart[], deadline?: number
 async function catalogParts(file: string, selected: RequestedPart[], deadline?: number): Promise<{ solids: Json; why: Json }> {
   await readParts(file, selected, deadline);
   const sha = fileSha(file);
-  const ordered = [...selected.filter(p => !p.names && !p.local), ...selected.filter(p => p.names), ...selected.filter(p => !p.names && p.local)];
+  const ordered = [...selected.filter(p => !p.local), ...selected.filter(p => p.local)];
   const solids: Json = {};
   const why: Json = {};
   const late: Json = {};
@@ -1258,7 +1214,7 @@ async function readCatalogParts(project: Project, builds: readonly Sample[], dea
     if (catalogs.has(place.key) || fs.existsSync(place.file)) continue;
     for (const id of place.ids) {
       const part = place.source.get(id);
-      if (part && !(build.geometry && part.file === build.geometry.step)) pushTo(byFile, part.file, { id, ...part });
+      if (part) pushTo(byFile, part.file, { id, ...part });
     }
   }
   for (const [file, parts] of byFile) try { await readParts(file, parts, deadline); } catch {}
@@ -1274,23 +1230,7 @@ export async function solidCatalog(project: Project, build: Sample, deadline?: n
   const raw = await once(file, async () => {
     const solids: Record<string, { hash: string; matrix: number[]; box: number[] }[]> = {};
     const why: Record<string, string> = {};
-    if (build.geometry) {
-      const { index } = await evaluationSplit(project, build.geometry.step, deadline);
-      const identity = IDENTITY.flat();
-      for (const id of ids) {
-        if (project.occ.get(id)?.narration) continue;
-        const names = build.geometry.solids.get(id) ?? [];
-        const boxes = build.geometry.boxes.get(id) ?? [];
-        const lost = names.filter(n => !index.solids[n]);
-        if (!names.length || lost.length) {
-          why[id] = names.length ? `solid ${lost[0]} is not in the evaluation` : 'no solid in the evaluation';
-          continue;
-        }
-        solids[id] = names.map((n, k) => ({ hash: index.solids[n]?.identity ?? n, matrix: identity, box: [...(boxes[k]?.min ?? [0, 0, 0]), ...(boxes[k]?.max ?? [0, 0, 0])] }));
-      }
-    }
     for (const f of files) {
-      if (build.geometry && f === build.geometry.step) continue;
       const answer = await catalogParts(f, ids.filter(id => source.get(id)?.file === f).map(id => ({ id, ...(source.get(id) as SourcePart) })), deadline);
       Object.assign(solids, answer.solids);
       Object.assign(why, answer.why);
@@ -1309,28 +1249,25 @@ function catalogFrom(build: Sample, key: string, ids: string[], source: ReturnTy
   for (const [id, reason] of Object.entries(raw.why ?? {})) missing.set(id, String(reason));
   let rotation: Mat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: Vec3 = [0, 0, 0];
   const placed = new Map<string, number[]>(), boxes = new Map<string, number[]>();
-  if (build.geometry) translation = [...build.geometry.offset];
-  else {
-    const frames: Mat[] = [];
-    for (const id of ids) {
-      const list = raw.solids[id];
-      const first = list?.[0];
-      const occ = build.seat(id);
-      if (!first || !occ) continue;
-      frames.push(mul(occ.world, invertRigid(rowsOf(first.matrix))));
-      placed.set(id, first.matrix);
-      const box = unionBox((list ?? []).map(x => x.box));
-      if (box) boxes.set(id, box);
-    }
-    const agreed = agreedFrame(frames);
-    const frame = placementsFrame(placed, boxes, id => build.seat(id), agreed ? [agreed] : [])?.frame;
-    if (frame) ({ rotation, translation } = splitFrame(frame));
+  const frames: Mat[] = [];
+  for (const id of ids) {
+    const list = raw.solids[id];
+    const first = list?.[0];
+    const occ = build.seat(id);
+    if (!first || !occ) continue;
+    frames.push(mul(occ.world, invertRigid(rowsOf(first.matrix))));
+    placed.set(id, first.matrix);
+    const box = unionBox((list ?? []).map(x => x.box));
+    if (box) boxes.set(id, box);
   }
+  const agreed = agreedFrame(frames);
+  const frame = placementsFrame(placed, boxes, id => build.seat(id), agreed ? [agreed] : [])?.frame;
+  if (frame) ({ rotation, translation } = splitFrame(frame));
   const F = frameMatrix(rotation, translation);
   const solids = new Map<string, SolidRef[]>();
   const frameKey = `${(F[0] ?? []).join(',')};${(F[1] ?? []).join(',')};${(F[2] ?? []).join(',')}`;
   const solidSig: string[] = [];
-  let residualMm = build.geometry?.residualMm ?? 0;
+  let residualMm = 0;
   for (const id of ids) {
     const list = raw.solids[id];
     if (!list?.length) {
@@ -1338,7 +1275,7 @@ function catalogFrom(build: Sample, key: string, ids: string[], source: ReturnTy
       continue;
     }
     const occ = build.seat(id), first = placed.get(id);
-    if (!build.geometry && occ && first) {
+    if (occ && first) {
       const gap = seatGap(F, first, boxes.get(id), occ);
       if (!gap.sits) {
         missing.set(id, `its source placement is ${gap.mm.toFixed(2)} off the Builder seat`);
@@ -1411,13 +1348,6 @@ export const testingWorker = {
   partAnswersKept: PART_ANSWERS_KEPT,
   flatParts,
 };
-
-export async function meshParts(project: Project, step: string, parts: Map<string, string[]>, deflection: number): Promise<Record<string, { positions: string; indices: string; vertices: number; triangles: number }>> {
-  const source = await evaluationSlice(project, step, [...parts.values()].flat());
-  const answer = requireOk(await flattenWorkerOf().request({ mesh: true, source, named: Object.fromEntries(parts), deflection }, 1800000), `tessellating ${path.basename(step)}`);
-  for (const l of allLanes) l.worker.close();
-  return answer['meshes'] as Record<string, { positions: string; indices: string; vertices: number; triangles: number }>;
-}
 
 type Session = { sc: SolidCraftProcess | null; scBuild: string | null; build: BuildGeometry | null; project: string; watch: ReturnType<typeof setInterval> | null };
 const laneState = (lane = currentLane()): { session: Session | null; queue: Promise<unknown> } => {

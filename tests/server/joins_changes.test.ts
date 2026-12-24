@@ -42,7 +42,7 @@ function harness(): Harness {
       { id: `sub_${axis}_${code}`, name: occ, section: 'PARTS', kind: 'subassembly', occurrences: [occ], cells: { [axis]: Object.fromEntries(Object.keys(codes).map(other => [other, other === code ? 'need' : 'out'])) } },
     ])),
   });
-  const env: Record<string, string> = { BUILDER_PROJECTS: 'project', JOINS_STORE_DIR: 'store', JOINS_SEQUENCE_DIR: 'served', MONOLITH_STUDIO_REVISION_DIR: 'revs', MONOLITH_STUDIO_STATE_ROOT: 'state', JOINS_DEFLECTION_FILE: 'deflection.json' };
+  const env: Record<string, string> = { BUILDER_PROJECTS: 'project', JOINS_STORE_DIR: 'store', JOINS_SEQUENCE_DIR: 'served', MONOLITH_STUDIO_REVISION_DIR: 'revs', MONOLITH_STUDIO_STATE_ROOT: 'state' };
   const saved = Object.keys(env).map(name => [name, process.env[name]] as const);
   for (const [name, own] of Object.entries(env)) process.env[name] = path.join(root, own);
   const place = (occ: string[], distance: number) => ({ part: { occ }, how: { kind: 'place', dir: '+z', distance } });
@@ -84,11 +84,6 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     const baseId = proofInputIdentity(project);
     assert.equal(proofInputIdentity(project), baseId, 'memoized proofInputIdentity is stable when inputs are unchanged');
 
-    const omFile = path.join(storePaths(h.dataset).dir, 'omissions.json');
-    fs.writeFileSync(omFile, JSON.stringify({ rev: 1, omissions: [] }));
-    const afterOmission = proofInputIdentity(project);
-    assert.notEqual(afterOmission, baseId, 'omissions change invalidates proofInputIdentity');
-
     const cadRoot = h.root;
     const stepFile = path.join(cadRoot, 'part.step');
     const stepContent = 'ISO-10303-21;\nEND-ISO-10303-21;\n';
@@ -102,7 +97,7 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     }));
     process.env['JOINS_CAD_SOURCE_ROOT'] = cadRoot;
     const withCad = proofInputIdentity(project);
-    assert.notEqual(withCad, afterOmission, 'adding cad_sources.json and CAD root invalidates memoized sources');
+    assert.notEqual(withCad, baseId, 'adding cad_sources.json and CAD root invalidates memoized sources');
     assert.equal(proofInputIdentity(project), withCad, 'memoized native CAD sources stay stable');
 
     fs.writeFileSync(stepFile, stepContent + '/* edited */\n');

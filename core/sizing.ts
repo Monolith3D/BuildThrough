@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { BuildMatrix } from './build-lanes.js';
 import type { Build, BuildProject } from './build-projects.js';
+import type { DatasetRow } from './datasets.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { invalidate } from './instance.js';
 import { geometryBox } from './meshlib.js';
@@ -20,7 +20,6 @@ export interface Sized {
   draw(): Drawing;
 }
 export interface Sizer<Doc = unknown> {
-  readonly surface: string;
   readonly file: string;
   readonly onPages: boolean;
   problems(doc: unknown): string[];
@@ -29,14 +28,14 @@ export interface Sizer<Doc = unknown> {
 export interface ProjectSizes { readonly sizer: Sizer; readonly doc: unknown; readonly failure?: Error }
 export type View = 'configure' | 'pages' | 'picture';
 
-const sizers = new Map<string, Sizer>([[recipeSizer.surface, recipeSizer]]);
-export const registerSizer = (sizer: Sizer): void => { sizers.set(sizer.surface, sizer); };
+const sizers = new Map<string, Sizer>([[recipeSizer.file, recipeSizer]]);
+export const registerSizer = (sizer: Sizer): void => { sizers.set(sizer.file, sizer); };
 
-export async function readSizes(matrix: BuildMatrix | null, base: string): Promise<ProjectSizes | null> {
-  const surfaces = (matrix?.dimensions ?? []).flatMap(({ surface }) => surface ?? []);
-  if (surfaces.length) await loadSitePlugins();
-  const sizer = surfaces.map(surface => sizers.get(surface)).find(Boolean), path = base.replace(/\/?$/, '/') + (sizer?.file ?? '');
+export async function readSizes({ base, sizes = '' }: Pick<DatasetRow, 'base' | 'sizes'>): Promise<ProjectSizes | null> {
+  if (sizes) await loadSitePlugins();
+  const sizer = sizers.get(sizes);
   if (!sizer) return null;
+  const path = base.replace(/\/?$/, '/') + sizes;
   try {
     const response = bundleLacksData(path) ? null : await fetchData(path);
     if (!response || response.status === 404) return { sizer, doc: null };
@@ -52,7 +51,7 @@ export async function readSizes(matrix: BuildMatrix | null, base: string): Promi
 
 export const SIZE_UNAVAILABLE_NOTICE = 'This size cannot be shown yet. The guide shows its standard size.';
 export const sizeUndrawn = ({ projects, size }: Build): boolean =>
-  projects.some(({ matrix, sizes }) => !sizes?.doc && !!matrix?.dimensions?.some(own => own.surface && (size[own.id] ?? own.default) !== own.default));
+  projects.some(({ ds, matrix, sizes }) => !!ds?.sizes && !sizes?.doc && !!matrix?.dimensions?.some(own => (size[own.id] ?? own.default) !== own.default));
 
 export function atSize(build: Build, project: BuildProject, view: View): Sized | null {
   const { sizes, role } = project;

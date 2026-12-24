@@ -12,16 +12,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-reverse-only-'));
 process.env.JOINS_STORE_DIR = root;
 process.env.MONOLITH_STUDIO_STATE_ROOT = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env.JOINS_SEQUENCE_DIR = path.join(root, 'output');
-process.env.JOINS_DEFLECTION_FILE = path.join(root, 'deflections.json');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const { handle } = await import('../../server/joins/api.ts');
-const { readGraph, storePaths, writeOutput } = await import('../../server/joins/store.ts');
+const { readGraph, storePaths } = await import('../../server/joins/store.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 type Json = Record<string, unknown>;
 interface Problem { code: string; join?: string; message: string; warning?: boolean; alternatives?: string[]; subject?: string; sample?: string }
@@ -37,7 +37,7 @@ const store = (joins: (Json & { id: string })[], rev = 0, extra: Json = {}) => {
   const paths = storePaths('enclosure');
   fs.rmSync(paths.history, { force: true });
   const steps = joins.some(j => j.id === 'install') ? { install: { title: 'Fit the rear sheet' } } : {};
-  writeOutput(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev, presentation: { steps }, positions: {}, joins, ...extra });
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev, presentation: { steps }, positions: {}, joins, ...extra });
   return paths;
 };
 /** The forward graph: the sheet supplied loose by a given that lists it, then fitted to the frame. */
@@ -55,7 +55,7 @@ const found = (answer: Answer, join: string): Finding => {
   return finding;
 };
 /** The graph file as it was, and no history: the next write is made against the same revision again. */
-const restore = (bytes: Buffer): void => { const paths = storePaths('enclosure'); writeOutput(paths.graph, JSON.parse(bytes.toString('utf8'))); fs.rmSync(paths.history, { force: true }); };
+const restore = (bytes: Buffer): void => { const paths = storePaths('enclosure'); fs.writeFileSync(paths.graph, bytes); fs.rmSync(paths.history, { force: true }); };
 const foundForward = (answer: Answer, join: string): void => {
   const finding = found(answer, join);
   assert.match(finding.message, /starts the guide from loose parts/);
@@ -106,12 +106,12 @@ test('a join takes off the implicit rest by its fixed id, and the stored graph n
   assert.deepEqual(moved.proposedGraph?.joins.map(j => [j.id, j.base?.result]), [['install', 'tape'], ['tape', 'rest']]);
 });
 
-test('a forward graph is found by compile, which writes only the store\'s own guide', async () => {
+test('a forward graph is found by compile, which writes only its report', async () => {
   const paths = forward();
   foundForward(await ask({ op: 'compile', write: false, report: 'full' }), 'sheet');
-  for (const file of [paths.sequence, paths.report]) assert.equal(fs.existsSync(file), false, `compile without write: ${file}`);
+  assert.equal(fs.existsSync(paths.report), false, 'compile without write');
   foundForward(await ask({ op: 'compile', report: 'full' }), 'sheet');
-  for (const file of [paths.sequence, paths.report]) assert.equal(fs.existsSync(file), true, `compile writes the store's own guide: ${file}`);
+  assert.equal(fs.existsSync(paths.report), true);
   assert.equal(fs.existsSync(path.join(root, 'output', 'enclosure.json')), false, 'a compile serves nothing');
 });
 
@@ -213,7 +213,7 @@ test('every resolved instance comes off the assembled machine: installing one in
     assert.deepEqual(loose.map(p => [p.join, p.subject]).sort(), [['prep', 'prep#1'], ['prep', 'prep#2'], ['prep', 'prep#3']], JSON.stringify(loose).slice(0, 600));
     for (const p of loose) {
       assert.match(p.message, /built from loose parts that never come off the assembled machine/);
-      assert.equal(p.sample?.split(', ').length, 7, 'in every stored configuration');
+      assert.equal(p.sample?.split(', ').length, 2, 'in every build');
     }
   };
   store([]);
@@ -344,10 +344,10 @@ test('a fully reverse graph is held as before: a forward construct is found as i
 });
 
 // What a standing given holds is its resolved parts in each configuration, however they are selected: a write that
-// makes it hold a part it did not, through a position, a selector edit or the configurations covered, is found, and
+// makes it hold a part it did not, through a position, or a selector edit, is found, and
 // one that only drops parts finds nothing. (No selector field takes a var: vars are distances, directions, views and the
 // like, so a var never changes which parts anything holds.)
-test('a standing given that comes to hold a new part through a position or the configurations covered is found', async () => {
+test('a standing given that comes to hold a new part through a position is found', async () => {
   const held = { id: 'top_tape', verb: 'given', parts: [{ position: 'target' }] };
   store([held, tapeTop], 3, { positions: { target: { name: '*_seal_tape_lid' } } });
   assert.deepEqual((await ask({ op: 'report' })).migration?.todo.map(p => p.join), ['top_tape']);
@@ -356,9 +356,6 @@ test('a standing given that comes to hold a new part through a position or the c
   // Retargeted to what it already holds, or to nothing more, it is no worse.
   const same = await ask({ op: 'set-position', expectedRev: 3, reason: 'Name the top tape by its part.', name: 'target', selector: { name: '*_seal_tape_lid', in: ['*_Lid'] } });
   assert.equal(same.ok, true, JSON.stringify(same).slice(0, 600));
-  // A guide covering one family, made to cover another: the given holds parts in configurations it did not.
-  store([topTape, tapeTop], 3, { covers: [{ family: 'FI' }] });
-  await foundNew({ op: 'set-covers', covers: [{ family: 'FI' }, { family: 'FL' }] }, 'top_tape', /held by top_tape at FL /);
 });
 
 test('narrowing a standing given to fewer parts finds nothing, widening it again is found', async () => {
