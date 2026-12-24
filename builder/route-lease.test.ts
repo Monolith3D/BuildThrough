@@ -119,3 +119,27 @@ test('a choice whose files do not come puts the shown build back, and leaving Co
   state.code = 'B'; preview(); finish('switch'); run();
   assert.deepEqual(calls, ['build B', 'clear progress', 'exit']);
 });
+
+test('a step back in the browser ends the wait for the page that was asked for', () => {
+  const heard = new Map<string, (event: object) => void>(), calls: string[] = [], address = { hash: '#sample' };
+  const say = (call: string) => () => { calls.push(call); };
+  const quiet: object = new Proxy(() => quiet, { get: (_, name) => name === Symbol.toPrimitive ? () => '' : quiet });
+  const known: Record<string, unknown> = {
+    ...owners, location: address, window: { addEventListener: (name: string, run: (event: object) => void) => { heard.set(name, run); } }, ST: { _builderCommandsReady: true }, $: () => null,
+    readBuilderRoute: () => ({ view: 'builder', project: '', code: '' }), stopWaiting: say('stop'), dismissDialogs: say('dialogs'), hasProjectConfig: () => false,
+    readerSurfaces: { redrawProject: say('project page'), applyView: say('view'), curView: () => 'builder', hasProjectConfig: () => false },
+  };
+  const scope = new Proxy(known, { has: (_, name) => typeof name === 'string' && !(name in globalThis && !(name in known)), get: (own, name) => typeof name === 'string' && name in own ? own[name] : name === Symbol.unscopables ? undefined : quiet });
+  surfaces(); setConfiguration('configured', false);
+  (runInNewContext('(function (scope) { with (scope) { (' + shipped('wireControls') + ')(); } })') as (scope: object) => void)(scope);
+  for (const [name, hash, page] of [['popstate', '#sample', 'project page'], ['popstate', '', 'view'], ['hashchange', '#sample', 'project page']] as const) {
+    const asked = routeLease();
+    address.hash = hash;
+    heard.get(name)?.({ state: null });
+    assert.equal(asked.current(), false, name + ' leaves the page that was on its way');
+    assert.deepEqual(calls.splice(0), ['dialogs', 'stop', page]);
+  }
+  setSurfaces('configOn', true); setSurfaces('builderOn', false);
+  heard.get('popstate')?.({ state: null });
+  assert.deepEqual(calls, ['dialogs', 'view'], 'Configure ends its own wait when it is left');
+});

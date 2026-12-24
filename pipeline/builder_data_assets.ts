@@ -59,7 +59,7 @@ function registryScope(file: string): { projects: string[]; models: string[] } |
     const doc = parseBytes(fs.readFileSync(file));
     if (!isObject(doc) || !isObject(doc.datasets)) return null;
     const models: string[] = [];
-    for (const row of Object.values(doc.datasets)) if (isObject(row) && isObject(row.modelChunks)) models.push(...objectKeys(row.modelChunks));
+    for (const row of Object.values(doc.datasets)) if (isObject(row) && isObject(row.modelChunks)) models.push(...objectKeys(row.modelChunks).map(name => name.replace(/\.[0-9a-f]{64}(?=\.[^./]+$)/, '')));
     return { projects: objectKeys(doc.datasets), models };
   } catch { return null; }
 }

@@ -131,9 +131,10 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
           exceptions.push({ file: filename, expression });
         }
       } else if (ts.isNewExpression(node)) {
-        if (['Worker', 'SharedWorker'].includes(node.expression.getText(source))) {
+        const made = node.expression.getText(source);
+        if (['Worker', 'SharedWorker'].includes(made)) {
           const url = node.arguments?.[0];
-          const expression = `new Worker(${url?.getText(source) ?? ''})`;
+          const expression = `new ${made}(${url?.getText(source) ?? ''})`;
           if (url && moduleURL(url)) dependency(url.arguments[0].text, filename);
           else if ((computedImports[filename] ?? []).includes(expression)) exceptions.push({ file: filename, expression });
           else throw new Error(`undeclared worker in ${filename}`);

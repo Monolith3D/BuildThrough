@@ -649,8 +649,13 @@ function wireControls() {
       if (['builder', 'config'].includes(route.view) && readerSurfaces.curView() !== route.view) histReplace(readerSurfaces.curView());
     } finally { setSurfaces('_vnav', false); }
   }
-  window.addEventListener('popstate', e => {
+  const leaveWait = (): void => {
     dismissDialogs();
+    supersedeRoute();
+    if (!SURFACES_STATE.configOn) stopWaiting();
+  };
+  window.addEventListener('popstate', e => {
+    leaveWait();
     if (location.hash) {
       applyAddressRoute();
       return;
@@ -663,7 +668,7 @@ function wireControls() {
     }
   });
   window.addEventListener('hashchange', () => {
-    dismissDialogs();
+    leaveWait();
     applyAddressRoute();
   });
   window.addEventListener('resize', () => {
