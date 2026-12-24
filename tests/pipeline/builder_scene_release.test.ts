@@ -68,6 +68,13 @@ test('a stage left out leaves no trace, and the others read as before', () => {
   assert.deepEqual(applyToBundleSettings({ ...settings, keep: 1 }, { sample: released.reach, other: [] }), { keep: 1, unreleasedParts: { sample: ['occ|one', 'occ|three'] } });
 });
 
+test('an assembly fitted in a stage left out keeps every one it goes into', () => {
+  const guide = guideOf({ a: { a1: ['occ|one'] }, b: { b1: ['occ|one'] }, c: { c1: ['occ|one'] } }), of = guide.pages[0]?.shows as number;
+  guide.carts = [{ id: 'unit', name: 'Unit', unit: true, at: [[0, of, null], [1, of, 'left'], [1, of, 'right']] }, { id: 'left', at: [[1, of, null]] }, { id: 'right', at: [[1, of, null]] }];
+  const released = releaseStages(guide, id => id === 'c');
+  assert.deepEqual(released.guide.carts[0]?.at.map(([page, , inside]) => [page, inside]), [[0, 'left'], [0, 'right']]);
+});
+
 test('a later stage keeps a belt an unreleased one threads, in the state it is in by then, and more to come is asked only of the builds that have it', () => {
   const cells = { drive: { all: 'need' as const } }, guide = guideOf({ a: { a1: ['belt|x'] }, b: { b1: ['occ|two', 'belt|x'] } }, { drawn: [{ key: 'belt|x', id: 'x', kind: 'belt', descriptor: 'belt', initialState: 'loose' }] });
   guide.parts = guide.parts.map(part => part === 'belt|x' ? [part, cells] : part);

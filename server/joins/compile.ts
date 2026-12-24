@@ -37,7 +37,7 @@ export interface CompileResult {
   stats: { steps: number; stages: number; moves: number; parts: number; split: number; carts: number }
 }
 interface Stage { id: string; label: string; steps: GuideStep[] }
-interface Row { id: string; step: GuideStep; row: number; stage: number; follows: boolean; page: GuidePage; look: ViewRow; focus: string[] | undefined; coverFocus: string[] | undefined; keepsView: boolean; plays: (build: number) => boolean; shows: (PartSet | undefined)[] }
+interface Row { id: string; step: GuideStep; row: number; stage: number; follows: boolean; page: GuidePage; look: ViewRow; focus: string[] | undefined; coverFocus: string[] | undefined; keepsView: boolean; plays: (build: number) => boolean; shows: (PartSet | undefined)[]; moving: (PartSet | undefined)[] }
 
 const keyOf = (id: string): string => id.includes('|') ? id : occurrenceTarget(id);
 const bareOf = (key: string): string => key.startsWith('occ|') ? key.slice(4) : key;
@@ -257,7 +257,7 @@ class Compiler {
       if (own?.view !== undefined) delete seen?.orientationLink;
       const focus = chained || (camera?.focus === null && firstHead && !own?.focus) ? undefined : this.focus(step, join, own?.focus ?? (firstHead ? camera?.focus : undefined), set, here, extra, states);
       this.rows.push({
-        id, step, row, stage, follows: chained, page, plays, shows, focus, coverFocus: camera?.cover?.focus == null ? undefined : this.focus(step, join, camera.cover.focus, set, here, extra, states) ?? [], keepsView: copied && !opens,
+        id, step, row, stage, follows: chained, page, plays, shows, moving, focus, coverFocus: camera?.cover?.focus == null ? undefined : this.focus(step, join, camera.cover.focus, set, here, extra, states) ?? [], keepsView: copied && !opens,
         look: { id, stage: (this.stages[stage] as Stage).id, label: (this.stages[stage] as Stage).label, join, follower: chained || copied, ...(copied ? { copies: true } : { camera: seen }), face: this.faces.get(step.join) },
       });
     });
@@ -385,7 +385,7 @@ class Compiler {
 
   private nameCopies(carts: readonly GuideCart[]): void {
     const { book } = this, named = (list: number | undefined): string => JSON.stringify([...new Set(readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; }))].sort());
-    const units = carts.map(({ name, at }) => ({ name, parts: named(at[0]?.[1]) }));
+    const units = carts.flatMap(({ name, at }) => name ? [{ name, parts: named(at[0]?.[1]) }] : []);
     for (const { copy } of this.copies) if (copy.standsFor !== undefined) {
       const parts = named(copy.standsFor), names = new Set(units.flatMap(unit => unit.parts === parts ? [unit.name] : []));
       if (names.size === 1) copy.title = [...names][0] as string;
@@ -393,25 +393,35 @@ class Compiler {
   }
 
   private carts(): GuideCart[] {
-    const { samples, model, byId } = this, pageOf = new Map<string, number>(), now = samples.map(() => new Map<string, BitBuilder>()), inside = new Map<string, string>(), labels = new Map<string, string>(), carts = new Map<string, GuideCart['at']>(), owners = samples.map(sm => soleUnits(sm, model.walk));
-    this.rows.forEach((row, at) => { if (!pageOf.has(row.step.join)) pageOf.set(row.step.join, at); });
+    const { samples, model, byId } = this, pagesOf = new Map<string, number[]>(), now = samples.map(() => new Map<string, BitBuilder>()), labels = new Map<string, string>(), carts = new Map<string, GuideCart['at']>(), owners = samples.map(sm => soleUnits(sm, model.walk));
+    this.rows.forEach((row, at) => { into(pagesOf, row.step.join, () => []).push(at); });
     for (const join of model.walk) {
-      const at = pageOf.get(join), verb = byId.get(join)?.verb, touched = new Set<string>();
+      const pages = pagesOf.get(join) ?? [], [at] = pages, verb = byId.get(join)?.verb, landings: { page: number; own: Map<string, BitBuilder>; unit: string; receiver: string }[] = [], started = new Set<string>();
       if (at === undefined || verb === 'given' || verb === 'reference' || benchInspection(byId.get(join))) continue;
       samples.forEach((sm, b) => {
         const node = sm.nodes.get(join);
         if (!node?.exists) return;
         for (const unit of node.instances) {
           if (node.join.name) labels.set(unit.id, node.join.name);
-          const parts = into(now[b] as Map<string, BitBuilder>, unit.id, () => this.bits(restOf(sm, unit.id).filter(part => owners[b]?.get(part) === unit.id)));
+          const own = now[b] as Map<string, BitBuilder>, parts = into(own, unit.id, () => this.bits(restOf(sm, unit.id).filter(part => owners[b]?.get(part) === unit.id)));
           for (const part of [...unit.startParts, ...unit.arrivals.flatMap(arrival => arrival.kind === 'unit' || stateMove(arrival) ? [] : arrival.occ)]) if (owners[b]?.get(part) === unit.id) parts.add(part);
-          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) { parts.addAll(now[b]?.get(arrival.unit) ?? []); inside.set(arrival.unit, unit.id); touched.add(arrival.unit); }
-          touched.add(unit.id);
+          for (const arrival of unit.arrivals) if (arrival.kind === 'unit' && arrival.unit && arrival.unit !== unit.id) landings.push({ page: pages.find(page => arrival.occ.some(part => this.rows[page]?.moving[b]?.has(part))) ?? at, own, unit: arrival.unit, receiver: unit.id });
+          started.add(unit.id);
         }
       });
-      for (const unit of touched) into(carts, unit, () => []).push([at, this.book.fold(now.map(own => own.get(unit)?.freeze())), inside.get(unit) ?? null]);
+      for (const page of pages) {
+        const touched = new Map([...page === at ? started : []].map(unit => [unit, new Set<string | null>([null])]));
+        for (const { own, unit, receiver } of landings.filter(landing => landing.page === page)) {
+          own.get(receiver)?.addAll(own.get(unit) ?? []);
+          into(touched, receiver, () => new Set([null]));
+          into(touched, unit, () => new Set()).add(receiver);
+        }
+        for (const [unit, receivers] of touched) for (const receiver of receivers) into(carts, unit, () => []).push([page, this.book.fold(now.map(own => own.get(unit)?.freeze())), receiver]);
+      }
     }
-    return [...carts].flatMap(([unit, at]) => labels.has(unit) && at.some(([, of]) => this.book.lists[of]?.length) ? [{ id: unitCartId(unit), name: labels.get(unit) as string, unit: true as const, ...(model.graph.presentation?.openUnits ? { open: true as const } : {}), at: at.filter(([, of, parent], i) => i === 0 || of !== at[i - 1]?.[1] || parent !== at[i - 1]?.[2]).map(([page, of, parent]) => [page, of, parent && labels.has(parent) ? unitCartId(parent) : null] as GuideCart['at'][number]) }] : []);
+    const kept = new Set([...carts].flatMap(([unit, at]) => labels.has(unit) && at.some(([, of]) => this.book.lists[of]?.length) ? [unit] : []));
+    for (const unit of kept) for (const [, , parent] of carts.get(unit) ?? []) if (parent) kept.add(parent);
+    return [...carts].flatMap(([unit, at]) => kept.has(unit) ? [{ id: unitCartId(unit), ...(labels.has(unit) ? { name: labels.get(unit) as string, unit: true as const } : {}), at: at.filter(([, of, parent], i) => i === 0 || of !== at[i - 1]?.[1] || parent !== at[i - 1]?.[2]).map(([page, of, parent]) => [page, of, parent && unitCartId(parent)] as GuideCart['at'][number]) }] : []);
   }
 
   private atoms(): Guide['atoms'] {

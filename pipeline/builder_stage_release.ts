@@ -46,7 +46,7 @@ export function releaseStages(guide: Guide, released: (stageId: string) => boole
   const left: Guide = {
     ...guide, atoms: guide.atoms.flatMap(([of, name]): Guide['atoms'] => { const own = idsOf(of).filter(at => shown.has(nameOf(at))); return own.length ? [[all.push(writeList(own)) - 1, name]] : []; }), stages: guide.stages.filter((_, at) => on[at]), pages: pages.map(page => ({ ...page, stage: stageAt(page.stage) })), drawn: guide.drawn.filter(({ key }) => shown.has(key)),
     copies: [...copied].flatMap(([key, copy]) => shown.has(key) ? [{ ...copy, page: stays[copy.page] ? pageAt(copy.page) : -1 }] : []),
-    carts: guide.carts.filter(cart => cart.at.some(([, of]) => idsOf(of).some(at => shown.has(nameOf(at))))).map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [pageAt(page), of, inside] as GuideCart['at'][number]).filter(([page], i, all) => page < pages.length && all[i + 1]?.[0] !== page) })).filter(cart => cart.at.length),
+    carts: guide.carts.filter(cart => cart.at.some(([, of]) => idsOf(of).some(at => shown.has(nameOf(at))))).map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [pageAt(page), of, inside] as GuideCart['at'][number]).filter(([page, , inside], i, all) => page < pages.length && (all[i + 1]?.[0] !== page || inside !== null)) })).filter(cart => cart.at.length),
   };
   const lists = new Set<number>(), parts = new Set<number>(), shifts = new Set<number>(), note = (into: Set<number>) => (at: number): number => { into.add(at); return at; };
   renumbered(left, { list: note(lists), part: note(parts), shift: note(shifts) });
