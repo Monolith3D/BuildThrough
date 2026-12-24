@@ -1,8 +1,9 @@
 import { at, must } from '../checked.js';
+import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.js';
 import { STEP_PREDEFINED_COLORS, enumOf, listOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf } from './step-parse.js';
 import type { StepArg } from './step-parse.js';
 
-export type Matrix16 = readonly number[];
+export { IDENTITY16, invertRigid, multiply } from '../matrix.js';
 
 export interface StepLeaf {
   names: readonly string[];
@@ -51,23 +52,6 @@ function entityTable(text: string): Map<number, Entity> {
   return table;
 }
 
-export function multiply(a: Matrix16, b: Matrix16): number[] {
-  const out = new Array<number>(16).fill(0);
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
-    let sum = 0;
-    for (let k = 0; k < 4; k++) sum += at(a, r * 4 + k) * at(b, k * 4 + c);
-    out[r * 4 + c] = sum;
-  }
-  return out;
-}
-export function invertRigid(m: Matrix16): number[] {
-  const r: readonly [number, number, number, number, number, number, number, number, number] = [at(m, 0), at(m, 4), at(m, 8), at(m, 1), at(m, 5), at(m, 9), at(m, 2), at(m, 6), at(m, 10)];
-  const t: readonly [number, number, number] = [at(m, 3), at(m, 7), at(m, 11)];
-  return [r[0], r[1], r[2], -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]),
-  r[3], r[4], r[5], -(r[3] * t[0] + r[4] * t[1] + r[5] * t[2]),
-  r[6], r[7], r[8], -(r[6] * t[0] + r[7] * t[1] + r[8] * t[2]), 0, 0, 0, 1];
-}
-export const IDENTITY16: Matrix16 = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export function rowMajor(m: ArrayLike<number> | { elements: ArrayLike<number> }): number[] {
   const e = 'elements' in m ? m.elements : m;
   return [e[0] ?? NaN, e[4] ?? NaN, e[8] ?? NaN, e[12] ?? NaN, e[1] ?? NaN, e[5] ?? NaN, e[9] ?? NaN, e[13] ?? NaN, e[2] ?? NaN, e[6] ?? NaN, e[10] ?? NaN, e[14] ?? NaN, 0, 0, 0, 1];

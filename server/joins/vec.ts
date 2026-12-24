@@ -1,3 +1,5 @@
+import * as matrix from '../../core/matrix.ts';
+import type { Matrix16 } from '../../core/matrix.ts';
 import type { Mat } from '../numeric.ts';
 import { at } from '../checked.ts';
 
@@ -120,11 +122,11 @@ export const projectionsOverlap = (a: Box, b: Box, d: Vec3, tol = 0): boolean =>
   return a1 >= b0 - tol && b1 >= a0 - tol;
 });
 
-export function invertRigid(m: Mat): Mat {
-  const t: Vec3 = [at(at(m, 0), 3), at(at(m, 1), 3), at(at(m, 2), 3)];
-  return [...[0, 1, 2].map(i => {
-    const row = [0, 1, 2].map(j => at(at(m, j), i));
-    return [at(row, 0), at(row, 1), at(row, 2), -(at(row, 0) * t[0] + at(row, 1) * t[1] + at(row, 2) * t[2])];
-  }), [0, 0, 0, 1]];
-}
-export const mul = (a: Mat, b: Mat): Mat => [0, 1, 2, 3].map(i => [0, 1, 2, 3].map(j => [0, 1, 2, 3].reduce((s, k) => s + at(at(a, i), k) * at(at(b, k), j), 0)));
+export const rowsOf = (m: Matrix16): Mat => [m.slice(0, 4), m.slice(4, 8), m.slice(8, 12), m.slice(12)];
+const flat = (m: Mat): number[] => {
+  const out: number[] = [];
+  for (const row of m) out.push(...row);
+  return out;
+};
+export const mul = (a: Mat, b: Mat): Mat => rowsOf(matrix.multiply(flat(a), flat(b)));
+export const invertRigid = (m: Mat): Mat => rowsOf(matrix.invertRigid(flat(m)));

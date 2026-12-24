@@ -143,7 +143,7 @@
   /* The breadcrumb over the model: it names the project where the project page is not shown. */
   #cfgHd{ display:none; position:absolute; z-index:10; top:calc(var(--header-h) + 6px); --cfg-hd-x:calc(var(--builder-page-pad-x) + env(safe-area-inset-left, 0px)); left:var(--cfg-hd-x); max-width:calc(100% - var(--cfg-hd-x) - var(--builder-page-pad-x) - env(safe-area-inset-right, 0px)); pointer-events:none; }
   #cfgHd .clink{ pointer-events:auto; }
-  .dev-touch #cfgHd{ --cfg-hd-x:calc(var(--builder-page-pad-narrow) + env(safe-area-inset-left, 0px)); }
+  .dev-touch #cfgHd{ top:calc(var(--header-h) - 8px); --cfg-hd-x:calc(var(--builder-page-pad-narrow) + env(safe-area-inset-left, 0px)); }
   html[data-island-placement="sidebar"] #cfgHd{ max-width:calc(100% - var(--cfg-hd-x) - var(--island-size, var(--island-max-w)) - var(--island-dock-inset) - var(--builder-page-pad-narrow) - env(safe-area-inset-right, 0px)); }
   body.config #cfgHd{ display:block; }
   #delivBody, #guideBody, .builder-page-body{ max-width:var(--builder-page-max); width:100%; margin:0 auto; padding:var(--builder-page-body-top) var(--builder-page-pad-x) calc(44px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; display:flex; flex-direction:column; gap:28px; }
