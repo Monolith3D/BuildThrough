@@ -63,7 +63,7 @@ test('a native CAD row retires a temporary geometry fallback', () => {
 });
 
 test('reconciling keeps authored rows and ids for known CAD sections', () => {
-  const part = (source: string, occurrence: string): Dict => ({ occId: occurrence, sourcePath: source, rel: source.split('+').slice(1) });
+  const part = (source: string, occurrence: string): Dict => ({ occId: occurrence, path: source, rel: source.split('+').slice(1) });
   const existing = {
     version: 1,
     axes: [{ id: 'drive' }],

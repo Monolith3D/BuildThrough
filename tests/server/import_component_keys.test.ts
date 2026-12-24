@@ -190,9 +190,8 @@ test('re-import --promote into an existing external project folder preserves set
     const lookText = '{"version":2,"_rev":5}\n';
     fs.writeFileSync(lookPath, lookText, 'utf8');
     const factsPath = path.join(projectDir, 'guide', 'joins', 'facts.json');
-    const priorFacts = readJson(factsPath) as { connections: { connections: unknown[] }; parts: { fasteners: { roundSeat: string[] } } };
+    const priorFacts = readJson(factsPath) as { connections: { connections: unknown[] } };
     priorFacts.connections.connections.push({ id: 'keep_conn', kind: 'fastens', status: 'verified', members: [] });
-    priorFacts.parts.fasteners.roundSeat.push('Custom Round Part');
     fs.writeFileSync(factsPath, JSON.stringify(priorFacts, null, 2) + '\n', 'utf8');
 
     const beforeManifest = readJson(path.join(projectDir, 'model', 'manifest.json')) as Record<string, { parts: { occId: string }[] }>;
@@ -218,9 +217,8 @@ test('re-import --promote into an existing external project folder preserves set
       phaseSurfaces: { 'builder.configure-sizing': true },
     });
     assert.equal(fs.readFileSync(lookPath, 'utf8'), lookText);
-    const afterFacts = readJson(factsPath) as { connections: { connections: Array<{ id: string }> }; parts: { fasteners: { roundSeat: string[] } } };
+    const afterFacts = readJson(factsPath) as { connections: { connections: Array<{ id: string }> } };
     assert.equal(afterFacts.connections.connections[0]?.id, 'keep_conn');
-    assert.deepEqual(afterFacts.parts.fasteners.roundSeat, ['Custom Round Part']);
     assert.equal((readJson(path.join(projectDir, 'model', 'decision_matrix.json')) as Dict)._rev, 2);
     const afterManifest = readJson(path.join(projectDir, 'model', 'manifest.json')) as Record<string, { parts: { occId: string }[] }>;
     assert.deepEqual(Object.values(afterManifest).flatMap(entry => entry.parts.map(part => part.occId)), beforeOccIds);

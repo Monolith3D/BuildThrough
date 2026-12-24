@@ -13,7 +13,7 @@ import { sani } from '../server/text.ts';
 import { loadObjMeshes } from './obj_mesh_reader.ts';
 import * as placement from './placement.ts';
 
-export { manifestParts, sha256File as sha256 };
+export { sha256File as sha256 };
 
 type Dict = Record<string, unknown>;
 export const VERSION = 1;
@@ -274,7 +274,7 @@ export function validate(contract: Dict, rows: Dict[], library: Library, final =
   const sources = (contract.occurrences || []) as Dict[];
   if (!sources.length || !contract.inputs || (isObject(contract.inputs) && !objectKeys(contract.inputs).length)) throw new InputError('source contract has no source inventory/provenance');
   const index = (records: Dict[], label: string): Map<string, Dict> => {
-    const paths = records.map(r => storedText(isObject(r) ? r.sourcePath || r.path || '' : ''));
+    const paths = records.map(r => storedText(isObject(r) ? r.path || '' : ''));
     if (paths.includes('') || paths.length !== new Set(paths).size) throw new InputError(`${label} has missing or duplicate source paths`);
     return new Map(paths.map((key, i) => [key, at(records, i)]));
   };
@@ -392,7 +392,7 @@ export function validatePackage(root: string): Dict {
     const recorded = ownVal(identities, storedText(row.comp), null);
     const identity = isObject(recorded) ? recorded.geomHash : null;
     if (!identity || row.geomId !== 'geo_' + storedText(identity) || row.componentId !== 'cmp_' + storedText(identity)) {
-      failures.push({ path: row.sourcePath ?? null, reason: 'manifest geometry identity mismatch' });
+      failures.push({ path: row.path ?? null, reason: 'manifest geometry identity mismatch' });
     }
   }
   report.failure_count = failures.length;

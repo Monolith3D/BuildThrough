@@ -4,7 +4,7 @@ import { CliParser, runCli } from '../server/cli_args.ts';
 import { FileNotFoundError, OperationError, errorText } from '../server/errors.ts';
 import { pathText, readText, resolvePath } from '../server/files.ts';
 import { readGlbChunks, uniqueName } from '../server/glb.ts';
-import { compareCodePoints, isFilled, isObject, manifestParts as readManifestParts, numberValueOf, storedText } from '../server/json_value.ts';
+import { compareCodePoints, isFilled, isObject, manifestParts, numberValueOf, storedText } from '../server/json_value.ts';
 import { takeProjectsOption } from '../server/project_files.ts';
 import { InvalidJsonError, dumps, isNumber, objectKeys, parse } from '../server/storage_json.ts';
 import { sani } from '../server/text.ts';
@@ -143,7 +143,7 @@ export function checkDataset(dataset: DatasetPaths, _profile: Dict | null = null
       issues.push(issue('manifest-invalid', `could not parse manifest: ${errorText(error)}`));
     }
   }
-  const parts = readManifestParts(manifest, {
+  const parts = manifestParts(manifest, {
     onInvalidRoot: () => { issues.push(issue('manifest-shape', 'manifest must be a non-empty object')); },
     onInvalidEntry: entryId => {
       issues.push(issue('manifest-entry', `${entryId}: entry must contain a parts array`));

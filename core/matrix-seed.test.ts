@@ -183,8 +183,8 @@ test('segment, label, id, path fallback, and reconcile edge cases stay determini
     'fallback_doc:1': {
       variant: 'Variant_Alpha:1',
       parts: [
-        { occId: ' occ_1 ', sourcePath: 'Root:1+_I_Beta:1+Sub_One:2+Leaf:1' },
-        { occId: 'occ_1', sourcePath: 'Root:1+_I_Beta:1+Sub_One:2+Leaf:2' },
+        { occId: ' occ_1 ', path: 'Root:1+_I_Beta:1+Sub_One:2+Leaf:1' },
+        { occId: 'occ_1', path: 'Root:1+_I_Beta:1+Sub_One:2+Leaf:2' },
         { occId: 'occ_2', path: 'Single_Node:1' },
         { occId: 'occ_3' },
       ],
