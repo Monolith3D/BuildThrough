@@ -102,23 +102,24 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     return guide;
   };
   const pageOf = (code: string, index: number): BuildPage | null => open(code).find(published[index]?.id ?? '');
-  const partNames = boot.guide.parts.map(entry => typeof entry === 'string' ? entry : entry[0]), placesOf = new Map<string, number[]>(), ownDrawn = new Set(drawn.map(object => object.key));
-  for (const [at, name] of partNames.entries()) pushTo(placesOf, name, at);
+  const partNames = boot.guide.parts.map(entry => typeof entry === 'string' ? entry : entry[0]), ownDrawn = new Set(drawn.map(object => object.key));
   const measurable = (key: string): boolean => !!MODEL_STATE.registry.get(key)?.meshes.some(mesh => !!mesh.geometry.getAttribute('position')?.count);
 
   const loose = partNames.map(name => !name.startsWith('occ|') || !!MODEL_STATE.registry.get(name)?.sceneAsset), slotsOf = partNames.map(name => MODEL_STATE.OCCURRENCE_SLOTS.get(name) ?? []);
-  const placesOn = ({ shows, opens, moving, acts, focus, cover, lay, moves, marks }: GuidePage, aim?: 'page' | 'cover'): { parts: number[]; byBuild: boolean } => {
-    const focused = aim === 'cover' && cover ? cover.focus : focus, of = (rows: readonly { of: number }[] | undefined): number[] => (rows ?? []).map(row => row.of);
-    const named = aim && focused !== undefined ? [focused, moving, ...of(marks)] : aim ? [shows, opens, moving, ...of(marks)] : [shows, opens, moving, acts, focus, cover?.focus, ...of(lay), ...of(marks), ...of(moves)];
-    const on = new Uint8Array(partNames.length), slots = new Set<string>();
-    for (const list of new Set(named)) if (list !== undefined) markList(lists[list] ?? [], on);
-    const byBuild = on.some((own, at) => own === 1 && loose[at]);
-    on.forEach((own, at) => { if (own) for (const name of slotsOf[at] ?? []) slots.add(name); });
-    for (const at of readList(lists[shows] ?? [])) if (ownDrawn.has(partNames[at] ?? '') || slots.has(partNames[at] ?? '')) on[at] = 1;
-    return { parts: partNames.flatMap((_, at) => on[at] ? [at] : []), byBuild };
+  type Aim = 'page' | 'cover' | 'motion';
+  const placesOn = ({ shows, opens, moving, acts, focus, cover, lay, moves, marks, drawn: turned }: GuidePage, aim?: Aim): { parts: number[]; byBuild: boolean } => {
+    const focused = aim === 'motion' ? moving : aim === 'cover' && cover ? cover.focus : focus, of = (rows: readonly { of: number }[] | undefined): number[] => (rows ?? []).map(row => row.of), at = (list: number | undefined): number[] => list === undefined ? [] : readList(lists[list] ?? []);
+    const names = aim && focused !== undefined ? new Set([...at(focused), ...at(moving)].map(part => partNames[part])) : null, on = new Uint8Array(partNames.length), slots = new Set<string>();
+    for (const list of new Set([shows, opens, moving, focused, ...(aim ? [] : [acts, cover?.focus]), ...of(lay), ...of(moves), ...(moves ?? []).map(move => move.how?.order)])) for (const part of at(list)) if (!names || names.has(partNames[part])) on[part] = 1;
+    if (aim !== 'motion') for (const list of of(marks)) markList(lists[list] ?? [], on);
+    const byBuild = on.some((own, part) => own === 1 && loose[part]);
+    on.forEach((own, part) => { if (own) for (const name of slotsOf[part] ?? []) slots.add(name); });
+    for (const part of at(shows)) if (ownDrawn.has(partNames[part] ?? '') || slots.has(partNames[part] ?? '')) on[part] = 1;
+    for (const [part] of turned ?? []) on[part] = 1;
+    return { parts: partNames.flatMap((_, part) => on[part] ? [part] : []), byBuild };
   };
   const namedOn = new Map<string, ReturnType<typeof placesOn>>();
-  const chosen = ({ guide: own, page }: BuildPage, code: string, aim?: 'page' | 'cover'): string => {
+  const chosen = ({ guide: own, page }: BuildPage, code: string, aim?: Aim): string => {
     const { parts, byBuild } = into(namedOn, `${page.id}|${aim ?? ''}`, () => placesOn(page, aim));
     if (byBuild) return page.id + code;
     let out = page.id + '|', bits = 0;
@@ -158,6 +159,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     cell.updateWorldMatrix(true, false);
     const { index } = page, toModel = cell.matrixWorld.clone().invert(), framing = pageFraming(index), view = viewAt(index), aimed = (GUIDE_STATE.OPEN as BuildGuide).pages[aimedPage(index)] ?? page;
     const local = (point: THREE.Vector3): Vec3 => point.clone().applyMatrix4(toModel).toArray();
+    posed = aimed;
     return {
       index: indexOf.get(page.id) ?? -1, key: page.id, world: cell.getWorldQuaternion(new THREE.Quaternion()).toArray(), view: view ? { r: view.r, z: effZoom(index), f: !!view.f } : null, projection: orthographicAt(index) ? 'orthographic' : 'perspective',
       target: framing ? local(framing.target) : [0, 0, 0], eye: framing ? local(framing.pos) : [0, 0, 0], distance: framing ? framing.pos.distanceTo(framing.target) : 0, focus: [...aimed.focus(!!ST.coverRender) ?? new Set([...aimed.opens, ...aimed.shows])].sort(),
@@ -257,14 +259,6 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
       return [...carts.values()].map(own => ({ keys: own, from: from / span, to: to / span }));
     });
   };
-  interface Member { at: number; own: boolean; peers: number[] }
-  const movingLists = new Map<number, Member[]>(), membersOf = ({ page }: BuildPage): Member[] => {
-    const shown = new Set(readList(lists[page.shows] ?? []));
-    return readList(lists[page.moving] ?? []).map(at => {
-      const name = partNames[at] ?? '';
-      return { at, own: ownDrawn.has(name), peers: (MODEL_STATE.OCCURRENCE_SLOTS.get(name) ?? []).flatMap(peer => (placesOf.get(peer) ?? []).filter(other => shown.has(other))) };
-    });
-  };
   const movingAt = (page: BuildPage | null): string[] => [...new Set(page?.moving)].sort();
 
   return {
@@ -280,14 +274,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     },
     motionKey(code, index) {
       const page = pageOf(code, index);
-      if (!page) return null;
-      const gone: number[] = [], beside: number[] = [];
-      for (const { at, own, peers } of into(movingLists, index, () => membersOf(page))) {
-        if (page.guide.part(at) === null) gone.push(at);
-        else if (own) return null;
-        else for (const peer of peers) if (page.guide.part(peer) !== null) beside.push(peer);
-      }
-      return `${gone.join()}|${beside.join()}`;
+      return page && chosen(page, code, 'motion');
     },
     mesh: geomId => model.boxesOnly ? null : shaped.get(geomId) ?? (shapes.has(geomId) ? into(shaped, geomId, shapes.get(geomId) as () => Mesh) : null),
     close() {

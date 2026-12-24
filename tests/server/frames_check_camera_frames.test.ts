@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { BoxGeometry, Mesh } from 'three';
+import { BoxGeometry, Mesh, Vector3 } from 'three';
 import type { Guide, GuidePage, Vec } from '../../core/guide.ts';
 import { registerSmartObjectDriver } from '../../core/smart-objects.js';
 import { nonNull, present } from '../../server/checked.ts';
@@ -130,6 +130,11 @@ test('a camera inside a part, a part cut by the frame, a part far beside the mid
   const aside = await checkCameras('blocks', { config: { kind: 'A' }, minMoverShare: 0.5, minFrameMm: 1000, allowTight: ['s1'] });
   assert.ok(issues(aside, 's4').includes('mover-off-centre s4 carrier'), issues(aside, 's4').join());
   assert.deepEqual([issues(aside).filter(text => text.startsWith('frame-too-tight')), issues(aside).filter(text => text.startsWith('mover-too-small'))], [['frame-too-tight s2', 'frame-too-tight s3', 'frame-too-tight s4'], ['mover-too-small s1', 'mover-too-small s2', 'mover-too-small s3', 'mover-too-small s4']]);
+  const far = (own: Fixture): void => { for (const { view } of own.guide.pages) if (view) view.z = 0.1; };
+  project(far);
+  const small = await checkCameras('blocks', { config: { kind: 'A' }, moverStage: 'one' }), least = nonNull(small.minMoverShare, 'the smallest share');
+  assert.ok(least > 0 && least < 0.005, String(least));
+  assert.deepEqual([issues(small).filter(text => text.startsWith('mover-too-small')), issues(await checkCameras('blocks', { config: { kind: 'A' }, minMoverShare: least * 1.05 })).filter(text => text.startsWith('mover-too-small')).length > 0], [[], true], 'a floor far below one percent still tells sizes apart');
   assert.ok(cameraSummary(aside).includes('pages with a problem: s1, s2, s3, s4'), 'a page that only misses a floor is named too');
 });
 
@@ -142,6 +147,43 @@ test('two builds that show the same page share its picture, and a part more make
     assert.notEqual(pictures['A-X'], pictures['B-X']);
     assert.equal(rig.stop('A-X', 0), rig.stop('A-Y', 0));
   });
+});
+
+/** Parts of the fixture that only one kind of build has: the same carrier, listed again with the kind it is for. */
+const perKind = (own: Fixture): Record<'A' | 'B', number> => {
+  const list = (kind: string): number => own.guide.lists.push([own.guide.parts.push(['occ|carrier', { kind: { [kind]: 'need' } }]) - 1]) - 1;
+  return { A: list('A'), B: list('B') };
+};
+const comesFrom = (z: number, to: number, of: number): Pick<GuidePage, 'lay' | 'moves'> => ({ lay: [{ of, at: [0, 0, z] }], moves: [{ of, start: 0, ms: 500, from: [0, 0, z], to: [0, 0, to] }] });
+
+const placedByKind = (own: Fixture): void => {
+  const { A, B } = perKind(own), [first, second] = [comesFrom(5, 0, A), comesFrom(40, 35, B)];
+  Object.assign(page(own, 's1'), { lay: [...first.lay ?? [], ...second.lay ?? []], moves: [...first.moves ?? [], ...second.moves ?? []] });
+};
+
+test('builds that put the same part on another place do not share a motion', async () => {
+  const motions = await rigged(project(placedByKind), rig => ['A', 'B'].map(code => rig.motionKey(code, 0)));
+  assert.notEqual(motions[0], motions[1]);
+});
+
+test('builds that put the same part on another place do not share a camera', async () => {
+  const guide = project(placedByKind), [low, high] = await rigged(guide, rig => [nonNull(rig.stop('A', 0), 'a view'), nonNull(rig.stop('B', 0), 'a view')] as const), alone = await rigged(guide, rig => nonNull(rig.stop('B', 0), 'a view'));
+  assert.deepEqual([high.target, high.eye], [alone.target, alone.eye], 'the second build has the camera it has when it is opened alone');
+  assert.equal(Math.round((high.target[2] - low.target[2]) * 10) / 10, 35);
+});
+
+test('a part turned by a belt on the page a camera falls back to stands as made on its own page', async () => {
+  registerSmartObjectDriver('test-crank', { create: () => ({ meshes: [new Mesh(new BoxGeometry(4, 4, 4))], apply() {}, drivenRotations: () => [{ key: 'occ|late', axis: new Vector3(0, 0, 1), angle: 0.5 }] }) });
+  const guide = project(own => {
+    own.guide.drawn.push({ key: 'crank|one', id: 'one', kind: 'test-crank', descriptor: 'one', initialState: 'still' });
+    const crank = own.guide.lists.push([0, 1, own.guide.parts.push('crank|one') - 1]) - 1;
+    Object.assign(page(own, 's1'), { shows: crank, opens: crank });
+    Object.assign(page(own, 's3'), { focus: own.guide.lists.push([]) - 1, keyed: true });
+    Object.assign(page(own, 's2'), { focus: own.guide.lists.length - 1, keyed: true });
+  });
+  const late = (rig: CameraRig): number[] | undefined => rig.placements('A', 2, 0).get('occ|late')?.meshes[0]?.matrix;
+  const made = await rigged(guide, late), after = await rigged(guide, rig => { rig.stop('A', 2); return late(rig); });
+  assert.deepEqual(after, made);
 });
 
 test('the picture of a stage is judged by the view the stage shows', async () => {

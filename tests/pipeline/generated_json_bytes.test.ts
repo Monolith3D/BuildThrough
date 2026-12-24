@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { dumpManifest, slimManifest, slimManifestFile } from '../../pipeline/project_manifest.ts';
-import { numberValueOf } from '../../server/json_value.ts';
+import { membersOf, numberValueOf } from '../../server/json_value.ts';
 import { dumps, toFloat } from '../../server/storage_json.ts';
 
 test('the migration and the generator agree', () => {
@@ -37,4 +37,9 @@ test('the migration and the generator agree', () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the members of a list, a record and a text are read alike, as the part tools of the projects ask for them', () => {
+  assert.deepEqual([membersOf(['b', 'a']), membersOf({ b: 1, a: 2 }), membersOf('ab'), membersOf(new Set([1]))], [['b', 'a'], ['b', 'a'], ['a', 'b'], [1]]);
+  assert.throws(() => membersOf(3), /expected an array, object or string/);
 });

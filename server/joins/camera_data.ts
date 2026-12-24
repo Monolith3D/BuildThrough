@@ -92,7 +92,7 @@ export function frameShare(corners: readonly Vec3[], camera: { position: Vec3; r
   if (!(x1 >= x0)) return null;
   const w = Math.max(0, Math.min(1, x1) - Math.max(-1, x0));
   const h = Math.max(0, Math.min(1, y1) - Math.max(-1, y0));
-  return { share: r2((w * h) / 4), offCentre: r2(Math.max(Math.abs((x0 + x1) / 2), Math.abs((y0 + y1) / 2))) };
+  return { share: Number(((w * h) / 4).toPrecision(3)), offCentre: r2(Math.max(Math.abs((x0 + x1) / 2), Math.abs((y0 + y1) / 2))) };
 }
 
 export const cameraCells = (face: GizmoFace): [string, Quat][] => GIZMO_CELLS.filter(cell => cell.name.includes('+') || cell.dir[0] === 0)

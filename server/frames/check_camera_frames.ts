@@ -63,7 +63,7 @@ export async function checkCameras(dataset: string, options: CameraFloors & { se
 
 const countText = (counts: Record<string, number>): string => Object.entries(counts).sort(([a], [b]) => a < b ? -1 : 1).map(([kind, n]) => `${kind} ${n}`).join(', ') || 'none';
 const issueText = ({ kind, step, configs, view, part, at, share, frameMm, by, why }: CameraVerdictIssue): string =>
-  [`  ${kind} ${step}`, at, part, share === undefined ? null : `${Math.round(share * 100)}%`, frameMm === undefined ? null : `${frameMm} mm`, by?.length ? `behind ${by.join(', ')}` : null, view ? `(${view})` : null, why, `in ${configs.length} build${configs.length === 1 ? '' : 's'}, such as ${configs[0] ?? ''}`].filter(Boolean).join(' ');
+  [`  ${kind} ${step}`, at, part, share === undefined ? null : `${Number((share * 100).toPrecision(2))}%`, frameMm === undefined ? null : `${frameMm} mm`, by?.length ? `behind ${by.join(', ')}` : null, view ? `(${view})` : null, why, `in ${configs.length} build${configs.length === 1 ? '' : 's'}, such as ${configs[0] ?? ''}`].filter(Boolean).join(' ');
 
 export function cameraSummary({ dataset, rev, builds, minMoverShare, verdict, steps }: CameraReport): string {
   const problems = bounded(verdict.examples), lint = bounded(verdict.lint), failing = bounded([...new Set(verdict.steps.filter(row => row.verdict === 'fail').map(({ step }) => step))], STEP_LIMIT);
