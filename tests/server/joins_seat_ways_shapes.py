@@ -4,7 +4,7 @@ import os
 import sys
 
 from OCP.Bnd import Bnd_Box
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
@@ -25,6 +25,16 @@ def cut(shape, *tools):
     return shape
 
 
+def fuse(shape, *more):
+    for other in more:
+        shape = BRepAlgoAPI_Fuse(shape, other).Shape()
+    return shape
+
+
+def ridges(radius, room):
+    return [rod(radius, -3.5 + k - room, -3 + k + room) for k in range(3)]
+
+
 def slot(lips, far=4):
     return cut(block((-7.5, -4, -6), (7.5, far, 6)), block((-3, -5, -1), (3, far + 1, 6 - lips)), block((-1.7, -5, 0), (1.7, far + 1, 7)))
 
@@ -35,6 +45,9 @@ pairs |= {
     'nut in a long slot': (block((-2.75, -2.75, 3.4), (2.75, 2.75, 5.2)), slot(0.8, 496)),
     'nut on the bench': (block((-2.75, -2.75, 3.4), (2.75, 2.75, 5.2)), slot(0.8), block((-9, -9, -8), (9, 9, -6))),
     'threaded screw': (rod(1.5, -2, 2), cut(rod(2.05, -2, 2), rod(1.25, -3, 3))),
+    'blind screw': (rod(1.5, 0, 4), cut(rod(3, -0.8, 4), rod(1.25, 0, 5))),
+    'headed screw': (fuse(rod(1.5, -3, 0), rod(2.75, 0, 1)), cut(block((-8, -8, -0.8), (8, 8, 0)), rod(1.25, -3, 3))),
+    'held screw': (fuse(rod(1.2, -4, 0), rod(2.75, 0, 1), *ridges(1.5, 0)), cut(rod(4, -4, 0), rod(1.25, -5, 1), *ridges(1.55, 0.02))),
     'set screw': (rod(2, 2.2, 4.7, X), cut(rod(5, -6, 6), rod(2, 0, 6, X))),
     'sliding shaft': (rod(2.5, -5, 15), bore), 'pressed shaft': (rod(2.6, -5, 15), bore),
     'block on a plate': (block((-3, -3, 0), (3, 3, 4)), block((-8, -8, -3), (8, 8, 0))),
