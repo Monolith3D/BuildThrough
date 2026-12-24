@@ -17,8 +17,8 @@ import type { Pose } from './operations.ts';
 import { type Project, type Sample, type Seat, BUILDER_ROOT, fileStamp } from './project.ts';
 import { type SplitIndex, STEP_SLICE_FORMAT, sliceStep, splitStep } from './stepslice.ts';
 import { addTo, atomicWriteFile, errMsg, into, isRecord, pushTo, realOf, sha256 } from './util.ts';
-import { type Box, type Vec3, invertRigid, len, mul, sub, transformBox } from './vec.ts';
-import { multiply } from '../../core/step-assembly/step-structure.ts';
+import { type Box, type Vec3, invertRigid, len, mul, rowsOf, sub, transformBox } from './vec.ts';
+import { multiply } from '../../core/matrix.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, turnMatrix } from './working.ts';
 
 type Json = Record<string, unknown>;
@@ -935,7 +935,6 @@ async function flatParts(project: Project, file: string, parts: RequestedPart[],
   }, read, deadline);
 }
 
-const rowMajor = (flat: number[]): Mat => [0, 1, 2, 3].map(i => [0, 1, 2, 3].map(j => flat[i * 4 + j] ?? 0));
 function placementGap(a: Mat, b: Mat): number {
   let rot = 0;
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) rot = Math.max(rot, Math.abs((a[i]?.[j] ?? 0) - (b[i]?.[j] ?? 0)));
@@ -982,7 +981,7 @@ function unionBox(boxes: readonly (readonly number[])[]): number[] | undefined {
 }
 
 export function seatGap(F: Mat, placed: number[], box: readonly number[] | undefined, seat: Pick<Seat, 'world' | 'box' | 'local'>): { sits: boolean; mm: number } {
-  const matrix = placementGap(mul(F, rowMajor(placed)), seat.world);
+  const matrix = placementGap(mul(F, rowsOf(placed)), seat.world);
   if (matrix < SEAT_MM) return { sits: true, mm: matrix };
   if (!box || box.length !== 6) return { sits: false, mm: matrix };
   const { min: lo, max: hi } = transformBox(F, boxFromSix(box));
@@ -1015,7 +1014,7 @@ export function placementsFrame(placed: ReadonlyMap<string, number[]>, boxes: Re
     const seat = seatOf(id);
     if (seat) parts.push({ flat, box: boxes.get(id), seat });
   }
-  const implied = parts.map(p => mul(p.seat.world, invertRigid(rowMajor(p.flat))));
+  const implied = parts.map(p => mul(p.seat.world, invertRigid(rowsOf(p.flat))));
   const nearRoot = (f: Mat): boolean => placementGap(f, IDENTITY) < SEAT_MM;
   const weighed: Mat[] = [];
   let best: Mat | null = null, agree = 0;
@@ -1107,7 +1106,7 @@ export async function addParts(sc: SolidCraftProcess, project: Project, build: S
     const frames = parts.flatMap(p => {
       const placed = flat.placed[p.id];
       const occ = build.seat(p.id);
-      return placed && occ ? [mul(occ.world, invertRigid(rowMajor(placed)))] : [];
+      return placed && occ ? [mul(occ.world, invertRigid(rowsOf(placed)))] : [];
     });
     if (!g.occurrence.size && !frames.length) continue;
     const frame = g.fitted ? frameMatrix(g.rotation, g.translation) : agreedFrame(frames);
@@ -1125,7 +1124,7 @@ export async function addParts(sc: SolidCraftProcess, project: Project, build: S
         g.unmappedWhy.set(p.id, 'no body in the flat part');
         continue;
       }
-      const gap = placementGap(mul(frame, rowMajor(placed)), occ.world);
+      const gap = placementGap(mul(frame, rowsOf(placed)), occ.world);
       const original = realOf(p.id);
       const originalSeat = original !== p.id ? build.seat(original) : undefined;
       const sameSeat = originalSeat && placementGap(originalSeat.world, occ.world) < 1e-6 && (['min', 'max'] as const).every(side => originalSeat.box[side].every((v, i) => Math.abs(v - (occ.box[side][i] ?? Infinity)) < 1e-6));
@@ -1318,7 +1317,7 @@ function catalogFrom(build: Sample, key: string, ids: string[], source: ReturnTy
       const first = list?.[0];
       const occ = build.seat(id);
       if (!first || !occ) continue;
-      frames.push(mul(occ.world, invertRigid(rowMajor(first.matrix))));
+      frames.push(mul(occ.world, invertRigid(rowsOf(first.matrix))));
       placed.set(id, first.matrix);
       const box = unionBox((list ?? []).map(x => x.box));
       if (box) boxes.set(id, box);
@@ -1354,7 +1353,7 @@ function catalogFrom(build: Sample, key: string, ids: string[], source: ReturnTy
     let entry = internedSolids.get(internKey);
     if (!entry) {
       if (internedSolids.size >= INTERNED_SOLIDS_KEPT) internedSolids.clear();
-      const refs = list.map(x => makeSolidRef(x.hash, mul(F, rowMajor(x.matrix)), transformBox(F, boxFromSix(x.box))));
+      const refs = list.map(x => makeSolidRef(x.hash, mul(F, rowsOf(x.matrix)), transformBox(F, boxFromSix(x.box))));
       Object.freeze(refs);
       internedSolids.set(internKey, entry = { id: ++nextSolidRefId, refs });
     }

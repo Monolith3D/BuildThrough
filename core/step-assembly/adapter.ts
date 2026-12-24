@@ -10,7 +10,8 @@ import { matrixSourceLabel } from '../matrix-seed.js';
 import type { PlacementPart } from '../placement.js';
 import { RECIPE_VERSION_RE } from '../dataset-schema.js';
 import { isRecord } from '../doc-check.js';
-import { matrixProblems, multiply, treeName, type AssemblyInput, type Matrix16, type StepSource } from './assembler.js';
+import { multiply, type Matrix16 } from '../matrix.js';
+import { matrixProblems, treeName, type AssemblyInput, type StepSource } from './assembler.js';
 
 export interface ManifestPart extends PlacementPart {
   occId: string;

@@ -69,38 +69,6 @@ export function norm(a: readonly number[]): number {
   return Math.sqrt(dot(a, a));
 }
 
-export function matmul(a: Mat, b: Mat): Mat {
-  const firstRow = at(b, 0);
-  const rows = a.length;
-  const inner = b.length;
-  const columns = firstRow.length;
-  const out: Mat = [];
-  for (let i = 0; i < rows; i += 1) {
-    const row = at(a, i);
-    const result = new Array<number>(columns);
-    for (let j = 0; j < columns; j += 1) {
-      let sum = numAt(row, 0) * numAt(firstRow, j);
-      for (let k = 1; k < inner; k += 1) sum = fma(numAt(row, k), numAt(at(b, k), j), sum);
-      result[j] = sum;
-    }
-    out.push(result);
-  }
-  return out;
-}
-
-export function matvec(m: Mat, v: readonly number[]): number[] {
-  return m.map(row => {
-    let sum: number;
-    if (v.length === 3) {
-      sum = fma(numAt(row, 2), numAt(v, 2), fma(numAt(row, 0), numAt(v, 0), numAt(row, 1) * numAt(v, 1)));
-    } else {
-      sum = numAt(row, 0) * numAt(v, 0);
-      for (let k = 1; k < v.length; k += 1) sum = fma(numAt(row, k), numAt(v, k), sum);
-    }
-    return 0 + sum;
-  });
-}
-
 export function identity4(): Mat {
   return [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
 }

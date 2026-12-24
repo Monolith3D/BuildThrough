@@ -10,7 +10,7 @@ import { roundHalfEven } from './rounding.ts';
 import { FileSystemError, InputError } from './errors.ts';
 import { commitLock, createTempFile, fileSystemError, makeFolders, pathText, readText, removeFile, replaceFile, resolvePath, writeBytes } from './files.ts';
 import { JsonFloat, dumps, parse, parseBytes, toFloat } from './storage_json.ts';
-import { dot, eigh3, fma, matmul, matvec, mean1d, meanRows, norm, npRound, rowIds, transformPoints, type Mat } from './numeric.ts';
+import { dot, eigh3, fma, mean1d, meanRows, norm, npRound, rowIds, transformPoints, type Mat } from './numeric.ts';
 import { at, f64At, got, i32At, must, numAt } from './checked.ts';
 
 type Dict = Record<string, unknown>;
@@ -311,7 +311,7 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
   if (roundHalfEven(score, 6) < SCREW_AXIS_MIN_SCORE) {
     const unique = [...new Map(rows.map(row => [row.join('|'), row] as const)).values()].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
     const shifted = centered(unique);
-    const covariance = matmul([0, 1, 2].map(col => shifted.map(row => numAt(row, col))), shifted);
+    const spread = [0, 1, 2].map(col => shifted.map(row => numAt(row, col))), covariance = spread.map(a => spread.map(b => a.reduce((sum, v, i) => i ? fma(v, numAt(b, i), sum) : v * numAt(b, i), 0)));
     if (covariance.every(row => row.every(Number.isFinite))) {
       const basis = eigh3(covariance).vectors;
       for (let candidate = 0; candidate < 3; candidate++) {
@@ -326,7 +326,7 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
         if (measured > score) {
           score = measured;
           direction = basis.map(row => numAt(row, candidate));
-          along = shifted.map(row => numAt(matvec([row], direction), 0));
+          along = shifted.map(row => 0 + fma(numAt(row, 2), numAt(direction, 2), fma(numAt(row, 0), numAt(direction, 0), numAt(row, 1) * numAt(direction, 1))));
           plane = projected;
         }
       }
