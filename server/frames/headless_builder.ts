@@ -26,7 +26,9 @@ import type { MeshFrame } from '../../core/placement.js';
 import { sceneOccurrences } from '../../core/placement.js';
 import { openSceneAsset, sceneAssetDescriptors } from '../../core/scene-assets.js';
 import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
+import { syncSceneAssetSeats } from '../../core/scene-asset-runtime.js';
 import { NO_GUIDE, readGuide } from '../guide_file.ts';
+import type { PlayerModel } from './player_model.ts';
 
 type Descriptor = { extends?: string;[key: string]: unknown };
 type DescriptorDoc = { format?: string; descriptors?: Record<string, Descriptor> };
@@ -53,7 +55,7 @@ function stubDriver(descriptors: DescriptorDoc, geometry: THREE.BufferGeometry):
   };
 }
 
-export function bootHeadlessBuilder(project: string, options: { guide?: Guide; root?: string; smartObjects?: unknown; projectDir?: string; guideFile?: string; onRead?: (file: string) => void } = {}) {
+export function bootHeadlessBuilder(project: string, options: { guide?: Guide; root?: string; smartObjects?: unknown; projectDir?: string; guideFile?: string; model?: PlayerModel; onRead?: (file: string) => void } = {}) {
   const root = options.root ?? '.';
   const text = (rel: string): string => {
     const file = pathResolve(sourceFile(root, rel));
@@ -66,9 +68,9 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   const guideFile = options.guideFile ?? `${areaFolderRel('sequence')}${project}.json`, guide = options.guide ?? (existsSync(pathResolve(sourceFile(root, guideFile))) ? readGuide(text(guideFile), guideFile) : NO_GUIDE);
   const settingsPath = pathResolve(sourceFile(root, BUILDER_FILES.settings));
   const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {}) as BuilderSettings;
-  const descriptorPath = `${projectDir}/smart_objects.json`;
-  if (options.smartObjects == null) options.onRead?.(pathResolve(sourceFile(root, descriptorPath)));
-  const descriptors: DescriptorDoc = options.smartObjects != null ? structuredClone(options.smartObjects)
+  const descriptorPath = `${projectDir}/smart_objects.json`, { model } = options;
+  if (!model && options.smartObjects == null) options.onRead?.(pathResolve(sourceFile(root, descriptorPath)));
+  const descriptors: DescriptorDoc = model ? model.descriptors as DescriptorDoc ?? {} : options.smartObjects != null ? structuredClone(options.smartObjects)
     : existsSync(pathResolve(sourceFile(root, descriptorPath))) ? JSON.parse(text(descriptorPath)) as DescriptorDoc : { format: 'monolith-smart-objects-v1', descriptors: {} };
 
   setModel('MANIFEST', manifest);
@@ -80,14 +82,14 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   setCursor('t', 0);
   setModel('smartObjectDescriptors', descriptors);
 
-  const sourceParts = Object.entries(sceneAssetDescriptors(descriptors)).flatMap(([id, descriptor]) =>
+  const sourceParts = model?.borrowed ?? Object.entries(sceneAssetDescriptors(descriptors)).flatMap(([id, descriptor]) =>
     sceneOccurrences(id, descriptor, openSceneAsset(JSON.parse(text(descriptor.asset)), id => partnerModel(root, id)), scenePlacementMatrix(descriptor.placement)).map(part => ({
       ...part, narrationOnly: true, sceneAsset: { descriptor: id },
     })));
   const parts = [...Object.values(manifest).flatMap(info => info.parts ?? []) as CensusPart[], ...sourceParts].map(p => (Array.isArray(p.m) && p.m.length === 16 ? p : { ...p, m: IDENTITY }));
   const geometry = new THREE.BufferGeometry();
   const stub = [{ geom: geometry, mat: new THREE.MeshBasicMaterial(), meshIndex: 0 }];
-  const library = { get: () => stub } as unknown as MeshLibrary;
+  const library = model?.library ?? { get: () => stub } as unknown as MeshLibrary;
   const registry = setModel('registry', new Map()), prevSpread = ST.spreadRoot, prevM4 = ST._m4;
   ST.spreadRoot = new THREE.Group();
   ST._m4 = prevM4 ?? new THREE.Matrix4();
@@ -103,7 +105,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   const reconciled = reconcileMatrixWithManifest(matrix, manifest);
   setMatrix('MAT', reconciled.document);
   setGuide('GUIDE', guide);
-  for (const kind of new Set(guide.drawn.map(object => object.kind))) registerSmartObjectDriver(kind, stubDriver(descriptors, geometry));
+  if (!model) for (const kind of new Set(guide.drawn.map(object => object.kind))) registerSmartObjectDriver(kind, stubDriver(descriptors, geometry));
   const smart = syncSmartObjectRegistry();
   setBuilderDocs('_deliv', {});
   setConfiguration('treeCfg', defCfg());
@@ -144,6 +146,16 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
       reopen();
       opened.set(code, own = { spec, open: GUIDE_STATE.OPEN, rev: revision });
       return spec;
+    },
+    seatBuild(code: string) {
+      const config = codeIndex().get(code) ?? {};
+      setConfiguration('treeCfg', config);
+      syncSceneAssetSeats(config);
+      if (!guide.drawn.length) return;
+      syncSmartObjectRegistry();
+      setGuide('guideRev', ++revision);
+      const own = opened.get(code);
+      if (own) own.rev = revision;
     },
     clearBuild() {
       opened.clear();
