@@ -242,7 +242,7 @@ test('the loading cover counts bytes', () => {
 
 test('the free area is measured once more before the loading cover leaves', async () => {
   const savedDocument=globalThis.document, savedFrame=globalThis.requestAnimationFrame;
-  globalThis.requestAnimationFrame=run=>{ setImmediate(run); return 0; };
+  globalThis.requestAnimationFrame=run=>{ setImmediate(() => run(0)); return 0; };
   const doc=fakeDocument(), overlay=fakeNode('div');
   overlay.id='loadOverlay';doc.body.appendChild(overlay);
   globalThis.document=doc as unknown as Document;
