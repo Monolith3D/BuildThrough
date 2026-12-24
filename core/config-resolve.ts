@@ -6,7 +6,6 @@ import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
 import { buildConfigLabel, configCode, defaultValue, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, readCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionTail, effectiveDimensionValues, matrixDimensions, parseDimensionCode } from './dimensions.js';
-import { upgradeConfigCode } from './project-plugins.js';
 
 export function defCfg(): BuildConfig {
   const config: BuildConfig = {};
@@ -56,10 +55,9 @@ export function pickCfgValue(axisId: string, value: string) {
 }
 export const buildLabel = () => MATRIX_STATE.MAT ? buildConfigLabel(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '';
 export const buildLabelShort = () => buildLabel();
-const normalizedInputCode = (code: unknown) => upgradeConfigCode(MATRIX_STATE.MAT, code, PROJECT_STATE.DS);
 export const configOfCode = (code: unknown): BuildConfig | null => {
   const matrix = MATRIX_STATE.MAT, c = matrix?.combination;
-  return code && matrix ? (c ? readCombinedCode(c, String(code))?.config : parseConfigCode(matrix, normalizedInputCode(code))) ?? null : null;
+  return code && matrix ? (c ? readCombinedCode(c, String(code))?.config : parseConfigCode(matrix, code)) ?? null : null;
 };
 export const codeOfConfig = (config: BuildConfig): string => {
   const matrix = MATRIX_STATE.MAT, c = matrix?.combination;
@@ -78,14 +76,13 @@ export function applyCfgCode(code: unknown) {
     normalizeCfg();
     return true;
   }
-  const normalized = normalizedInputCode(code);
-  const parsed = parseConfigCode(MATRIX_STATE.MAT, normalized);
+  const parsed = parseConfigCode(MATRIX_STATE.MAT, code);
   if (!parsed) return false;
   forgetCfgIntent();
   Object.assign(CONFIGURATION_STATE.treeCfg, parsed);
   if (matrixDimensions(MATRIX_STATE.MAT).length) {
     const resolved = resolveBuildConfig(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
-    setConfiguration('cfgSize', { ...(CONFIGURATION_STATE.cfgSize || {}), ...parseDimensionCode(MATRIX_STATE.MAT, dimensionTail(MATRIX_STATE.MAT, normalized), resolved) });
+    setConfiguration('cfgSize', { ...(CONFIGURATION_STATE.cfgSize || {}), ...parseDimensionCode(MATRIX_STATE.MAT, dimensionTail(MATRIX_STATE.MAT, code), resolved) });
   }
   normalizeCfg();
   return true;
@@ -96,10 +93,9 @@ export function cfgCodeHonoured(code: unknown) {
     const read = readCombinedCode(matrix.combination, String(code)), size = effectiveDimensionValues(matrix, CONFIGURATION_STATE.cfgSize, chosen);
     return !!read && Object.entries(read.config).every(([axis, value]) => chosen[axis] === value) && Object.entries(read.size).every(([id, mm]) => size[id] === mm);
   }
-  const normalized = normalizedInputCode(code);
-  const parsed = parseConfigCode(MATRIX_STATE.MAT, normalized);
-  if (!parsed || readCode(matrix, normalized)?.unknown.length) return false;
-  const tail = dimensionTail(MATRIX_STATE.MAT, normalized);
+  const parsed = parseConfigCode(MATRIX_STATE.MAT, code);
+  if (!parsed || readCode(matrix, code)?.unknown.length) return false;
+  const tail = dimensionTail(MATRIX_STATE.MAT, code);
   return (MATRIX_STATE.MAT?.axes || []).every(axis => sizeKeyed(axis) || parsed[axis.id] !== undefined)
     && Object.entries(parsed).every(([axis, value]) => CONFIGURATION_STATE.treeCfg[axis] === value)
     && matrixDimensions(MATRIX_STATE.MAT).every((dim, index) => {

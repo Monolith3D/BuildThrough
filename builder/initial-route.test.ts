@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { readBuilderRoute, legacyAddressToHash } from '../core/builder-route.js';
+import { readBuilderRoute } from '../core/builder-route.js';
 import { configurableMatrix } from '../core/dimensions.js';
 import { allLeases } from '../core/state-lease.js';
 
@@ -34,8 +34,7 @@ function fixture(hash:string,{project='example',matrixReady=false,target,ds={},m
   const hasProjectConfig=()=>!!ST.DS.matrix&&(!ST.MAT||configurableMatrix(ST.MAT));
   const takeOnlyBuild=()=>{if(!ST.MAT||hasProjectConfig()||built)return;ST.configured=true;applyMatrixBuild();};
   const run=runInNewContext('('+bootstrap+')',{
-    ST,PROJECT_STATE:ST,MATRIX_STATE:ST,SURFACES_STATE:ST,setSurfaces,CONFIGURATION_STATE:ST,setConfiguration,routeLease,projectLease,allLeases,location,URLSearchParams,readBuilderRoute,legacyAddressToHash,
-    history:{state:{},replaceState(_state:unknown,_title:unknown,url:string){location.href=new URL(url,location).href;}},
+    ST,PROJECT_STATE:ST,MATRIX_STATE:ST,SURFACES_STATE:ST,setSurfaces,CONFIGURATION_STATE:ST,setConfiguration,routeLease,projectLease,allLeases,location,URLSearchParams,readBuilderRoute,
     loadMatrix(){calls.push('matrix');return matrix.promise.then(value=>{ if(matrixDoc) ST.MAT=matrixDoc; return value; });},
     applyMatrixBuild,
     initialRouteView(_query:unknown,fallback:string,route:{view?:string}){return target||route.view||fallback;},
@@ -95,11 +94,6 @@ test('unconfigured About opens directly and a project address opens the project'
   for(const [hash,expected] of [['#example/about',['finish:about']],['#example',['open-project','finish:builder']]] as const){
     const f=fixture(hash);await f.run();assert.deepEqual(f.calls,expected);assert.equal(f.ST.configured,false);
   }
-});
-test('legacy configured addresses are translated before destination selection',async()=>{
-  const f=fixture('?project=example&c='+code+'&view=deliv',{matrixReady:true});await f.run();
-  assert.equal(f.location.hash,'#example/'+code+'/deliverables');
-  assert.deepEqual(f.calls,['resolve-build','finish:deliv']);
 });
 // A navigation while the initial entry waits owns the surfaces: the deferred entry stands down (the
 // route lease), and so does an entry for a project that is no longer the loaded one (the project lease).

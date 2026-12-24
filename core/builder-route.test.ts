@@ -1,7 +1,7 @@
 // The address of a page of the Builder: every form it has is read, and written again to the letter.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builderRouteUrl, canonicalProjectAddress, formatBuilderHash, isConfigCode, legacyAddressToHash, parseBuilderHash, parseLegacyQuery, readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs, type BuilderRoute } from './builder-route.js';
+import { builderRouteUrl, currentAddress, formatBuilderHash, isConfigCode, parseBuilderHash, parseLegacyQuery, readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs, type BuilderRoute, type SavedRoute } from './builder-route.js';
 import { must } from './checked.js';
 import { installProjectLinks } from './project-links.js';
 
@@ -45,10 +45,10 @@ test('a code is in capitals, so it is never taken for the name of a stage', () =
 });
 
 test('an address in the old form is read once and becomes one of today', () => {
-  const page = (search: string, hash = '') => legacyAddressToHash({ pathname: '/builder.html', search, hash });
+  const page = (search: string, hash = '') => currentAddress(new URL('https://example.org/builder.html' + search + hash))?.replace('https://example.org', '') ?? null;
   assert.equal(parseLegacyQuery(''), null);
   assert.deepEqual([`c=${CODE}`, `build=${CODE}&view=deliv`, 'stage=front-idlers', 'c=belts'].map(query => parseLegacyQuery('?project=alpha&' + query)), [place('alpha', { code: CODE }), place('alpha', { code: CODE, view: 'deliv' }), place('alpha', { view: 'preview', stage: 'front-idlers' }), place('alpha')]);
-  assert.deepEqual([page(`?project=alpha&c=${CODE}`), page('?project=alpha', '#alpha'), page('?builder=1')], [`/builder.html#alpha/${CODE}`, null, null]);
+  assert.deepEqual([page(`?project=alpha&c=${CODE}`), page('?project=alpha', '#alpha'), page('?builder=1'), page('?project=alpha&view=projects')], [`/builder.html#alpha/${CODE}`, null, null, null]);
   for (const [view, word] of [['config', 'configure'], ['about', 'about'], ['primer', 'primer'], ['deliv', 'deliverables']]) assert.equal(page('?project=alpha&view=' + String(view)), '/builder.html#alpha/' + String(word));
   assert.deepEqual([{ hash: `#alpha/${CODE}` }, { hash: '#single/ALL/base-plate/2' }, { hash: '', search: '?project=sheets&c=F2_250' }].map(address => routeConfigCode(address)), [CODE, 'ALL', 'F2_250']);
   assert.deepEqual(readBuilderRoute({ hash: '', search: '' }), PROJECTS);
@@ -65,10 +65,20 @@ test('a bookmark with an older name of a project opens it under its name of toda
     const page = 'https://example.org/builder.html?lang=en';
     for (const name of ['table', 'bench', 'desk', 'a1']) {
       const url = new URL(`${page}#${name}/A-B/top/4`), route = readBuilderRoute(url);
-      assert.deepEqual([route.project, formatBuilderHash(route), canonicalProjectAddress(url), builderRouteUrl({ project: name, view: 'config' }, { href: url.href })], ['a1', '#desk/A-B/top/4', name === 'desk' ? null : page + '#desk/A-B/top/4', page + '#desk/configure']);
+      assert.deepEqual([route.project, formatBuilderHash(route), currentAddress(url), builderRouteUrl({ project: name, view: 'config' }, { href: url.href })], ['a1', '#desk/A-B/top/4', name === 'desk' ? null : page + '#desk/A-B/top/4', page + '#desk/configure']);
     }
     const old = new URL('https://example.org/?project=table&build=A-B&view=deliv&lang=en'), both = readBuilderRoute({ hash: '#table+b2/introduction/2/A+B' });
-    assert.deepEqual([readBuilderRoute(old).project, canonicalProjectAddress(old), canonicalProjectAddress(new URL('https://example.org/#other'))], ['a1', 'https://example.org/?lang=en#desk/A-B/deliverables', null]);
+    assert.deepEqual([readBuilderRoute(old).project, currentAddress(old), currentAddress(new URL('https://example.org/#other'))], ['a1', 'https://example.org/?lang=en#desk/A-B/deliverables', null]);
     assert.deepEqual([both.project, formatBuilderHash(must(both, 'the address'))], ['a1+b2', '#desk+chair/introduction/2/A+B']);
+  } finally { installProjectLinks([]); }
+});
+
+test('the site says where an old build is today, whichever name or form its address has, and the stage and step stay', () => {
+  installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table'] }]);
+  const asked: SavedRoute[] = [], moved = (route: SavedRoute) => { asked.push(route); return route.project === 'a1' && route.code.startsWith('OLD-') ? { project: 'a1+b2', code: 'A-B+C' } : null; };
+  const from = (address: string) => currentAddress(new URL('https://example.org/' + address), moved)?.replace('https://example.org/', '') ?? null;
+  try {
+    assert.deepEqual(['#table/OLD-1/top/4', '?project=a1&c=OLD-1&view=deliv&lang=en', '#desk/A-B/top', '#a1/A-B', ''].map(from), ['#desk+b2/A-B+C/top/4', '?lang=en#desk+b2/A-B+C/deliverables', null, '#desk/A-B', null]);
+    assert.deepEqual(asked.map(({ project, code }) => project + '/' + code), ['a1/OLD-1', 'a1/OLD-1', 'a1/A-B', 'a1/A-B'], 'it is asked once for each address, with the id of the project');
   } finally { installProjectLinks([]); }
 });

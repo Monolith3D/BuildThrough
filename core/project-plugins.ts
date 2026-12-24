@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { BuildMatrix } from './build-lanes.js';
+import type { SavedRoute } from './builder-route.js';
 import type { Build, BuildProject } from './build-projects.js';
 import type { DatasetRow } from './datasets.js';
 import type { Guide } from './guide.js';
@@ -47,7 +48,6 @@ export interface GeneratorPlugin {
   bomLines?(of: PluginContext): GeneratorBomLine[];
   cutFiles?(of: PluginContext): GeneratorCutFile[];
   contributorReferenceBox?(of: PluginContext): ContextBox | null;
-  upgradeConfigCode?(matrix: BuildMatrix, code: unknown): unknown;
   configNotices?(ctx: ConfigNoticeContext): ConfigNoticeItem[];
   previewKeys?(row: { componentId?: string }, registry: ReadonlyMap<string, { name?: string }>): string[] | null;
 }
@@ -232,12 +232,6 @@ export function generatorReferenceBox(of: PluginContext): ContextBox | null {
   return generatorOf(of)?.contributorReferenceBox?.(of) ?? null;
 }
 
-export function upgradeConfigCode(matrix: BuildMatrix | null | undefined, code: unknown, ds: { generated?: unknown; printer?: unknown } | null | undefined): unknown {
-  if (!matrix) return code;
-  const plugin = generatorPlugin(ds?.generated);
-  return plugin?.upgradeConfigCode ? plugin.upgradeConfigCode(matrix, code) : code;
-}
-
 export function pluginConfigNotices(ctx: ConfigNoticeContext): ConfigNoticeItem[] {
   const out: ConfigNoticeItem[] = [];
   const plugin = generatorPlugin(ctx.dataset?.generated);
@@ -269,34 +263,27 @@ export function readDeclaredPluginUrls(): string[] | null {
   return urls;
 }
 
-type SavedRoute = Pick<import('./builder-route.js').BuilderRoute,'project' | 'code'>;
-type RouteResolver = (route: SavedRoute) => SavedRoute | null;
-const resolvers: RouteResolver[] = [];
-export async function savedRoute(route: SavedRoute) {
-  await loadSitePlugins();
-  for (const resolve of resolvers) {
-    const next = resolve(route);
+interface SitePlugin { register?: () => void | Promise<void>; resolveSavedRoute?: (route: SavedRoute) => SavedRoute | null }
+let fetched: Promise<SitePlugin[]> | null = null, plugins: SitePlugin[] = [];
+export function fetchSitePlugins(): Promise<SitePlugin[]> {
+  const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : new URL('..', import.meta.url).href;
+  return fetched ??= Promise.all((readDeclaredPluginUrls() ?? []).map(relative => {
+    const moduleUrl = new URL(relative, base).href;
+    return import(moduleUrl) as Promise<SitePlugin>;
+  })).then(found => plugins = found);
+}
+
+export function movedBuild(route: SavedRoute): SavedRoute | null {
+  for (const plugin of plugins) {
+    const next = plugin.resolveSavedRoute?.(route);
     if (next) return next;
   }
   return null;
 }
 
-let sitePluginsPromise: Promise<boolean> | null = null;
-export function loadSitePlugins(): Promise<boolean> {
-  if (sitePluginsPromise) return sitePluginsPromise;
-  sitePluginsPromise = (async () => {
-    const urls = readDeclaredPluginUrls();
-    if (!urls) return false;
-    const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : new URL('..', import.meta.url).href;
-    for (const rel of urls) {
-      const moduleUrl = new URL(rel, base).href;
-      const mod = await import(moduleUrl) as { register?: () => void | Promise<void>; resolveSavedRoute?: RouteResolver };
-      if (mod.resolveSavedRoute) resolvers.push(mod.resolveSavedRoute);
-      if (typeof mod.register === 'function') await mod.register();
-    }
-    return true;
-  })();
-  return sitePluginsPromise;
+let registered: Promise<void> | null = null;
+export function loadSitePlugins(): Promise<void> {
+  return registered ??= fetchSitePlugins().then(async found => { for (const plugin of found) await plugin.register?.(); });
 }
 
 export async function ensureBrowserPlugins(_need?: string): Promise<void> {

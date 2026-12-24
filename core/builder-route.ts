@@ -123,10 +123,12 @@ export function readBuilderRoute(loc: { hash?: string; search?: string } = typeo
 
 const linkSegment = (project: string) => project.split(MEMBER_JOIN).map(projectSlug).join(MEMBER_JOIN);
 
-export function canonicalProjectAddress(loc: URL | Location): string | null {
-  const route = parseBuilderHash(loc.hash) || parseLegacyQuery(loc.search);
-  if (!route?.project || linkSegment(route.project) === route.project) return null;
-  return builderRouteUrl(route, { href: loc.href, preserveBuilder: true });
+export type SavedRoute = Pick<BuilderRoute, 'project' | 'code'>;
+
+export function currentAddress(loc: URL | Location, moved: (route: SavedRoute) => SavedRoute | null = () => null): string | null {
+  const written = parseBuilderHash(loc.hash), route = readBuilderRoute(loc), saved = route.project ? moved(route) : null, next = { ...route, ...saved };
+  if (!formatBuilderHash(next) || (written && !saved && linkSegment(written.project) === written.project)) return null;
+  return builderRouteUrl(next, { href: loc.href, preserveBuilder: true });
 }
 
 export function formatBuilderHash(route: Partial<BuilderRoute>): string {
@@ -175,15 +177,4 @@ export function builderRouteUrl(
   }
   url.hash = formatBuilderHash(route);
   return url.toString();
-}
-
-export function legacyAddressToHash(loc: { hash?: string; search?: string; pathname?: string; origin?: string }): string | null {
-  if (String(loc.hash || '').replace(/^#/, '').trim()) return null;
-  const legacy = parseLegacyQuery(loc.search || '');
-  if (!legacy) return null;
-  const sp = new URLSearchParams(String(loc.search || ''));
-  LEGACY_QUERY_PARAMS.forEach(k => sp.delete(k));
-  const search = sp.toString(), hash = formatBuilderHash(legacy);
-  if (!hash) return null;
-  return String(loc.pathname || '') + (search ? '?' + search : '') + hash;
 }
