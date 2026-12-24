@@ -122,7 +122,7 @@ test('a link from before an option opens the same build without a notice, alone 
   assert.deepEqual(open(beside(sized), 'A-Y-B-400-350-300-0+O'), [true, false, 'A-Y-400-350-300-0+O'], 'an option this site does not offer opens the nearest build and says so');
   setDimensionSurfaceGate({available:() => false, offered:() => false});
   try {
-    const fixed=beside({...grown, dimensions:SIZES.map(d => ({...d, surface:'builder.size'}))}), own='A-Y-B-350-350-250-0+O';
+    const fixed=beside({...grown, dimensions:SIZES.map(d => ({...d, surface:'builder.size'}))} as typeof grown), own='A-Y-B-350-350-250-0+O';
     assert.deepEqual([own, 'A-Y-350-350-250-0+O', 'A-Y-B-400-350-250-0+O'].map(code => open(fixed, code)), [[true, true, own], [true, true, own], [true, false, own]], 'sizes a site does not offer stay at their default');
   } finally { setDimensionSurfaceGate(null); }
 });
