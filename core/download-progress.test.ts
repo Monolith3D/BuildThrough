@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { fetchProjectPayload, normalizePayload, payloadUrl } from './project-payload.js';
 import { formatByteProgress } from './download-progress.js';
 import { updateAssetDownloadPill, updateLoadingOverlayProgress } from './status-chrome.js';
+import { hideLoadOverlayAfterSettled } from './boot.js';
+import { ST } from './state.js';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { must } from './checked.js';
@@ -230,6 +232,22 @@ test('the loading cover counts bytes', () => {
     eq(bar.style.width, '100%', 'the bar never overflows');
     updateLoadingOverlayProgress({text:'Downloading 3D assets · 3.3 MB', fraction:null});
     eq([bar.classList.contains('counted'), bar.style.width, track.getAttribute('aria-valuenow')], [false, '', null], 'an unknown total slides');
+  }finally{
+    globalThis.document=savedDocument;
+  }
+});
+
+test('the free area is measured once more before the loading cover leaves', async () => {
+  const savedDocument=globalThis.document;
+  const doc=fakeDocument(), overlay=fakeNode('div');
+  overlay.id='loadOverlay';doc.body.appendChild(overlay);
+  globalThis.document=doc as unknown as Document;
+  try{
+    ST._resizeDirty=false;
+    const left=hideLoadOverlayAfterSettled({delay:20, fadeMs:0});
+    eq([ST._resizeDirty, overlay.classList.contains('done')], [true, false], 'the bars shown at the end of the start count while the cover is up');
+    await left;
+    eq(overlay.classList.contains('done'), true, 'then the cover leaves');
   }finally{
     globalThis.document=savedDocument;
   }

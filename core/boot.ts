@@ -125,7 +125,11 @@ export async function hideLoadOverlayAfterSettled(opts: { frames?: number; delay
       clearTimeout(fail);
       resolve();
     };
-    const afterFrames = () => { if (delay) setTimeout(finish, delay); else finish(); };
+    const afterFrames = () => {
+      ST._resizeDirty = true;
+      invalidate();
+      if (delay) setTimeout(finish, delay); else finish();
+    };
     const fail = setTimeout(finish, timeout);
     if (typeof requestAnimationFrame !== 'function') {
       afterFrames();
