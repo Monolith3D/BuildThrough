@@ -12,16 +12,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-reverse-only-'));
 process.env.JOINS_STORE_DIR = root;
 process.env.MONOLITH_STUDIO_STATE_ROOT = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env.JOINS_SEQUENCE_DIR = path.join(root, 'output');
-process.env.JOINS_DEFLECTION_FILE = path.join(root, 'deflections.json');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const { handle } = await import('../../server/joins/api.ts');
-const { readGraph, storePaths, writeOutput } = await import('../../server/joins/store.ts');
+const { readGraph, storePaths } = await import('../../server/joins/store.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 type Json = Record<string, unknown>;
 interface Problem { code: string; join?: string; message: string; warning?: boolean; alternatives?: string[]; subject?: string; sample?: string }
@@ -37,7 +37,7 @@ const store = (joins: (Json & { id: string })[], rev = 0, extra: Json = {}) => {
   const paths = storePaths('enclosure');
   fs.rmSync(paths.history, { force: true });
   const steps = joins.some(j => j.id === 'install') ? { install: { title: 'Fit the rear sheet' } } : {};
-  writeOutput(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev, presentation: { steps }, positions: {}, joins, ...extra });
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev, presentation: { steps }, positions: {}, joins, ...extra });
   return paths;
 };
 /** The forward graph: the sheet supplied loose by a given that lists it, then fitted to the frame. */
@@ -55,7 +55,7 @@ const found = (answer: Answer, join: string): Finding => {
   return finding;
 };
 /** The graph file as it was, and no history: the next write is made against the same revision again. */
-const restore = (bytes: Buffer): void => { const paths = storePaths('enclosure'); writeOutput(paths.graph, JSON.parse(bytes.toString('utf8'))); fs.rmSync(paths.history, { force: true }); };
+const restore = (bytes: Buffer): void => { const paths = storePaths('enclosure'); fs.writeFileSync(paths.graph, bytes); fs.rmSync(paths.history, { force: true }); };
 const foundForward = (answer: Answer, join: string): void => {
   const finding = found(answer, join);
   assert.match(finding.message, /starts the guide from loose parts/);

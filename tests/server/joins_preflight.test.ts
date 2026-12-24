@@ -15,6 +15,7 @@ import { FlattenWorker, GeometryUnavailable, currentLane, knownCatalog, solidCat
 import type { Catalog } from '../../server/joins/solidcraft.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
 import { tryLock, withLock, LockBusy } from '../../server/joins/locks.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-preflight-'));
 const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -270,7 +271,7 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
 
 test('MCP catalog and join notifications all advance the transport progress counter', () => {
   const store = path.join(root, 'mcp-progress'), dir = path.join(store, 'enclosure'); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify(fixture().graph));
+  storePlan(path.join(dir, 'graph.json'), fixture().graph);
   const request = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_verify', arguments: { mode: 'check', dataset: 'enclosure', config: 'FI', join: 'fit', timeoutMs: 1000 }, _meta: { progressToken: 'preflight' } } };
   const proc = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { input: JSON.stringify(request) + '\n', encoding: 'utf8', timeout: 15000, env: { ...process.env, JOINS_STORE_DIR: store } });
   assert.equal(proc.status, 0, proc.stderr);

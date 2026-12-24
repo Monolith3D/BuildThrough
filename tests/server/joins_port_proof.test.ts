@@ -14,7 +14,9 @@ import { memoryEngine } from './joins_memory_engine.ts';
 import type { Graph } from '../../server/joins/model.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { handle } from '../../server/joins/api.ts';
-import { readGraph, storePaths, writeOutput } from '../../server/joins/store.ts';
+import { readGraph, storePaths } from '../../server/joins/store.ts';
+import { DECLARATIONS_FORMAT, declarationsFile } from '../../server/joins/declarations.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 type Json = Record<string, any>;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-port-proof-'));
@@ -22,7 +24,6 @@ process.env.JOINS_STORE_DIR = root;
 process.env.MONOLITH_STUDIO_STATE_ROOT = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env.JOINS_SEQUENCE_DIR = path.join(root, 'output');
-process.env.JOINS_DEFLECTION_FILE = path.join(root, 'deflections.json');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const project = await loadProject('enclosure');
 const graph: Graph = { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 1, presentation: { steps: { install: { title: 'Install the rear panel' } } }, positions: {}, joins: [
@@ -59,7 +60,7 @@ test('S2: changed path gets a new identity even when the join name and finding r
 
 test('S2: an unmeasured changed insertion is written unchecked, compiles as unchecked and is adopted with its unproven motion named', async () => {
   const paths = storePaths('enclosure');
-  writeOutput(paths.graph, graph);
+  storePlan(paths.graph, graph);
   // A write measures nothing: no geometry is configured here, and the write still commits.
   const result = await handle({ op: 'edit', dataset: 'enclosure', expectedRev: 1, reason: 'Change the insertion distance.', id: 'install', set: { source: 'maintainer', intent: { notes: 'This motion is sanctioned and clear.' }, inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '-y', distance: 110 } }] } } as never);
   assert.equal(result.ok, true, JSON.stringify(result));
@@ -80,7 +81,7 @@ test('S2: an unmeasured changed insertion is written unchecked, compiles as unch
 });
 
 test('S2: a text edit keeps unchanged standing proof debt visible without scheduling a new sweep', async () => {
-  const paths = storePaths('enclosure'); writeOutput(paths.graph, graph);
+  const paths = storePaths('enclosure'); storePlan(paths.graph, graph);
   const result = await handle({ op: 'set-text', dataset: 'enclosure', expectedRev: 1, reason: 'Clarify the same insertion.', id: 'install', title: 'Fit the back sheet' } as never) as Json;
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(result.physical, { status: 'unchecked', measured: [] });
@@ -89,7 +90,7 @@ test('S2: a text edit keeps unchanged standing proof debt visible without schedu
 });
 
 test('an acceptance with a reason and no decision record makes its step accepted, for exactly the finding it names', async () => {
-  writeOutput(storePaths('enclosure').graph, graph);
+  storePlan(storePaths('enclosure').graph, graph);
   // Every part as its seat box, and a kept answer that the rear panel meets a neighbour on its way in, in every family.
   const catalog: Catalog = { key: 'fixture', solids: new Map(), missing: new Map() };
   const samples = model.samples.filter(sm => sm.sample === project.checkSamples.get(sm.sample.family));
@@ -136,9 +137,9 @@ test('an acceptance with a reason and no decision record makes its step accepted
   const cited = structuredClone(readGraph('enclosure'));
   must(cited.joins[0], 'install').intent = { decisions: ['rul_old'], acceptances: stored.map(a => { const { reason: _reason, ...rest } = a; return { ...rest, decision: 'rul_old' }; }) };
   const citedModel = buildModel(project, cited), issue = must(physicalIssues(proofOf(project, citedModel, new Map(), () => catalog))[0], 'a finding');
-  assert.equal(acceptedPhysicalIssue(citedModel, issue)?.acceptance.decision, 'rul_old');
+  assert.equal(acceptedPhysicalIssue(citedModel, issue)?.decision, 'rul_old');
   // Another contact is another finding, and a geometry gap is never accepted.
-  assert.equal(acceptedPhysicalIssue(citedModel, { ...issue, identity: 'f'.repeat(64), formerIdentities: [] }), null);
+  assert.equal(acceptedPhysicalIssue(citedModel, { ...issue, identity: 'f'.repeat(64) }), null);
   assert.equal(acceptedPhysicalIssue(citedModel, { ...issue, code: 'CAD_GEOMETRY_GAP' }), null, 'failed geometry cannot be waived into clearance');
 });
 
@@ -158,13 +159,14 @@ test('S2: coalesced background work releases every pending identity and never gr
 
 test('S2: a source change after preflight refuses before the expected-revision commit', async () => {
   const paths = storePaths('enclosure');
-  writeOutput(paths.graph, graph);
-  fs.writeFileSync(process.env.JOINS_DEFLECTION_FILE!, JSON.stringify({ format: 'monolith-part-deflection-v1', rev: 1, parts: [] }));
+  storePlan(paths.graph, graph);
+  const declared = declarationsFile('enclosure');
+  fs.writeFileSync(declared, JSON.stringify({ format: DECLARATIONS_FORMAT, dataset: 'enclosure', rev: 1, declarations: [] }));
   // The engine lists its sources once per check sample at preflight. The facts change before the commit lists them again.
   const engine = memoryEngine({ key: 'source-change', solids: new Map(), missing: new Map() });
   let calls = 0;
   engine.buildSources = () => {
-    if (++calls === project.checkSamples.size + 1) fs.writeFileSync(process.env.JOINS_DEFLECTION_FILE!, JSON.stringify({ format: 'monolith-part-deflection-v1', rev: 2, parts: [] }));
+    if (++calls === project.checkSamples.size + 1) fs.writeFileSync(declared, JSON.stringify({ format: DECLARATIONS_FORMAT, dataset: 'enclosure', rev: 2, declarations: [] }));
     return { files: [], source: new Map() };
   };
   const history = fs.readFileSync(paths.history), before = fs.readFileSync(paths.graph);

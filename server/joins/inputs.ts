@@ -7,7 +7,6 @@ import { factsFileOf, partFactsDir } from '../part_facts.ts';
 import { builderFile, sourceFile } from '../project_files.ts';
 import { buildSources, geometryEngine } from './engine.ts';
 import { listEvaluations } from './evaluate.ts';
-import { acceptanceHistoryDigest } from './history.ts';
 import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder, type Seat } from './project.ts';
 import { buildSources as nativeBuildSources, fileSha } from './solidcraft.ts';
 import { storePaths } from './store.ts';
@@ -23,10 +22,10 @@ export function proofInputIdentity(project: Project): string {
   const engine = process.env['STUDIO_GEOMETRY_ENGINE'];
   const files = new Set<string>([
     builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')), sourceFile(project.root, String(row.manifest)),
-    matrixFileOf(row, project.root), factsFileOf(project.root, project.dataset), project.deflectionFile,
+    matrixFileOf(row, project.root), factsFileOf(project.root, project.dataset),
     path.join(base, 'derived/bbox_index.json'), path.join(partFactsDir(project.root, project.dataset), 'configuration.json'),
     path.join(base, 'fusion_identity.json'), path.join(base, 'cad_sources.json'),
-    path.join(paths.dir, 'deflections.json'), path.join(paths.dir, 'omissions.json'), paths.history, ...evalMeasures,
+    path.join(paths.dir, 'deflections.json'), path.join(paths.dir, 'omissions.json'), ...evalMeasures,
   ]);
   if (engine && engine !== 'opencascade' && engine !== 'solidcraft') files.add(engine.includes('#') ? engine.slice(0, engine.lastIndexOf('#')) : engine);
   const missing: string[] = [], nativeSources = geometryEngine().buildSources === nativeBuildSources;
@@ -67,7 +66,6 @@ export function proofInputIdentity(project: Project): string {
     }
   }
   const digests = [...files].sort().map(file => {
-    if (file === paths.history) return [file, acceptanceHistoryDigest(file)];
     try { return [file, fileSha(file)]; } catch { return [file, 'missing']; }
   });
   return sha256(JSON.stringify([CHECKER_VERSION, digests, missing]));

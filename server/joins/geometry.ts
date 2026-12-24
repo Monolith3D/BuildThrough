@@ -7,7 +7,7 @@ import { deflectionMaxMm, deflectionPattern, type DeflectionFact } from '../part
 import { familyLabel, modelsAt, withNarrationParticipants, type Project, type Seat } from './project.ts';
 import { partsText, type GraphModel, type SampleModel } from './resolve.ts';
 import { playedOperations } from './guide.ts';
-import { beforeLoweredFlexure, checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
+import { checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
 import { BitBuilder, partsListed, PartSet } from './part_set.ts';
 import { IDENTITY, standingBox, transformedBox, type FrameRotation } from './working.ts';
 import { boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
@@ -15,7 +15,7 @@ import type { Mat } from '../numeric.ts';
 import { GeometryUnavailable, createMover, distanceAdvance, distanceBounds, distanceCommon, distanceDepth, distances, ensureMeshes, inLane, invalidateDesign, knownCatalog, laneCount, lanesFor, placementBounds, pointToSource, remainingMs, sessionInfo, solidCatalog, toSource, withGeometry, type BuildGeometry, type Catalog, type GeometryLane, type GeometryMover, type SolidRef } from './engine.ts';
 export { closeSession, killSession, sessionInfo } from './engine.ts';
 import { benchCrossings, benchFinding, benchUndecided, groundFacesOf, handJoins, turnReach, type Standing } from './ground.ts';
-import { physicalAcceptanceEvidence, storePaths } from './store.ts';
+import { storePaths } from './store.ts';
 import { globMatch, type Acceptance, type ProjectAcceptance } from './model.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
 import { BOUND_CAP_MM, BOX_MARGIN_MM, type HingeFrame, type Probe, SUPPORT_MM, type StartAnswer, type StartSpec, type SweepAnswer, type SweepProof, type SweepSpec, TOUCH_MM, ZERO3, ZERO_POSE, contactCandidates, lengthAlong, pairKey, partnerBox, phasePairs, poseBox, startInside, startPairs, startReason, sweepProof, sweepWith, sweptBoxOver, unanswered, unread } from './sweep.ts';
@@ -203,7 +203,7 @@ interface ProofScope {
   situations: WeakMap<Piece, PerPlace<Situation>>;
   alike: Map<string, Situation>;
   numbers: { of: WeakMap<object, number>; texts: Map<string, number> };
-  operations: WeakMap<Operation, PerPlace<OperationNames>>;
+  operations: WeakMap<Operation, PerPlace<string>>;
   partTexts: Map<string, WeakMap<object, WeakMap<readonly SolidRef[], string>>>;
   rotationTexts: RotationTexts;
   boxes: WeakMap<readonly SolidRef[], Box>;
@@ -968,17 +968,15 @@ function physicalFacts<T extends object>(value: T | undefined): T | undefined {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'directional').map(([key, v]) => [key, derived && key === 'fastener' ? null : v])) as T;
 }
 
-function benchLocal(sm: SampleModel, op: Operation, digits?: number): Operation {
+function benchLocal(sm: SampleModel, op: Operation): Operation {
   const frame = sm.frames.get(op.instance);
-  const at = frame?.kind === 'bench' ? frame.offset : null;
-  if (!at || (digits === undefined && at[0] === 0 && at[1] === 0 && at[2] === 0)) return op;
-  const v = (x: Vec3): Vec3 => digits === undefined ? x : roundVec(x, digits);
+  if (frame?.kind !== 'bench') return op;
+  const at = frame.offset, v = (x: Vec3): Vec3 => roundVec(x, 3), offsets = (list: readonly (readonly [string, Vec3])[]) => list.map(([id, x]) => [id, v(x)] as [string, Vec3]);
   const pose = (p: Pose): Pose => ({ ...p, offset: v(sub(p.offset, at)) });
-  const weight = (w: number): number => digits === undefined ? w : round(w, digits);
   return {
-    ...op, frame: v(sub(op.frame, at)), start: pose(op.start), end: pose(op.end), phases: op.phases.map(ph => ({ ...ph, from: pose(ph.from), to: pose(ph.to), weight: weight(ph.weight) })),
-    ...(digits === undefined ? {} : { displaced: displacedOf(op).map(([id, x]) => [id, v(x)] as [string, Vec3]) }),
-    ...(digits !== undefined && op.concurrent ? { concurrent: op.concurrent.map(c => ({ ...c, displaced: c.displaced.map(([id, x]) => [id, v(x)] as [string, Vec3]), phases: c.phases.map(ph => ({ ...ph, from: { ...ph.from, offset: v(ph.from.offset) }, to: { ...ph.to, offset: v(ph.to.offset) }, weight: weight(ph.weight) })) })) } : {}),
+    ...op, frame: v(sub(op.frame, at)), start: pose(op.start), end: pose(op.end), phases: op.phases.map(ph => ({ ...ph, from: pose(ph.from), to: pose(ph.to), weight: round(ph.weight, 3) })),
+    displaced: offsets(displacedOf(op)),
+    ...(op.concurrent ? { concurrent: op.concurrent.map(c => ({ ...c, displaced: offsets(c.displaced), phases: c.phases.map(ph => ({ ...ph, from: { ...ph.from, offset: v(ph.from.offset) }, to: { ...ph.to, offset: v(ph.to.offset) }, weight: round(ph.weight, 3) })) })) } : {}),
     ...(op.stack?.unstaged ? { stack: { ...op.stack, unstaged: v(sub(op.stack.unstaged, at)) } } : {})
   };
 }
@@ -987,30 +985,17 @@ const partText = (project: Project, sm: SampleModel, catalog: Catalog, id: strin
   const text = (): string => physicalJson({ id, seat: physicalFacts(seat), facts: physicalFacts(project.occ.get(id)), solids, missing, connections: project.connectionsOf?.get(id) ?? [] });
   return seat && solids && missing === undefined ? memoWeak(memoWeak(into(scopeNow().partTexts, id, () => new WeakMap()), seat, () => new WeakMap()), solids, text) : text();
 };
-export function operationIdentity(project: Project, sm: SampleModel, catalog: Catalog, played: Operation, everyRotation = false, asPlayed: false | 'played' | 'unit' = false): string {
-  const op = asPlayed === 'played' ? played : asPlayed === 'unit' ? benchLocal(sm, played) : benchLocal(sm, played, 3);
+export function operationIdentity(project: Project, sm: SampleModel, catalog: Catalog, played: Operation): string {
+  const op = benchLocal(sm, played);
   const hash = crypto.createHash('sha256');
   hash.update(`{"version":"operation-finding-1","checker":${JSON.stringify(CHECKER_VERSION)},"family":${JSON.stringify(sm.sample.family)},"config":${JSON.stringify(sm.sample.key)},"op":`)
-    .update(operationJson(everyRotation ? op : ownRotations(op), scopeNow().rotationTexts))
-    .update(`,"motionKeys":${physicalJson(piecesOf(asPlayed ? played : op).map(piece => situationOf(project, sm, catalog, piece).key?.key ?? null))},"parts":[`);
+    .update(operationJson(ownRotations(op), scopeNow().rotationTexts))
+    .update(`,"motionKeys":${physicalJson(piecesOf(op).map(piece => situationOf(project, sm, catalog, piece).key?.key ?? null))},"parts":[`);
   [...new Set([...op.movers, ...op.present])].sort().forEach((id, i) => { hash.update(`${i ? ',' : ''}${partText(project, sm, catalog, id)}`); });
   return hash.update(']}').digest('hex');
 }
-interface OperationNames { identity: string; former: () => string[] }
-const operationNames = (project: Project, sm: SampleModel, catalog: Catalog, op: Operation): OperationNames => memoWeak(memoWeak(memoWeak(scopeNow().operations, op, () => new WeakMap()), catalog, () => new WeakMap()), sm, () => {
-  const of = (which: Operation, every: boolean, way: false | 'played' | 'unit' = false): string => operationIdentity(project, sm, catalog, which, every, way);
-  const identity = of(op, false), before = beforeLoweredFlexure(op);
-  const former = (): string[] => {
-    const played = sm.frames?.get(op.instance)?.kind === 'bench' ? (['played', 'unit'] as const).flatMap(way => [of(op, false, way), of(op, true, way), ...(before ? [of(before, true, way)] : [])]) : [];
-    return [...new Set([of(op, true), ...(before ? [of(before, true)] : []), ...played])].filter(id => id !== identity);
-  };
-  const scope = scopeNow();
-  let known: string[] | undefined;
-  return { identity, former: () => known ??= proofScope.run(scope, former) };
-});
-
-const olderNames = new WeakMap<object, () => string[]>();
-const olderNamesOf = (named: object): string[] => olderNames.get(named)?.() ?? [];
+const identityOf = (project: Project, sm: SampleModel, catalog: Catalog, op: Operation): string =>
+  memoWeak(memoWeak(memoWeak(scopeNow().operations, op, () => new WeakMap()), catalog, () => new WeakMap()), sm, () => operationIdentity(project, sm, catalog, op));
 
 export const physicalIdentity = (model: GraphModel, sm: SampleModel, join: string, motionKeys: readonly string[] = []): string =>
   physicalHash([CHECKER_VERSION, model.project.dataset, sm.sample.family, join, motionKeys, guidedPieces(sm, join).map(({ op, movers, phases }) => [movers, phases, displacedOf(op)])]);
@@ -1028,13 +1013,8 @@ export interface PhysicalIssue {
   phase?: string;
   at?: number;
   operationIdentity?: string;
-  formerIdentities?: string[];
   contactReason?: string
 }
-const earliestName = (issue: PhysicalIssue): string => physicalHash([
-  { join: issue.join, sample: issue.sample, proofIdentity: issue.proofIdentity, motionKeys: issue.motionKeys },
-  { code: issue.code, parts: issue.parts, ...(issue.operation !== undefined ? { operation: issue.operation } : {}), ...(issue.phase !== undefined ? { phase: issue.phase } : {}), ...(issue.at !== undefined ? { at: issue.at } : {}) },
-]);
 type Unnamed = Omit<PhysicalIssue, 'identity'>;
 const findingName = (issue: Unnamed): string => physicalHash(issue.code === 'SWEEP_COLLISION'
   ? ['operation-finding-1', issue.join, issue.sample, issue.operationIdentity, issue.code, issue.parts, issue.operation, issue.phase, issue.at, issue.contactReason ?? null]
@@ -1047,37 +1027,17 @@ export const physicalIssues = (rows: ReturnType<typeof proofOf>): PhysicalIssue[
   return [
     ...collisions.map((c): PhysicalIssue => {
       const issue: Unnamed = { ...at, code: 'SWEEP_COLLISION', parts: [c.mover, c.other], operation: c.operation, phase: c.phase, at: c.at, operationIdentity: c.operationIdentity, ...(c.reason ? { contactReason: c.reason } : {}), message: `${c.part} meets ${c.blocker} during ${c.phase} at ${c.at}${c.reason ? ': ' + c.reason : ''}` };
-      const named = { ...issue, identity: findingName(issue) };
-      olderNames.set(named, () => olderNamesOf(c).map(operationIdentity => findingName({ ...issue, operationIdentity })));
-      return named;
+      return { ...issue, identity: findingName(issue) };
     }),
     ...(status !== 'collision' ? [gap(why ?? `Motion proof is ${status}`)] : motionIncomplete ? [gap(motionIncomplete)] : []),
   ];
 }));
 
-export interface AcceptanceLookup {
-  accepted: ReadonlyMap<string, ReadonlyMap<string, { index: number; acceptance: Acceptance }>>;
-  witnesses: () => ReadonlyMap<string, readonly PhysicalIssue[]>
-}
-function byName(seen: readonly PhysicalIssue[]): Map<string, PhysicalIssue[]> {
-  const out = new Map<string, PhysicalIssue[]>();
-  for (const old of seen) for (const name of new Set([old.identity, ...(old.operationIdentity ? [findingName(old)] : [])])) into(out, `${old.code}|${name}`, () => []).push(old);
-  return out;
-}
-export function acceptanceLookup(model: GraphModel): AcceptanceLookup {
-  const accepted = new Map(model.graph.joins.flatMap(({ id, intent }) => intent?.acceptances?.length ? [[id, new Map(intent.acceptances.map((acceptance, index) => [`${acceptance.code}|${acceptance.identity}`, { index, acceptance }] as const).reverse())] as const] : []));
-  let seen: Map<string, PhysicalIssue[]> | undefined;
-  return { accepted, witnesses: () => seen ??= byName(physicalAcceptanceEvidence(model.graph.dataset, model.project.root)) };
-}
-export function acceptedPhysicalIssue(model: GraphModel, issue: PhysicalIssue, lookup = acceptanceLookup(model)): { acceptance: Acceptance; acceptanceEvidence?: PhysicalIssue } | null {
-  const accepted = issue.code === 'CAD_GEOMETRY_GAP' ? undefined : lookup.accepted.get(issue.join), under = (name: string) => accepted?.get(`${issue.code}|${name}`), own = under(issue.identity);
-  if (!accepted || own) return own ? { acceptance: own.acceptance } : null;
-  const former = issue.formerIdentities ?? olderNamesOf(issue), itself: PhysicalIssue = former.length ? { ...issue, formerIdentities: former } : issue;
-  const older = former.map((name): [string, PhysicalIssue] => [name, itself]);
-  for (const name of [issue.identity, ...former]) for (const old of lookup.witnesses().get(`${issue.code}|${name}`) ?? []) older.push(...(old.identity === issue.identity ? old.formerIdentities ?? [] : []).map((was): [string, PhysicalIssue] => [was, old]), [earliestName(old), old]);
-  const hits = older.flatMap(([name, acceptanceEvidence]) => { const hit = under(name); return hit ? [{ ...hit, acceptanceEvidence }] : []; }).sort((a, b) => a.index - b.index);
-  return hits[0] ? { acceptance: hits[0].acceptance, acceptanceEvidence: hits[0].acceptanceEvidence } : null;
-}
+export type AcceptanceLookup = ReadonlyMap<string, ReadonlyMap<string, Acceptance>>;
+export const acceptanceLookup = (model: GraphModel): AcceptanceLookup =>
+  new Map(model.graph.joins.flatMap(({ id, intent }) => intent?.acceptances?.length ? [[id, new Map(intent.acceptances.map(a => [`${a.code}|${a.identity}`, a] as const).reverse())] as const] : []));
+export const acceptedPhysicalIssue = (model: GraphModel, issue: PhysicalIssue, lookup = acceptanceLookup(model)): Acceptance | null =>
+  issue.code === 'CAD_GEOMETRY_GAP' ? null : lookup.get(issue.join)?.get(`${issue.code}|${issue.identity}`) ?? null;
 function projectAcceptanceOf(model: GraphModel, issue: Pick<PhysicalIssue, 'code' | 'parts'>): ProjectAcceptance | null {
   if (issue.code !== 'SWEEP_COLLISION' || !model.graph.acceptances?.length) return null;
   const names = issue.parts.map(id => nameOf(model.project, realOf(id)));
@@ -1086,7 +1046,7 @@ function projectAcceptanceOf(model: GraphModel, issue: Pick<PhysicalIssue, 'code
 export function acceptedBy(model: GraphModel, issue: PhysicalIssue, lookup?: AcceptanceLookup): Said | null {
   const own = acceptedPhysicalIssue(model, issue, lookup);
   const wide = own ? null : projectAcceptanceOf(model, issue);
-  return own ? saidOf(own.acceptance) : wide ? saidProjectWide(wide) : null;
+  return own ? saidOf(own) : wide ? saidProjectWide(wide) : null;
 }
 const saidProjectWide = (wide: ProjectAcceptance): Said => ({ reason: wide.reason, projectWide: { name: wide.name, by: wide.by, on: wide.on } });
 export interface Said {
@@ -1120,10 +1080,7 @@ function proofOfPiece(project: Project, sm: SampleModel, catalog: Catalog, asked
 function proofOfJoin(project: Project, sm: SampleModel, catalog: Catalog, join: string, bench: ReturnType<typeof benchCrossings>, uncheckedWhy: string | undefined): Omit<JoinProof, 'identity'> {
   const collisions: NonNullable<JoinProof['collisions']> = [], pieces = guidedPieces(sm, join).map(piece => ({ op: piece.op, ...proofOfPiece(project, sm, catalog, piece) }));
   const add = (op: Operation, c: Omit<(typeof collisions)[number], 'operation' | 'operationIdentity'>): void => {
-    const { identity, former } = operationNames(project, sm, catalog, op);
-    const collision = { ...c, operation: op.key, operationIdentity: identity };
-    olderNames.set(collision, former);
-    collisions.push(collision);
+    collisions.push({ ...c, operation: op.key, operationIdentity: identityOf(project, sm, catalog, op) });
   };
   for (const piece of pieces) for (const c of piece.collisions) add(piece.op, { part: nameOf(project, c.mover), blocker: nameOf(project, c.other), ...c });
   for (const c of bench.crossings) {
@@ -1156,7 +1113,6 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
 }
 
 export const testing = {
-  byName, earliestName, olderNamesOf,
   absentParts, phasePairs, readWorkingBoxes, sweepWith, startInside, startPairs, startReason, poseBox, sweptBoxOver, turnReach, distances, piecesOf, keptAnswer, guidedPieces,
   specOf: (project: Project, catalog: Catalog, op: Operation) => specOf(project, catalog, { op, movers: op.movers, phases: checkPhases(op) }),
   mover: (g: BuildGeometry, hinge: HingeFrame | null, rotations?: Map<string, FrameRotation>) => createMover(g, hinge, rotations),

@@ -10,6 +10,7 @@ import type { Problem } from '../../server/joins/model.ts';
 import { structure } from '../../server/joins/resolve.ts';
 import { OPS, WRITE_OPS } from '../../server/joins/api.ts';
 import { READ_OPS } from '../../server/joins/reads.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 interface SchemaProp {
   description?: string;
@@ -194,7 +195,7 @@ test('the MCP serves AUTHORING.md as a tool and resource, its opening as instruc
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-mcp-guide-'));
   const soft = { name: 'soft contact', components: ['*foam*'], reason: 'Foam gives.', by: 'the person steering', on: '2026-11-14' };
   fs.mkdirSync(path.join(store, 'demo'));
-  fs.writeFileSync(path.join(store, 'demo', 'graph.json'), JSON.stringify({ ...emptyGraph('demo'), rev: 4, acceptances: [soft], presentation: { steps: { lid: { camera: { view: 'FRONT', protected: 'Approved in review.' } } } } }));
+  storePlan(path.join(store, 'demo', 'graph.json'), { ...emptyGraph('demo'), rev: 4, acceptances: [soft], presentation: { steps: { lid: { camera: { view: 'FRONT', protected: 'Approved in review.' } } } } });
   const modern = (version: string) => ({ _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} } });
   const requests = [{ method: 'initialize', params: {} }, { method: 'tools/list' }, { method: 'tools/call', params: { name: 'joins_guide', arguments: { dataset: 'demo' } } },
     { method: 'initialize', params: { protocolVersion: '2099-01-01' } }, { method: 'resources/list' }, { method: 'resources/read', params: { uri: 'joins://guide' } },

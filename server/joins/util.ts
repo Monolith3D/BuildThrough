@@ -59,17 +59,15 @@ export function atomicWriteFile(target: string, text: string, opts?: { encoding?
   fs.renameSync(tmp, target);
 }
 
-export function forEachLineSync(file: string, onLine: (line: Buffer, info: { start: number; end: number; terminated: boolean }) => void, opts?: { chunkSize?: number; onChunk?: (chunk: Buffer) => void }): { terminated: boolean } {
+export function forEachLineSync(file: string, onLine: (line: Buffer, info: { start: number; end: number; terminated: boolean }) => void, chunkSize = 64 * 1024): void {
   const fd = fs.openSync(file, 'r');
-  const buffer = Buffer.alloc(opts?.chunkSize ?? 64 * 1024);
+  const buffer = Buffer.alloc(chunkSize);
   let pending: Buffer[] = [];
   let offset = 0;
   let lineStart = 0;
-  let terminated = true;
   try {
     for (let size: number; (size = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0;) {
       const chunk = Buffer.from(buffer.subarray(0, size));
-      opts?.onChunk?.(chunk);
       let from = 0;
       for (let i = chunk.indexOf(10); i >= 0; i = chunk.indexOf(10, from)) {
         pending.push(chunk.subarray(from, i));
@@ -81,11 +79,9 @@ export function forEachLineSync(file: string, onLine: (line: Buffer, info: { sta
       }
       if (from < chunk.length) pending.push(chunk.subarray(from));
       offset += size;
-      terminated = chunk[size - 1] === 10;
     }
     if (pending.length) onLine(Buffer.concat(pending), { start: lineStart, end: offset, terminated: false });
   } finally { fs.closeSync(fd); }
-  return { terminated };
 }
 
 export function countByCode(items: readonly unknown[]): Record<string, number> {

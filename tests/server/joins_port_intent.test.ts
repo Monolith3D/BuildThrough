@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-port-intent-'));
 process.env.JOINS_STORE_DIR = root;
@@ -11,12 +12,12 @@ process.env.MONOLITH_STUDIO_STATE_ROOT = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env.JOINS_SEQUENCE_DIR = path.join(root, 'output');
 const { handle } = await import('../../server/joins/api.ts');
-const { readGraph, storePaths, writeOutput } = await import('../../server/joins/store.ts');
+const { readGraph, storePaths } = await import('../../server/joins/store.ts');
 type Json = Record<string, any>;
 const original = 'The corners stand on their lower edges on the bench.';
 function seed() {
   const paths = storePaths('enclosure');
-  writeOutput(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 10, presentation: {}, positions: {}, joins: [
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 10, presentation: {}, positions: {}, joins: [
     // Established intent on a join that names parts in place (a given that lists parts is refused: authored in reverse).
     { id: 'p1_corner_insert', verb: 'reference', parts: [{ name: '*_back_sheet' }], intent: { notes: original, reason: 'Keep the established physical setup recoverable.' } },
   ] });
@@ -78,7 +79,7 @@ test('S0: Rear right mount / Insert the stepper retains pulley park and later al
   const graph = readGraph('enclosure');
   graph.joins[0]!.id = 'rrmm_s08';
   graph.joins[0]!.intent = { notes: 'Park the pulley at 2 mm while the shaft and stator seat. Align and secure the pulley later in rrmm_s11.' };
-  writeOutput(paths.graph, graph);
+  storePlan(paths.graph, graph);
   const result = await request({ op: 'set-text', id: 'rrmm_s08', title: 'Insert the stepper', reason: 'Keep the separate pulley height-setting lesson.' });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(readGraph('enclosure').joins[0]!.intent?.notes, graph.joins[0]!.intent?.notes);

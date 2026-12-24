@@ -13,7 +13,7 @@ import { proofInputIdentity } from './inputs.ts';
 import { compileGraph } from './compile.ts';
 import { type CopyOffence, assertAuthoredCopy, authoredCopyOffences } from './copy.ts';
 import { EvaluationFailed, listEvaluations, runEvaluation } from './evaluate.ts';
-import { declareDeflection, declareOmission, deflectionRev, listDeflections, listOmissions, removeDeflection, removeOmission } from './declarations.ts';
+import { declarationsFile, declareDeflection, declareOmission, deflectionRev, listDeflections, listOmissions, removeDeflection, removeOmission } from './declarations.ts';
 import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysicalIssue, cachedAnswers, checkJoins, closeSession, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
 import { hardwareLint } from './hardware_lint.ts';
 import { type InvariantReport, type Violation, asProblem, checkInvariants, violationKey } from './invariants.ts';
@@ -777,7 +777,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
       const accept = acceptanceLookup(checked.model);
       physical['accepted'] = current.flatMap(issue => {
         const by = acceptedPhysicalIssue(checked.model, issue, accept);
-        return by ? [{ ...issue, ...(by.acceptanceEvidence ? { acceptanceEvidence: by.acceptanceEvidence } : {}), accepted: saidOf(by.acceptance) }] : [];
+        return by ? [{ ...issue, accepted: saidOf(by) }] : [];
       });
       return current;
     }));
@@ -1059,7 +1059,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
           }
           return { ...d, excusedPairs: pairs, examples: [...examples] };
         });
-        return answer({ file: project.deflectionFile, rev: deflectionRev(project), deflections, omissionsRev: omissions.rev, omissions: omissions.omissions, fasteners: [...project.occ.values()].filter(o => o.fastener).length, connections: project.connections.length });
+        return answer({ file: declarationsFile(dataset), rev: deflectionRev(project), deflections, omissionsRev: omissions.rev, omissions: omissions.omissions, fasteners: [...project.occ.values()].filter(o => o.fastener).length, connections: project.connections.length });
       }
       case 'declare-deflection':
       case 'remove-deflection': {
@@ -1069,7 +1069,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         const reloaded = await loadProject(dataset);
         const checked = checkGraph(reloaded, graph);
         scheduleProof(dataset, checked.model.walk, run => proveLatest(dataset, run.joins ?? undefined, run.families ?? undefined));
-        return answer({ ...result, file: reloaded.deflectionFile, stale: await geometryStatus(reloaded, checked.model, checked.model.walk) });
+        return answer({ ...result, file: declarationsFile(dataset), stale: await geometryStatus(reloaded, checked.model, checked.model.walk) });
       }
       case 'declare-omission':
       case 'remove-omission': {

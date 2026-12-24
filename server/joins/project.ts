@@ -6,7 +6,7 @@ import { effectiveMatrixMm } from '../../pipeline/placement.ts';
 import { numAt, present } from '../checked.ts';
 import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';
-import { type DeflectionFact, deflectionFact, deflectionPathFor, directionalFileOf, factsFileOf, partFactsDir } from '../part_facts.ts';
+import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf, partFactsDir } from '../part_facts.ts';
 import { folderName, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences } from '../../core/placement.js';
@@ -162,7 +162,6 @@ export interface Project {
   partners?: ReadonlyMap<string, Project>
   checkSamples: Map<string, Sample>;
   evaluator: EvaluatorSpec | null;
-  deflectionFile: string;
   factsHash: string;
   connections: Connection[];
   connectionsOf: Map<string, Connection[]>
@@ -339,7 +338,6 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const matrixFile = matrixFileOf(row, root);
   const factsFile = factsFileOf(root, dataset);
   const directionalFile = directionalFileOf(root, dataset);
-  const deflectionFile = process.env['JOINS_DEFLECTION_FILE'] || deflectionPathFor(manifestFile);
   const bboxFile = path.join(base, 'derived', 'bbox_index.json');
   const configurationFile = path.join(partFactsDir(root, dataset), 'configuration.json');
   const evaluations = listEvaluations(root, dataset);
@@ -347,7 +345,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const omissionFile = omissionsFile(dataset, root);
   const sceneAssets = projectSceneAssets(root, base);
   if (sceneAssets.references.some(reference => reference.descriptor.placement)) await (await import('../plugin_runtime.ts')).ensureNodePluginsLoaded();
-  const files = [manifestFile, matrixFile, factsFile, declarationsFile, deflectionFile, bboxFile, configurationFile, omissionFile, ...evaluations.map(e => e.measure), ...sceneAssets.files, ...sceneAssets.partnerFiles];
+  const files = [manifestFile, matrixFile, factsFile, declarationsFile, bboxFile, configurationFile, omissionFile, ...evaluations.map(e => e.measure), ...sceneAssets.files, ...sceneAssets.partnerFiles];
   const stamp = stampOf([...files, directionalFile]);
   const cacheKey = dataset + '@' + root;
   const known = projects.get(cacheKey);
@@ -361,7 +359,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const fastenerGeoms = rec(rec(rec(facts, 'parts'), 'fasteners'), 'geometries');
   const directionalGeoms = rec(readOptionalJson(directionalFile), 'geometries');
   const names = componentNames(parts.map(part => componentBaseName(str(part['comp']) || str(part['name'])) || str(part['name'])));
-  const declared = expandDeclarations(readDeclarations(declarationsFile, deflectionFile).declarations, names).facts;
+  const declared = expandDeclarations(readDeclarations(declarationsFile).declarations, names).facts;
 
   const occ = new Map<string, Occurrence>();
   for (const part of parts) {
@@ -427,7 +425,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(partnerModel(root, id).dataset, root));
   const checkSamples = checkSamplesOf(space, samples, references);
-  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, deflectionFile, factsHash: hashFiles([factsFile, declarationsFile, deflectionFile]), connections, connectionsOf, contentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples, evaluator, factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, references, omitted: omittedOccurrences(readOmissions(omissionFile).omissions, occ.values()), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }

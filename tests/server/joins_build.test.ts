@@ -46,7 +46,7 @@ function serve(rev: number): string {
 let store = 0;
 beforeEach(() => {
   const dir = path.join(root, `store${++store}`);
-  Object.assign(process.env, { JOINS_STORE_DIR: dir, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'project-revisions'), JOINS_DEFLECTION_FILE: path.join(dir, 'part_deflection.json') });
+  Object.assign(process.env, { JOINS_STORE_DIR: dir, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'project-revisions') });
   fs.rmSync(served, { force: true });
   commitGraph('enclosure', 0, g => g, { op: 'fixture', reason: 'A private graph for the build.', decisions: [] });
 });

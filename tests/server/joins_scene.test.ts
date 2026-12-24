@@ -21,7 +21,6 @@ function scenario(name: string): string {
   process.env['JOINS_STORE_DIR'] = dir;
   process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, 'state');
   process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(dir, 'project-revisions');
-  process.env['JOINS_DEFLECTION_FILE'] = path.join(dir, 'part_deflection.json');
   process.env['JOINS_SEQUENCE_DIR'] = path.join(dir, 'written');
   rev = 0;
   return dir;

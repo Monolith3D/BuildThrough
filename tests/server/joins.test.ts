@@ -20,7 +20,6 @@ process.env['JOINS_STORE_DIR'] = store;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(store, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(store, 'project-revisions');
 // Deflection facts written through the API land in the scratch folder, never in the dataset.
-process.env['JOINS_DEFLECTION_FILE'] = path.join(store, 'part_deflection.json');
 // Writing the Builder sequence lands in the scratch folder too, and no geometry process is ever started.
 process.env['JOINS_SEQUENCE_DIR'] = path.join(store, 'written');
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
@@ -232,9 +231,6 @@ test('deflection facts are declared through the API by name pattern, refused whe
   assert.equal(declared['ok'], true, JSON.stringify(declared).slice(0, 400));
   // One declaration covers the tape of every size and family.
   assert.ok(declared['declaration'].components.includes('FI_300_seal_tape_back') && declared['declaration'].components.includes('FL_250_seal_tape_back'));
-  const file = JSON.parse(fs.readFileSync(process.env['JOINS_DEFLECTION_FILE'] as string, 'utf8'));
-  assert.equal(file.format, 'monolith-part-deflection-v1');
-  assert.ok(file.parts.every((p: Json) => p.declaredAs.component === '*_seal_tape_*' && !p.component.includes('*')), 'the file names components, as every reader expects');
   assert.equal(declared['rev'], 1);
   const nothing = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'latch_pin_x60', deflects: 'flexure', into: ['*_rear_pannel'], reason: 'A clip.' } as never) as Json;
   assert.ok(codes(nothing).includes('UNKNOWN_PART'), JSON.stringify(nothing).slice(0, 300));

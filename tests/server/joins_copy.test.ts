@@ -11,13 +11,13 @@ import { emptyGraph, Refused } from '../../server/joins/model.ts';
 import { readerName, sizeNeutralNames } from '../../server/joins/names.ts';
 import { guideOf } from '../../core/guide.support.ts';
 import type { Guide, GuidePage } from '../../core/guide.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-copy-'));
 process.env['JOINS_STORE_DIR'] = store;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(store, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(store, 'project-revisions');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(store, 'written');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(store, 'deflections.json');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { readGraph, storePaths } = await import('../../server/joins/store.ts');
@@ -181,7 +181,7 @@ test('authored adjacent titles and misleading result names are refused immediate
 
 test('graph compile ignores unrelated retained aliases but checks aliases for its resolved parts', async () => {
   const paths = storePaths('enclosure'); fs.mkdirSync(paths.dir, { recursive: true });
-  fs.writeFileSync(paths.graph, JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [] }));
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [] });
   fs.mkdirSync(path.join(store, 'written'), { recursive: true });
   const table = path.join(store, 'written', 'enclosure.part_names.json');
   fs.writeFileSync(table, JSON.stringify({ version: 1, names: { hardware: 'pending x20' } }));
@@ -190,7 +190,7 @@ test('graph compile ignores unrelated retained aliases but checks aliases for it
   const { loadProject } = await import('../../server/joins/project.ts');
   const project = await loadProject('enclosure');
   const part = [...project.occ.values()].find(o => o.name === '[a]_knuckle_b_x2'); assert.ok(part);
-  fs.writeFileSync(paths.graph, JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [{ id: 'seed', verb: 'reference', name: 'Knuckle B', parts: [{ occ: [part.occId] }] }] }));
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [{ id: 'seed', verb: 'reference', name: 'Knuckle B', parts: [{ occ: [part.occId] }] }] });
   fs.writeFileSync(table, JSON.stringify({ version: 1, names: { [part.name]: 'pending x20' } }));
   const selected = await handle({ op: 'compile', dataset: 'enclosure', write: false, report: 'full' });
   assert.equal(selected.ok, true, JSON.stringify(selected).slice(0, 500)); assert.ok(findings(selected).some(p => p.rule === 'PROCESS_STATUS' && p.where.path.includes('partNames')));
@@ -218,7 +218,7 @@ test('generated alias tables remain fully checked, retained tables use the resol
 test('compile and write-sequence share retained alias admission and leave that table untouched', async () => {
   const paths = storePaths('enclosure'), table = path.join(store, 'written', 'enclosure.part_names.json');
   fs.mkdirSync(paths.dir, { recursive: true }); fs.mkdirSync(path.dirname(table), { recursive: true });
-  fs.writeFileSync(paths.graph, JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [] }));
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [] });
   fs.writeFileSync(path.join(paths.dir, 'authority.json'), '{}');
   const { loadProject } = await import('../../server/joins/project.ts');
   const project = await loadProject('enclosure');
@@ -230,7 +230,7 @@ test('compile and write-sequence share retained alias admission and leave that t
   // A graph that breaks an invariant is written where nothing is served yet, with the violation in its answer, and
   // the table stays. Every part of an empty graph is in the rest of the machine, so here a join names a part that no
   // step shows.
-  fs.writeFileSync(paths.graph, JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [{ id: 'seed', verb: 'reference', name: 'Knuckle B', parts: [{ occ: [part.occId] }] }] }));
+  storePlan(paths.graph, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [{ id: 'seed', verb: 'reference', name: 'Knuckle B', parts: [{ occ: [part.occId] }] }] });
   const written = await handle({ op: 'build', dataset: 'enclosure', expectedRev: 0 });
   assert.equal(written.ok, true, JSON.stringify(written).slice(0, 500));
   assert.ok(installed(written).invariants.byCode['INVARIANT_3_NEVER_SHOWN'], JSON.stringify(written).slice(0, 500));
@@ -250,7 +250,7 @@ test('compile and write-sequence share retained alias admission and leave that t
 
 test('compile finds every copy offence, and build writes the guide with them in the answer', async () => {
   const graph = { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 7, presentation: {}, positions: {}, joins: [{ id: 'seed', verb: 'reference', name: 'knuckle_b preparation in progress', parts: [{ name: '[a]_knuckle_b_x2' }] }] };
-  const paths = storePaths('enclosure'); fs.mkdirSync(paths.dir, { recursive: true }); fs.writeFileSync(paths.graph, JSON.stringify(graph));
+  const paths = storePaths('enclosure'); fs.mkdirSync(paths.dir, { recursive: true }); storePlan(paths.graph, graph);
   const compiled = await handle({ op: 'compile', dataset: 'enclosure', expectedRev: 7, write: false, report: 'full' });
   assert.equal(compiled.ok, true, JSON.stringify(compiled).slice(0, 500));
   assert.ok(findings(compiled).some(p => p.code === 'COPY_INVALID'), JSON.stringify(compiled).slice(0, 500));

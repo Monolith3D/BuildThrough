@@ -40,7 +40,7 @@ function project(dataset: string): Project {
   }]));
   const samples: Sample[] = [{ key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) }];
   return { dataset, projectId: dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', omitted: new Set() } as unknown as Project;
 }
 function graph(dataset: string): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

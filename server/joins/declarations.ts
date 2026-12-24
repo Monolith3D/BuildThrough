@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { withFileLock } from '../files.ts';
-import { DEFLECTION_FORMAT, deflectionPattern, readDeflections, type DeflectionDeclaration, type DeflectionPartner } from '../part_facts.ts';
+import { deflectionPattern, type DeflectionDeclaration, type DeflectionPartner } from '../part_facts.ts';
 import { Refused, globMatch, refuse, type Problem } from './model.ts';
 import type { Project } from './project.ts';
 import { closeNames } from './resolve.ts';
@@ -53,24 +53,14 @@ export function broadPatternProblem(dataset: string, component: string, matched:
   return { code: 'BROAD_DECLARATION', message: `component ${component} names ${matched} of the ${total} components of ${dataset}: ${detail.why}`, alternatives: [detail.narrow, `broad: true with count: ${matched}, ${detail.confirm}`] };
 }
 
-export function readDeclarations(file: string, projection: string): { rev: number; declarations: Authored[]; authored: boolean } {
+export function readDeclarations(file: string): { rev: number; declarations: Authored[] } {
   if (fs.existsSync(file)) {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as Json;
     if (doc['format'] !== DECLARATIONS_FORMAT || !Array.isArray(doc['declarations'])) throw new Error(`${file} is not a ${DECLARATIONS_FORMAT} document`);
     const declarations = (doc['declarations'] as unknown[]).filter(isRecord).map(d => ({ component: String(d['component']), deflects: d['deflects'] as Deflects, into: (Array.isArray(d['into']) ? d['into'] : []) as DeflectionPartner[], reason: String(d['reason'] ?? ''), ...(d['maxMm'] !== undefined ? { maxMm: Number(d['maxMm']) } : {}) }));
-    return { rev: typeof doc['rev'] === 'number' ? doc['rev'] : 0, declarations, authored: true };
+    return { rev: typeof doc['rev'] === 'number' ? doc['rev'] : 0, declarations };
   }
-  if (!fs.existsSync(projection)) return { rev: 0, declarations: [], authored: false };
-  const bytes = fs.readFileSync(projection);
-  readDeflections(bytes);
-  const doc = JSON.parse(bytes.toString('utf8')) as Json, seen = new Map<string, Authored>();
-  for (const entry of (Array.isArray(doc['parts']) ? doc['parts'] as unknown[] : []).filter(isRecord)) {
-    const as = isRecord(entry['declaredAs']) ? entry['declaredAs'] : null;
-    const component = String(as?.['component'] ?? entry['component']);
-    const into = (Array.isArray(as?.['into']) ? as['into'] : Array.isArray(entry['into']) ? entry['into'] : []) as DeflectionPartner[];
-    if (!seen.has(component)) seen.set(component, { component, deflects: entry['deflects'] as Deflects, into, reason: String(entry['reason'] ?? ''), ...(entry['maxMm'] !== undefined ? { maxMm: Number(entry['maxMm']) } : {}) });
-  }
-  return { rev: typeof doc['rev'] === 'number' ? doc['rev'] : 0, declarations: [...seen.values()], authored: false };
+  return { rev: 0, declarations: [] };
 }
 
 export function expandDeclarations(declarations: readonly Authored[], names: readonly string[]): { facts: Map<string, DeflectionDeclaration>; overlaps: string[] } {
@@ -99,26 +89,17 @@ export function expandDeclarations(declarations: readonly Authored[], names: rea
   return { facts, overlaps };
 }
 
-const readDeflectionStore = (dataset: string, projection: string) => readDeclarations(declarationsFile(dataset), projection);
-export const deflectionRev = (project: Project): number => readDeflectionStore(project.dataset, project.deflectionFile).rev;
+export const deflectionRev = (project: Project): number => readDeclarations(declarationsFile(project.dataset)).rev;
 
 function writeDeclarations(project: Project, declarations: Authored[], rev: number): void {
   const file = declarationsFile(project.dataset);
   const sorted = [...declarations].sort((a, b) => a.component < b.component ? -1 : a.component > b.component ? 1 : 0);
   atomicWriteFile(file, JSON.stringify({ format: DECLARATIONS_FORMAT, dataset: project.dataset, rev, declarations: sorted }, null, 2) + '\n');
-  const { facts } = expandDeclarations(sorted, componentNames([...project.occ.values()].map(o => o.name)));
-  const parts = [...facts.values()].map(f => {
-    const d = sorted.find(x => globMatch(x.component, f.component));
-    return { component: f.component, deflects: f.deflects, ...(f.maxMm !== undefined ? { maxMm: f.maxMm } : {}), ...(f.into ? { into: f.into } : {}), reason: f.reason, ...(d ? { declaredAs: { component: d.component, into: d.into, ...(d.maxMm !== undefined ? { maxMm: d.maxMm } : {}) } } : {}) };
-  }).sort((a, b) => a.component < b.component ? -1 : 1);
-  const text = JSON.stringify({ format: DEFLECTION_FORMAT, rev, generated: `from the join graph's ${path.basename(file)} by the join API: do not edit`, parts }, null, 2) + '\n';
-  readDeflections(Buffer.from(text));
-  atomicWriteFile(project.deflectionFile, text);
 }
 
 export function listDeflections(project: Project): Declaration[] {
   const names = componentNames([...project.occ.values()].map(o => o.name));
-  return readDeflectionStore(project.dataset, project.deflectionFile).declarations.map(d => ({
+  return readDeclarations(declarationsFile(project.dataset)).declarations.map(d => ({
     ...d, components: names.filter(n => globMatch(d.component, n)),
     intoComponents: [...new Set(d.into.flatMap(p => names.filter(n => globMatch(deflectionPattern(p), n))))].sort(),
   }));
@@ -164,7 +145,7 @@ export function declareDeflection(project: Project, raw: Json): { declaration: D
   if (problems.length) throw new Refused(problems);
   let replaced: string[] = [], rev = 0;
   withFileLock(lockOf(project.dataset, 'facts'), () => {
-    const doc = readDeflectionStore(project.dataset, project.deflectionFile);
+    const doc = readDeclarations(declarationsFile(project.dataset));
     checkRev(raw, doc.rev, 'deflection', 'facts');
     const covers = (d: Authored): string[] => names.filter(n => globMatch(d.component, n));
     const others = doc.declarations.filter(d => d.component !== component && covers(d).some(n => components.includes(n)));
@@ -184,7 +165,7 @@ export function removeDeflection(project: Project, raw: Json): { removed: string
   if (!component) refuse('BAD_SHAPE', 'component is the pattern the declaration was made with, or a component it covers');
   let removed: string[] = [], rev = 0;
   withFileLock(lockOf(project.dataset, 'facts'), () => {
-    const doc = readDeflectionStore(project.dataset, project.deflectionFile);
+    const doc = readDeclarations(declarationsFile(project.dataset));
     checkRev(raw, doc.rev, 'deflection', 'facts');
     const gone = doc.declarations.filter(d => d.component === component || names.filter(n => globMatch(d.component, n)).includes(component));
     if (!gone.length) refuse('UNKNOWN_DEFLECTION', `no deflection is declared as ${component}`, { alternatives: doc.declarations.map(d => d.component).slice(0, 10) });

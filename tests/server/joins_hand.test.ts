@@ -68,7 +68,7 @@ function fixture(o: Options = {}) {
   const project = { dataset: 'hand-fixture', projectId: 'hand-fixture', root: scratch, occ,
     samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(),
-    evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set(),
+    evaluator: null, factsHash: 'one', contentHash: 'one', omitted: new Set(),
   } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   const from = o.from ?? '+z', onto = o.onto ?? '+z';

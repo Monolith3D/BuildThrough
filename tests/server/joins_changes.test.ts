@@ -42,7 +42,7 @@ function harness(): Harness {
       { id: `sub_${axis}_${code}`, name: occ, section: 'PARTS', kind: 'subassembly', occurrences: [occ], cells: { [axis]: Object.fromEntries(Object.keys(codes).map(other => [other, other === code ? 'need' : 'out'])) } },
     ])),
   });
-  const env: Record<string, string> = { BUILDER_PROJECTS: 'project', JOINS_STORE_DIR: 'store', JOINS_SEQUENCE_DIR: 'served', MONOLITH_STUDIO_REVISION_DIR: 'revs', MONOLITH_STUDIO_STATE_ROOT: 'state', JOINS_DEFLECTION_FILE: 'deflection.json' };
+  const env: Record<string, string> = { BUILDER_PROJECTS: 'project', JOINS_STORE_DIR: 'store', JOINS_SEQUENCE_DIR: 'served', MONOLITH_STUDIO_REVISION_DIR: 'revs', MONOLITH_STUDIO_STATE_ROOT: 'state' };
   const saved = Object.keys(env).map(name => [name, process.env[name]] as const);
   for (const [name, own] of Object.entries(env)) process.env[name] = path.join(root, own);
   const place = (occ: string[], distance: number) => ({ part: { occ }, how: { kind: 'place', dir: '+z', distance } });

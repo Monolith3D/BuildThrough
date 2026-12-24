@@ -38,7 +38,7 @@ function project(dataset: string, families: string[], seats: Record<string, Box>
   }]));
   const samples: Sample[] = families.map(f => ({ key: f, params: {}, family: f, label: f, code: f, evaluation: f, occIds: new Set(occ.keys()), seatsHash: f, stored: true, seat: id => occ.get(id) }));
   return { dataset, projectId: dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', omitted: new Set() } as unknown as Project;
 }
 function graph(dataset: string): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];
@@ -127,7 +127,7 @@ function slideProject(dataset: string, withStop: boolean): Project {
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
   return { dataset, projectId: dataset, root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', omitted: new Set() } as unknown as Project;
 }
 function slideGraph(dataset: string, withStop: boolean): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

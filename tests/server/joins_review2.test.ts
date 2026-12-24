@@ -26,7 +26,6 @@ function scenario(name: string): void {
   process.env['JOINS_STORE_DIR'] = dir;
   process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, 'state');
   process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(dir, 'project-revisions');
-  process.env['JOINS_DEFLECTION_FILE'] = path.join(dir, 'part_deflection.json');
   process.env['JOINS_SEQUENCE_DIR'] = path.join(dir, 'written');
   rev = 0;
 }
@@ -388,11 +387,6 @@ test('M8: a declaration is its patterns, resolved against the CAD as it is, neve
   const { expandDeclarations } = await import('../../server/joins/declarations.ts');
   const { facts } = expandDeclarations(authored.declarations, ['FI_300_seal_tape_back', 'FI_300_back_sheet', 'FI_450_seal_tape_back', 'FI_450_back_sheet']);
   assert.deepEqual(facts.get('FI_450_seal_tape_back')?.into, ['FI_300_back_sheet', 'FI_450_back_sheet']);
-  // The checker's projection is generated: a hand edit to it changes nothing the join system reads.
-  const projection = process.env['JOINS_DEFLECTION_FILE'] as string;
-  const generated = JSON.parse(fs.readFileSync(projection, 'utf8'));
-  assert.match(generated.generated, /do not edit/);
-  fs.writeFileSync(projection, JSON.stringify({ ...generated, parts: [] }));
   const project = await loadProject('enclosure');
   const tape = [...project.occ.values()].find(o => o.name === 'FI_300_seal_tape_back');
   assert.equal(tape?.deflection?.kind, 'spring', 'still declared');

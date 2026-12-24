@@ -14,13 +14,13 @@ import { turnMatrix } from '../../server/joins/working.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { reportReceipt, reportsFile } from '../../server/joins/history.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-hardening-'));
 const storeDir = path.join(root, 'store');
 process.env['JOINS_STORE_DIR'] = storeDir;
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 
 const { handle } = await import('../../server/joins/api.ts');
 const { readGraphState, storePaths, storedGraphSha } = await import('../../server/joins/store.ts');
@@ -38,7 +38,7 @@ function makeBoxOcc(id: string, name: string, min: Vec3, max: Vec3): Occurrence 
 function syntheticProject(parts: Occurrence[]): { project: Project; sample: Sample } {
   const occ = new Map(parts.map(p => [p.occId, p]));
   const sample: Sample = { key: 'cfg', params: {}, family: 'cfg', label: 'cfg', code: 'cfg', evaluation: 'cfg', occIds: new Set(occ.keys()), seatsHash: 'h', stored: true, seat: id => occ.get(id) };
-  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [], source: 'declared' }, checkSamples: new Map([['cfg', sample]]), evaluator: null, deflectionFile: '', factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', references: new Map(), omitted: new Set() };
+  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [], source: 'declared' }, checkSamples: new Map([['cfg', sample]]), evaluator: null, factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', references: new Map(), omitted: new Set() };
   return { project, sample };
 }
 
@@ -302,13 +302,13 @@ test('rotated parts in a scene send 3x4 rigid poses and are caught by rotated bo
 test('render and frame refuse multi-id requests with a clear message naming camera', async () => {
   const dir = path.join(storeDir, 'enclosure');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify({
+  storePlan(path.join(dir, 'graph.json'), {
     ...emptyGraph('enclosure'), rev: 1,
     joins: [
       { id: 'j1', verb: 'given', parts: [{ name: '*_back_sheet' }] },
       { id: 'j2', verb: 'given', parts: [{ name: '*_lid_sheet' }] },
     ],
-  }));
+  });
   for (const op of ['render', 'frame'] as const) {
     const res = await handle({ op, dataset: 'enclosure', ids: ['j1', 'j2'] });
     assert.equal(res.ok, false, `${op} must refuse multiple ids`);

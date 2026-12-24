@@ -53,7 +53,7 @@ function fixture(joins: Json[]) {
   const project = { dataset: 'given-bench', projectId: 'given-bench', root, occ, samples: [sample],
     checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one',
-    deflectionFile: '', omitted: new Set(),
+    omitted: new Set(),
   } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = joins.map(j => must(normalizeJoin(j, problems), 'join'));

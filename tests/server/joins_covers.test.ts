@@ -15,7 +15,6 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-covers-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'served');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 const { handle } = await import('../../server/joins/api.ts');

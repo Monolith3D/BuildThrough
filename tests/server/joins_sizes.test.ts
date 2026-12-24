@@ -26,7 +26,7 @@ import { readAlike, type Size, sizedGuide, withSizes } from './joins_sizes.suppo
 
 const store = root + '-sizes';
 after(() => { fs.rmSync(store, { recursive: true, force: true }); });
-Object.assign(process.env, { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: path.join(store, 'state'), MONOLITH_STUDIO_REVISION_DIR: path.join(store, 'project-revisions'), JOINS_DEFLECTION_FILE: path.join(store, 'part_deflection.json'), JOINS_SEQUENCE_DIR: path.join(store, 'written') });
+Object.assign(process.env, { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: path.join(store, 'state'), MONOLITH_STUDIO_REVISION_DIR: path.join(store, 'project-revisions'), JOINS_SEQUENCE_DIR: path.join(store, 'written') });
 const { fixtureHandle } = await import('./joins_fixture.ts');
 const enclosure = await loadProject('enclosure');
 const enclosed = (joins: Json[]): Graph => { const graph = emptyGraph('enclosure'), problems: Problem[] = []; graph.joins = joins.map(join => must(normalizeJoin(join, problems), 'join')); assert.deepEqual(problems, []); return graph; };

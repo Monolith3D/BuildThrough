@@ -73,7 +73,7 @@ function chainProject(): Project {
   }));
   const sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'chain', stored: true, seat: (id: string) => occ.get(id) } as unknown as Sample;
   return { dataset: 'chain', projectId: 'chain', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map([...occ.keys()].map(id => [id, []])), evaluator: null, factsHash: 'chain', contentHash: 'chain', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    connections: [], connectionsOf: new Map([...occ.keys()].map(id => [id, []])), evaluator: null, factsHash: 'chain', contentHash: 'chain', omitted: new Set() } as unknown as Project;
 }
 
 test('a given of one chain\'s like links only gets no supplied advice, its whole chain one piece with one part', () => {

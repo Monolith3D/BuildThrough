@@ -26,7 +26,6 @@ for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_P
 process.env['JOINS_STORE_DIR'] = root;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'written');
 test.after(async () => {
   const { closeRender } = await import('../../server/joins/render.ts');

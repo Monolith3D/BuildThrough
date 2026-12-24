@@ -6,7 +6,6 @@ import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
 export const GRAPH_FORMAT = 'monolith-join-graph-v2';
-export const GRAPH_FORMAT_V1 = 'monolith-join-graph-v1';
 export const SUPPLIED_TOUCH_MM = 0.1;
 export const STACK_SPREAD_MM = 12;
 export const AXES = ['x', 'y', 'z'] as const;

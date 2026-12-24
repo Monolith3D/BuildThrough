@@ -18,7 +18,8 @@ import { memoryEngine } from './joins_memory_engine.ts';
 import type { Graph } from '../../server/joins/model.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { handle } from '../../server/joins/api.ts';
-import { graphAt, readGraph, storePaths, writeOutput } from '../../server/joins/store.ts';
+import { graphAt, readGraph, storePaths } from '../../server/joins/store.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 type Json = Record<string, unknown>;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-project-acceptances-'));
@@ -26,7 +27,6 @@ process.env.JOINS_STORE_DIR = root;
 process.env.MONOLITH_STUDIO_STATE_ROOT = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env.JOINS_SEQUENCE_DIR = path.join(root, 'output');
-process.env.JOINS_DEFLECTION_FILE = path.join(root, 'deflections.json');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -53,7 +53,7 @@ for (const sm of samples) for (const op of sm.operations.get('install') ?? []) f
   const start = testing.startPlan(project, sm, catalog, piece, answer);
   if (start) writeAnswer('enclosure', start.key, { ...kept, status: 'clear', findings: [], inside: [] } as never);
 }
-writeOutput(storePaths('enclosure').graph, graph);
+storePlan(storePaths('enclosure').graph, graph);
 
 interface Issue { identity: string; code: 'SWEEP_COLLISION'; parts: string[] }
 interface Said { reason?: string; projectWide?: { name: string; by: string; on: string } }

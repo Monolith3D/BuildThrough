@@ -16,7 +16,7 @@ function design(parts: Part[], configs: { params: Record<string, string>; parts:
   });
   const axes = [...new Set(configs.flatMap(c => Object.keys(c.params)))].map(id => ({ id, values: [...new Set(configs.map(c => c.params[id] as string))] }));
   return { dataset: 'manuals', projectId: 'manuals', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(),
-    space: { axes, dimensions: [], source: 'matrix' }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    space: { axes, dimensions: [], source: 'matrix' }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', omitted: new Set() } as unknown as Project;
 }
 function graphOf(joins: Json[], steps: Json = {}): Graph {
   const graph = emptyGraph('manuals'), problems: Problem[] = [];

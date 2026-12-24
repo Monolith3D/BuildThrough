@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { testing } from '../../server/joins/geometry.ts';
 import { declareDeflection, declarationsFile, listDeflections } from '../../server/joins/declarations.ts';
 import { readDeclarations, expandDeclarations } from '../../server/joins/declarations.ts';
-import { DEFLECTION_FORMAT, deflectionFact, deflectionMaxMm, readDeflections } from '../../server/part_facts.ts';
+import { deflectionFact, deflectionMaxMm } from '../../server/part_facts.ts';
 import type { Authored } from '../../server/joins/declarations.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
@@ -55,18 +55,14 @@ test('bounded deflection is checked beyond the seat, not waived for the pair', a
   assert.ok(deep.findings[0]!.at > 3);
 });
 
-test('write validates maxMm and projects the bound through reload and migration', () => {
-  const project = { dataset: 'fixture', deflectionFile: path.join(root, 'part_deflection.json'), occ: new Map(['clip', 'receiver', 'other', 'fourth'].map(name => [name, { name }])) } as unknown as Project;
+test('write validates maxMm and keeps the bound through a reload', () => {
+  const project = { dataset: 'fixture', occ: new Map(['clip', 'receiver', 'other', 'fourth'].map(name => [name, { name }])) } as unknown as Project;
   const request = { expectedRev: 0, component: 'clip', deflects: 'flexure', into: ['receiver'], reason: 'The snap bends into its receiver.' };
   for (const maxMm of [0, -1, NaN, Infinity, '1.5', null]) assert.throws(() => declareDeflection(project, { ...request, maxMm }), /maxMm/);
   declareDeflection(project, { ...request, maxMm: 1.5 });
-  const projected = JSON.parse(fs.readFileSync(project.deflectionFile, 'utf8'));
-  assert.equal(projected.parts[0].maxMm, 1.5);
-  assert.equal(readDeflections(fs.readFileSync(project.deflectionFile)).get('clip')!.maxMm, 1.5);
-  const authored = readDeclarations(declarationsFile('fixture'), project.deflectionFile);
+  const authored = readDeclarations(declarationsFile('fixture'));
   assert.equal(authored.declarations[0]!.maxMm, 1.5);
   assert.equal(expandDeclarations(authored.declarations, ['clip', 'receiver']).facts.get('clip')!.maxMm, 1.5);
-  assert.equal(readDeclarations(path.join(root, 'absent.json'), project.deflectionFile).declarations[0]!.maxMm, 1.5);
 });
 
 test('the sweep uses the bound in either direction and its cache key changes with maxMm', async () => {
@@ -100,26 +96,22 @@ test('the sweep uses the bound in either direction and its cache key changes wit
   assert.notEqual(changedPartner.bare, perPartner.bare);
 });
 
-test('one declaration retains two partner bounds and a plain partner default through facts, projection and migration', () => {
+test('one declaration retains two partner bounds and a plain partner default through a reload', () => {
   const names = ['clip', 'hinge_a', 'hinge_b', 'straight', 'sheet'];
-  const project = { dataset: 'partner-bounds', deflectionFile: path.join(root, 'partners.json'), occ: new Map(names.map(name => [name, { name }])) } as unknown as Project;
+  const project = { dataset: 'partner-bounds', occ: new Map(names.map(name => [name, { name }])) } as unknown as Project;
   const request = { expectedRev: 0, component: 'clip', deflects: 'flexure', into: [{ pattern: 'hinge_*', maxMm: 0.945 }, { pattern: 'straight', maxMm: 1.94 }, 'sheet'], maxMm: 1.1, reason: 'The clip flexes by different depths into each receiver.' };
   const answer = declareDeflection(project, request);
   assert.deepEqual(answer.declaration.into, request.into);
   assert.deepEqual(answer.declaration.intoComponents, ['hinge_a', 'hinge_b', 'sheet', 'straight']);
   assert.deepEqual(listDeflections(project), [answer.declaration]);
-  const authored = readDeclarations(declarationsFile(project.dataset), project.deflectionFile);
+  const authored = readDeclarations(declarationsFile(project.dataset));
   assert.deepEqual(authored.declarations[0]!.into, request.into);
-  const projected = JSON.parse(fs.readFileSync(project.deflectionFile, 'utf8'));
-  assert.deepEqual(projected.parts[0].into, [{ pattern: 'hinge_a', maxMm: 0.945 }, { pattern: 'hinge_b', maxMm: 0.945 }, 'sheet', { pattern: 'straight', maxMm: 1.94 }]);
-  assert.deepEqual(projected.parts[0].declaredAs.into, request.into);
   const expanded = expandDeclarations(authored.declarations, names).facts;
-  assert.deepEqual(readDeflections(fs.readFileSync(project.deflectionFile)), expanded);
+  assert.deepEqual(expanded.get('clip')!.into, [{ pattern: 'hinge_a', maxMm: 0.945 }, { pattern: 'hinge_b', maxMm: 0.945 }, 'sheet', { pattern: 'straight', maxMm: 1.94 }]);
   const fact = deflectionFact(['clip'], expanded)!;
   assert.equal(deflectionMaxMm(fact, 'hinge_a'), 0.945);
   assert.equal(deflectionMaxMm(fact, 'straight'), 1.94, 'an entry may also raise the declaration default');
   assert.equal(deflectionMaxMm(fact, 'sheet'), 1.1);
-  assert.deepEqual(readDeclarations(path.join(root, 'missing-partners.json'), project.deflectionFile).declarations, authored.declarations);
 });
 
 test('the checker allows one partner and refuses the other at the same overlap depth', async () => {
@@ -162,54 +154,45 @@ test('a plain partner inherits the declaration bound and overlapping entries kee
 });
 
 test('invalid partner objects and unknown partner patterns refuse before any write', () => {
-  const project = { dataset: 'bad-partners', deflectionFile: path.join(root, 'bad-partners.json'), occ: new Map(['clip', 'receiver', 'other', 'fourth'].map(name => [name, { name }])) } as unknown as Project;
+  const project = { dataset: 'bad-partners', occ: new Map(['clip', 'receiver', 'other', 'fourth'].map(name => [name, { name }])) } as unknown as Project;
   const request = { expectedRev: 0, component: 'clip', deflects: 'flexure', reason: 'The snap flexes.' };
   for (const entry of [null, 4, [], {}, { pattern: '', maxMm: 1 }, { pattern: '   ', maxMm: 1 }, { pattern: 1, maxMm: 1 }, ...[undefined, 0, -1, NaN, Infinity, '1', null].map(maxMm => ({ pattern: 'receiver', maxMm }))]) {
     assert.throws(() => declareDeflection(project, { ...request, into: [entry] }), /into\[0\]/);
   }
   assert.throws(() => declareDeflection(project, { ...request, into: [{ pattern: 'missing*', maxMm: 1 }] }), /names no part/);
   assert.equal(fs.existsSync(declarationsFile(project.dataset)), false);
-  assert.equal(fs.existsSync(project.deflectionFile), false);
-  for (const maxMm of [0, -1, '1', null]) assert.throws(() => readDeflections(Buffer.from(JSON.stringify({ format: DEFLECTION_FORMAT, parts: [{ ...request, into: [{ pattern: 'receiver', maxMm }] }] }))), /part_deflection/);
 });
 
-test('a legacy declaration retains its fact, projection and unbounded meaning', async () => {
+test('a declaration without a bound stays unbounded', async () => {
   const names = ['clip', 'receiver', 'other', 'fourth'];
-  const project = { dataset: 'legacy-partners', deflectionFile: path.join(root, 'legacy-partners.json'), occ: new Map(names.map(name => [name, { name }])) } as unknown as Project;
+  const project = { dataset: 'legacy-partners', occ: new Map(names.map(name => [name, { name }])) } as unknown as Project;
   const request = { expectedRev: 0, component: 'clip', deflects: 'flexure', into: ['receiver'], reason: 'A legacy snap.' };
   declareDeflection(project, request);
-  const declarations = readDeclarations(declarationsFile(project.dataset), project.deflectionFile).declarations;
+  const declarations = readDeclarations(declarationsFile(project.dataset)).declarations;
   assert.deepEqual(declarations, [{ component: 'clip', deflects: 'flexure', into: ['receiver'], reason: request.reason }]);
-  const fact = deflectionFact(['clip'], readDeflections(fs.readFileSync(project.deflectionFile)))!;
+  const fact = deflectionFact(['clip'], expandDeclarations(declarations, names).facts)!;
   assert.deepEqual(fact, { kind: 'flexure', into: ['receiver'] });
   assert.equal(deflectionMaxMm(fact, 'receiver'), undefined);
   assert.equal((await testing.sweepWith(fixture(10, deflectionMaxMm(fact, 'receiver')), probe(10))).status, 'clear');
 });
 
 test('the API facts read and project content keys retain partner bounds after a write and reload', async () => {
-  const prior = process.env['JOINS_DEFLECTION_FILE'];
-  process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'api-partners.json');
-  try {
-    const { fixtureHandle: handle } = await import('./joins_fixture.ts');
-    const before = await loadProject('enclosure');
-    const into = [{ pattern: '250mm_flap_rail_a_x2', maxMm: 1.6 }, { pattern: '250mm_cross_rail_x8', maxMm: 1.94 }, 'FL_250_back_sheet'];
-    const written = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: 'latch_pin_x60', deflects: 'flexure', into, maxMm: 0.945, reason: 'The clip flexes by the measured depth into each receiver.' });
-    assert.equal(written.ok, true, JSON.stringify(written));
-    const facts = await handle({ op: 'facts', dataset: 'enclosure' });
-    assert.equal(facts.ok, true, JSON.stringify(facts));
-    assert.deepEqual((facts['deflections'] as { into: unknown }[])[0]!.into, into);
-    const reloaded = await loadProject('enclosure');
-    assert.notEqual(reloaded.contentHash, before.contentHash);
-    assert.notEqual(reloaded.factsHash, before.factsHash);
-    const changed = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'latch_pin_x60', deflects: 'flexure', into: [{ pattern: '250mm_flap_rail_a_x2', maxMm: 1.7 }, ...into.slice(1)], maxMm: 0.945, reason: 'The clip flexes by the measured depth into each receiver.' });
-    assert.equal(changed.ok, true, JSON.stringify(changed));
-    const next = await loadProject('enclosure');
-    assert.notEqual(next.contentHash, reloaded.contentHash);
-    assert.notEqual(next.factsHash, reloaded.factsHash);
-  } finally {
-    if (prior === undefined) delete process.env['JOINS_DEFLECTION_FILE'];
-    else process.env['JOINS_DEFLECTION_FILE'] = prior;
-  }
+  const { fixtureHandle: handle } = await import('./joins_fixture.ts');
+  const before = await loadProject('enclosure');
+  const into = [{ pattern: '250mm_flap_rail_a_x2', maxMm: 1.6 }, { pattern: '250mm_cross_rail_x8', maxMm: 1.94 }, 'FL_250_back_sheet'];
+  const written = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: 'latch_pin_x60', deflects: 'flexure', into, maxMm: 0.945, reason: 'The clip flexes by the measured depth into each receiver.' });
+  assert.equal(written.ok, true, JSON.stringify(written));
+  const facts = await handle({ op: 'facts', dataset: 'enclosure' });
+  assert.equal(facts.ok, true, JSON.stringify(facts));
+  assert.deepEqual((facts['deflections'] as { into: unknown }[])[0]!.into, into);
+  const reloaded = await loadProject('enclosure');
+  assert.notEqual(reloaded.contentHash, before.contentHash);
+  assert.notEqual(reloaded.factsHash, before.factsHash);
+  const changed = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'latch_pin_x60', deflects: 'flexure', into: [{ pattern: '250mm_flap_rail_a_x2', maxMm: 1.7 }, ...into.slice(1)], maxMm: 0.945, reason: 'The clip flexes by the measured depth into each receiver.' });
+  assert.equal(changed.ok, true, JSON.stringify(changed));
+  const next = await loadProject('enclosure');
+  assert.notEqual(next.contentHash, reloaded.contentHash);
+  assert.notEqual(next.factsHash, reloaded.factsHash);
 });
 
 test('the MCP schema advertises both partner strings and bounded partner objects', () => {

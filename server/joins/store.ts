@@ -6,9 +6,8 @@ import { datasetDocument, localDatasetIdsOf } from '../dataset_documents.ts';
 import { withFileLock } from '../files.ts';
 import { areaFolder, areaFolderRel, builderFile, projectFolders, projectsRoots } from '../project_files.ts';
 import { defaultStateRoot } from '../studio_local_state.ts';
-import type { PhysicalIssue } from './geometry.ts';
-import { type Receipt, abandonedTail, acceptanceWitnesses, appendAcceptanceHistory, readReceipts, receiptRecordAt, reportsFile, shiftReportReceipts } from './history.ts';
-import { type Graph, GRAPH_FORMAT, GRAPH_FORMAT_V1, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
+import { type Receipt, abandonedTail, appendHistory, readReceipts, receiptRecordAt, reportsFile, shiftReportReceipts } from './history.ts';
+import { type Graph, GRAPH_FORMAT, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
 import { BUILDER_ROOT, fileStamp } from './project.ts';
 import { atomicWriteFile, countByCode, forEachLineSync, isRecord, sha256 } from './util.ts';
 
@@ -62,7 +61,7 @@ export function writeLeanCopy(input: string, output: string): boolean {
       }
       fs.writeSync(out, text);
       if (terminated) fs.writeSync(out, '\n');
-    }, { chunkSize: 1 << 20 });
+    }, 1 << 20);
     fs.fsyncSync(out);
   } finally { fs.closeSync(out); }
   return changed;
@@ -120,11 +119,8 @@ export function withStoreLock<T>(dataset: string, action: (current: Graph, sha25
   });
 }
 
-const refuseV1 = (file: string, dataset: string): never => refuse('GRAPH_V1_RETIRED', `${file} holds a ${GRAPH_FORMAT_V1} graph of ${dataset}: v1 graphs are no longer read, since the v1 migration is retired. Re-express it as ${GRAPH_FORMAT} and replace the store deliberately`, { alternatives: [`replace ${file} with a ${GRAPH_FORMAT} graph`, 'move the v1 graph out of the store to start from an empty graph'] });
-
 interface Stored {
   graph: Graph;
-  split: boolean;
   write: string | null;
   notes: NotesDocument | null;
   sha256: string | null;
@@ -137,11 +133,9 @@ function readStored(dataset: string, root: string, locked = false): Stored {
     if (locked) settleRenumber(dataset, root);
     else withFileLock(paths.lock, () => settleRenumber(dataset, root));
   }
-  if (!fs.existsSync(paths.graph)) return { graph: emptyGraph(dataset), split: true, write: null, notes: null, sha256: null, missingStore: true };
+  if (!fs.existsSync(paths.graph)) return { graph: emptyGraph(dataset), write: null, notes: null, sha256: null, missingStore: true };
   const stored = readGraphParts(paths.graph, paths.lock, locked);
-  const format = String((stored.graph as { format?: unknown }).format);
-  if (stored.graph.dataset === dataset && format === GRAPH_FORMAT_V1) refuseV1(paths.graph, dataset);
-  if (stored.graph.dataset !== dataset || format !== GRAPH_FORMAT) throw new Error(`${paths.graph} is not a ${GRAPH_FORMAT} document of ${dataset}`);
+  if (stored.graph.dataset !== dataset || stored.graph.format !== GRAPH_FORMAT) throw new Error(`${paths.graph} is not a ${GRAPH_FORMAT} document of ${dataset}`);
   return stored;
 }
 
@@ -168,17 +162,16 @@ function readGraphParts(file: string, lock: string | null, locked: boolean): Sto
     const text = bytes.toString('utf8');
     const hash = sha256(bytes);
     const doc = JSON.parse(text) as Graph & { notes?: unknown; notesWrite?: unknown };
-    if (doc.notes === undefined) return ready({ graph: doc, split: false, write: null, notes: null, sha256: hash });
-    if (doc.notes !== NOTES_FILE) throw new Error(`${file} keeps its notes in ${String(doc.notes)}, not ${NOTES_FILE}`);
+    if (doc.notes !== NOTES_FILE) throw new Error(`${file} does not keep its notes in ${NOTES_FILE}`);
     const write = typeof doc.notesWrite === 'string' ? doc.notesWrite : null;
     const { notes: _n, notesWrite: _w, ...graph } = doc;
     const notes = readNotes(notesFile, graph.dataset);
     if (notes === null) {
-      if (locked || fs.readFileSync(file, 'utf8') === text) return ready({ graph: mergeNotes(graph, null), split: true, write, notes, sha256: hash });
+      if (locked || fs.readFileSync(file, 'utf8') === text) return ready({ graph: mergeNotes(graph, null), write, notes, sha256: hash });
     } else {
       const own = notesAt(notes, write);
-      if (own) return ready({ graph: mergeNotes(graph, own), split: true, write, notes, sha256: hash });
-      if (locked || (lock === null && attempt >= 20)) return ready({ graph: mergeNotes(graph, latestNotes(notes)), split: true, write, notes, sha256: hash });
+      if (own) return ready({ graph: mergeNotes(graph, own), write, notes, sha256: hash });
+      if (locked || (lock === null && attempt >= 20)) return ready({ graph: mergeNotes(graph, latestNotes(notes)), write, notes, sha256: hash });
     }
     if (lock !== null && attempt >= 20) return withFileLock(lock, () => readGraphParts(file, lock, true));
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
@@ -277,8 +270,6 @@ export function nextNotes(dataset: string, settled: ReadonlyMap<string, string>,
   }
   return { format: NOTES_FORMAT, dataset, base, write, notes: out };
 }
-
-export const physicalAcceptanceEvidence = (dataset: string, root = BUILDER_ROOT): PhysicalIssue[] => acceptanceWitnesses(storePaths(dataset, root).history);
 
 export class StaleRevision extends Error {
   readonly current: number;
@@ -535,7 +526,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
   const paths = storePaths(dataset, root);
   fs.mkdirSync(path.dirname(paths.lock), { recursive: true });
   return withFileLock(paths.lock, () => {
-    const { graph: stored, split, write: base, notes: previousDoc } = readStored(dataset, root, true);
+    const { graph: stored, write: base, notes: previousDoc } = readStored(dataset, root, true);
     if (stored.rev !== expected) throw new StaleRevision(stored.rev, expected);
     const floor = projectRevisionFloor(dataset, root);
     const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && receiptRecordAt(paths.history, stored.rev)?.['reserved'] !== true;
@@ -563,8 +554,8 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     if (tail !== null) fs.truncateSync(paths.history, tail);
     leanHistory(paths);
     const historySize = fs.existsSync(paths.history) ? fs.statSync(paths.history).size : null;
-    const write = randomUUID(), split2 = split ? splitNotes(next, write) : null;
-    const storedText = graphText(split2 ? split2.stored : next);
+    const write = randomUUID(), parts = splitNotes(next, write);
+    const storedText = graphText(parts.stored);
     const step = (name: CommitStep): void => commitSteps.after?.(name);
     const keptReportsPath = `${reportsFile(paths.history)}.before-${next.rev}`;
     try {
@@ -580,7 +571,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
         if (keptReports) shiftReportReceipts(paths.history, offset);
         step('history');
       }
-      appendAcceptanceHistory(paths.history, leanRecord({
+      appendHistory(paths.history, leanRecord({
         ...record, at: new Date().toISOString(), rev: next.rev, previousRev: current.rev, reserved: true, graphSha256: sha256(storedText), previousGraphSha256: previous ? sha256(previous) : null,
         ...(renumbered ? { renumbered: { offset, floor: renumbered.floor, from: renumbered.from, to: renumbered.to, sources: renumbered.sources } } : {}),
         changes, presentation, positions, vars, joinOrder, audit: next.audit,
@@ -588,10 +579,8 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
         ...(differ(current.acceptances, next.acceptances) ? { acceptances: { before: current.acceptances ?? null, after: next.acceptances ?? null } } : {})
       }));
       step('receipt');
-      if (split2) {
-        const settled = previousDoc === null ? new Map<string, string>() : notesAt(previousDoc, base) ?? latestNotes(previousDoc);
-        atomicWrite(paths.notes, graphText(nextNotes(dataset, settled, split2.notes, base, write)));
-      }
+      const settled = previousDoc === null ? new Map<string, string>() : notesAt(previousDoc, base) ?? latestNotes(previousDoc);
+      atomicWrite(paths.notes, graphText(nextNotes(dataset, settled, parts.notes, base, write)));
       step('notes');
       atomicWrite(paths.graph, storedText);
       step('graph');
@@ -609,7 +598,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
       fs.rmSync(paths.renumber, { force: true });
       throw error;
     }
-    latest.set(paths.graph, { stamp: '', text: JSON.stringify(next), stored: { graph: next, split, write, notes: null, sha256: sha256(storedText) } });
+    latest.set(paths.graph, { stamp: '', text: JSON.stringify(next), stored: { graph: next, write, notes: null, sha256: sha256(storedText) } });
     return renumbered ? { ...next, renumbered } : next;
   });
 }
