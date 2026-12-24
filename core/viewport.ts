@@ -55,6 +55,7 @@ export function islandBox(): DOMRect | null {
 
 const isSheet = (island: DOMRect, stage: DOMRect) => island.width / stage.width >= island.height / stage.height;
 const hasIslandBody = (body: DOMTokenList) => body.contains('config') || body.contains('preview') || body.contains('intro');
+export const sceneShown = (): boolean => hasIslandBody(document.body.classList);
 const scrimFadePx = () => {
   const px = parseFloat(getComputedStyle(document.body).getPropertyValue('--island-scrim-fade'));
   return Number.isFinite(px) && px > 0 ? px : 0;

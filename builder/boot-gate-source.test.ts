@@ -80,7 +80,7 @@ assert.match(success, /markBootComplete\(\);/, 'the marker lives on the success 
 assert.doesNotMatch(failure, /markBootComplete|booted/, 'the failure path never opens the gate');
 
 // The reveal happens under the load cover, so the normal boot shows no flash of un-booted controls.
-assert.match(success, /markBootComplete\(\);[\s\S]*await readerSurfaces\.thumbsSettled\(\);[\s\S]*await hideLoading\(\);/, 'the chrome is revealed behind the cover, which only then fades');
+assert.match(success, /markBootComplete\(\);[\s\S]*await hideLoading\(\);/, 'the chrome is revealed behind the cover, which only then fades');
 });
 
 // ── 3. the failure is banner-only ──────────────────────────────────────────────────────────────

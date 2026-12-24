@@ -7,8 +7,10 @@ export const childPath = (parent: string, key: string | number): string =>
   typeof key === 'number' ? parent + '[' + key + ']' : /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? (parent ? parent + '.' + key : key) : parent + '[' + JSON.stringify(key) + ']';
 export const problemAt = (path: string, message: string): string => (path || 'document') + ': ' + message;
 
+const isFiniteNumber = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value);
+const isText = (value: unknown, nonEmpty = false): boolean => typeof value === 'string' && (!nonEmpty || value.trim() !== '');
 export const requireFiniteNumber = (value: unknown, path: string): string[] =>
-  typeof value === 'number' && Number.isFinite(value) ? [] : [problemAt(path, 'must be a finite number, not ' + typeName(value))];
+  isFiniteNumber(value) ? [] : [problemAt(path, 'must be a finite number, not ' + typeName(value))];
 export const requireString = (value: unknown, path: string, { nonEmpty = false }: { nonEmpty?: boolean } = {}): string[] =>
   typeof value !== 'string' ? [problemAt(path, 'must be a string, not ' + typeName(value))] : nonEmpty && !value.trim() ? [problemAt(path, 'must not be empty')] : [];
 export const requireBoolean = (value: unknown, path: string): string[] =>
@@ -32,15 +34,15 @@ export function requireNumberTuple(value: unknown, path: string, length: number,
   const shape = requireArray(value, path);
   if (shape.length) return shape;
   const list = value as unknown[];
-  return list.length !== length ? [problemAt(path, lengthMessage + ', not ' + list.length)] : list.flatMap((entry, i) => requireFiniteNumber(entry, childPath(path, i)));
+  return list.length !== length ? [problemAt(path, lengthMessage + ', not ' + list.length)] : list.every(isFiniteNumber) ? [] : list.flatMap((entry, i) => requireFiniteNumber(entry, childPath(path, i)));
 }
 
 export const checkOptionalStrings = (record: Record<string, unknown>, path: string, fields: readonly string[], options?: { nonEmpty?: boolean }): string[] =>
-  fields.flatMap(field => record[field] !== undefined ? requireString(record[field], childPath(path, field), options) : []);
+  fields.flatMap(field => record[field] === undefined || isText(record[field], options?.nonEmpty) ? [] : requireString(record[field], childPath(path, field), options));
 export const requireStringArray = (value: unknown, path: string, { nonEmpty = false }: { nonEmpty?: boolean } = {}): string[] =>
-  checkArrayItems(value, path, (entry, entryPath) => requireString(entry, entryPath, { nonEmpty }));
+  Array.isArray(value) && value.every(entry => isText(entry, nonEmpty)) ? [] : checkArrayItems(value, path, (entry, entryPath) => requireString(entry, entryPath, { nonEmpty }));
 export const requireStringMap = (value: unknown, path: string, { nonEmptyValues = false }: { nonEmptyValues?: boolean } = {}): string[] =>
-  checkRecordEntries(value, path, (entry, entryPath) => requireString(entry, entryPath, { nonEmpty: nonEmptyValues }));
+  isRecord(value) && Object.values(value).every(entry => isText(entry, nonEmptyValues)) ? [] : checkRecordEntries(value, path, (entry, entryPath) => requireString(entry, entryPath, { nonEmpty: nonEmptyValues }));
 export const requireEnum = (value: unknown, path: string, allowed: readonly string[]): string[] =>
   typeof value !== 'string' ? [problemAt(path, 'must be a string, not ' + typeName(value))]
     : allowed.includes(value) ? [] : [problemAt(path, 'must be one of ' + allowed.join(', ') + ', not ' + JSON.stringify(value))];

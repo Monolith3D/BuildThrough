@@ -33,10 +33,11 @@ const CAPTURE_ASPECT=800/450;
 // ── 1. the picture ────────────────────────────────────────────────────────────────────────────────
 
 test('the stage capture is a 16:9 tile whose centre 4:3 is the reference frame', ()=>{
-  const begin=/function beginCapture\(\)\s*\{[\s\S]*?\n\}/.exec(consumerThumbs)?.[0]||'';
-  assert.match(begin,/const W\s*=\s*800[\s\S]*?H\s*=\s*450/);
-  assert.match(begin,/ST\.fitAspect\s*=\s*W\s*\/\s*H/);
-  assert.match(begin,/applyReferenceFov\(perspectiveCamera,\s*W\s*\/\s*H\)/);
+  assert.match(consumerThumbs,/function beginCapture\(\)[^\n]*\{\s*const W\s*=\s*800,\s*H\s*=\s*450/);
+  const borrow=/function borrowView\(aspect: number\)[\s\S]*?\n\}/.exec(consumerThumbs)?.[0]||'';
+  assert.match(borrow,/ST\.fitAspect\s*=\s*aspect/);
+  assert.match(borrow,/applyReferenceFov\(cam,\s*aspect\)/);
+  assert.match(consumerThumbs,/borrowView\(session\.W\s*\/\s*session\.H\)[\s\S]*?finally\s*\{[^}]*giveBack\(\);/,'every picture gives the view back, so a stage opened between two of them is framed for the screen');
   // 16:9 is wider than 4:3, so the capture keeps the reference field of view outright...
   assert.equal(referenceFovDegrees(CAPTURE_ASPECT), REFERENCE_FOV_DEGREES);
   // ...and the reference rectangle is then the full height and 4/3 / (16/9) of the width - which is

@@ -6,7 +6,7 @@ import { setAuthored } from './state-authored.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { setGuide } from './state-guide.js';
 import { listGuide } from './state-doubles.support.ts';
-import { setModel } from './state-model.js';
+import { MODEL_STATE, setModel } from './state-model.js';
 import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, packageFolder, prettyBomName, setBomDonor, NO_CUT_SIZE, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument } from './bom.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
@@ -115,6 +115,9 @@ test('configured BOM, unlisted parts and assembly files',()=>{
   assert.match(bomCsv(),/Printed bracket|bracket\.stl/);
 
   const beforeAssemblyLinks=currentBomRows();
+  assert.equal(currentBomRows(),beforeAssemblyLinks,'the list of a build is worked out once');
+  setModel('arrivals', 1);
+  assert.notEqual(currentBomRows(),beforeAssemblyLinks,'and again when shapes of the build arrive');
   const smallStep='https://github.com/example/project/blob/main/small.step';
   const largeStep='https://github.com/example/project/blob/main/large.step';
   const parts=must(must(manifest.assembly,'the manifest assembly').parts,'the manifest parts');
@@ -260,23 +263,34 @@ test('configured BOM through a schema-2 document',()=>{
   // A LINE WITH NO QUANTITY CARRIES THE PAGE'S NOTE. The sheet has no notes column, so one is added,
   // last, only while such a line exists. A resolved belt keeps its numeric quantity and names its unit.
   const reason='Belt length unavailable: the sizing data for this build did not load.';
-  setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
-    {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{size:['large']}}
-  ]}}});
-  let answer: SupplyAnswer={unavailable:reason};
+  let answer: SupplyAnswer={};
+  setModel('registry', new Map());
   registerSupplyQuantity('beltLength',()=>answer);
+  const measured=(next: SupplyAnswer)=>{
+    answer=next;
+    setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
+      {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength',note:'3 m for a 250 mm bed.',when:{size:['large']}}
+    ]}}});
+  };
+  measured({unavailable:reason});
   try{
   assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Note\r\n'
     +'NEMA17 S45R,1,Parts,,,,\r\n'
     +'"GT2 belt, 9/10 mm",,self-sourced,,,,'+reason+' 3 m for a 250 mm bed.',
     'the belt line says why its length is blank, in the same words as the page');
-  answer={quantity:4};
+  measured({quantity:4});
   assert.equal(bomCsv(),'Part Name,Quantity,Category,Kit,Per Kit,Source,Unit\r\n'
     +'NEMA17 S45R,1,Parts,,,,\r\n'
     +'"GT2 belt, 9/10 mm",4,self-sourced,,,,m',
     'a resolved length has its unit, and the piece row has no amount unit');
-  answer={quantity:3.5};
+  measured({quantity:3.5});
   assert.match(bomCsv(),/"GT2 belt, 9\/10 mm",3\.5,self-sourced,,,,m$/,'fractional lengths stay numeric');
+  assert.equal(currentBomRows(),currentBomRows(),'the list of a build is worked out once');
+  answer={quantity:5};
+  MODEL_STATE.registry.set('belt|drawn',{meshes:[],name:'belt'});
+  assert.match(bomCsv(),/"GT2 belt, 9\/10 mm",5,/,'and again when the model has a part more');
+  MODEL_STATE.registry.delete('belt|drawn');
+  answer={quantity:3.5};
   setBuilderDocs('_deliv', {bom:{...doc2, rules:{...must(doc2.rules,'the doc2 rules'), supplies:[
     {name:'GT2 belt, 9/10 mm',category:'self-sourced',unit:'m',quantityFrom:'beltLength'},
     {name:'Spare adhesive',category:'self-sourced',note:'Buy a roll, labelled "spare".'}

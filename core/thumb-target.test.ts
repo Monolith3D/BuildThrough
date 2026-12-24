@@ -1,26 +1,19 @@
-// Tile thumbnails are antialiased (4x MSAA with a fallback). Every tile capture renders through core/thumb-target.js, so this
-// covers the two things that were wrong before it existed: an offscreen target
-// created without samples, and a readback taken while the multisampled colour
-// buffer was still the bound framebuffer.
+// Tile thumbnails are antialiased with four samples per pixel. Every tile capture renders through core/thumb-target.js,
+// so this covers what a capture has to keep: the samples, the look of the viewport, and a readback of the finished frame.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { ThumbCaptureTarget } from './thumb-target.js';
 import { at } from './checked.js';
 
-const { createThumbCaptureTarget, contextMaxSamples, outputPassDefines, OUTPUT_PASS_FRAGMENT, THUMB_SAMPLES, THUMB_SUPERSAMPLE, THUMB_MSAA_SAMPLES }=await import('./thumb-target.js');
+const { createThumbCaptureTarget, outputPassDefines, OUTPUT_PASS_FRAGMENT, THUMB_SUPERSAMPLE }=await import('./thumb-target.js');
 
 const W=800, H=450;
-// Capture targets made across the sections below, disposed together once the downscale has been checked.
-let supported: ThumbCaptureTarget, clamped: ThumbCaptureTarget, fallback: ThumbCaptureTarget, oneSample: ThumbCaptureTarget, probed: ThumbCaptureTarget, orderedTarget: ThumbCaptureTarget, throwing: ThumbCaptureTarget, superTarget: ThumbCaptureTarget;
-
-interface FakeRendererOptions { previous?: import('three').WebGLRenderTarget|null; contextThrows?: boolean; gl?: unknown; maxSamples?: number; renderThrows?: boolean; fill?: number }
+interface FakeRendererOptions { previous?: import('three').WebGLRenderTarget|null; renderThrows?: boolean; fill?: number }
 function fakeRenderer(options: FakeRendererOptions={}): import('./thumb-target.js').ThumbTargetRenderer & {calls: string[]}{
   const calls: string[]=[];
   const previous=options.previous===undefined?null:options.previous;
   return {
     calls,
-    getContext(){ if(options.contextThrows) throw new Error('context lost'); return options.gl===undefined?{MAX_SAMPLES:0x8D57,getParameter:()=>options.maxSamples}:options.gl; },
     getRenderTarget(){ calls.push('getRenderTarget'); return previous; },
     setRenderTarget(target){ calls.push('setRenderTarget:'+(target===previous?'previous':target?('rt'+target.width+'x'+target.height):'null')); },
     render(){ calls.push('render'); if(options.renderThrows) throw new Error('render failed'); },
@@ -31,133 +24,44 @@ function fakeRenderer(options: FakeRendererOptions={}): import('./thumb-target.j
   };
 }
 
-// --- the four samples per tile pixel come from the supersample grid ------------
+// --- the four samples per tile pixel are averaged after the tone curve ----------
 // MSAA at tile resolution resolves in linear HDR, BEFORE the output pass tone-maps
 // it, so one specular sample whitened the whole pixel (the thumbnails blew out at
-// environment 2 while the viewport did not). Antialiasing
-// therefore has to happen after the tone curve, which only the downscale can do.
-test('the four samples per tile pixel come from the supersample grid',()=>{
-  supported=createThumbCaptureTarget(fakeRenderer(), W, H, {maxSamples:8});
-  assert.equal(THUMB_SAMPLES, 4, 'the tile still carries four samples per pixel');
+// environment 2 while the viewport did not). The output pass therefore looks at each
+// of the four samples through the tone curve and averages what it sees, on the graphics
+// card, so only the finished tile is ever read back.
+test('the four samples per tile pixel are averaged after the tone curve',()=>{
   assert.equal(THUMB_SUPERSAMPLE, 2, 'every capture renders at twice the tile');
-  assert.equal(THUMB_MSAA_SAMPLES, 1, 'the 2x2 grid spends all four samples, so no MSAA is left to ask for');
-  assert.equal(supported.samples, 0, 'a context with headroom is still not multisampled by default');
-  assert.equal(supported.supersampled, true, 'the default capture is the supersampled path');
-  assert.equal(supported.renderWidth, W*2, 'the default capture renders 1600 wide');
-  assert.equal(supported.renderHeight, H*2, 'the default capture renders 900 tall');
-  assert.equal(supported.width, W, 'the tile size is unchanged');
-  assert.equal(supported.height, H, 'the tile size is unchanged');
-
-  // A caller that explicitly asks for MSAA gets it ON TOP of the grid, at the
-  // supersampled size, and still hands back a downscaled tile.
-  clamped=createThumbCaptureTarget(fakeRenderer(), W, H, {samples:4, maxSamples:2});
-  assert.equal(clamped.samples, 2, 'the request is clamped to what the context reports');
-  assert.equal(clamped.renderWidth, W*2, 'requested MSAA rides on the supersampled frame, not the tile');
-  assert.equal(clamped.supersampled, true, 'the downscale still produces the tile');
-
-  fallback=createThumbCaptureTarget(fakeRenderer(), W, H, {maxSamples:0});
-  assert.equal(fallback.samples, 0, 'no MSAA is claimed when the context cannot multisample');
-  assert.equal(fallback.supersampled, true, 'a context without MSAA takes the same path');
-  assert.equal(fallback.renderWidth, W*2, 'it renders 1600 wide');
-  assert.equal(fallback.renderHeight, H*2, 'it renders 900 tall');
-  assert.equal(fallback.width, W, 'it still produces an 800px tile');
-  assert.equal(fallback.height, H, 'it still produces a 450px tile');
-
-  oneSample=createThumbCaptureTarget(fakeRenderer(), W, H, {samples:1, maxSamples:8});
-  assert.equal(oneSample.samples, 0, 'a single sample is not antialiasing, so no multisampled buffer is taken');
-  assert.equal(oneSample.supersampled, true, 'and the grid carries the tile as always');
+  assert.equal(outputPassDefines({}).SUPERSAMPLE, '2', 'and the output pass takes the same grid');
+  const main=OUTPUT_PASS_FRAGMENT.slice(OUTPUT_PASS_FRAGMENT.indexOf('void main'));
+  assert.match(main, /sum\+=vec4\(color\.rgb\*color\.a,color\.a\);/, 'a clear sample adds no colour');
+  assert.doesNotMatch(main, /ToneMapping|texture2D/, 'the average only sees colours the tone curve has shaped');
 });
 
-// --- the context probe ---------------------------------------------------------
-test('the context probe',()=>{
-  assert.equal(contextMaxSamples(fakeRenderer({maxSamples:16})), 16, 'MAX_SAMPLES is read from the live context');
-  assert.equal(contextMaxSamples(fakeRenderer({gl:{}})), 0, 'a context without MAX_SAMPLES (WebGL1) reports none');
-  assert.equal(contextMaxSamples(fakeRenderer({gl:null})), 0, 'a missing context reports none');
-  assert.equal(contextMaxSamples(fakeRenderer({contextThrows:true})), 0, 'a lost context reports none instead of throwing');
-  probed=createThumbCaptureTarget(fakeRenderer({gl:{}}), W, H);
-  assert.equal(probed.supersampled, true, 'with no options the ceiling is probed from the renderer');
-});
-
-// --- the 2D downscale, which is where the antialiasing happens -----------------
-interface DrawCall { source:unknown; sx:number; sy:number; sw:number; sh:number; dx:number; dy:number; dw:number; dh:number; smoothing:boolean; quality:string }
-interface StubCanvas { width:number; height:number; getContext?: ()=>unknown; _ctx?: unknown }
-const drawn: DrawCall[]=[];
-const stubContext=(canvas: StubCanvas)=>({
-  canvas,
-  imageSmoothingEnabled:false,
-  imageSmoothingQuality:'low',
-  createImageData:(w:number,h:number)=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)}),
-  putImageData(){ },
-  clearRect(){ },
-  drawImage(source:unknown,sx:number,sy:number,sw:number,sh:number,dx:number,dy:number,dw:number,dh:number){ drawn.push({source,sx,sy,sw,sh,dx,dy,dw,dh,smoothing:this.imageSmoothingEnabled,quality:this.imageSmoothingQuality}); },
-  getImageData:(_x:number,_y:number,w:number,h:number)=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4).fill(31)})
-});
-
-test('resolve before read, enforced by construction',()=>{
-  globalThis.document={
-    createElement(){
-      const canvas: StubCanvas={width:0,height:0};
-      canvas.getContext=()=>(canvas._ctx||(canvas._ctx=stubContext(canvas)));
-      return canvas;
-    }
-  } as unknown as Document;
-
-  // --- resolve before read, enforced by construction -----------------------------
-  // three resolves a multisampled colour buffer into the target texture at the end
-  // of render(); readRenderTargetPixels binds that texture framebuffer. capture()
-  // is the only way to reach the pixels and it always renders, switches the target
-  // back, and only then reads - so a caller cannot read a stale or blank frame.
-  const ordered=fakeRenderer({maxSamples:8, fill:123});
-  orderedTarget=createThumbCaptureTarget(ordered, W, H);
-  const pixels=orderedTarget.capture({} as import('three').Object3D, {} as import('three').Camera);
+// --- render before read, enforced by construction -------------------------------
+// capture() is the only way to reach the pixels and it always renders, switches the
+// target back, and only then reads - so a caller cannot read a stale or blank frame.
+test('render before read, enforced by construction',()=>{
+  const ordered=fakeRenderer({fill:123}), target=createThumbCaptureTarget(ordered, W, H);
+  const pixels=target.capture({} as import('three').Object3D, {} as import('three').Camera);
   assert.deepEqual(ordered.calls, [
     'getRenderTarget',
     'setRenderTarget:rt'+(W*2)+'x'+(H*2),
     'render',
-    'setRenderTarget:rt'+(W*2)+'x'+(H*2),
+    'setRenderTarget:rt'+W+'x'+H,
     'render',
     'setRenderTarget:previous',
-    'read:'+(W*2)+'x'+(H*2)
-  ], 'capture renders the scene into the HDR target, the output pass into the oversized 8-bit target, restores the previous target, then reads');
-  assert.ok(ordered.calls.indexOf('read:'+(W*2)+'x'+(H*2))>ordered.calls.indexOf('render'), 'the read never precedes the render that resolves the samples');
-  assert.equal(pixels.length, W*H*4, 'the caller still receives tile-sized pixels');
-  assert.equal(orderedTarget.capture({} as import('three').Object3D, {} as import('three').Camera), pixels, 'the pixel buffer is owned by the target and reused');
+    'read:'+W+'x'+H
+  ], 'capture renders the scene at twice the size, the output pass at the tile size, restores the previous target, then reads the tile');
+  assert.equal(pixels.length, W*H*4, 'the caller receives tile-sized pixels');
+  assert.equal(target.capture({} as import('three').Object3D, {} as import('three').Camera), pixels, 'the pixel buffer is owned by the target and reused');
+  target.dispose();
 
-  const thrown=fakeRenderer({maxSamples:8, renderThrows:true});
-  throwing=createThumbCaptureTarget(thrown, W, H);
+  const thrown=fakeRenderer({renderThrows:true}), throwing=createThumbCaptureTarget(thrown, W, H);
   assert.throws(()=>throwing.capture({} as import('three').Object3D, {} as import('three').Camera), /render failed/, 'a failed render is not swallowed');
   assert.deepEqual(thrown.calls, ['getRenderTarget','setRenderTarget:rt'+(W*2)+'x'+(H*2),'render','setRenderTarget:previous'],
     'a failed scene render skips the output pass, still restores the previous target and never reads a frame that was not drawn');
-});
-
-// --- the downscale runs once, with smoothing, on every capture -----------------
-test('the downscale runs once, with smoothing, on every capture',()=>{
-  drawn.length=0;
-  const superRenderer=fakeRenderer({maxSamples:0, fill:77});
-  superTarget=createThumbCaptureTarget(superRenderer, W, H);
-  const superPixels=superTarget.capture({} as import('three').Object3D, {} as import('three').Camera);
-  assert.deepEqual(superRenderer.calls, [
-    'getRenderTarget',
-    'setRenderTarget:rt'+(W*2)+'x'+(H*2),
-    'render',
-    'setRenderTarget:rt'+(W*2)+'x'+(H*2),
-    'render',
-    'setRenderTarget:previous',
-    'read:'+(W*2)+'x'+(H*2)
-  ], 'a context without MSAA reads the oversized frame in the same order');
-  assert.equal(drawn.length, 1, 'the oversized frame is downscaled exactly once');
-  assert.equal(at(drawn,0).sw, W*2, 'the whole oversized frame is the source');
-  assert.equal(at(drawn,0).sh, H*2, 'the whole oversized frame is the source');
-  assert.equal(at(drawn,0).dw, W, 'it is downscaled to the tile width');
-  assert.equal(at(drawn,0).dh, H, 'it is downscaled to the tile height');
-  assert.equal(at(drawn,0).smoothing, true, 'the downscale uses image smoothing');
-  assert.equal(at(drawn,0).quality, 'high', 'the downscale asks for the good filter');
-  assert.equal(superPixels.length, W*H*4, 'it still hands back tile-sized pixels');
-  assert.equal(superPixels[0], 31, 'the caller receives the downscaled canvas, not the raw readback');
-  Reflect.deleteProperty(globalThis,'document');
-
-  supported.dispose(); clamped.dispose(); fallback.dispose(); oneSample.dispose(); probed.dispose();
-  orderedTarget.dispose(); throwing.dispose(); superTarget.dispose();
+  throwing.dispose();
 });
 
 // --- the output pass reproduces the viewport look ----------------------------------
@@ -167,10 +71,10 @@ test('the downscale runs once, with smoothing, on every capture',()=>{
 // defines mirror the renderer (without it: blown highlights, dark shadows).
 test('the output pass reproduces the viewport look',async()=>{
   const THREE=await import('three');
-  assert.deepEqual(outputPassDefines({toneMapping:THREE.AgXToneMapping, outputColorSpace:THREE.SRGBColorSpace}), {AGX_TONE_MAPPING:'', SRGB_TRANSFER:''}, 'the viewport AgX + sRGB look becomes the AgX and sRGB switches');
-  assert.deepEqual(outputPassDefines({toneMapping:THREE.ACESFilmicToneMapping, outputColorSpace:THREE.LinearSRGBColorSpace}), {ACES_FILMIC_TONE_MAPPING:''}, 'a linear output keeps the transfer off');
-  assert.deepEqual(outputPassDefines({toneMapping:THREE.NoToneMapping, outputColorSpace:THREE.SRGBColorSpace}), {SRGB_TRANSFER:''}, 'no tone mapping leaves only the transfer');
-  assert.deepEqual(outputPassDefines({}), {SRGB_TRANSFER:''}, 'a stand-in renderer without a look gets the renderer defaults: no tone mapping, sRGB output');
+  assert.deepEqual(outputPassDefines({toneMapping:THREE.AgXToneMapping, outputColorSpace:THREE.SRGBColorSpace}), {SUPERSAMPLE:'2', AGX_TONE_MAPPING:'', SRGB_TRANSFER:''}, 'the viewport AgX + sRGB look becomes the AgX and sRGB switches');
+  assert.deepEqual(outputPassDefines({toneMapping:THREE.ACESFilmicToneMapping, outputColorSpace:THREE.LinearSRGBColorSpace}), {SUPERSAMPLE:'2', ACES_FILMIC_TONE_MAPPING:''}, 'a linear output keeps the transfer off');
+  assert.deepEqual(outputPassDefines({toneMapping:THREE.NoToneMapping, outputColorSpace:THREE.SRGBColorSpace}), {SUPERSAMPLE:'2', SRGB_TRANSFER:''}, 'no tone mapping leaves only the transfer');
+  assert.deepEqual(outputPassDefines({}), {SUPERSAMPLE:'2', SRGB_TRANSFER:''}, 'a stand-in renderer without a look gets the renderer defaults: no tone mapping, sRGB output');
   for(const file of ['./consumer-thumbs.ts']){
     const source=readFileSync(new URL(file,import.meta.url),'utf8');
     assert.ok(!/toneMappingExposure\s*=\s*1\.85/.test(source), file+' no longer forces the 1.85 thumbnail exposure');

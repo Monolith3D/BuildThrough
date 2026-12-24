@@ -39,7 +39,7 @@ export function captureReferenceFrameJs(options: { width: number; height: number
   const fitAspect0=ST.fitAspect, aspect0=camP.aspect, fov0=camP.fov, viewP0=camP.view?{...camP.view}:null;
   const ortho0=camO?{s:{left:camO.left,right:camO.right,top:camO.top,bottom:camO.bottom,near:camO.near,far:camO.far,zoom:camO.zoom},pos:camO.position.clone(),view:camO.view?{...camO.view}:null}:null;
   const oldTarget=ST.renderer.getRenderTarget(), oldClear=new THREE.Color(); ST.renderer.getClearColor(oldClear);
-  const oldAlpha=ST.renderer.getClearAlpha(), oldBg=ST.scene.background, savedMaterials=new Map(), tempMaterials=[], target=createThumbCaptureTarget(ST.renderer,W,H,{samples:0});
+  const oldAlpha=ST.renderer.getClearAlpha(), oldBg=ST.scene.background, savedMaterials=new Map(), tempMaterials=[], target=createThumbCaptureTarget(ST.renderer,W,H);
   const restoreView=(c,v)=>{ if(v&&v.enabled) c.setViewOffset(v.fullWidth,v.fullHeight,v.offsetX,v.offsetY,v.width,v.height); else c.clearViewOffset(); };
   const addKey=(s,k)=>{ s.add(k); const b=String(k).split('#')[0]; if(b) s.add(b); };
   const isHidden=m=>!!(m&&(m.visible===false||m.colorWrite===false));
