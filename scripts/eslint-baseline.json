@@ -71,12 +71,6 @@
       "@typescript-eslint/no-unsafe-member-access": 19,
       "@typescript-eslint/no-unsafe-return": 1
     },
-    "core/stage-tile-cover.test.ts": {
-      "garden/no-source-text": 2
-    },
-    "core/step-assembly-source.test.ts": {
-      "garden/no-source-text": 1
-    },
     "core/step-callout.test.ts": {
       "garden/no-source-text": 1
     },

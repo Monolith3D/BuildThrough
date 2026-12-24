@@ -299,7 +299,7 @@ const ROWS: Row[] = [
   { desc: 'the legacy Builder preview retains its offset without leaking it into the shared Builder primitive',
     body: EDITOR + ' preview', fixture: '<div class="stage" style="position:relative;width:1000px;height:600px"><div id="pvTop" class="bartop floatbar"><span class="journey"></span></div></div>',
     target: '#pvTop .journey', expect: { position: 'absolute', left: '302px' } },
-  // The three facts that make a tile's isolation load-bearing (core/stage-tile-cover.test.ts): the cover
+  // The three facts that make a tile's isolation load-bearing: the cover
   // is not a stacking context of its own, its rail (3) outranks the sticky header (2), and the header is the
   // thing a scrolled tile passes under.
   { desc: 'a tile is its own stacking context, so nothing in it can paint over the page header: the sticky header is at 2',

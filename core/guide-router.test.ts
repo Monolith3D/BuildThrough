@@ -1,114 +1,67 @@
+// The questions of the guided setup: which are asked, which answers are left, and the build the answers lead to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { FormDocument, FormQuestionTreeRule, RecommendationCase } from './form.js';
+import { activeGuideQuestions, guideAnswerRoutes, guideQuestionPhase, questionTreeAnswerVisible, questionTreeEffectiveAnswers, questionTreeImpliedAnswers, questionTreeQuestionVisible, questionTreeRetirement, questionTreeRuleMatches, questionTreeRulesFor, resolveGuideRecommendation, validateGuideRoute, visibleGuideAnswers } from './guide-router.js';
+import { at } from './checked.js';
 import { setConfiguration } from './state-configuration.js';
 import { setMatrix } from './state-matrix.js';
-import { at } from './checked.js';
-import {
-  activeGuideQuestions,
-  guideAnswerRoutes,
-  guideQuestionPhase,
-  resolveGuideRecommendation,
-  validateGuideRoute,
-  visibleGuideAnswers
-} from './guide-router.js';
 
-// TYPE GAP (not a fixture defect): `FormRecommendationModel.caseIds` says a
-// recommendation case has a stable id, but `RecommendationCase` declares no
-// `id`. The fixture carries one, so the type is widened here rather than the
-// evidence deleted.
-const recommendationCases: Array<import('./form.js').RecommendationCase & { id?: string; }>=[{id:'case-small',approved:true,answers:{'finish-choice':'quiet',scale:'small'},route:{tree:{finish:'matte',scale:'small'}},cardIds:['matched']}];
-const form: import('./form.js').FormDocument={
-  version:1,_rev:0,title:'',intro:'',
-  answerPools:{finish:[
-    {id:'quiet',label:'Low reflection',route:{tree:{finish:'matte'}}},
-    {id:'bright',label:'High reflection',route:{tree:{finish:'gloss'}},showWhen:{allOf:[{scale:{answers:['large']}}]}},
-    {id:'retired',label:'Retired'}
-  ]},
-  questions:[
-    {id:'finish-choice',answerPool:'finish',answerIds:['quiet','bright']},
-    {id:'scale',answers:[{id:'small',label:'Small'},{id:'large',label:'Large'}]},
-    {id:'detail',answers:[{id:'yes',label:'Yes'},{id:'no',label:'No'}]}
-  ],
-  questionTree:{version:1,rules:[{id:'detail-large',questionId:'detail',cells:{scale:{large:'need'}}}]},
-  recommendation:{
-    cards:[{id:'matched',title:'Matched',body:'Use {{buildLabel}}'}],
-    cases:recommendationCases,
-    fallbackRoute:{tree:{finish:'gloss',scale:'large'}},
-    fallbackCardIds:[]
-  }
-};
-test('visible answers, active questions and route validation', () => {
-  setMatrix('MAT', {version:1,sections:[],rows:[],axes:[
-    {id:'finish', label:'Finish', values:[{code:'matte',label:'Matte'},{code:'gloss',label:'Gloss'}]},
-    {id:'scale', label:'Scale', values:[{code:'small',label:'Small'},{code:'large',label:'Large'}]}
-  ]});
-  setConfiguration('treeCfg', {finish:'matte',scale:'small'});
+/** A question with its answers. An answer written `id=code` chooses that value of the axis `sets`. */
+const ask = (id: string, answers: string, { sets = id, ...more }: { sets?: string; type?: 'multi'; phase?: 'direction' | 'package' } = {}) => ({ id, ...more, answers: answers.split(' ').map(text => { const [own = '', code] = text.split('='); return { id: own, ...(code && { route: { tree: { [sets]: code } } }) }; }) });
+/** What a question, or one answer of it (`question.answer`), needs or refuses (`!`). */
+const rule = (what: string, needs: Record<string, string>, id = what): FormQuestionTreeRule => { const [questionId = '', answerId] = what.split('.'); return { id, questionId, ...(answerId && { answerId }), cells: Object.fromEntries(Object.entries(needs).map(([question, answers]) => [question, Object.fromEntries(answers.split(' ').map(answer => answer.startsWith('!') ? [answer.slice(1), 'out'] : [answer, 'need']))])) }; };
+const formOf = (questions: FormDocument['questions'], rules: FormQuestionTreeRule[] = [], more: Partial<FormDocument> = {}): FormDocument => ({ version: 1, _rev: 0, title: '', intro: '', questions, questionTree: { version: 1, rules }, ...more });
+const ids = (list: { id: string }[]) => list.map(({ id }) => id);
 
-  assert.equal(visibleGuideAnswers(form.questions[0], form, {scale:'small'}).length, 1);
-  assert.deepEqual(visibleGuideAnswers(form.questions[0], form, {scale:'large'}).map(item=>item.id), ['quiet','bright']);
-  assert.equal(activeGuideQuestions(form, {}, {onlyUnanswered:true}).length, 2);
-  assert.equal(activeGuideQuestions(form, {scale:'large'}).some(question=>question.id==='detail'), true);
-  assert.equal(activeGuideQuestions(form, {scale:'small'}).some(question=>question.id==='detail'), false);
-  assert.deepEqual(validateGuideRoute({tree:{finish:'matte',scale:'small'}}, {requireComplete:true}).errors, []);
-  assert.match(at(validateGuideRoute({tree:{unknown:'x'}}).errors,0), /unknown axis/);
+test('a question is asked when one of its rules accepts the answers so far', () => {
+  const target = rule('target', { source: 'a b !blocked', second: 'yes' }), form = formOf([ask('source', 'a b blocked'), ask('second', 'yes no'), ask('target', 'x y')], [target, rule('target', { source: 'blocked' }, 'other')]);
+  assert.deepEqual([{ source: 'a', second: 'yes' }, { source: 'b', second: 'yes' }, { source: 'a', second: 'no' }, { source: { answers: ['a', 'blocked'] }, second: 'yes' }].map(answers => questionTreeRuleMatches(target, answers)), [true, true, false, false]);
+  assert.deepEqual([questionTreeQuestionVisible(form, 'source', {}), ...[{ source: 'a', second: 'yes' }, { source: 'blocked', second: 'no' }, { source: 'a', second: 'no' }].map(answers => questionTreeQuestionVisible(form, 'target', answers))], [null, true, true, false]);
 });
 
-test('matched and fallback recommendations', () => {
-  const matched=resolveGuideRecommendation({form,guideAnswers:{'finish-choice':'quiet',scale:'small'}});
-  assert.equal(matched.status, 'matched');
-  assert.equal(matched.routeLabel, 'Matte / Small');
-  assert.deepEqual(matched.cardIds, ['matched']);
-  assert.equal(matched.variables.buildLabel, 'Matte / Small');
-
-  const fallback=resolveGuideRecommendation({form,guideAnswers:{}});
-  assert.equal(fallback.status, 'fallback');
-  assert.deepEqual(fallback.route.tree, {finish:'gloss',scale:'large'});
+test('an answer has rules of its own, each one a way to it', () => {
+  const way = (mods: string) => ({ scope: '!small', toolhead: 't2 t3', mods }), form = formOf([ask('scope', 'small mid all'), ask('toolhead', 't1 t2 t3'), ask('mods', 'sheets verticals brackets', { type: 'multi' }), ask('drive', 'two=2 awd=A'), ask('front', 'stock spaced')],
+    [rule('drive.awd', way('sheets'), 'sheets'), rule('drive.awd', way('verticals'), 'verticals'), rule('front.stock', { drive: 'awd' }), rule('front.spaced', { drive: 'awd' })]);
+  const ready = (mod: string, scope = 'all') => ({ scope, toolhead: 't2', mods: { answers: [mod] } });
+  assert.deepEqual([ids(questionTreeRulesFor(form, 'drive', 'awd')), questionTreeRulesFor(form, 'drive')], [['sheets', 'verticals'], []]);
+  assert.deepEqual([ready('sheets'), ready('verticals'), ready('brackets'), ready('sheets', 'small')].map(answers => questionTreeAnswerVisible(form, 'drive', 'awd', answers)), [true, true, false, false]);
+  assert.equal(questionTreeAnswerVisible(form, 'drive', 'two', ready('sheets')), null, 'an answer without rules is always there');
+  assert.deepEqual([questionTreeQuestionVisible(form, 'front', {}), questionTreeQuestionVisible(form, 'front', { drive: 'awd' }), questionTreeQuestionVisible(form, 'drive', ready('sheets')), questionTreeQuestionVisible(form, 'scope', {})], [false, true, true, null]);
 });
 
-// -- the mapping index ----------------------------------------------------------------
-// Every selected answer's route is collected, in question order, so an axis can be pinned
-// by an answer instead of by a form default or a matched case.
-test('the mapping index', () => {
-  assert.deepEqual(guideAnswerRoutes(form,{'finish-choice':'quiet'}),[{finish:'matte'}]);
-  assert.deepEqual(guideAnswerRoutes(form,{}),[]);
-  assert.deepEqual(guideAnswerRoutes(form,{'finish-choice':'bright',scale:'large'}),[{finish:'gloss'}],
-    'an answer hidden by its own condition contributes nothing until it is available');
-
-  const mapped: import('./form.js').FormDocument={
-    version:1,_rev:0,title:'',intro:'',
-    questions:[
-      {id:'platform',answers:[{id:'alpha',route:{tree:{finish:'matte'}}},{id:'beta',route:{tree:{finish:'gloss'}}}]},
-      {id:'size',answers:[{id:'small',route:{tree:{scale:'small'}}},{id:'large',route:{tree:{scale:'large'}}}]},
-    ],
-    questionTree:{version:1,rules:[
-      {id:'size_small',questionId:'size',answerId:'small',cells:{platform:{alpha:'need'}}},
-      {id:'size_large',questionId:'size',answerId:'large',cells:{platform:{alpha:'need',beta:'need'}}},
-    ]},
-  };
-  assert.deepEqual(visibleGuideAnswers(mapped.questions[1],mapped,{platform:'beta'}).map(a=>a.id),['large'],
-    'answer rows decide which answers are offered');
-  assert.equal(activeGuideQuestions(mapped,{platform:'beta'}).some(q=>q.id==='size'),false,
-    'one surviving answer on a single-select retires the question');
-  assert.deepEqual(guideAnswerRoutes(mapped,{platform:'beta'}),[{finish:'gloss'},{scale:'large'}],
-    'the surviving answer of a retired question still pins its axis');
-  assert.deepEqual(guideAnswerRoutes(mapped,{platform:'alpha',size:'small'}),[{finish:'matte'},{scale:'small'}]);
+test('a question with one answer left is not asked, its answer counts, and that can settle the next one', () => {
+  const form = formOf([ask('parts', 'printed kit'), ask('belt', 'six=6 nine=9'), ask('shaft', 'long short'), ask('ends', 'x y', { type: 'multi' }), ask('joint', 'single double')],
+    [rule('belt.six', { parts: 'printed' }), rule('belt.nine', { parts: 'printed kit' }), rule('shaft.long', { belt: 'nine' }), rule('shaft.short', { belt: 'six' }), rule('ends.x', { parts: 'printed' }), rule('ends.y', { parts: 'printed kit' }), rule('joint.single', { parts: 'printed' }), rule('joint.double', { parts: 'printed' })]);
+  const kit = { parts: 'kit' }, of = (question: string) => { const { retired, implied, surviving } = questionTreeRetirement(form, question, kit); return [retired, implied?.id, ids(surviving)]; };
+  assert.deepEqual([of('belt'), of('joint'), of('ends')], [[true, 'nine', ['nine']], [true, undefined, []], [false, undefined, ['y']]], 'where several can be picked, the last one is still a choice');
+  assert.deepEqual([questionTreeQuestionVisible(form, 'belt', kit), questionTreeQuestionVisible(form, 'belt', { parts: 'printed' }), questionTreeQuestionVisible(form, 'joint', { parts: 'printed' }), questionTreeQuestionVisible(form, 'ends', kit)], [false, true, true, true]);
+  assert.deepEqual([kit, { ...kit, belt: 'six' }, {}].map(answers => questionTreeImpliedAnswers(form, answers)), [{ belt: 'nine', shaft: 'long' }, { shaft: 'short' }, {}], 'what was answered is never changed');
+  assert.deepEqual(questionTreeEffectiveAnswers(form, kit), { ...kit, belt: 'nine', shaft: 'long' });
+  assert.equal(questionTreeQuestionVisible(form, 'shaft', questionTreeEffectiveAnswers(form, kit)), false);
+  assert.deepEqual([ids(visibleGuideAnswers(form.questions[1], form, kit)), activeGuideQuestions(form, kit).some(({ id }) => id === 'belt'), guideAnswerRoutes(form, kit), guideAnswerRoutes(form, { parts: 'printed', belt: 'six' })], [['nine'], false, [{ belt: '9' }], [{ belt: '6' }]]);
 });
 
-// -- decks ------------------------------------------------------------------------------
-test('decks', () => {
-  const phased: import('./form.js').FormDocument={
-    version:1,_rev:0,title:'',intro:'',
-    questions:[
-      {id:'direction-a',answers:[{id:'x'},{id:'y'}]},
-      {id:'direction-b',phase:'direction',answers:[{id:'x'},{id:'y'}]},
-      {id:'package-a',phase:'package',answers:[{id:'x'},{id:'y'}]},
-    ],
-  };
-  assert.equal(guideQuestionPhase(phased.questions[0]),'direction','an unset phase is the direction deck');
-  assert.equal(guideQuestionPhase(phased.questions[2]),'package');
-  assert.deepEqual(activeGuideQuestions(phased,{},{phase:'direction'}).map(q=>q.id),['direction-a','direction-b']);
-  assert.deepEqual(activeGuideQuestions(phased,{},{phase:'package'}).map(q=>q.id),['package-a']);
-  assert.equal(activeGuideQuestions(phased,{},{phase:'all'}).length,3);
-  assert.equal(activeGuideQuestions(phased,{}).length,3,'no phase means every deck');
-  assert.deepEqual(activeGuideQuestions(phased,{'package-a':'x'},{phase:'package',onlyUnanswered:true}).map(q=>q.id),[]);
+const cases: (RecommendationCase & { id: string })[] = [{ id: 'small', approved: true, answers: { finish: 'quiet', scale: 'small' }, route: { tree: { finish: 'matte', scale: 'small' } }, cardIds: ['matched'] }];
+const advice = formOf([{ id: 'finish', answerPool: 'finish', answerIds: ['quiet', 'bright'] }, ask('scale', 'small large'), ask('detail', 'yes no')], [rule('detail', { scale: 'large' })], {
+  answerPools: { finish: [{ id: 'quiet', label: 'Low reflection', route: { tree: { finish: 'matte' } } }, { id: 'bright', label: 'High reflection', route: { tree: { finish: 'gloss' } }, showWhen: { allOf: [{ scale: { answers: ['large'] } }] } }, { id: 'retired', label: 'Retired' }] },
+  recommendation: { cards: [{ id: 'matched', title: 'Matched', body: 'Use {{buildLabel}}' }], cases, fallbackRoute: { tree: { finish: 'gloss', scale: 'large' } }, fallbackCardIds: [] },
+});
+test('the answers lead to the build a case describes, or to the one for everybody', () => {
+  setMatrix('MAT', { version: 1, sections: [], rows: [], axes: [['finish', 'Matte', 'Gloss'], ['scale', 'Small', 'Large']].map(([id = '', ...labels]) => ({ id, label: id, values: labels.map(label => ({ code: label.toLowerCase(), label })) })) });
+  setConfiguration('treeCfg', { finish: 'matte', scale: 'small' });
+  assert.deepEqual([{ scale: 'small' }, { scale: 'large' }].map(answers => [ids(visibleGuideAnswers(advice.questions[0], advice, answers)), activeGuideQuestions(advice, answers).some(({ id }) => id === 'detail')]), [[['quiet'], false], [['quiet', 'bright'], true]]);
+  assert.equal(activeGuideQuestions(advice, {}, { onlyUnanswered: true }).length, 2);
+  assert.deepEqual(guideAnswerRoutes(formOf([ask('first', 'x=1 y'), ask('second', 'x=2 y')]), { second: 'x', first: 'x' }), [{ first: '1' }, { second: '2' }], 'each answer sets its own choice, in the order of the questions');
+  assert.deepEqual([{ finish: 'quiet' }, {}, { finish: 'bright', scale: 'large' }].map(answers => guideAnswerRoutes(advice, answers)), [[{ finish: 'matte' }], [], [{ finish: 'gloss' }]]);
+  assert.deepEqual(validateGuideRoute({ tree: { finish: 'matte', scale: 'small' } }, { requireComplete: true }).errors, []);
+  assert.match(at(validateGuideRoute({ tree: { unknown: 'x' } }).errors, 0), /unknown axis/);
+  const { status, routeLabel, cardIds, variables } = resolveGuideRecommendation({ form: advice, guideAnswers: { finish: 'quiet', scale: 'small' } }), other = resolveGuideRecommendation({ form: advice, guideAnswers: {} });
+  assert.deepEqual([status, routeLabel, cardIds, variables.buildLabel, other.status, other.route.tree], ['matched', 'Matte / Small', ['matched'], 'Matte / Small', 'fallback', { finish: 'gloss', scale: 'large' }]);
+});
+
+test('the questions come in two parts, and a question that names none is in the first', () => {
+  const form = formOf([ask('a', 'x y'), ask('b', 'x y', { phase: 'direction' }), ask('c', 'x y', { phase: 'package' })]), of = (answers: object, options?: Parameters<typeof activeGuideQuestions>[2]) => ids(activeGuideQuestions(form, answers as Record<string, string>, options));
+  assert.deepEqual([guideQuestionPhase(form.questions[0]), guideQuestionPhase(form.questions[2])], ['direction', 'package']);
+  assert.deepEqual([of({}, { phase: 'direction' }), of({}, { phase: 'package' }), of({}, { phase: 'all' }), of({}), of({ c: 'x' }, { phase: 'package', onlyUnanswered: true })], [['a', 'b'], ['c'], ['a', 'b', 'c'], ['a', 'b', 'c'], []]);
 });
