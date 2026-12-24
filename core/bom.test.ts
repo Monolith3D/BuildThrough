@@ -115,6 +115,9 @@ test('configured BOM, unlisted parts and assembly files',()=>{
   assert.match(bomCsv(),/Printed bracket|bracket\.stl/);
 
   const beforeAssemblyLinks=currentBomRows();
+  assert.equal(currentBomRows(),beforeAssemblyLinks,'the list of a build is worked out once');
+  setModel('arrivals', 1);
+  assert.notEqual(currentBomRows(),beforeAssemblyLinks,'and again when shapes of the build arrive');
   const smallStep='https://github.com/example/project/blob/main/small.step';
   const largeStep='https://github.com/example/project/blob/main/large.step';
   const parts=must(must(manifest.assembly,'the manifest assembly').parts,'the manifest parts');

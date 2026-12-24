@@ -120,6 +120,22 @@ test('a choice whose files do not come puts the shown build back, and leaving Co
   assert.deepEqual(calls, ['build B', 'clear progress', 'exit']);
 });
 
+test('no stage picture is drawn before the shapes of the build are here, and then the stages come again', () => {
+  const calls: string[] = [], state = { here: false, shown: true };
+  let arrive = (): void => {};
+  const thumbs = runInNewContext('(' + shipped('tileThumbs') + ')', {
+    thumbsDrawable: (redraw: () => void) => { arrive = redraw; return state.here; }, tilesShown: () => state.shown, loadLikely: () => {},
+    ensureConsumerBuildThumbs: () => { calls.push('pictures'); return { a: 'a.jpg' }; }, readerSurfaces: { buildBuildTiles: () => { calls.push('stages'); } },
+  }) as (onCover: () => void) => Record<string, string>;
+  assert.deepEqual([Object.keys(thumbs(() => {})), calls], [[], []]);
+  arrive();
+  assert.deepEqual(calls.splice(0), ['stages']);
+  state.shown = false; arrive();
+  assert.deepEqual(calls, [], 'nothing changes under another page');
+  state.here = true;
+  assert.deepEqual([thumbs(() => {}), calls], [{ a: 'a.jpg' }, ['pictures']]);
+});
+
 test('a step back in the browser ends the wait for the page that was asked for', () => {
   const heard = new Map<string, (event: object) => void>(), calls: string[] = [], address = { hash: '#sample' };
   const say = (call: string) => () => { calls.push(call); };

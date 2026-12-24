@@ -296,11 +296,11 @@ const playGroup: typeof startGroup = (...stage) => {
   });
 };
 const tilesShown = (): boolean => SURFACES_STATE.builderOn && !SURFACES_STATE.builderPreview && !SURFACES_STATE.configOn;
-const tileThumbs: typeof ensureConsumerBuildThumbs = onCover => {
+function tileThumbs(onCover: (stage: string, cover: string) => void): Record<string, string> {
   if (!thumbsDrawable(() => { if (tilesShown()) readerSurfaces.buildBuildTiles(); })) return {};
   void loadLikely();
   return ensureConsumerBuildThumbs(onCover);
-};
+}
 
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
