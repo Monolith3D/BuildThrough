@@ -6,8 +6,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { geometryEngine, withGeometryEngine } from '../../server/joins/engine.ts';
 import type { GeometryEngine, GeometryReadRequest } from '../../server/joins/engine.ts';
-import { geometryRead, testingReads } from '../../server/joins/reads.ts';
-import { emptyGraph } from '../../server/joins/model.ts';
+import { freeDirections, geometryRead, testingReads } from '../../server/joins/reads.ts';
+import { Refused, emptyGraph, normalizeJoin, type Join } from '../../server/joins/model.ts';
+import { at, must } from '../../server/checked.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { turnMatrix } from '../../server/joins/working.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
@@ -41,14 +42,14 @@ function syntheticProject(parts: Occurrence[]): { project: Project; sample: Samp
   return { project, sample };
 }
 
-function mockReadsEngine(sample: Sample, onRequest: (body: GeometryReadRequest) => Record<string, unknown>, generation: number): GeometryEngine {
+function mockReadsEngine(sample: Sample, onRequest: (body: GeometryReadRequest, timeoutMs?: number) => Record<string, unknown> | Promise<Record<string, unknown>>, generation: number): GeometryEngine {
   const base = geometryEngine('solidcraft');
   return {
     ...base,
     name: 'mock-reads',
     buildSources: (_p, _s, wanted) => ({ files: [], source: new Map([...(wanted ?? sample.occIds)].map(id => [id, { file: 'fixture.step', path: id }])) }),
     knownCatalog: () => ({ key: 'k', frame: { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0], residualMm: 0 }, solids: new Map(), missing: new Map() }),
-    reads: { generation, pid: 1, request: async body => onRequest(body), close: () => undefined, kill: () => undefined },
+    reads: { generation, pid: 1, request: async (body, timeoutMs) => onRequest(body, timeoutMs), close: () => undefined, kill: () => undefined },
   };
 }
 
@@ -92,6 +93,104 @@ test('missing CAD candidates in the sweep never report clear: true on obstructio
   assert.equal(typeof plusZ?.['attemptedMm'], 'number', `unproven direction reports attemptedMm: ${JSON.stringify(plusZ)}`);
   assert.ok(Number(plusZ?.['attemptedMm']) > 0, JSON.stringify(plusZ));
   assert.doesNotMatch(String(fd['reading']), /meets undefined/);
+});
+
+test('the brief of a join and free-directions give the same ways out, as far as each other', async () => {
+  const head: Vec3 = [0.5, 0, Math.cos(Math.PI / 6)];
+  const screw: Occurrence = { ...makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), fastener: { axis: head, head: null, inferredHead: head, headFrom: 'its shape' } };
+  const { project, sample } = syntheticProject([screw, makeBoxOcc('occ_wall', 'Wall', [-5, -5, 40], [5, 5, 50]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
+  const join = (id: string, name: string, base: unknown): Join => must(normalizeJoin({ id, verb: 'join', base, inputs: [{ part: { name }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), id);
+  const graph = { ...emptyGraph(project.dataset), joins: [join('wall', 'Wall', { part: { name: 'Base' } }), join('fit', 'Screw', { result: 'wall' })] }, model = buildModel(project, graph), casts: unknown[] = [];
+  const engine = mockReadsEngine(sample, body => {
+    if ('load' in body) return { ok: true, loaded: ['occ_mover', 'occ_wall', 'occ_base'], placed: {}, boxes: {} };
+    const { paths } = body as unknown as { paths: Vec3[][] };
+    casts.push(paths);
+    return { ok: true, paths: paths.map(([leg]) => ({ hits: leg && leg[2] > 30 && leg[0] === 0 ? { occ_wall: { travel: 30, mover: 'occ_mover', kind: 'hit' } } : {} })), seat: {} };
+  }, 9003);
+  const [brief] = await withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'fit')) as unknown as { directions: Json[]; driverAccess: Json }[];
+  const asked = await withGeometryEngine(engine, () => geometryRead(project, () => model, { op: 'free-directions', config: 'cfg', part: 'occ_mover', at: 'fit' }, {}));
+  assert.ok(brief?.directions.length === 7, JSON.stringify(brief));
+  assert.deepEqual(brief.directions, asked['directions']);
+  assert.deepEqual(casts[0], casts[1], 'both go as far');
+  assert.equal(brief.directions.find(d => d['dir'] === '+z')?.['freeMm'], 30);
+  assert.equal(brief.driverAccess['headSide'], true, 'a head read from its shape counts too');
+});
+
+test('the ways out of a tool are read from the CAD of the part it stands in for, and past the time budget nothing is asked', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_pin', 'Pin', [0, 0, 0], [2, 2, 10]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
+  const join = must(normalizeJoin({ id: 'guide', verb: 'tool', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Pin' }, how: { kind: 'place', dir: '+z', distance: 40 } }] }, []), 'guide');
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins: [join] }), tool = must(model.samples[0]?.operations.get('guide')?.[0]?.movers[0], 'the tool');
+  assert.notEqual(tool, 'occ_pin', 'a tool moves a part of its own');
+  const asked: GeometryReadRequest[] = [];
+  const engine: GeometryEngine = {
+    ...mockReadsEngine(sample, body => { asked.push(body); return 'load' in body ? { ok: true, loaded: [tool, 'occ_base'], placed: {}, boxes: {} } : { ok: true, paths: (body as unknown as { paths: unknown[] }).paths.map(() => ({ hits: {} })), seat: {} }; }, 9005),
+    buildSources: () => ({ files: [], source: new Map(['occ_pin', 'occ_base'].map(id => [id, { file: 'fixture.step', path: id }])) }),
+  };
+  const read = (timeoutMs?: number) => withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'guide', timeoutMs === undefined ? {} : { timeoutMs })) as unknown as Promise<{ directions: Json[]; reason?: string }[]>;
+  const [ways] = await read();
+  assert.equal(ways?.directions.length, 6, JSON.stringify(ways));
+  assert.ok(ways.directions.every(d => d['clear'] === true));
+  for (const budget of [-1, NaN]) {
+    const before = asked.length, [late] = await read(budget);
+    assert.deepEqual([late?.directions, asked.length], [[], before], String(budget));
+    assert.match(late?.reason ?? '', /request budget expired/);
+  }
+});
+
+test('a budget that runs out while the CAD loads is refused before the worker is asked again', async t => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
+  const join = must(normalizeJoin({ id: 'fit', verb: 'join', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Screw' }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), 'fit');
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins: [join] }), limits: [string, number][] = [];
+  const now = performance.now.bind(performance);
+  let later = 0;
+  t.mock.method(performance, 'now', () => now() + later);
+  const engine = mockReadsEngine(sample, (body, timeoutMs) => {
+    limits.push(['load' in body ? 'load' : 'cast', timeoutMs ?? Infinity]);
+    if ('load' in body) later = 70000;
+    return 'load' in body ? { ok: true, loaded: ['occ_mover', 'occ_base'], placed: {}, boxes: {} } : { ok: true, paths: (body as unknown as { paths: unknown[] }).paths.map(() => ({ hits: {} })), seat: {} };
+  }, 9006);
+  const [late] = await withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'fit', { timeoutMs: 60000 })) as unknown as { directions: Json[]; reason?: string }[];
+  assert.deepEqual(limits.map(([what]) => what), ['load'], 'the cast is never asked');
+  assert.ok(limits.every(([, ms]) => ms > 0 && ms <= 60000), `the load has the budget of the read: ${JSON.stringify(limits)}`);
+  assert.match(late?.reason ?? '', /request budget expired/);
+});
+
+test('reads at a join with a tool in the scene know the tool: as the part that moves, as a neighbour and as what is in the way', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_pin', 'Pin', [0, 0, 20], [2, 2, 30]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1]), makeBoxOcc('occ_screw', 'Screw', [0, 0, 0], [2, 2, 10])]);
+  const made = (raw: Json): Join => must(normalizeJoin(raw, []), String(raw['id']));
+  const joins = [made({ id: 'guide', verb: 'tool', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Pin' }, how: { kind: 'place', dir: '+z', distance: 40 } }] }), made({ id: 'fit', verb: 'join', base: { result: 'guide' }, inputs: [{ part: { name: 'Screw' }, how: { kind: 'place', dir: '+x', distance: 40 } }] })];
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins }), tool = must(model.samples[0]?.operations.get('guide')?.[0]?.movers[0], 'the tool');
+  assert.ok([...must(model.samples[0]?.operations.get('fit')?.[0], 'fit').present].includes(tool), 'the tool stands there while the screw goes in');
+  const engine: GeometryEngine = {
+    ...mockReadsEngine(sample, body => 'load' in body ? { ok: true, loaded: [tool, 'occ_base', 'occ_screw'], placed: {}, boxes: {} }
+      : 'nearby' in body ? { ok: true, near: { [tool]: { d: 10, lb: 10, ub: 10, a: [1, 1, 10], b: [1, 1, 20] } } }
+        : { ok: true, hits: {}, seat: {}, paths: ((body as { paths?: Vec3[][] }).paths ?? []).map(([leg]) => ({ hits: leg && leg[2] > 0 && (body as unknown as { others: string[] }).others.includes(tool) ? { [tool]: { travel: 10, mover: 'occ_screw', kind: 'hit' } } : {} })) }, 9007),
+    buildSources: () => ({ files: [], source: new Map(['occ_pin', 'occ_base', 'occ_screw'].map(id => [id, { file: 'fixture.step', path: id }])) }),
+  };
+  const read = (req: Json): Promise<Json> => withGeometryEngine(engine, () => geometryRead(project, () => model, { config: 'cfg', ...req }, {}));
+  const ways = await read({ op: 'free-directions', part: 'Screw', at: 'fit' });
+  assert.equal((ways['directions'] as Json[]).find(d => d['dir'] === '+z')?.['blockedBy'], 'Pin');
+  assert.equal(((await read({ op: 'obstruction', part: 'Screw', at: 'fit', dir: '+z' }))['first'] as Json)['part'], 'Pin');
+  const near = await read({ op: 'neighbours', part: 'Screw', at: 'fit', within: 15 });
+  assert.deepEqual((near['neighbours'] as Json[]).map(n => [n['part'], n['occ']]), [['Pin', tool]]);
+  // The tool itself, by the name of the part it stands in for and by its own id.
+  for (const part of ['Pin', tool]) assert.deepEqual((await read({ op: 'free-directions', part, at: 'guide' }))['moving'], [{ part: 'Pin', occ: tool }], part);
+  // Without a join, or in a read that has none, there is no tool.
+  for (const req of [...['free-directions', 'obstruction', 'neighbours'].map(op => ({ op, dir: '+z' })), { op: 'distance', a: tool, b: 'Base' }, ...['features', 'rest-faces', 'brep', 'faces'].map(op => ({ op }))]) {
+    await assert.rejects(read({ part: tool, ...req }), (e: unknown) => e instanceof Refused && e.problems[0]?.code === 'UNKNOWN_PART', req.op);
+  }
+  await assert.rejects(read({ op: 'features', part: tool, at: 'guide' }), (e: unknown) => e instanceof Refused && e.problems[0]?.code === 'UNKNOWN_PART');
+  await assert.rejects(read({ op: 'neighbours', part: 'occ_screw~guide', at: 'fit' }), Refused, 'a tool that is not there');
+});
+
+test('a neighbour a part is declared to flex into is named as declared, with a limit or without one', async () => {
+  const pad = (into: unknown): Occurrence => ({ ...makeBoxOcc('occ_pad', 'Insulation', [0, 0, 0], [20, 20, 5]), deflection: { kind: 'spring', into } as Occurrence['deflection'] });
+  for (const into of [['Screw'], [{ pattern: 'Screw', maxMm: 0.651 }]]) {
+    const { project, sample } = syntheticProject([pad(into), makeBoxOcc('occ_screw', 'Screw', [5, 5, 4], [8, 8, 12])]), graph = emptyGraph(project.dataset);
+    const engine = mockReadsEngine(sample, body => 'load' in body ? { ok: true, loaded: ['occ_pad', 'occ_screw'], placed: {}, boxes: {} } : { ok: true, near: { occ_screw: { d: 0, lb: 0, ub: 0, overlap: true, a: [6, 6, 5], b: [6, 6, 4] } } }, 9004);
+    const read = await withGeometryEngine(engine, () => geometryRead(project, () => buildModel(project, graph), { op: 'neighbours', config: 'cfg', part: 'occ_pad' }, {}));
+    assert.equal(at(read['neighbours'] as Json[], 0)['declared'], 'Insulation is declared a spring into Screw', JSON.stringify(into));
+  }
 });
 
 test('unread CAD ahead of a farther loaded hit marks obstruction and free-directions unproven without claiming freeMm', async () => {

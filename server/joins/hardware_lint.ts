@@ -5,7 +5,7 @@ import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, hardwareOf } from './project.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import { into, memoWeak, occName, pushTo as pushMap } from './util.ts';
-import { type Box, type Vec3, add, boxVolume, dot, extentAlong, invertRigid, len, orthoBasis, round, scale, sub, transformDir, unit } from './vec.ts';
+import { type Vec3, add, boxSize, boxVolume, dot, extentAlong, invertRigid, len, orthoBasis, round, scale, sub, transformDir, unit } from './vec.ts';
 
 export interface LintFinding extends Problem {
   measured: string;
@@ -32,7 +32,6 @@ type Pattern = { part: string | null; axis: Vec3; screws: (DrivenScrew & { id: s
 type PlacedBox = { centre: Vec3; along: [number, number]; across: number };
 
 const names = (project: Project, ids: readonly string[]): string => [...new Set(ids.map(id => occName(project, id)))].join(', ');
-const boxDims = (b: Box): number[] => [0, 1, 2].map(i => (b.max[i] ?? 0) - (b.min[i] ?? 0));
 const dist2 = (a: readonly [number, number], b: readonly [number, number]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const radialGap = (a: Vec3, b: Vec3, axis: Vec3): number => {
   const off = sub(b, a);
@@ -252,7 +251,7 @@ export function screwLength(project: Project, sm: SampleModel, id: string): numb
   const m = /\bM\d+(?:[.,]\d+)?\s*[x×]\s*(\d+(?:[.,]\d+)?)/i.exec(project.occ.get(id)?.name ?? '');
   if (m?.[1]) return Number(m[1].replace(',', '.'));
   const seat = sm.sample.seat(id), axis = seat?.fastener?.axis;
-  return !seat || !axis ? null : boxDims(seat.box).reduce((s, d, i) => s + Math.abs((axis[i] ?? 0) / (len(axis) || 1)) * d, 0);
+  return !seat || !axis ? null : boxSize(seat.box).reduce((s, d, i) => s + Math.abs((axis[i] ?? 0) / (len(axis) || 1)) * d, 0);
 }
 
 export function screwApproachLong(model: GraphModel, joins?: ReadonlySet<string>, authored: Pick<Graph, 'joins'> = model.graph): LintFinding[] {
@@ -328,7 +327,7 @@ function loosePiece(project: Project, sm: SampleModel, id: string, hardware: Rea
   const seat = project.occ.get(id) ? sm.sample.seat(id) : undefined;
   if (!seat || seat.fastener?.head) return null;
   const roles = (project.connectionsOf?.get(id) ?? []).flatMap(c => c.members.filter(m => m.occId === id).map(m => m.role));
-  if (!hardware.has(id) && !(roles.length > 0 && roles.every(r => r === 'clamped') && Math.max(...boxDims(seat.box)) <= LOOSE_PIECE_MAX_MM)) return null;
+  if (!hardware.has(id) && !(roles.length > 0 && roles.every(r => r === 'clamped') && Math.max(...boxSize(seat.box)) <= LOOSE_PIECE_MAX_MM)) return null;
   const axis = pieceAxis(project, sm, id);
   return !axis || (hardware.has(id) && seat.fastener && hasThroughBore(project, id, axis, sm) === false) ? null : axis;
 }
@@ -336,7 +335,7 @@ function carrierAxis(sm: SampleModel, id: string, looseOf: (id: string) => Vec3 
   const seat = sm.sample.seat(id);
   if (!seat) return null;
   if (seat.fastener && len(seat.fastener.axis) > 1e-9) return seat.fastener.head ? { axis: unit(seat.fastener.axis), headed: true } : looseOf(id) ? null : { axis: unit(seat.fastener.axis), headed: false };
-  const size = boxDims(seat.box), k = size.indexOf(Math.max(...size));
+  const size = boxSize(seat.box), k = size.indexOf(Math.max(...size));
   return size.every((v, i) => i === k || (size[k] ?? 0) >= SHAFT_ASPECT * v) ? { axis: [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0], headed: false } : null;
 }
 function placedBox(sm: SampleModel, id: string, axis: Vec3, u: Vec3, v: Vec3, offset?: Vec3): PlacedBox | null {
