@@ -4,14 +4,14 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
-import { buildConfigLabel, configCode, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
-import { applySizeKeys, clampDimension, dimensionTail, matrixDimensions, parseDimensionCode } from './dimensions.js';
+import { buildConfigLabel, configCode, defaultValue, isIncludeField, matrixAxes, optionExclusions, parseConfigCode, readCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { applySizeKeys, clampDimension, dimensionTail, effectiveDimensionValues, matrixDimensions, parseDimensionCode } from './dimensions.js';
 import { upgradeConfigCode } from './project-plugins.js';
 
 export function defCfg(): BuildConfig {
   const config: BuildConfig = {};
   for (const axis of MATRIX_STATE.MAT?.axes || []) {
-    const fallback = (axis.values || []).find(v => v.default) || axis.values?.[0];
+    const fallback = defaultValue(axis);
     if (fallback) config[axis.id] = fallback.code;
   }
   return config;
@@ -91,10 +91,14 @@ export function applyCfgCode(code: unknown) {
   return true;
 }
 export function cfgCodeHonoured(code: unknown) {
-  if (MATRIX_STATE.MAT?.combination) return code === cfgCode();
+  const matrix = MATRIX_STATE.MAT, chosen = CONFIGURATION_STATE.treeCfg;
+  if (matrix?.combination) {
+    const read = readCombinedCode(matrix.combination, String(code)), size = effectiveDimensionValues(matrix, CONFIGURATION_STATE.cfgSize, chosen);
+    return !!read && Object.entries(read.config).every(([axis, value]) => chosen[axis] === value) && Object.entries(read.size).every(([id, mm]) => size[id] === mm);
+  }
   const normalized = normalizedInputCode(code);
   const parsed = parseConfigCode(MATRIX_STATE.MAT, normalized);
-  if (!parsed) return false;
+  if (!parsed || readCode(matrix, normalized)?.unknown.length) return false;
   const tail = dimensionTail(MATRIX_STATE.MAT, normalized);
   return (MATRIX_STATE.MAT?.axes || []).every(axis => sizeKeyed(axis) || parsed[axis.id] !== undefined)
     && Object.entries(parsed).every(([axis, value]) => CONFIGURATION_STATE.treeCfg[axis] === value)

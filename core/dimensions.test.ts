@@ -101,3 +101,20 @@ test('Configure has something to choose only where it shows a choice', () => {
     [{ axes: [one, two('with_doors')] }, false], [{ axes: [one], dimensions: [{ ...X, surface: 'builder.configure-sizing' }] }, false]];
   for (const [matrix, expected] of offers) assert.equal(configurableMatrix(matrix as Parameters<typeof configurableMatrix>[0]), expected, JSON.stringify(matrix));
 });
+
+test('a link from before an option opens the same build without a notice, alone and beside another project', () => {
+  const later={id:'finish', values:[{code:'B', default:true}, {code:'N'}]}, grown={...sized, axes:[...plain.axes, later]};
+  const open=(matrix: object, code: string) => {
+    setMatrix('MAT', matrix as unknown as MatrixDocument);
+    setConfiguration('treeCfg', {mode:'B', latch:'N', finish:'N'});
+    setConfiguration('cfgSize', null);
+    return [applyCfgCode(code), cfgCodeHonoured(code), cfgCode()];
+  };
+  assert.deepEqual(open(grown, 'A-Y-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
+  assert.deepEqual(open(grown, 'A-Y-B-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
+  assert.deepEqual(open(sized, 'A-Y-B-400-350-300-0'), [true, false, 'A-Y-400-350-300-0'], 'an option this site does not offer says so');
+  const combined=combineMatrices([{id:'carrier',label:'Carrier',matrix:grown},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:[]}],'carrier');
+  assert.deepEqual(open(combined, 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-B-400-350-300-0+O']);
+  assert.deepEqual(open(combined, 'A-Y-400-350-300-1+O').slice(1), [true, 'A-Y-B-400-350-300-1+O']);
+  assert.deepEqual(open(combined, 'A-Y-9000-350-300-0+O').slice(1), [false, 'A-Y-B-1000-350-300-0+O'], 'a size out of range says so');
+});

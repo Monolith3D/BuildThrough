@@ -1,7 +1,7 @@
 // The choices of a decision matrix: which go together, what gives way, how a build is named, and the code in its address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldInBuild, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codePositions, configCode, fieldInBuild, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, readCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix, type MatrixAxis } from './build-lanes.js';
 import { at } from './checked.js';
 import type { MatrixRow } from './matrix-selection-domain.js';
 
@@ -70,11 +70,10 @@ test('the code of a build reads back as the same build, in any spelling, and a w
   const config = { material: 'M', profile: 'A1_B1', latch: 'Y' }, one = { axes: [] };
   assert.deepEqual([codeFieldsOf(PROFILE), codeFieldsOf({ id: 'x', values: [], codeFields: ['', 'a'] }), codePositions(coded)], [['front', 'rear'], ['a'], ['rear', 'material', 'front', 'latch']]);
   assert.equal(configCode(coded, config), 'B1-M-A1-Y');
-  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-M', SINGLE_BUILD_CODE].map(code => parseConfigCode(coded, code)), [config, config, null, null]);
+  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-X'].map(code => parseConfigCode(coded, code)), [config, config, null]);
   assert.deepEqual([configCode(one, {}), configCode({}, {}), configCode(null, {})], [SINGLE_BUILD_CODE, SINGLE_BUILD_CODE, ''], 'a project without choices has one build');
   assert.deepEqual([SINGLE_BUILD_CODE, 'all-250', '', 'M'].map(code => parseConfigCode(one, code)), [{}, {}, null, null]);
   assert.equal(parseConfigCode(null, SINGLE_BUILD_CODE), null);
-  assert.deepEqual([one, coded, null].map(codeHeadLength), [1, 4, 0]);
   assert.deepEqual([configCode(coded, { ...config, profile: 'UNKNOWN' }), configCode(coded, { material: 'M', profile: 'A1_B1' }), configCode({ axes: [axis('x', 'a')] }, { x: 'raw' })], ['', '', 'RAW']);
 });
 
@@ -120,4 +119,33 @@ test('a matrix with four thousand million combinations gives its 65,536 builds a
   at(builds, 0).s0 = 'edited';
   assert.equal(at(builds, 1).s0, '0', 'each build is its own');
   assert.deepEqual(matrixBuildConfigs({ axes: [...axes, { id: 'empty-last', values: [] }], rows }), []);
+});
+
+// A project that gets a new option gets it as the last letter of its codes, in front of the sizes.
+const grown = (...options: object[]): BuildMatrix => ({
+  axes: [axis('material', 'M P'), axis('shaft', '0 2'), ...options] as MatrixAxis[],
+  dimensions: ['x','y'].map(id => ({id,min:150,max:500,step:50,default:250})),
+});
+const EDITION = axis('edition', '2_0 2_1*'), GUARD = {id:'guard',codeFields:['front','rear'],values:[{code:'LL',codeParts:['L','L']},{code:'TL',codeParts:['T','L'],default:true}]};
+
+test('a code from before an option opens with the default of that option, and its sizes stay sizes', () => {
+  const both = grown(EDITION,GUARD), now = {material:'P',shaft:'2',edition:'2_1',guard:'TL'};
+  for (const [code,expected,sizes] of [
+    ['P-2-300-350',now,['300','350']], ['P-2',now,[]], ['p-2-300',now,['300']], ['P-2-2_0-300-350',{...now,edition:'2_0'},['300','350']],
+    ['P-2-2_0-L-L-300-350',{...now,edition:'2_0',guard:'LL'},['300','350']], ['P-2-2_1-T-L',now,[]],
+    ['ALL-300-350',{material:'M',shaft:'0',edition:'2_1',guard:'TL'},['300','350']], ['ALL',{material:'M',shaft:'0',edition:'2_1',guard:'TL'},[]],
+  ] as const) assert.deepEqual([parseConfigCode(both,code),readCode(both,code)?.sizes],[expected,sizes],code);
+  assert.deepEqual(parseConfigCode(both,'X-2-300-350'),{shaft:'2',edition:'2_1',guard:'TL'},'a letter nothing has names nothing');
+  assert.equal(configCode(both,parseConfigCode(both,'P-2-300-350')),'P-2-2_1-T-L');
+  for (const code of ['300-350','X-9','P-X','P-2-9_9']) assert.equal(parseConfigCode(both,code),null,code);
+});
+
+test('a new option whose default an older choice rules out takes the one that is left, and the older choices stay', () => {
+  const ruled = {...grown(EDITION),rows:[rule('shaft=2', { edition: '2_1' })]};
+  assert.deepEqual(['P-2-300-350','P-0-300-350'].map(code => parseConfigCode(ruled,code)),[{material:'P',shaft:'2',edition:'2_0'},{material:'P',shaft:'0',edition:'2_1'}]);
+});
+
+test('a code with an option this project does not have keeps its sizes at their place', () => {
+  assert.deepEqual(readCode(grown(),'P-2-2_1-300-350'),{letters:['P','2'],written:2,unknown:['2_1'],sizes:['300','350']});
+  assert.deepEqual(parseConfigCode(grown(EDITION),'P-2-2_9-300-350'),{material:'P',shaft:'2'},'an option value that is gone names nothing');
 });

@@ -59,6 +59,7 @@ export const SINGLE_BUILD_CODE = 'ALL';
 export const matrixAxes = (matrix: BuildMatrix | null | undefined): MatrixAxis[] => matrix && Array.isArray(matrix.axes) ? matrix.axes : [];
 export const matrixTabs = (matrix: Pick<BuildMatrix, 'tabs'> | null | undefined): MatrixTab[] => matrix && Array.isArray(matrix.tabs) ? matrix.tabs : [];
 const rowsOf = (matrix: BuildMatrix | null | undefined) => matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
+export const defaultValue = (axis: MatrixAxis): MatrixValue | undefined => axis.values?.find(value => value.default) ?? axis.values?.[0];
 const axisValue = (axis: MatrixAxis, code: string | undefined) => (axis.values || []).find(value => value.code === code);
 const codeCase = (value: unknown) => String(value == null ? '' : value).toUpperCase();
 const tabIncluded = (matrix: BuildMatrix | null | undefined, tab: MatrixTab | undefined, config: Readonly<Record<string, unknown>> | null | undefined) => {
@@ -106,7 +107,6 @@ export function valueCodeParts(axis: MatrixAxis | null | undefined, value: Matri
 }
 
 export const singleBuildMatrix = (matrix: BuildMatrix | null | undefined): boolean => !!matrix && !matrix.combination && !matrixAxes(matrix).some(axis => !sizeKeyed(axis));
-export const codeHeadLength = (matrix: BuildMatrix | null | undefined): number => singleBuildMatrix(matrix) ? 1 : codePositions(matrix).length;
 
 export function codePositions(matrix: BuildMatrix | null | undefined): string[] {
   const own = matrixAxes(matrix).filter(axis => !sizeKeyed(axis)).flatMap(codePositionsOf);
@@ -296,13 +296,37 @@ export function configCode(matrix: BuildMatrix | null | undefined, config: Build
   return order.length ? order.map(position => letters[position]).join('-') : '';
 }
 
+const SIZE_PART = /^\d+(\.\d+)?(X\d+)*$/i;
+export interface BuildCode { letters: string[]; written: number; unknown: string[]; sizes: string[] }
+
+export function readCode(matrix: BuildMatrix | null | undefined, code: unknown): BuildCode | null {
+  if (!matrix || !code) return null;
+  const axes = matrixAxes(matrix).filter(axis => !sizeKeyed(axis)), dimensions = matrix.dimensions?.length ?? 0;
+  const choices = codePositions(matrix).map(position => {
+    const axis = must(axes.find(own => codePositionsOf(own).includes(position)), `build-code position ${position}`), index = codePositionsOf(axis).indexOf(position);
+    const letterOf = (value: MatrixValue | undefined) => codeCase(value && valueCodeParts(axis, value)[index]);
+    return { letters: axis.values.map(letterOf), first: letterOf(defaultValue(axis)) };
+  });
+  const parts = String(code).split('-'), names = (index: number) => !!choices[index]?.letters.includes(codeCase(parts[index]));
+  const single = codeCase(parts[0]) === SINGLE_BUILD_CODE && !names(0);
+  if (single) parts.shift();
+  else if (!choices.length) return null;
+  const sizesFrom = (index: number) => parts.length - index <= dimensions && parts.slice(index).every(part => SIZE_PART.test(part));
+  let written = choices.length;
+  while (written && !(names(written - 1) && sizesFrom(written))) written--;
+  if (!written && !(single && sizesFrom(0))) {
+    if (parts.length < choices.length) return null;
+    written = choices.length;
+  }
+  const rest = parts.slice(written), known = rest.findIndex(part => !part || SIZE_PART.test(part)), sizes = known < 0 ? rest.length : known;
+  return { letters: choices.map(({ first }, index) => index < written ? at(parts, index) : first), written, unknown: rest.slice(0, sizes), sizes: rest.slice(sizes) };
+}
+
 export function parseConfigCode(matrix: BuildMatrix | null | undefined, code: unknown): BuildConfig | null {
-  if (!code) return null;
-  const parts = String(code).split('-');
-  if (singleBuildMatrix(matrix)) return codeCase(parts[0]) === SINGLE_BUILD_CODE ? {} : null;
+  const read = readCode(matrix, code);
+  if (!read) return null;
   const axes = matrixAxes(matrix), order = codePositions(matrix);
-  if (!axes.length || parts.length < order.length) return null;
-  const spelled = Object.fromEntries(order.map((position, index) => [position, at(parts, index)]));
+  const spelled = Object.fromEntries(order.map((position, index) => [position, at(read.letters, index)]));
   const out: BuildConfig = {};
   const wide: { axis: MatrixAxis; letters: Record<string, string> }[] = [];
   for (const axis of axes) {
@@ -319,6 +343,8 @@ export function parseConfigCode(matrix: BuildMatrix | null | undefined, code: un
     const value = resolveAxisValue(matrix, out, axis, letters);
     if (value != null) out[axis.id] = value;
   }
+  const later = order.slice(read.written), open = later.length ? resolveBuildConfig(matrix, out) : out;
+  for (const axis of axes) if (codePositionsOf(axis).every(position => later.includes(position))) out[axis.id] = open[axis.id] ?? '';
   return out;
 }
 

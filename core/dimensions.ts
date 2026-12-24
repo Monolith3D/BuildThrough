@@ -1,4 +1,4 @@
-import { codeHeadLength, isIncludeField, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { isIncludeField, matrixAxes, readCode, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
 
 interface DimensionSurfaceGate { available(surface: string, project?: string): boolean; offered(surface: string, project?: string): boolean }
 let surfaceGate: DimensionSurfaceGate | null = null;
@@ -102,7 +102,7 @@ export function parseDimensionCode(matrix: BuildMatrix | null | undefined, parts
 
 export function dimensionTail(matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): string[] {
   if (!dimensions.length) return [];
-  const tail = String(code ?? '').split('-').slice(codeHeadLength(matrix));
+  const tail = readCode(matrix, code)?.sizes ?? [];
   const keyed = tail.length === 1 ? matrixAxes(matrix).find(a => sizeKeyed(a) && a.values.some(v => v.code.toUpperCase() === String(tail[0]).toUpperCase())) : null;
   if (!keyed) return tail;
   const numbers = String(tail[0]).toUpperCase().split('X');

@@ -49,8 +49,8 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
   const family = project.samples.find(s => s.stored && Object.entries(config).every(([k, v]) => String(s.params[k]) === String(v)));
   if (!family) refuse('UNKNOWN_CONFIG', `${code} names no family of ${project.dataset}`);
   const declared = Array.isArray(matrix['dimensions']) ? matrix['dimensions'] as Json[] : [];
-  const rawTail = String(code).split('-').slice((lanes['codeHeadLength'] as (m: unknown) => number)(matrix));
-  const keyedTail = declared.length ? (dims['dimensionTail'] as (m: unknown, c: unknown, d?: unknown) => string[])(matrix, code, declared) : [];
+  const { unknown, sizes } = (lanes['readCode'] as (m: unknown, c: unknown) => { unknown: string[]; sizes: string[] })(matrix, code), rawTail = [...unknown, ...sizes];
+  const keyedTail = declared.length && !unknown.length ? (dims['dimensionTail'] as (m: unknown, c: unknown, d?: unknown) => string[])(matrix, code, declared) : [];
   const tail = keyedTail.length ? keyedTail : rawTail;
   const expanded = rawTail.length === 1 && keyedTail.length > 0 && (keyedTail.length !== 1 || keyedTail[0] !== rawTail[0]);
   if (tail.length > declared.length) refuse('BAD_SIZE', `${code} has ${tail.length} size numbers, ${project.dataset} declares ${declared.length}`);

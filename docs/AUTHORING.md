@@ -15,7 +15,7 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 
 1. **Discover CAD.** Inspect STEP assemblies/parts (or CAD MCP). Report what exists, what is missing, and variant separation before writing files.
 2. **Sources and assumptions.** Ask which local sources (docs, BOM, notes) you may read, log paths in the knowledge folder, and state assumptions. Never web-search without permission.
-3. **Configurations.** Confirm options (variants, sizes, kits, add-ons), valid combinations, and part mapping.
+3. **Configurations.** Confirm options (variants, sizes, kits, add-ons), valid combinations, and part mapping. An option added later goes last in the build code, and its default is what the builds were before: a saved link without it opens with that default.
 4. **Matrix and import.** Run `node scripts/import_project.ts` (then `--promote`), edit `<project-folder>/model/decision_matrix.json`, re-import, and verify Configure and BOM. Say which round parts are fasteners with `node scripts/part_facts.ts`. **Checkpoint:** Configure and BOM.
 5. **Stages.** Propose stages in build order: bench units, then main-assembly installs. **Checkpoint:** stage list and order.
 6. **Steps and motion.** Plan backwards ([Writing a stage](#writing-a-stage)), ground each unit (`rests`), and prove sweeps clear (`check`, `invariants`).

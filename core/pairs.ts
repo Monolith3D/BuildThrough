@@ -1,6 +1,6 @@
 import { MEMBER_LIMIT } from './member-ids.js';
 import { cellsSelected, cellSelected, type MatrixRow } from './matrix-selection-domain.js';
-import { configCode, parseConfigCode, type BuildConfig, type MatrixDimension } from './build-lanes.js';
+import { configCode, parseConfigCode, readCode, type BuildConfig, type MatrixDimension } from './build-lanes.js';
 import { dimensionCode, dimensionTail } from './dimensions.js';
 import type { MatrixDocument } from './matrix-document.js';
 
@@ -185,7 +185,7 @@ export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<stri
 }
 export function readBuildCode(matrix: MatrixDocument, code: string) {
   const config = parseConfigCode(matrix,code), dims = matrix.dimensions ?? [], tail = dimensionTail(matrix,code,dims);
-  if (!config || matrix.axes.some(a => !a.fromDimensions && !config[a.id])) return null;
+  if (!config || readCode(matrix,code)?.unknown.length || matrix.axes.some(a => !a.fromDimensions && !config[a.id])) return null;
   const size: Record<string,number> = Object.fromEntries(dims.flatMap((d,i) => tail[i] === undefined ? [] : [[d.id,Number(tail[i])]]));
   return Object.values(size).every(Number.isFinite) ? {config,size} : null;
 }
