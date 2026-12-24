@@ -1,9 +1,7 @@
 // Typed stand-ins for shared Builder state in tests. Nothing here is used at runtime.
 //
 // A test sets only the fields the code under test reads. `datasetRow` says so in
-// one place instead of a cast at every assignment. `loadStatus` completes a load
-// status with the empty values a fresh load reports.
-import type { AuthoredLoadStatus } from './state-authored.js';
+// one place instead of a cast at every assignment.
 import type { LoadedProject } from './build-projects.js';
 import type { BuildSpec } from './build-resolve.js';
 import type { DatasetRow } from './datasets.js';
@@ -35,7 +33,7 @@ export function datasetRow(fields: DeepPartial<DatasetRow>): DatasetRow {
 export function loadedProject(id: string, fields: Partial<LoadedProject> = {}): Omit<LoadedProject, 'role'> {
   return {
     id, ds: datasetRow({ id, project: id }), registry: new Map(), cell: undefined, manifest: null, materialBindings: {}, smartObjects: null,
-    matrix: null, guide: null, bom: null, partNames: null, sizes: null, geometryMeta: {}, geometryAppearances: {}, ...fields,
+    matrix: null, guide: null, bom: null, partNames: null, sizes: null, partDetails: {}, ...fields,
   };
 }
 
@@ -46,17 +44,5 @@ export function partialBuild(fields: Partial<BuildSpec>): BuildSpec {
   return fields as BuildSpec;
 }
 
-/** A sequence or authored load status. Both documents share this shape. */
-export function loadStatus(fields: Partial<AuthoredLoadStatus> & {reason: string}): AuthoredLoadStatus {
-  return {detail: '', recoveryAvailable: false, ...fields};
-}
-
-/** A published guide without pages: the parts Configure hides and the ones no parts list names. */
-export function listGuide({hidden = [], unlisted = []}: {hidden?: {group?: string; parts?: string[]; tabs?: string[]}[]; unlisted?: string[]}): Guide {
-  const parts: string[] = [], lists: number[][] = [];
-  const list = (keys: string[]) => lists.push(keys.map(key => parts.push(key) - 1)) - 1;
-  return {
-    format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], carts: [], copies: [], drawn: [], stages: [], pages: [],
-    hidden: hidden.map(({group = 'kept out of view', parts: keys = [], tabs}) => ({group, of: list(keys), ...(tabs ? {tabs} : {})})), unlisted: list(unlisted),
-  };
-}
+/** A published guide without pages. */
+export const listGuide = (): Guide => ({ format: GUIDE_FORMAT, rev: 1, parts: [], lists: [], atoms: [], carts: [], copies: [], drawn: [], stages: [], pages: [] });

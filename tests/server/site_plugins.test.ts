@@ -29,7 +29,7 @@ import * as packager from '../../pipeline/package_builder_deploy.ts';
 import { buildSite, readProfile, siteHooks } from '../../scripts/site.ts';
 import * as app from '../../server/studio_app.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects } from '../../server/project_files.ts';
-import { contextGenerator } from '../../core/project-plugins.js';
+import { supplyQuantity } from '../../core/project-plugins.js';
 import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { serveApp } from './http.support.ts';
 
@@ -553,42 +553,21 @@ test('site.ts readProfile validates plugins in builder-site-v1 and buildSite for
   }
 }));
 
-test('ensureNodePluginsLoaded loads an external Node plugin importing buildthrough/core/project-plugins.js and registers a context generator', temporary(async dir => {
-  const customId = 'synthetic-ctx-gen';
-  const pluginDir = writeSyntheticPlugin(dir, 'ctx-plugin', {
-    nodeTs: [
-      "import { registerContextGenerator } from 'buildthrough/core/project-plugins.js';",
-      'export function register(): void {',
-      '  registerContextGenerator({',
-      `    id: '${customId}',`,
-      "    smartKind: 'synthetic-ctx',",
-      '    normalizeDeclared: () => ({ problems: [] }),',
-      '    specProblems: () => [],',
-      "    resolveSample: () => ({ ok: true, input: { kind: 'demo' }, box: { min: [0, 0, 0], max: [10, 10, 10] }, subject: false }),",
-      "    compileRecord: () => ({ initialState: 'visible', context: { ok: true } }),",
-      '    clipWindow: () => ({ min: [0, 0, 0], max: [10, 10, 10] }),',
-      '  });',
-      '}',
-      '',
-    ].join('\n'),
+test('a Node plugin from outside and the engine share one core, so what it registers is known here', temporary(async dir => {
+  const pluginDir = writeSyntheticPlugin(dir, 'own-plugin', {
+    nodeTs: "import { registerSupplyQuantity } from 'buildthrough/core/project-plugins.js';\nexport const register = (): void => registerSupplyQuantity('own-supply', () => ({ quantity: 7 }));\n",
   });
-
   const loaded = await ensureNodePluginsLoaded({ plugins: [pluginDir] });
-  assert.deepEqual(loaded.map(p => p.id), ['ctx-plugin']);
-  const gen = contextGenerator(customId);
-  assert.ok(gen !== null, 'custom context generator is registered in the main Node graph');
-  assert.equal(gen.id, customId);
-  assert.equal(gen.smartKind, 'synthetic-ctx');
-  assert.deepEqual(gen.clipWindow({}, {}, {}), { min: [0, 0, 0], max: [10, 10, 10] });
+  assert.deepEqual(loaded.map(p => p.id), ['own-plugin']);
+  assert.deepEqual(supplyQuantity('own-supply', {} as never), { quantity: 7 });
 }));
 
 test('external plugin core contract exports remain available and functional', async () => {
   const { beltConfig, beltConfigValue, createInstalledBelt } = await import('../../core/belt-driver/index.js');
   const { sampleBeltAtDistance, stepBeltTeeth } = await import('../../core/belt-driver/path_solver.js');
-  const { registerSupplyQuantity, supplyQuantity } = await import('../../core/project-plugins.js');
+  const { registerSupplyQuantity } = await import('../../core/project-plugins.js');
   const { registerSizer } = await import('../../core/sizing.js');
   const { memberDrawingSources } = await import('../../core/generated-members.js');
-  const { panelWindowMesh } = await import('../../core/profile-sweep.js');
   const { registerStepAdapter, stepAdapterFor } = await import('../../core/step-assembly/adapters/index.js');
   const { toRowMajorClean } = await import('../../core/step-assembly/step-structure.js');
 
@@ -601,8 +580,6 @@ test('external plugin core contract exports remain available and functional', as
   registerSupplyQuantity('contract', ({ build: { size: { length = 0 } } }) => ({ quantity: length }));
   assert.deepEqual([supplyQuantity('contract', { build: { size: { length: 2 } } } as never), supplyQuantity('unknown', {} as never)], [{ quantity: 2 }, {}]);
   assert.equal(memberDrawingSources(), null);
-  const windowMesh = panelWindowMesh({ widthMm: 100, heightMm: 80, thicknessMm: 3, cornerRadiusMm: 2, holeDiaMm: 3, holes: [] }, { u: [-20, 20], v: [-15, 15] });
-  assert.ok(windowMesh.indices.length > 0);
   const adapter = {
     id: 'plugin-contract-test',
     available: () => true,

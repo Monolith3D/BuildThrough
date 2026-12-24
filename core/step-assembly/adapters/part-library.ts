@@ -1,11 +1,9 @@
 import type { MatrixConfig } from '../../matrix-selection.js';
-import { bomExcludedMembers as bomExcludedOccurrences } from '../../bom.js';
-export { bomExcludedOccurrences };
 import { effectiveMatrixMm } from '../../placement.js';
 import { treeName } from '../assembler.js';
 import type { AssemblyInput, Matrix16, StepSource } from '../assembler.js';
 import { settledBuild } from '../adapter.js';
-import type { HiddenPart, ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
+import type { ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export const CAD_SOURCES_FILE = 'cad_sources.json';
 export const PART_STEP_FOLDER = 'files/STEP-parts/';
@@ -59,24 +57,18 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
   const config = build.config as MatrixConfig;
   const name = o.nameOf || ((comp: string) => comp);
   const { outOfBuild } = o.hidden;
-  const hidden = bomExcludedOccurrences(o.guide);
   const paths = assemblyPaths(o.parts);
 
-  const uncarried = new Map<string, number>(), hiddenCounts = new Map<string, number>();
-  const count = (counts: Map<string, number>, what: string) => counts.set(what, (counts.get(what) || 0) + 1);
+  const uncarried = new Map<string, number>();
   const placed: { part: ManifestPart; url: string; fileName: string; group: string[]; what: string }[] = [];
   o.parts.forEach(part => {
     if (outOfBuild.has(part.occId)) return;
     const what = name(part.comp, part.occId);
-    if (hidden.has(part.occId)) {
-      count(hiddenCounts, what);
-      return;
-    }
     const fileKey = o.sources.occurrences[part.occId]?.file;
     const fileName = fileKey ? o.sources.files[fileKey]?.name : undefined;
     const url = fileName ? o.sourceUrl(partStepLink(fileName)) : null;
     if (!fileName || !url || !part.m) {
-      if (!o.unlisted?.has(part.occId)) count(uncarried, what);
+      if (!o.unlisted?.has(part.occId)) uncarried.set(what, (uncarried.get(what) || 0) + 1);
       return;
     }
     placed.push({ part, url, fileName, group: paths.get(part.occId) || [], what });
@@ -104,9 +96,8 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
     source.seatIds.push(part.occId);
   });
   const missing: MissingSource[] = [...uncarried].map(([what, n]) => ({ what, count: n, reason: 'no part file carries it' }));
-  const hiddenParts: HiddenPart[] = [...hiddenCounts].map(([what, n]) => ({ what, count: n }));
   const input: AssemblyInput = { name: o.name, sources: [...sources.values()], parts: [], extrusions: [], rails: [], belts: [] };
-  return { input, config, missing, hidden: hiddenParts, size: null };
+  return { input, config, missing, hidden: [], size: null };
 }
 
 export const partLibraryAdapter: StepAdapter = {

@@ -49,11 +49,11 @@ function fixture(joins: Json[]) {
     box, local: box, center: boxCenter(box), fastener: null, deflection: null,
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one',
-    occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
+    occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
   const project = { dataset: 'given-bench', projectId: 'given-bench', root, occ, samples: [sample],
-    checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one',
-    deflectionFile: '', omitted: new Set(),
+    checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
+    connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one',
+    background: new Set(),
   } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = joins.map(j => must(normalizeJoin(j, problems), 'join'));

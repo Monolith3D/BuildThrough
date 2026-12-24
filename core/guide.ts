@@ -85,7 +85,6 @@ export interface GuideCopy {
   destinations?: { source: string; target: string }[];
   standsFor?: number;
   context?: true;
-  clip?: string;
 }
 export interface DrawnThing {
   key: string;
@@ -95,29 +94,25 @@ export interface DrawnThing {
   initialState: string;
   role?: 'build' | 'narration';
   represents?: string[];
-  context?: unknown;
 }
 
 export interface Guide {
   format: typeof GUIDE_FORMAT;
   rev: number;
   dataset?: string;
-  covers?: Record<string, string>[];
   parts: (string | [part: string, cells: Cells])[];
   lists: number[][];
   sizes?: { grid: Record<string, number[]>; shifts: [SizeTable, SizeTable, SizeTable][] };
   atoms: [of: number, name: string][];
-  hidden: { group: string; of: number; tabs?: string[] }[];
-  unlisted?: number;
   carts: GuideCart[];
   copies: GuideCopy[];
   drawn: DrawnThing[];
-  faceGroups?: unknown;
   stages: GuideStage[];
   pages: GuidePage[];
 }
 
 export interface GuideBuild {
+  guided?: boolean;
   has: (part: string) => boolean;
   config: MatrixConfig;
   size?: Readonly<Record<string, number>> | null | undefined;
@@ -224,9 +219,9 @@ export class BuildGuide {
     this.present = guide.parts.map(entry => { const [key, cells] = typeof entry === 'string' ? [entry] : entry; return build.has(key) && cellsSelected(cells, build.config) ? key : null; });
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
-    const pages: BuildPage[] = [], covered = !guide.covers || guide.covers.some(choices => Object.entries(choices).every(([axis, code]) => build.config[axis] === code));
+    const pages: BuildPage[] = [];
     let before: GuidePage | undefined, chained = false;
-    for (const page of covered ? guide.pages : []) {
+    for (const page of build.guided === false ? [] : guide.pages) {
       chained &&= page.follows === true && page.stage === before?.stage;
       if (plays(page)) { pages.push(new BuildPage(this, page, pages.length, chained)); chained = true; }
       before = page;

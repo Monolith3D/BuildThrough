@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-lean-history-'));
 process.env['JOINS_STORE_DIR'] = root;
@@ -18,20 +19,17 @@ process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions
 const { commitGraph, graphAt, leanHistory, leanSteps, readGraph, storePaths, writeOutput } = await import('../../server/joins/store.ts');
 const { appendReportReceipt, compileSummary } = await import('../../server/joins/history.ts');
 const { readReceipts } = await import('../../server/joins/history.ts');
-const { acceptanceWitnesses } = await import('../../server/joins/history.ts');
 const { LEAN_HISTORY_FORMAT, historyIdentity, readLeanMarker } = await import('../../server/joins/store.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 type Json = Record<string, unknown>;
-const witness = { code: 'SWEEP_COLLISION', join: 'fit', sample: 'small', identity: 'old', proofIdentity: 'whole-route', operationIdentity: 'own-motion',
-  motionKeys: ['fit:0'], message: 'synthetic contact', parts: ['plate', 'frame'], operation: 'fit', phase: 'seat', at: 0.5 };
 /** A standing finding as a write's physical report lists it: about 2 kB, as on a large authored store. */
 const finding = (k: number): Json => ({ join: `j${k % 300}`, sample: 'small', proofIdentity: `proof-${k}`, motionKeys: [`j${k % 300}:0`], code: k % 5 ? 'SWEEP_COLLISION' : 'FLOATING_PART',
-  parts: [`occ_${k}`, `occ_${k + 1}`], message: `synthetic finding ${k} `.padEnd(1800, '.'), identity: `id-${k}`, formerIdentities: [] });
+  parts: [`occ_${k}`, `occ_${k + 1}`], message: `synthetic finding ${k} `.padEnd(1800, '.'), identity: `id-${k}` });
 /** A write's record as the API makes it: its physical report with the findings standing in the graph. */
 const record = (standing: readonly Json[], draft: string[] = []): Json => ({
   op: 'fixture', reason: 'A write of the lean history test.',
-  physical: { status: 'incomplete', measured: ['fit'], introduced: draft.map(identity => ({ code: 'SWEEP_COLLISION', identity })), standing, accepted: [{ acceptanceEvidence: witness, accepted: { decision: 'd1' } }] },
+  physical: { status: 'incomplete', measured: ['fit'], introduced: draft.map(identity => ({ code: 'SWEEP_COLLISION', identity })), standing, accepted: [{ code: 'SWEEP_COLLISION', join: 'fit', identity: 'one', accepted: { decision: 'd1' } }] },
   ...(draft.length ? { draft: { findings: draft, invariants: [] } } : {}),
 });
 let n = 0;
@@ -54,7 +52,7 @@ const everyRevision = (dataset: string): Map<number, string> => {
   return out;
 };
 
-test('a receipt keeps the tallies of the derived findings, its witnesses and its draft debt', () => {
+test('a receipt keeps the tallies of the derived findings and its draft debt', () => {
   const standing = Array.from({ length: 500 }, (_v, k) => finding(k));
   write('tally', standing);
   write('tally', standing, ['id-7']);
@@ -70,7 +68,6 @@ test('a receipt keeps the tallies of the derived findings, its witnesses and its
   assert.deepEqual(((lines[1]?.['physical'] as Json)['introduced'] as Json)['count'], 1);
   assert.deepEqual((lines[1]?.['draft'] as Json)['findings'], ['id-7']);
   assert.ok(fs.statSync(file).size < 8 * 1024, `${fs.statSync(file).size} bytes for two receipts`);
-  assert.deepEqual(acceptanceWitnesses(file), [witness]);
   assert.deepEqual(readReceipts(file).map(l => l.receipt?.draft ?? null), [null, { findings: ['id-7'], invariants: [], problems: [] }]);
   everyRevision('tally');
 });
@@ -88,7 +85,7 @@ test('a history from before the rule still reads, and the next write converts it
     return JSON.stringify({ ...r, physical: { ...(r['physical'] as Json), standing } });
   }).join('\n') + '\n');
   fs.rmSync(paths.lean, { force: true });
-  const fat = fs.statSync(paths.history).size, fatSha = sha(paths.history), fatReceipts = receipts(paths.history), witnesses = acceptanceWitnesses(paths.history);
+  const fat = fs.statSync(paths.history).size, fatSha = sha(paths.history), fatReceipts = receipts(paths.history);
   assert.ok(fat > 20 * 1024 * 1024, `the old history is large (${fat} bytes)`);
   assert.deepEqual(everyRevision(dataset), expected, 'an old history reads every revision as it is');
 
@@ -106,7 +103,6 @@ test('a history from before the rule still reads, and the next write converts it
   const lean = fs.statSync(paths.history).size;
   assert.ok(lean < 64 * 1024, `${fat} -> ${lean} bytes`);
   assert.deepEqual(receipts(paths.history).slice(0, -1), fatReceipts, 'every receipt the engine reads is unchanged');
-  assert.deepEqual(acceptanceWitnesses(paths.history), witnesses);
   const after = everyRevision(dataset);
   for (const [at, graph] of expected) assert.equal(after.get(at), graph, `revision ${at} reads back as it did`);
   assert.ok(graphAt(dataset, readGraph(dataset), rev));
@@ -150,7 +146,7 @@ test('80 revisions of a 45 MB graph keep a history under 100 MB, and the store g
   fs.mkdirSync(paths.dir, { recursive: true });
   const positions = Object.fromEntries(Array.from({ length: 450 }, (_v, k) => [`big${k}`, { name: `part_${k}_${'x'.repeat(100_000)}` }]));
   const empty = readGraph(dataset);
-  fs.writeFileSync(paths.graph, JSON.stringify({ ...empty, positions }, null, 2) + '\n');
+  storePlan(paths.graph, { ...empty, positions });
   assert.ok(fs.statSync(paths.graph).size > 45_000_000);
   const standing = Array.from({ length: 15_000 }, (_v, k) => finding(k));
   const meta = (graphRev: number): Json => ({ format: 'monolith-join-compile-report-v1', dataset, graphRev, stats: { steps: 300, stages: 14, tracks: 3000, groups: 600, carts: 40 },

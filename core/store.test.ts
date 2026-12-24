@@ -22,7 +22,7 @@ const { cfgCode } = await import('./util.js');
 type Stages = Record<string, [pages: number, parts: string]>;
 const guideWith = (stages: Stages, rev = 0) => guideOf(Object.entries(stages).flatMap(([stage, [count, parts]]) => Array.from({ length: count }, (_, i) => ({ stage, id: `${stage}_${i}`, opens: [`${parts}:${i ? i - 1 : 'base'}`], shows: [`${parts}:${i}`] }))), { rev });
 const save = (builds: object, more: object = { v: 2 }) => { kept.set(PROG_KEY, JSON.stringify({ ...more, builds })); };
-const group = (n: number | null, r: number, fp?: string) => ({ n, r, ...(fp !== undefined && { fp }) }), build = (groups: object, ts = 10) => ({ tot: 3, ts, groups });
+const group = (n: number, r: number, fp?: string) => ({ n, r, ...(fp !== undefined && { fp }) }), build = (groups: object, ts = 10) => ({ tot: 3, ts, groups });
 /** Opens the build ALPHA-FAST with these stages and what was saved before. */
 function open(stages: Stages, saved: object = {}): void {
   setMatrix('MAT', { version: 1, sections: [], axes: ['family', 'mode'].map(id => ({ id, values: [] })), rows: [] });
@@ -48,12 +48,10 @@ test('another configuration names what would be lost, and after the switch it is
   assert.deepEqual(progressSwitchImpact(), { keys: ['beta-slow'], total: 3, groups: ['Frame', 'Z joint', 'Removed'] });
   switchProgressToCurrentBuild();
   assert.deepEqual([readStore().builds, progForBuild().groups, progressSwitchImpact()], [{}, {}, NOTHING]);
-  for (const saved of [group(null, -1), group(2, 1, markOf({ Frame: [2, 'printed'] }))]) {
-    open({ Frame: [2, 'matte'] }, { 'beta-slow': build({ Frame: saved }) });
-    assert.deepEqual(progressSwitchImpact(), { keys: ['beta-slow'], total: 1, groups: ['Frame'] }, 'also an old record, and a stage with other parts');
-    switchProgressToCurrentBuild();
-    assert.deepEqual(readStore().builds, {});
-  }
+  open({ Frame: [2, 'matte'] }, { 'beta-slow': build({ Frame: group(2, 1, markOf({ Frame: [2, 'printed'] })) }) });
+  assert.deepEqual(progressSwitchImpact(), { keys: ['beta-slow'], total: 1, groups: ['Frame'] }, 'also a stage with other parts');
+  switchProgressToCurrentBuild();
+  assert.deepEqual(readStore().builds, {});
 });
 
 test('the build a reader is on keeps its place, and a stage starts again when it changes', () => {
@@ -62,8 +60,6 @@ test('the build a reader is on keeps its place, and a stage starts again when it
   assert.ok([markOf({ Frame: [3, 'a'], Panel: [2, 'b'] }), markOf({ Frame: [2, 'd'], Panel: [2, 'b'] })].every(mark => mark !== now), 'a page more, or other parts');
   open({ Frame: [2, 'd'] }, { 'ALPHA-FAST': build({ Frame: group(2, 1, now) }) });
   assert.deepEqual(progForBuild().groups, {});
-  open({ Frame: [3, 'frame'] }, { 'ALPHA-FAST': build({ Frame: group(null, -1) }) });
-  assert.deepEqual([progForBuild().groups, progressSwitchImpact()], [{ Frame: { n: 3, r: 2, fp: must(liveGroups()['Frame'], 'Frame').fp } }, NOTHING], 'an old record counts for the stage as it is');
 });
 
 test('only pages of the build count, and the next one to play is one of them', () => {

@@ -1,41 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { must } from './checked.js';
-const {
-  builderSourceRevisions,
-  builderSourcesChanged,
-  fetchBuilderSourceRevisions,
-  installBuilderFreshnessGuard
-}=await import('./builder-source-freshness.js');
+const { fetchGuideRevision, installBuilderFreshnessGuard }=await import('./builder-source-freshness.js');
 
-let baseline: ReturnType<typeof builderSourceRevisions>;
-test('source revisions are read and compared',()=>{
-  baseline=builderSourceRevisions({sourceRevision:12},{rev:34});
-  assert.equal(JSON.stringify(baseline),JSON.stringify({project:12,sequence:34}),'source revisions were not read');
-  assert.ok(!builderSourcesChanged(baseline,{project:12,sequence:34}),'equal revisions were reported stale');
-  assert.ok(builderSourcesChanged(baseline,{project:13,sequence:34}),'project revision change was missed');
-  assert.ok(builderSourcesChanged(baseline,{project:12,sequence:35}),'sequence revision change was missed');
-});
-
-// The cheap route answers both numbers, so the documents are never pulled.
-test('the cheap route answers both numbers',async()=>{
+test('the revision of the guide is asked for without the guide',async()=>{
   const calls:[string,RequestInit][]=[];
-  const fetched=await fetchBuilderSourceRevisions('example',(async(url:string,options:RequestInit)=>{
-    calls.push([String(url),options]);
-    if(String(url).startsWith('/source-revisions')) return {ok:true,json:async()=>({ok:true,doc:{project:13,sequence:35}})};
-    throw new Error('the guard fetched '+url+' when /source-revisions had already answered');
-  }) as unknown as typeof fetch);
-  assert.equal(JSON.stringify(fetched),JSON.stringify({project:13,sequence:35}),'fresh revisions were not fetched');
-  assert.equal(calls.length,1,'a freshness check cost '+calls.length+' requests');
-  assert.ok(!calls.some(([,options])=>options.cache!=='no-store'),'freshness reads must bypass cache');
+  const rev=await fetchGuideRevision('example',(async(url:string,options:RequestInit)=>{ calls.push([url,options]); return {ok:true,json:async()=>({ok:true,doc:{sequence:35}})}; }) as unknown as typeof fetch);
+  assert.deepEqual([rev,calls.map(([url,options])=>[url,options.cache])],[35,[['/source-revisions?dataset=example','no-store']]]);
 });
 
-test('a host without the route, or half an answer, gives nothing to compare',async()=>{
-  for(const response of [{ok:false,status:404,json:async()=>({})},{ok:true,json:async()=>({ok:true,doc:{project:13}})}]){
-    let calls=0;
-    assert.equal(await fetchBuilderSourceRevisions('example',(async()=>{calls++;return response;}) as unknown as typeof fetch),null);
-    assert.equal(calls,1);
-  }
+test('a host without the route, or an answer without a revision, gives nothing to compare',async()=>{
+  for(const response of [{ok:false,status:404,json:async()=>({})},{ok:true,json:async()=>({ok:true,doc:{sequence:null}})}])
+    assert.equal(await fetchGuideRevision('example',(async()=>response) as unknown as typeof fetch),null);
 });
 
 const listeners:Record<string,()=>void>={};
@@ -50,12 +26,14 @@ const fakeDocument={
   removeEventListener:()=>{}
 };
 test('stale Builder source triggers one reload',async()=>{
-  let reloads=0;
+  let reloads=0, sequence=34;
   const guard=installBuilderFreshnessGuard({
-    window:(fakeWindow) as unknown as Window,document:(fakeDocument) as unknown as Document,dataset:'example',baseline,
-    fetch:(async ()=>({ok:true,json:async()=>({ok:true,doc:{project:13,sequence:34}})})) as unknown as typeof fetch,
+    window:(fakeWindow) as unknown as Window,document:(fakeDocument) as unknown as Document,dataset:'example',baseline:()=>34,
+    fetch:(async ()=>({ok:true,json:async()=>({ok:true,doc:{sequence}})})) as unknown as typeof fetch,
     reload:()=>{ reloads++; }
   });
+  assert.equal(await guard.check(),false,'the same revision was reported stale');
+  sequence=35;
   await guard.check();
   assert.equal(reloads,1,'stale Builder source did not trigger one reload');
   guard.dispose();

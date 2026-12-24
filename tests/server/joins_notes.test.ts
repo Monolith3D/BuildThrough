@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { NotesDocument } from '../../server/joins/store.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-notes-'));
 process.env['JOINS_STORE_DIR'] = root;
@@ -44,7 +45,7 @@ const NOTES = {
   acceptanceAgain: 'Synthetic second reason for the same finding: the liner gives.',
 };
 
-/** A combined graph, as the store wrote it before the notes file, holding a note in every place one can be. */
+/** A graph holding a note in every place one can be, with the notes in it as a read answers them. */
 function combined(dataset: string): Graph {
   return {
     format: 'monolith-join-graph-v2', dataset, rev: 7,
@@ -65,21 +66,10 @@ function combined(dataset: string): Graph {
   } as unknown as Graph;
 }
 
-function seedCombined(dataset: string): ReturnType<typeof storePaths> {
-  const paths = storePaths(dataset);
-  fs.mkdirSync(paths.dir, { recursive: true });
-  fs.writeFileSync(paths.graph, store.graphText(combined(dataset)));
-  return paths;
-}
-
 /** A store holding `graph` split as every write stores it: the graph, and its notes in the file beside it. */
 function seedSplit(dataset: string, graph = combined(dataset)): ReturnType<typeof storePaths> {
   const paths = storePaths(dataset);
-  fs.mkdirSync(paths.dir, { recursive: true });
-  const write = crypto.randomUUID();
-  const { stored, notes } = store.splitNotes(graph, write);
-  fs.writeFileSync(paths.notes, store.graphText(store.nextNotes(dataset, new Map(), notes, null, write)));
-  fs.writeFileSync(paths.graph, store.graphText(stored));
+  storePlan(paths.graph, graph);
   return paths;
 }
 
@@ -143,12 +133,13 @@ test('a write to a split graph puts its notes in the notes file and the rest in 
   assert.equal(readGraph('writes').presentation.title, 'Synthetic retitle');
 });
 
-test('a combined graph reads as it is and keeps writing combined, and a new graph is written split', () => {
-  const paths = seedCombined('legacy');
-  assert.equal(JSON.stringify(readGraph('legacy')), JSON.stringify(combined('legacy')), 'a combined graph reads as it is');
-  commitGraph('legacy', 7, current => ({ ...structuredClone(current), presentation: { ...current.presentation, title: 'Synthetic legacy title' } }), { op: 'set-presentation', reason: 'Synthetic title reason.' });
-  assert.equal(fs.existsSync(paths.notes), false);
-  assert.ok(fs.readFileSync(paths.graph, 'utf8').includes(NOTES.reason), 'a combined graph stays combined');
+test('a graph that holds its notes itself is refused and left alone, and a new graph is written split', () => {
+  const paths = storePaths('combined'), text = store.graphText(combined('combined'));
+  fs.mkdirSync(paths.dir, { recursive: true });
+  fs.writeFileSync(paths.graph, text);
+  assert.throws(() => readGraph('combined'), /does not keep its notes in graph\.notes\.json/);
+  assert.throws(() => commitGraph('combined', 7, current => current, { op: 'set-presentation', reason: 'Synthetic title reason.' }), /does not keep its notes/);
+  assert.equal(fs.readFileSync(paths.graph, 'utf8'), text);
   const fresh = storePaths('newgraph');
   commitGraph('newgraph', 0, current => ({ ...current, joins: [{ id: 'frame', verb: 'reference', parts: [{ name: 'frame_*' }], intent: { reason: NOTES.reason } }] }), { op: 'add', reason: 'Synthetic add reason.' });
   assert.ok(!fs.readFileSync(fresh.graph, 'utf8').includes(NOTES.reason));

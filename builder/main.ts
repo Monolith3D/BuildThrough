@@ -1,12 +1,12 @@
 import { DATASETS } from '../core/datasets.js';
 import { installProjectLinks } from '../core/project-links.js';
-import { PROJECTS } from '../core/projects.js';
-import { builderRouteUrl, canonicalProjectAddress, readBuilderRoute, routeProjects } from '../core/builder-route.js';
+import { currentAddress, readBuilderRoute } from '../core/builder-route.js';
 import { loadBuilderSettings } from '../core/builder-settings.js';
 import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
 import { DOWNLOADS_SURFACE } from '../core/download-page.js';
 import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
+import { fetchSitePlugins, movedBuild } from '../core/project-plugins.js';
 import { admittedProject } from './project-gallery.js';
 import { showErrorBanner } from '../core/status-chrome.js';
 
@@ -22,23 +22,16 @@ try {
 try {
   const datasets = Object.values(DATASETS);
   installProjectLinks(datasets);
-  const settings = await loadBuilderSettings();
+  const [settings] = await Promise.all([loadBuilderSettings(), readBuilderRoute(location).project && fetchSitePlugins()]);
   if (settings?.pageLinks) installProjectLinks([...datasets, ...settings.pageLinks]);
   const redirect = () => {
-    const address = canonicalProjectAddress(location);
+    const address = currentAddress(location, movedBuild);
     if (address) history.replaceState(history.state, '', address);
   };
   redirect();
   window.addEventListener('hashchange', redirect);
   window.addEventListener('popstate', redirect);
-  let route = readBuilderRoute(location);
-  if (routeProjects(route).some(id => !PROJECTS[id])) {
-    const saved = await (await import('../core/project-plugins.js')).savedRoute(route);
-    if (saved) {
-      route = {...route,...saved};
-      history.replaceState(history.state,'',builderRouteUrl(route,{preserveBuilder:true}));
-    }
-  }
+  const route = readBuilderRoute(location);
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
   if (route.project && configuredSurfaceEnabled(DOWNLOADS_SURFACE, route.project, surfaces)) {
     await (await import('./downloads-entry.js')).bootDownloads(route.project);

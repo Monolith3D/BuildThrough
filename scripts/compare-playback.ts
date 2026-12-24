@@ -111,7 +111,7 @@ async function record(bundle: string, out: string, { all = false, only = null as
   try {
     for (const [dataset, row] of playable) {
       const project = row.project ?? dataset, started = Date.now();
-      const configurations = await inPage(browser, `${server.base}builder.html#${hashOf(project, 'configure')}`, VIEWPORT, c => probe(c, readerConfigurations, server.base + modules, project));
+      const configurations = await inPage(browser, `${server.base}builder.html#${hashOf(project, 'configure')}`, VIEWPORT, c => probe(c, readerConfigurations, server.base + modules));
       const released = configurations.filter(c => c.released);
       if (!released.length) {
         index.skipped[dataset] = 'no configuration whose guide ships';

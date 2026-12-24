@@ -55,10 +55,10 @@ test('a build lists its projects by name, each with its own choices, and one pro
 });
 
 test('the parts a choice draws are known before anything is loaded, with those the guide brings or borrows', () => {
-  const need = (axis: string, code: string) => ({ [axis]: { [code]: 'need' as const } }), row = (id: string, occurrences: string[], cells = {}) => ({ id, name: id, section: 'all', cells, occurrences }), parts = (...ids: string[]) => ({ all: { parts: ids.map(id => ({ occId: id, path: id === 'foot' ? 'Stack:1+foot' : 'Base:1+' + id })) } });
+  const need = (axis: string, code: string) => ({ [axis]: { [code]: 'need' as const } }), row = (id: string, occurrences: string[], cells = {}) => ({ id, name: id, section: 'all', cells, occurrences }), parts = (...ids: string[]) => ({ all: { parts: ids.map(id => ({ occId: id, path: 'Base:1+' + id })) } });
   const lamp = tree('colour', ['R', 'G'], [], { rows: [row('red', ['bulb_r'], need('colour', 'R')), row('green', ['bulb_g'], need('colour', 'G')), row('both', ['stem'])] }), base = tree('kind', ['K'], ['plate', 'foot', 'old']);
   openProject('lamp', lamp);
-  setPairs([{ projects: ['base', 'lamp'], rows: [{ target: { project: 'base', occurrences: ['old'] }, cells: { pair: { both: 'out' } } }], align: [{ project: 'base', paths: ['Stack:1'] }] }]);
+  setPairs([{ projects: ['base', 'lamp'], rows: [{ target: { project: 'base', occurrences: ['old', 'plate'] }, cells: { pair: { both: 'out' } } }] }]);
   setPartners([loadedProject('base', { matrix: base, manifest: parts('plate', 'foot', 'old') })]);
   setModel('MANIFEST', parts('bulb_r', 'bulb_g', 'stem', 'loose'));
   setGuide('GUIDE', guideOf([{ id: 'stand', stage: 'Lamp', shows: ['occ|stem', 'occ|occ_narr_wrench_grip'] }, { id: 'bulb', stage: 'Lamp', shows: ['occ|bulb_g', 'occ|occ_narr_jig_pin'], moving: ['occ|bulb_g'] }], { cells: { 'occ|occ_narr_wrench_grip': need('colour', 'G') } }));
@@ -67,6 +67,9 @@ test('the parts a choice draws are known before anything is loaded, with those t
   const drawn = (colour: string) => Object.fromEntries([...drawnParts({ colour, 'base.kind': 'K' }, assets)].map(([from, ids]) => [from, [...ids]]));
   assert.deepEqual(drawn('R'), { base: ['foot'], lamp: ['bulb_r', 'stem', 'loose'] }, 'the tool and the jig are for the green bulb');
   assert.deepEqual(drawn('G'), { base: ['foot'], lamp: ['bulb_g', 'stem', 'loose'], 'tools.glb': ['grip'], fixtures: ['pin'] });
+  setMatrix('MAT', combinedMatrix({ ...lamp, rows: [...lamp.rows ?? [], { id: 'opt_green', name: 'Green', section: 'all', kind: 'option', optAxis: 'colour', optCode: 'G', guide: false, cells: {} }] }));
+  assert.deepEqual(drawn('G'), { base: ['foot'], lamp: ['bulb_g', 'stem', 'loose'] }, 'a build without a guide draws no tool of its pages');
+  setMatrix('MAT', combinedMatrix(lamp));
   const red = currentBuild({ colour: 'R', 'base.kind': 'K' });
   assert.deepEqual(red.projects.map(project => chosenParts(red, project)), [['foot'], ['bulb_r', 'stem']], 'and so are the parts it lists');
   assert.equal(MODEL_STATE.registry.size, 0);
@@ -114,13 +117,13 @@ test('a partner with a fixed build stands on the stage only, at its own size', (
 });
 
 const documents: Record<string, unknown> = {
-  'p/base/manifest.json': { _main: { parts: [{ occId: 'occ_aa', comp: 'plate', name: 'Plate' }] } }, 'p/base/bindings.json': { bindings: { Steel: 'steel' } },
+  'p/base/manifest.json': { _main: { parts: [{ occId: 'occ_aa', comp: 'plate', name: 'Plate' }] } }, 'p/base/bindings.json': { bindings: { Steel: 'steel' } }, 'p/base/details.json': { geometryMeta: { plate: { note: 'kept' } } },
   'p/base/matrix.json': tree('kind', ['K'], ['occ_aa'], { dimensions: [width] }), 'p/gen/matrix.json': tree('mode', ['A']),
 };
 async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<void> {
   const saved = { fetch: globalThis.fetch, location: globalThis.location }, rows = {
     lamp: datasetRow({ id: 'lamp', project: 'lamp' }),
-    base: datasetRow({ id: 'base', project: 'base', seq: 'base', base: 'p/base/', lib: 'p/base/shared.glb', manifest: 'p/base/manifest.json', materialBindings: 'p/base/bindings.json', smartObjects: 'p/base/smart.json', matrix: 'p/base/matrix.json', derivedPaths: {} }),
+    base: datasetRow({ id: 'base', project: 'base', seq: 'base', base: 'p/base/', lib: 'p/base/shared.glb', manifest: 'p/base/manifest.json', materialBindings: 'p/base/bindings.json', smartObjects: 'p/base/smart.json', partDetails: 'p/base/details.json', matrix: 'p/base/matrix.json', derivedPaths: {} }),
     gen: { ...datasetRow({ id: 'gen', project: 'gen', seq: 'gen', generated: 'frame', base: 'p/gen/', matrix: 'p/gen/matrix.json', derivedPaths: {} }), empty: true },
   };
   for (const [id, row] of Object.entries(rows)) { DATASETS[id] = row; PROJECTS[id] = { label: id, sets: [id] }; }
@@ -130,7 +133,7 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
   setPairs(pairs);
   globalThis.location = { search: '', pathname: '/builder.html', hash: address } as unknown as Location;
   globalThis.fetch = ((url: string | URL) => {
-    const path = String(url), doc = path.includes('_builder_project') ? { version: 1, sourceRevision: 0, geometryRoles: {}, geometryMeta: { plate: { note: path.includes('base') ? 'kept' : '' } }, geometryAppearances: {}, phases: {} } : path === broken ? undefined : documents[path];
+    const path = String(url), doc = path === broken ? undefined : documents[path];
     return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc ?? {}) });
   }) as unknown as typeof fetch;
   try { await loadPartners({ loadAsync: () => Promise.resolve({ scene: new THREE.Group() }) }); }
@@ -143,7 +146,7 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
 test('the projects of an address load beside the open one, each with its own parts and documents', async () => {
   await load('#base+gen+lamp', [{ projects: ['base', 'lamp'], rows: [], assemble: [{ project: 'lamp', partner: 'base' }] }]);
   const base = must(partnerOf('base'), 'base'), gen = must(partnerOf('gen'), 'gen');
-  assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.geometryMeta], [['occ|occ_aa'], { Steel: 'steel' }, { plate: { note: 'kept' } }]);
+  assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.partDetails], [['occ|occ_aa'], { Steel: 'steel' }, { geometryMeta: { plate: { note: 'kept' } } }]);
   assert.equal(MODEL_STATE.registry.size, 0, 'the open project keeps its own parts');
   assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and a generated project has no part in a guide');
   assert.deepEqual([base.cell?.visible, gen.cell?.visible], [false, false]);

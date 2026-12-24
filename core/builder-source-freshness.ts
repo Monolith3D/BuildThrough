@@ -1,39 +1,21 @@
 import { staticBundleId } from './data-transport.js';
 import { loadResponse } from './save-response.js';
 
-export interface SourceRevisions { project: number | null; sequence: number | null }
-interface RevisionDocument { sourceRevision?: unknown; rev?: unknown }
-
 const revision = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
-const completeRevisions = (r: SourceRevisions | null) => r && r.project != null && r.sequence != null ? r : null;
 
-export const builderSourceRevisions = (projectDocument: RevisionDocument | null | undefined, guide: RevisionDocument | null | undefined): SourceRevisions =>
-  ({ project: revision(projectDocument?.sourceRevision), sequence: revision(guide?.rev) });
-
-export const builderSourcesChanged = (baseline: SourceRevisions | null | undefined, next: SourceRevisions | null | undefined) =>
-  !!baseline && !!next && (['project', 'sequence'] as const).some(f => baseline[f] != null && next[f] != null && baseline[f] !== next[f]);
-
-async function jsonDocument(response: Response | null | undefined): Promise<RevisionDocument | null> {
-  if (!response || !response.ok) return null;
-  const payload = loadResponse(await response.json());
-  return payload.ok && payload.doc && typeof payload.doc === 'object' ? payload.doc : null;
-}
-
-export async function fetchBuilderSourceRevisions(dataset: unknown, fetchImpl: typeof globalThis.fetch = globalThis.fetch) {
+export async function fetchGuideRevision(dataset: unknown, fetchImpl: typeof globalThis.fetch = globalThis.fetch): Promise<number | null> {
   if (typeof fetchImpl !== 'function' || !dataset) return null;
   try {
-    const doc = await jsonDocument(await fetchImpl('/source-revisions?dataset=' + encodeURIComponent(String(dataset)), { cache: 'no-store' })) as SourceRevisions | null;
-    return completeRevisions(doc && { project: revision(doc.project), sequence: revision(doc.sequence) });
+    const response = await fetchImpl('/source-revisions?dataset=' + encodeURIComponent(String(dataset)), { cache: 'no-store' }), payload = response.ok ? loadResponse(await response.json()) : null;
+    return payload?.ok ? revision((payload.doc as { sequence?: unknown } | null)?.sequence) : null;
   } catch (_) { return null; }
 }
 
-export function installBuilderFreshnessGuard(options: { window?: Window; document?: Document; dataset?: string; baseline?: SourceRevisions | (() => SourceRevisions); reload?: () => void; fetch?: typeof globalThis.fetch } = {}) {
+export function installBuilderFreshnessGuard(options: { window?: Window; document?: Document; dataset?: string; baseline?: () => number | undefined; reload?: () => void; fetch?: typeof globalThis.fetch } = {}) {
   const win = options.window || globalThis.window;
   const doc = options.document || globalThis.document;
   const bundleId = staticBundleId(doc);
   const dataset = String(options.dataset || '');
-  const rawBaseline = options.baseline;
-  const baseline: () => SourceRevisions | undefined = typeof rawBaseline === 'function' ? rawBaseline : () => rawBaseline;
   const reload = typeof options.reload === 'function' ? options.reload : () => win.location.reload();
   let checking = false, reloading = false;
   const check = async () => {
@@ -50,8 +32,8 @@ export function installBuilderFreshnessGuard(options: { window?: Window; documen
           changed = typeof nextId === 'string' && /^[a-f0-9]{64}$/.test(nextId) && nextId !== bundleId;
         } catch (_) {}
       } else {
-        const next = await fetchBuilderSourceRevisions(dataset, fetchImpl);
-        changed = !!next && builderSourcesChanged(baseline(), next);
+        const next = await fetchGuideRevision(dataset, fetchImpl), shown = options.baseline?.();
+        changed = next !== null && shown !== undefined && next !== shown;
       }
       if (changed) {
         reloading = true;

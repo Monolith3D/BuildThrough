@@ -11,7 +11,7 @@ import { builderShellHTML } from './shell.js';
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out. */
 interface Given {
   axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
-  withheld?: object; copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; later?: string;
+  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; later?: string;
 }
 const BOOT = `
   const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
@@ -19,7 +19,7 @@ const BOOT = `
   const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
   Object.assign(window, { log: [], leave: state.supersedeRoute });
   window.openProject = given => {
-    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, withheld, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, later } = given;
+    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, later } = given;
     const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
     for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'builderPreview']) state.setSurfaces(key, false);
     document.body.className = 'm-ui-root';
@@ -36,11 +36,11 @@ const BOOT = `
     conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
     model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
     docs.setBuilderDocs('_delivFailures', {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { preflight: {}, bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl' })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl' })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
     docs.setBuilderDocs('PRIMER', primer ? { title: 'Before you build', lead: 'Read this', sections: [] } : null);
     names.setPartNames(table);
-    sets.setSettings('BUILDER_SETTINGS', { ...settings, withheldSurfacePaths: withheld ? { demo: withheld } : {}, stageReleases: { demo: Object.fromEntries((guides.GUIDE_STATE.OPEN?.pages ?? []).map(({ stage }) => [stage.id, stage.label !== later])) } });
+    sets.setSettings('BUILDER_SETTINGS', { ...settings, stageReleases: { demo: Object.fromEntries((guides.GUIDE_STATE.OPEN?.pages ?? []).map(({ stage }) => [stage.id, stage.label !== later])) } });
     window.api = surfaces.createReaderSurfaces({
       $: id => document.getElementById(id), historyEnabled: false, ...(flags ? {} : { deliverablesEnabled: () => download }), guidedSetupEnabled: () => !!form, setBuild() {}, syncBuildUrl() {}, setDocTitle() {}, buildName: () => String(conf.CONFIGURATION_STATE.treeCfg?.size ?? ''), projectLabel: () => 'Demo', showError: error => { console.error(error); }, getThumbs: () => ({}), leaveForProjects: () => { window.log.push('projects'); },
       loadMatrix: () => waits ? new Promise(done => { window.matrixArrives = () => { matrix.setMatrix('MAT', tree); done(tree); }; }) : Promise.resolve(matrix.MATRIX_STATE.MAT),
@@ -87,7 +87,7 @@ const does = async (given: Given | null, ...calls: [string, ...unknown[]][]) => 
 const open = (given: Given) => does(given, ['enterBuilder']);
 const ONE = guideOf([{ stage: 'Frame', id: 's1', title: 'Mount bracket', shows: ['occ|a'] }]), ROWS = [{ id: 'r1', name: 'Bracket', section: 'Frame', cells: {}, occurrences: ['occ|a'] }], SIZE = [{ id: 'size', label: 'Size', values: [{ code: 'S', label: 'Small', default: true }, { code: 'L', label: 'Large' }] }];
 
-const UNWRITTEN = guideOf([]), CHOSEN = { axes: SIZE, config: { size: 'S' } }, KEPT = { ...CHOSEN, withheld: { 'builder.stage-preview': { size: ['S'] } } };
+const UNWRITTEN = guideOf([]), CHOSEN = { axes: SIZE, config: { size: 'S' } }, KEPT = { ...CHOSEN, rows: [...ROWS, { id: 'opt_s', name: 'Small', kind: 'option', section: 'Frame', cells: {}, optAxis: 'size', optCode: 'S', guide: false }] };
 
 test('a page has a tile for what the project has, and the first stage waits for the download there is', async () => {
   const cases: [string, Given, string[]][] = [
@@ -103,7 +103,7 @@ test('a page has a tile for what the project has, and the first stage waits for 
     ['a guide kept back, its download failed', { ...KEPT, bom: 'failed' }, ['cfgtile', 'delivtile', 'soontile locked']],
     ['a guide kept back, no downloads', { ...KEPT, bom: 'failed', download: false }, ['cfgtile', 'soontile locked']],
     ['no guide yet, no downloads', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], download: false }, ['cfgtile', 'soontile locked']],
-    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {}, vkey: 'frames' }] }, ['cfgtile', 'delivtile', 'soontile locked']],
+    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {} }] }, ['cfgtile', 'delivtile', 'soontile locked']],
   ];
   for (const [name, given, tiles] of cases) {
     const page = await open({ rows: ROWS, guide: ONE, ...given });
@@ -127,7 +127,7 @@ test('a locked download opens nothing and says so', async () => {
 test('a parts list that did not load is asked for again when the page opens again, and only then', async () => {
   const own = await page(), asks: number[] = [], says = (what: RegExp) => own.locator('.delivtile .meta', { hasText: what }).waitFor(), list = '**/projects/demo/bom.json';
   let status = 503;
-  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: [{ name: 'Bracket', category: 'Parts', quantity: 1 }] }) : route.fulfill({ status }); });
+  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: { data: [{ componentId: 'cmp_bracket', name: 'Bracket', category: 'Parts', quantity: 1 }] } }) : route.fulfill({ status }); });
   await open({ rows: ROWS, guide: ONE, bom: 'failed' });
   await says(/did not load/);
   await does(null, ['buildBuildTiles']);
@@ -156,6 +156,8 @@ test('a project page with one single way on is not shown, one with a second way 
     ['something to read first', { ...choice, configured: false, primer: true }, 'builder', ['Plan', 'Configure', 'Download']],
     ['a guide and a download', { ...choice, guide: ONE }, 'builder', ['Configure', 'Download', 'Prepare', 'Assemble', 'Verify']],
     ['chosen, without a guide', choice, 'deliv', ['Configure', 'Download']],
+    ['chosen, its guide is still coming', { ...KEPT, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Download']],
+    ['the other choice, whose guide is there', { ...KEPT, config: { size: 'L' }, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Download', 'Prepare', 'Assemble', 'Verify']],
     ['nothing to choose and no guide', none, 'deliv', ['Download']],
     ['a page that leads nowhere', { rows: ROWS, axes: none.axes, guide: UNWRITTEN }, 'builder', []],
   ];

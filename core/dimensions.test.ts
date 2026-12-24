@@ -2,13 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { MatrixDocument } from './matrix-document.js';
+import type { PairMatrix } from './pairs.js';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
-const { configCode, parseConfigCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey } = await import('./build-lanes.js');
+const { configCode, parseConfigCode, readCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey } = await import('./build-lanes.js');
 const { formatBuilderHash, isConfigCode, parseBuilderHash } = await import('./builder-route.js');
 const { at, must } = await import('./checked.js');
 const { applyCfgCode, cfgCodeHonoured } = await import('./config-resolve.js');
-const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText } = await import('./dimensions.js');
+const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, stepDimension, unstoredSizeText } = await import('./dimensions.js');
 const { combineMatrices } = await import('./pairs.js');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
@@ -36,13 +37,13 @@ test('a size is a whole number inside its range, and what is no number is the de
 test('the sizes come after the choices in the code of a build, and an older code without them still opens', () => {
   const full = 'A-Y-400-350-300-0', chosen = { ...DEFAULTS, x: 400, z: 300 };
   assert.deepEqual([configCode(plain, config), configCode(sized, config), dimensionCode(plain, chosen), dimensionCode(sized, { x: 400, z: 300 })], ['A-Y', 'A-Y', '', '400-350-300-0']);
-  assert.deepEqual([full, 'A-Y'].map(code => [dimensionTail(sized, code), parseDimensionCode(sized, dimensionTail(sized, code))]), [[['400', '350', '300', '0'], chosen], [[], DEFAULTS]]);
-  assert.deepEqual([parseConfigCode(sized, full), dimensionTail(plain, 'A-Y-400')], [config, []]);
-  assert.deepEqual([['420', 'wide'], ['5', '99999']].map(tail => parseDimensionCode(sized, tail)), [{ ...DEFAULTS, x: 420 }, { ...DEFAULTS, x: 150, y: 1000 }]);
+  assert.deepEqual([full, 'A-Y', 'A-Y-400'].map(code => readCode(sized, code)?.size), [chosen, {}, { x: 400 }]);
+  assert.deepEqual([parseConfigCode(sized, full), readCode(plain, 'A-Y-400')?.size], [config, {}]);
+  assert.deepEqual(['A-Y-420-wide', 'A-Y-5-99999'].map(code => { const found = read(sized, code); return found && found[1]; }), [{ ...DEFAULTS, x: 420 }, { ...DEFAULTS, x: 150, y: 1000 }]);
   assert.deepEqual([codeOf(plain, config), codeOf(sized, config, { x: 400, z: 300 })], ['A-Y', full]);
   assert.deepEqual([read(sized, full), read(sized, 'A-Y'), read(plain, 'A-Y')], [[config, chosen], [config, DEFAULTS], [config, null]]);
   const one = { ...sized, axes: [] };
-  assert.deepEqual([dimensionTail(one, 'ALL-400-350-300-0'), dimensionTail(one, 'ALL'), codeOf(one, {}, { x: 400, z: 300 })], [['400', '350', '300', '0'], [], 'ALL-400-350-300-0']);
+  assert.deepEqual([readCode(one, 'ALL-400-350-300-0')?.size, readCode(one, 'ALL')?.size, codeOf(one, {}, { x: 400, z: 300 })], [chosen, {}, 'ALL-400-350-300-0']);
   assert.deepEqual([read(one, 'ALL-400-350-300-0'), read(one, full)], [[{}, chosen], false], 'a project without choices has a code too, and takes no other');
 });
 
@@ -76,7 +77,7 @@ test('a choice can narrow the range of a size, set its steps, or fix it', () => 
 
 test('a choice made by the sizes follows them, also where no parts are stored for it', () => {
   const keyed = { id: 'size', label: 'Size', fromDimensions: ['x', 'y', 'z'], values: [{ code: '250X250X250' }, { code: '300X300X300', default: true }] }, family = { id: 'family', values: [{ code: 'P1', default: true }, { code: 'P2' }] }, tree = { ...plain, axes: [family, keyed], dimensions: SIZES.slice(0, 3) };
-  assert.deepEqual([sizeKeyed(keyed), sizeKeyed({ ...family, fromDimensions: undefined }), configCode(tree, { family: 'P1', size: '300X300X300' }), parseConfigCode(tree, 'P2-300-300-300'), dimensionTail(tree, 'P2-300X300X300')], [true, false, 'P1', { family: 'P2' }, ['300', '300', '300']]);
+  assert.deepEqual([sizeKeyed(keyed), sizeKeyed({ ...family, fromDimensions: undefined }), configCode(tree, { family: 'P1', size: '300X300X300' }), parseConfigCode(tree, 'P2-300-300-300'), readCode(tree, 'P2-300X300X300')?.size], [true, false, 'P1', { family: 'P2' }, { x: 300, y: 300, z: 300 }]);
   assert.deepEqual([singleBuildMatrix({ ...tree, axes: [keyed] }), configurableMatrix({ ...tree, axes: [keyed] })], [true, true]);
   const follow = (mm: number) => { const chosen: Record<string, string> = { family: 'P1', size: '300X300X300' }; return [applySizeKeys(tree, chosen, { x: mm, y: mm, z: mm }), chosen.size, unstoredSizeKey(tree, chosen)?.id, resolveBuildConfig(tree, chosen).size]; };
   assert.deepEqual([follow(250), follow(320)], [[true, '250X250X250', undefined, '250X250X250'], [true, '320X320X320', 'size', '320X320X320']]);
@@ -84,20 +85,31 @@ test('a choice made by the sizes follows them, also where no parts are stored fo
   assert.deepEqual([must(read(tree, 'P1-250X250X250') || null, 'the build')[0], cfgCodeHonoured('P1-250X250X250')], [{ family: 'P1', size: '250X250X250' }, true]);
 });
 
-test('a site that offers the sizes of one project offers them whichever guide of a build is open', () => {
-  const carrier = { ...plain, dimensions: [{ ...X, surface: 'builder.size' }] }, ids = (list: { id: string }[]) => list.map(({ id }) => id);
-  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
-  try {
-    for (const guide of ['carrier', 'module']) {
-      const combined = combineMatrices([{ id: 'carrier', label: 'Carrier', matrix: carrier }, { id: 'module', label: 'Module', matrix: { ...plain, axes: [{ id: 'opt', values: [{ code: 'O' }] }] } }], [{ projects: ['carrier', 'module'], rows: [] }], guide);
-      assert.deepEqual([ids(matrixDimensions(combined)), ids(offeredDimensions(combined))], [['x'], ['x']], guide);
-    }
-    assert.deepEqual([ids(matrixDimensions(carrier)), ids(matrixDimensions(carrier, 'carrier'))], [[], ['x']]);
-  } finally { setDimensionSurfaceGate(null); }
-});
-
 test('Configure has something to choose only where it shows a choice', () => {
   const one = { id: 'build', values: [{ code: 'A' }] }, two = (id: string) => ({ id, values: [{ code: 'Y' }, { code: 'N' }] }), offers: [object | null, boolean][] = [[null, false], [{ axes: [] }, false], [{ axes: [one], dimensions: [{ ...X, min: 300, max: 300 }] }, false], [{ axes: [], dimensions: [X] }, true], [{ axes: [one, two('rail')] }, true],
-    [{ axes: [one, two('with_doors')] }, false], [{ axes: [one], dimensions: [{ ...X, surface: 'builder.configure-sizing' }] }, false]];
+    [{ axes: [one], dimensions: [{ ...X }] }, true]];
   for (const [matrix, expected] of offers) assert.equal(configurableMatrix(matrix as Parameters<typeof configurableMatrix>[0]), expected, JSON.stringify(matrix));
+});
+
+test('a link from before an option opens the same build without a notice, alone and beside another project', () => {
+  const later={id:'finish', values:[{code:'B', default:true}, {code:'N'}]}, grown={...sized, axes:[...plain.axes, later]};
+  const open=(matrix: object, code: string) => {
+    setMatrix('MAT', matrix as unknown as MatrixDocument);
+    setConfiguration('treeCfg', {mode:'B', latch:'N', finish:'N'});
+    setConfiguration('cfgSize', null);
+    return [applyCfgCode(code), cfgCodeHonoured(code), cfgCode()];
+  };
+  assert.deepEqual(open(grown, 'A-Y-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
+  assert.deepEqual(open(grown, 'A-Y-B-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
+  assert.deepEqual(open(sized, 'A-Y-B-400-350-300-0'), [true, false, 'A-Y-350-400-350-300'], 'an option this site does not offer is read as today and says so');
+  const beside=(carrier: typeof plain, rows: object[] = [], sizes: PairMatrix['sizes'] = []) => combineMatrices([{id:'carrier',label:'Carrier',matrix:carrier},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:rows as never,sizes}],'carrier');
+  const combined=beside(grown);
+  assert.deepEqual(open(combined, 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-B-400-350-300-0+O']);
+  assert.deepEqual(open(combined, 'A-Y-400-350-300-1+O').slice(1), [true, 'A-Y-B-400-350-300-1+O']);
+  assert.deepEqual(open(combined, 'A-Y-B-9000-350-300-0+O').slice(1), [false, 'A-Y-B-1000-350-300-0+O'], 'a size out of range says so');
+  assert.deepEqual(open(beside(grown, [{cells:{'carrier.finish':{B:'out'}}}]), 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-N-400-350-300-0+O'], 'the other project rules the default out, so the new option gives way');
+  const hat={...grown, dimensions:SIZES.map(d => d.id === 'riser' ? {...d, when:{mode:['B']}} : d)};
+  assert.deepEqual([open(hat, 'A-Y-B-400-350-300-100'), open(beside(hat), 'A-Y-B-400-350-300-100+O')], [[true, false, 'A-Y-B-400-350-300-0'], [true, false, 'A-Y-B-400-350-300-0+O']], 'a size that has no meaning beside a choice is shown at its default and says so');
+  assert.deepEqual(open(beside(sized), 'A-Y-B-400-350-300-0+O'), [true, false, 'A-Y-350-400-350-300+O'], 'an option this site does not offer opens the nearest build and says so');
+  assert.deepEqual(open(beside(grown, [], [{dim:'x', min:400, max:1000}]), 'A-Y-350-350-250-0+O'), [true, false, 'A-Y-B-400-350-250-0+O'], 'a size the pair does not allow is held at its limit and says so');
 });

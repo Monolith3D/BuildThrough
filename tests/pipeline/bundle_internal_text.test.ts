@@ -107,6 +107,8 @@ test('verify refuses a shipped authoring-only field', () => {
     const clean: string[] = [];
     packager.verifyTextPrivacy(out, clean, logicalPaths);
     assert.deepEqual(clean, []);
+    const matrix = { version: 1, axes: [], rows: [{ id: 'cable', occurrences: ['cable'] }, { id: 'frame', background: ['post'], note: 'why Configure does not draw the post' }] };
+    assert.deepEqual(deployPolicy.stripInternalJsonFields('variants/projects/example/decision_matrix.json', matrix), [{ ...matrix, rows: [matrix.rows[0], { id: 'frame', background: ['post'] }] }, ['rows/1/note']]);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }

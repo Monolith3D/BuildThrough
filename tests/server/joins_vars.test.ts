@@ -27,7 +27,6 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-vars-'));
 process.env['JOINS_STORE_DIR'] = root;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'written');
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -45,9 +44,9 @@ function occurrence(p: Part): Occurrence {
 }
 function design(parts: Part[]): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  return { dataset: 'vars', projectId: 'vars', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+  return { dataset: 'vars', projectId: 'vars', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function graphOf(joins: Json[], presentation: Json = {}, vars: Json = {}): Graph {
   const graph = emptyGraph('vars'), problems: Problem[] = [];

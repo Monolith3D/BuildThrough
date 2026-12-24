@@ -1,4 +1,4 @@
-import { axisValueLabel, buildConfigState, configCode, fieldInBuild, matrixAxes, singleBuildMatrix, sizeKeyed } from './build-lanes.js';
+import { axisValueLabel, buildConfigState, configCode, matrixAxes, singleBuildMatrix, sizeKeyed } from './build-lanes.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
@@ -29,7 +29,7 @@ export function configChoiceRows(matrix: { axes: ConfigAxis[] } | null | undefin
   const seen = new Set<string>();
   const rows: ConfigChoiceRow[] = [];
   for (const axis of matrixAxes(matrix)) {
-    if (!axis || sizeKeyed(axis) || state.inactiveAxes.has(axis.id) || !fieldInBuild(matrix, axis, state.config)) continue;
+    if (!axis || sizeKeyed(axis) || state.inactiveAxes.has(axis.id)) continue;
     const selected = (axis.values || []).find(v => v?.code === state.config[axis.id]);
     const raw = selected && axisValueLabel(axis, selected, state.config);
     if (!meaningfulConfigValue(raw)) continue;

@@ -92,7 +92,7 @@ function resolvedMechanics(graph: Graph): { graph: Graph; problems: Problem[] } 
 }
 
 function receiverTurn(model: GraphModel, join: string): Quat | null {
-  for (const sm of modelsAt(model.samples, model.project.checkSamples.values()).filter(s => s.sample.stored)) {
+  for (const sm of modelsAt(model.samples, model.project.checkSamples.values())) {
     const node = sm.nodes.get(join), taught = sm.copies?.classes.get(join)?.[0]?.[0];
     const inst = node?.exists ? node.instances.find(i => i.id === taught) ?? node.instances[0] : undefined;
     const seat = inst?.origin[0] ? sm.sample.seat(inst.origin[0]) : undefined;

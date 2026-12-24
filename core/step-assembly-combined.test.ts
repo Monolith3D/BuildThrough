@@ -35,7 +35,7 @@ globalThis.fetch = ((url: string | URL) => {
   return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc) });
 }) as unknown as typeof fetch;
 
-const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [beamLength.surface]: true, [STEP_DOWNLOAD_SURFACE]: true }])) }));
+const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [STEP_DOWNLOAD_SURFACE]: true }])) }));
 const round: SectionProfile = { units: 'mm', curves: [{ t: 'circle', c: [0, 0], r: 2 }] };
 const boxes: StepAdapter = {
   id: 'boxes', sourcesFromTree: false,

@@ -9,7 +9,7 @@ import { loadProject } from '../../server/joins/project.ts';
 test('every seat hash is the hash of its sample\'s seats', async () => {
   const project = await loadProject('enclosure');
   assert.ok(project.samples.length > 1);
-  for (const sample of project.samples.filter(s => s.stored)) {
+  for (const sample of project.samples) {
     const ids = [...sample.occIds, ...(sample.narration?.keys() ?? [])].sort();
     const physical = crypto.createHash('sha256').update([...sample.occIds].sort().map(id => `${id}:${JSON.stringify(project.occ.get(id)?.world)};`).join('')).digest('hex');
     const withLibrary = crypto.createHash('sha256').update(ids.map(id => `${id}:${JSON.stringify(sample.seat(id)?.world)};`).join('')).digest('hex');

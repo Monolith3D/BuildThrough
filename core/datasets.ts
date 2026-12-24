@@ -1,10 +1,9 @@
-import { DERIVED_FILES, GENERATORS, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
+import { DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
 import { fetchData } from './data-transport.js';
 import type { DerivedKey, ProjectLink } from './dataset-schema.js';
 import { asRecord } from './doc-check.js';
 
 const DOCUMENTS_DIR = 'variants/';
-type DatasetGenerator = typeof GENERATORS[number];
 
 interface DatasetRegistryRow extends ProjectLink {
   projectLabel: string;
@@ -22,10 +21,11 @@ interface DatasetRegistryRow extends ProjectLink {
   repo?: string;
   kitRepository?: string;
   stepAdapter?: string;
+  sizes?: string;
   recipeVersion?: string;
   description?: string;
   repoLicense?: string;
-  generated?: DatasetGenerator;
+  generated?: string;
   libParts?: string[];
   modelChunks?: Record<string, string[]>;
   sceneLibraries?: string[];
@@ -36,8 +36,8 @@ export function sourceProjectOf(row: Pick<DatasetRegistryRow, 'project'> | null 
 }
 interface DatasetRegistryDocument { schemaVersion: 3; datasets: Record<string, DatasetRegistryRow> }
 export type DatasetRow = DatasetRegistryRow & {
-  id: string; materialBindings: string; faceGroups: string; smartObjects: string; empty?: boolean;
-  derivedPaths: Partial<Record<DerivedKey, string>> & { preflight?: string; buildPaths?: string; configsFull?: string };
+  id: string; materialBindings: string; faceGroups: string; smartObjects: string; partDetails: string; empty?: boolean;
+  derivedPaths: Partial<Record<DerivedKey, string>>;
 };
 
 function safeRelativePath(value: unknown): value is string {
@@ -78,11 +78,12 @@ export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
   if (!validateDatasetRegistry(registry)) throw new Error('dataset registry is invalid');
   const datasets: Record<string, DatasetRow> = {};
   for (const [id, row] of Object.entries(registry.datasets)) {
-    const copy: DatasetRow = { ...row, id, derived: { ...row.derived }, derivedPaths: {}, materialBindings: '', faceGroups: '', smartObjects: '' };
+    const copy: DatasetRow = { ...row, id, derived: { ...row.derived }, derivedPaths: {}, materialBindings: '', faceGroups: '', smartObjects: '', partDetails: '' };
     copy.matrix = copy.matrix || joinPath(copy.base, PROJECT_BASE_FILES.matrix);
     copy.materialBindings = joinPath(copy.base, PROJECT_BASE_FILES.materialBindings);
     copy.faceGroups = joinPath(copy.base, PROJECT_BASE_FILES.faceGroups);
     copy.smartObjects = joinPath(copy.base, PROJECT_BASE_FILES.smartObjects);
+    copy.partDetails = joinPath(copy.base, PROJECT_BASE_FILES.partDetails);
     (Object.entries(DERIVED_FILES) as [DerivedKey, string][]).forEach(([key, file]) => {
       if (copy.derived[key]) copy.derivedPaths[key] = joinPath(copy.derivedDir, file);
     });

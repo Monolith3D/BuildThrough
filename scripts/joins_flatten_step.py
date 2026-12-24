@@ -1,4 +1,3 @@
-import base64
 import functools
 import hashlib
 import io
@@ -39,7 +38,6 @@ from OCP.ShapeFix import ShapeFix_Shape
 from OCP.ShapeUpgrade import ShapeUpgrade_ShapeDivideClosed
 from OCP.STEPCAFControl import STEPCAFControl_Reader, STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_AsIs
-from OCP.StepRepr import StepRepr_RepresentationItem
 from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label, TDF_LabelSequence
@@ -69,7 +67,7 @@ def _solids_or_self(shape): return solids_in(shape) or [shape]
 def shape_volume(shape): return _gprop(shape, BRepGProp.VolumeProperties_s)
 def shape_area(shape): return _gprop(shape, BRepGProp.SurfaceProperties_s)
 def point_in_solid(shape, p, tol=1e-6): return BRepClass3d_SolidClassifier(shape, gp_Pnt(float(p[0]), float(p[1]), float(p[2])), tol).State() in (TopAbs_IN, TopAbs_ON)
-def asked_ids(request): return set(request.get('occ', {})) | set(request.get('named', {})) | set(request.get('local', {}))
+def asked_ids(request): return set(request.get('occ', {})) | set(request.get('local', {}))
 def rel_pose(ra, ta, rb, tb): return ra.T @ rb, ra.T @ (tb - ta)
 def _pair_rt(poses, a, b): return rel_pose(*pose_rt(poses, a), *pose_rt(poses, b))
 def move_shape(shape, r, t=None): return shape if (t is not None and is_identity_r(r) and not np.any(t)) else shape.Moved(loc_of(r, t))
@@ -196,21 +194,7 @@ def load(source):
     for i in range(1, roots.Length() + 1):
         root = roots.Value(i)
         walk(root, [], [segment(root, root, root_counts)], TopLoc_Location())
-    return {'doc': doc, 'reader': reader, 'leaves': leaves, 'numbered': numbered, 'placements': placements, 'stamp': stamp_of(source)}
-
-
-def names_of(known):
-    if 'names' not in known:
-        transfer, found = known['reader'].ChangeReader().WS().TransferReader(), {}
-        for shape, loc in known['placements']:
-            for solid in solids_in(shape):
-                entity = transfer.EntityFromShapeResult(solid, 1) or transfer.EntityFromShapeResult(solid.Located(TopLoc_Location()), 1)
-                if entity is not None:
-                    item = entity if isinstance(entity, StepRepr_RepresentationItem) else StepRepr_RepresentationItem.DownCast(entity)
-                    if item is not None and (name := item.Name().ToCString()):
-                        found.setdefault(name, []).append((solid, loc))
-        known['names'] = found
-    return known['names']
+    return {'doc': doc, 'leaves': leaves, 'numbered': numbered, 'placements': placements, 'stamp': stamp_of(source)}
 
 
 def rigid_trsf(matrix):
@@ -245,15 +229,6 @@ def parts_of(known, request):
         else:
             items_src = [found]
         out[occ] = [(s, loc) for shape, loc in items_src for s in _solids_or_self(shape)]
-    if request.get('named'):
-        names = names_of(known)
-        for occ, wanted in request['named'].items():
-            hits = [(name, names.get(name, [])) for name in wanted]
-            if bad := next(((n, h) for n, h in hits if len(h) != 1), None):
-                n, h = bad
-                why[occ] = f'solid {n} is {"missing" if not h else f"named {len(h)} times"} in the source'
-            else:
-                out[occ] = [h[0] for _, h in hits]
     part_frames = request.get('partFrames', {})
     for occ, matrix in request.get('local', {}).items():
         if len(matrix) != 16 or not all(np.isfinite(matrix)):
@@ -328,22 +303,6 @@ def _extract_triangulation(placed, deflection, retry_bare=False):
             if retry_bare:
                 defl.append(e); tri_faces.append(face_index)
     return verts, tris, defl, faces, tri_faces
-
-
-def mesh(sources, request):
-    parts, why = parts_of(ensure(sources, request['source']), request)
-    deflection, out = float(request.get('deflection', 0.05)), {}
-    for occ, items in parts.items():
-        pos, idx, base = [], [], 0
-        for solid, loc in items:
-            verts, tris, *_ = _extract_triangulation(solid.Moved(loc), deflection)
-            pos.append(np.asarray(verts, dtype='<f4').reshape(-1, 3))
-            idx.append(np.asarray(tris, dtype=np.uint32).reshape(-1, 3) + np.uint32(base))
-            base += len(verts)
-        p = np.concatenate(pos) if pos else np.zeros((0, 3), dtype='<f4')
-        i = (np.concatenate(idx) if idx else np.zeros((0, 3), dtype='<u4')).astype('<u4', copy=False)
-        out[occ] = {'positions': base64.b64encode(p.tobytes()).decode('ascii'), 'indices': base64.b64encode(i.tobytes()).decode('ascii'), 'vertices': len(p), 'triangles': len(i)}
-    return _ok(meshes=out, missing=sorted(asked_ids(request) - set(out)), why=why)
 
 
 class NotLoaded(Exception):
@@ -941,7 +900,7 @@ def main():
     sources, scenes = {}, {}
     handlers = {
         'extract': lambda req: extract_subtree(sources, req), 'scene': lambda req: scene(sources, scenes, req),
-        'catalog': lambda req: catalog(sources, req), 'mesh': lambda req: mesh(sources, req),
+        'catalog': lambda req: catalog(sources, req),
         **{k: (lambda fn: lambda req: profiled(fn, scenes, req))(fn) for k, fn in (
             ('placementBounds', placement_bounds), ('bounds', distance_bounds), ('advance', distance_advance),
             ('depth', distance_depth), ('common', distance_common), ('exact', distance_exact),

@@ -26,5 +26,5 @@ const PROJECT_KEYS = Object.keys(PROJECTS);
 export const firstProjectKey = () => PROJECT_KEYS[0] || '';
 export const emptyDataset = (): DatasetRow => ({
   id: '', project: '', label: 'No projects', projectLabel: 'No projects', seq: '', manifest: '', base: '', lib: '', appearances: '',
-  materialBindings: '', faceGroups: '', smartObjects: '', derivedDir: '', instanced: true, empty: true, derived: { bom: false, provenance: false }, derivedPaths: {}
+  materialBindings: '', faceGroups: '', smartObjects: '', partDetails: '', derivedDir: '', instanced: true, empty: true, derived: { bom: false, provenance: false }, derivedPaths: {}
 });

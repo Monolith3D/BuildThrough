@@ -11,13 +11,13 @@ import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
-import { NO_GUIDE } from '../../server/guide_file.ts';
 import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile, projectsRegistry } from '../../server/project_files.ts';
+import { supplyRows } from '../../core/bom.js';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyCardFilms, copyDownloadPages, downloadPageFileProblem, selectCardFilms } from '../../pipeline/package_builder_deploy.ts';
 import { chromium, type Page } from 'playwright';
-import { configuredPage, withholdOptions } from '../../scripts/download_page.ts';
+import { configuredPage, withholdFromProject, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.js';
 import { partsLeftOut } from '../../core/matrix-selection-domain.js';
 import { validateMatrixDocument } from '../../core/matrix-document.js';
@@ -174,7 +174,7 @@ test('a project folder of this checkout is written out in the project folder\'s 
 
 test('a site is packaged with the Builder\'s settings, each project\'s own entries, then the profile\'s switches', () => {
   temporary(dir => {
-    const folders = [projectFolder(dir, 'widget', { phaseSurfaces: { 'builder.verify': false } }), projectFolder(dir, 'gadget', { projectAvailability: true })];
+    const folders = [projectFolder(dir, 'widget', { phaseSurfaces: { 'builder.download': false } }), projectFolder(dir, 'gadget', { projectAvailability: true })];
     const profile: Profile = {
       theme: FIXTURE_THEME, projects: [],
       switches: { projectAvailability: { gadget: false }, phaseSurfaces: { widget: { 'builder.step-download': true } }, stageReleases: { widget: 'all', gadget: 'released' }, deployFlags: {}, withheldOptions: {} },
@@ -182,7 +182,7 @@ test('a site is packaged with the Builder\'s settings, each project\'s own entri
     const settings = siteSettings({ ...profile, projectOrder: ['gadget', 'widget', 'docs'] }, folders);
     assert.deepEqual(settings['projectOrder'], ['gadget', 'widget', 'docs']);
     assert.deepEqual(settings['projectAvailability'], { gadget: false });
-    assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.verify': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
+    assert.deepEqual(settings['phaseSurfaces'], { widget: { 'builder.download': false, 'builder.step-download': true } }, 'a switched surface joins the project\'s own');
     assert.deepEqual(settings['stageReleases'], { widget: { first: true, second: true } }, '"all" ships every stage of its sequence');
     const wildcard = siteSettings({ ...profile, switches: { ...profile.switches, stageReleases: { '*': 'all', gadget: 'released' } } }, folders);
     assert.deepEqual(wildcard['stageReleases'], { widget: { first: true, second: true } }, '"*" applies across unlisted projects while per-project "released" overrides it');
@@ -261,7 +261,7 @@ const SOURCE = {
     version: 1, _rev: 4, note: 'authoring note', codeOrder: ['drive'],
     axes: [{ id: 'drive', label: 'Drive', values: [{ code: 'a', label: 'A', default: true, codeParts: ['A'] }] }],
     sections: [{ id: 'sec', label: 'Frame assembly', sourcePath: '_Frame' }],
-    rows: [{ id: 'row', name: 'Frame', section: 'sec', kind: 'subassembly', sourcePath: '_Frame', occurrences: ['occ_screw', 'occ_plate', 'occ_spare'], cells: { drive: { a: 'need' } }, files: [{ label: 'STEP', url: 'files/Frame.step' }] }],
+    rows: [{ id: 'row', name: 'Frame', section: 'sec', kind: 'subassembly', sourcePath: '_Frame', occurrences: ['occ_screw', 'occ_plate', 'occ_spare'], duplicates: ['occ_spare'], cells: { drive: { a: 'need' } }, files: [{ label: 'STEP', url: 'files/Frame.step' }] }],
   },
   bom: {
     schemaVersion: 2,
@@ -273,7 +273,6 @@ const SOURCE = {
     rules: { categories: { default: 'self-sourced', order: ['sheet metal', 'self-sourced'], rules: [{ cat: 'sheet metal', names: ['Side_plate'] }] } },
   },
   partNames: { version: 1, names: { 'M3x8 BHCS': 'Machine Screw', Side_plate: 'Side plate' }, ordering: { 'M3x8 BHCS': { shop: 'fasteners', file: 'files/screw.step', fileLabel: 'STEP' } } },
-  guide: { ...NO_GUIDE, parts: ['occ|occ_plate', 'occ|occ_spare'], lists: [[1]], unlisted: 0 },
 };
 
 test('a page keeps every line of the bill of materials by name and count, and nothing of the model', () => {
@@ -286,6 +285,20 @@ test('a page keeps every line of the bill of materials by name and count, and no
   assert.deepEqual(configure.matrix.rows[0]?.occurrences, ['occ_screw', 'occ_plate']);
   assert.deepEqual(configure.bom.data.map(row => row.name), ['M3x8 BHCS', 'Side_plate']);
   assert.deepEqual(configure.bom.rules.categories.order, ['sheet metal', 'self-sourced']);
+});
+
+test('a page asks for a supply in the builds that need it, and has none that only a withheld option value uses', async () => {
+  const supply = (name: string, heater: string) => ({ id: name, section: 'OPT', kind: 'subassembly', cells: { heater: { [heater]: 'need' } }, smartObjects: ['supply|' + name, 'belt|' + name] });
+  const supplies = ['Tape', 'Foil', 'Glue'].map(name => ({ name, category: 'self-sourced', quantity: 1 }));
+  const heated = { ...HEATED, matrix: { ...HEATED.matrix, rows: [...HEATED.matrix.rows, supply('Tape', 'on'), supply('Foil', 'off')] }, bom: { ...HEATED.bom, rules: { ...HEATED.bom.rules, supplies } } };
+  const listed = ({ configure }: ReturnType<typeof configuredPage>['page'], heater: string) => { const { matrix, bom } = configure as unknown as { matrix: Parameters<typeof partsLeftOut>[0]; bom: Parameters<typeof supplyRows>[0] }; return supplyRows(bom, partsLeftOut(matrix, { heater, feet: 'r' })).map(row => row.name); };
+  const { page } = configuredPage(heated);
+  assert.deepEqual(downloadPageProblems(page, 'demo'), []);
+  assert.deepEqual([listed(page, 'on'), listed(page, 'off')], [['Tape', 'Glue'], ['Foil', 'Glue']]);
+  assert.ok(!JSON.stringify(page).includes('belt|'));
+  const without = configuredPage({ ...heated, withholding: await withholdOptions('demo', heated.matrix, { heater: ['on'] }) }).page;
+  assert.ok(!JSON.stringify(without).includes('Tape'));
+  assert.deepEqual(listed(without, 'off'), ['Foil', 'Glue']);
 });
 
 test('a page preserves option when predicates so allowed configurations stay identical, while stripping matrix.source', () => {
@@ -364,9 +377,30 @@ test('a withheld option value takes out its choice and the parts only it brings,
   assert.deepEqual(Object.keys(after.partNames.ordering), ['M3 nut']);
   const remaining = matrixBuildConfigs(after.matrix).map(config => JSON.stringify(config));
   assert.deepEqual(remaining, matrixBuildConfigs(before.matrix).filter(config => config['heater'] === 'off').map(config => JSON.stringify(config)));
+  const hot = { id: 'opt_feet_r_hot', section: 'OPT', kind: 'option', optAxis: 'feet', optCode: 'r', when: { heater: ['on'] }, cells: {}, guide: false };
+  const { matrix } = await withholdOptions('demo', { ...HEATED.matrix, rows: [...HEATED.matrix.rows, hot] }, { heater: ['on'] });
+  assert.deepEqual((matrix['rows'] as { id: string }[]).map(row => row.id), after.matrix.rows.map(row => row.id), 'a rule that only spoke of the withheld heater goes with it');
   await assert.rejects(withheld({ heater: ['on', 'off'] }), /leave heater with no value/);
   await assert.rejects(withheld({ heater: ['gas'] }), /heater does not offer/);
   await assert.rejects(withheld({ fan: ['on'] }), /does not ask/);
+});
+
+test('a project folder that links to the files of another one is copied, and the files it links to stay as they are', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-site-linked-'));
+  try {
+    const own = projectFolder(dir, 'widget'), card = projectFolder(dir, 'card'), tree = folderFile('decisionTree') as string, copy = folderFile('builderCopy') as string;
+    write(path.join(own, tree), HEATED.matrix);
+    write(path.join(own, copy), { version: 1, _rev: 1, records: { 'config.option.heater.on': { note: 'Hot' } } });
+    const texts = () => [tree, copy].map(name => fs.readFileSync(path.join(own, name), 'utf8')), before = texts();
+    for (const name of [tree, copy].map(file => path.dirname(file))) {
+      fs.rmSync(path.join(card, name), { recursive: true, force: true });
+      fs.symlinkSync(path.join(own, name), path.join(card, name), 'junction');
+    }
+    const shipped = await withholdFromProject(card, 'card', { heater: ['on'] }, path.join(dir, 'out'));
+    assert.deepEqual(texts(), before);
+    assert.ok(fs.readdirSync(shipped, { recursive: true, withFileTypes: true }).every(entry => !entry.isSymbolicLink()));
+    assert.ok(!fs.readFileSync(path.join(shipped, tree), 'utf8').includes('opt_heater_on'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a project with a 3D model is packaged without a withheld option value, and no part of it becomes part of every build', async () => {

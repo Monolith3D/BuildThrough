@@ -17,7 +17,6 @@ interface LoaderPart {
   name?: string;
   rel?: string[];
   path?: string;
-  sourcePath?: string;
   c?: number[];
   m?: number[];
   meshFrame?: MeshFrame;
@@ -33,7 +32,7 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
     const key = occurrenceRegistryKey(id), name = part.name || part.rel?.at(-1) || part.comp || part.componentId || part.geomId || key;
     registry.set(key, {
       meshes: [], shapes: [], name, comp: part.comp || part.componentId || part.geomId || name, occId: part.occId || '', geomId: part.geomId || '', componentId: part.componentId || '',
-      c: part.c, m: part.m, path: part.path || '', sourcePath: part.sourcePath || part.path || '',
+      c: part.c, m: part.m, path: part.path || '',
       ...(part.meshFrame ? { meshFrame: part.meshFrame } : {}), ...(part.narrationOnly ? { narrationOnly: true } : {}), ...(part.sceneAsset ? { sceneAsset: part.sceneAsset } : {}),
     });
   });

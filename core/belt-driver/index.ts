@@ -501,7 +501,7 @@ export function resolveCarrierEntries({ parts }: Owner, name: string, occurrence
   const roots = new Map<string, BuilderRegistryEntry[]>();
   const last = occurrenceSegment(occurrence.split('+').pop() ?? '').replace(/:\d+$/, '');
   for (const [, entry] of parts) {
-    const path = entry.path || entry.sourcePath;
+    const { path } = entry;
     if (!path || !path.toLowerCase().includes(last) || entry.narrationOnly) continue;
     const root = carrierOccurrenceRoot(path, occurrence);
     if (root === null) continue;

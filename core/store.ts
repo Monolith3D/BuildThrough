@@ -13,7 +13,7 @@ import { partnerOf } from './build-projects.js';
 import type { BuildGuide, BuildPage, Guide } from './guide.js';
 import { readList } from './guide-lists.js';
 
-interface ProgressGroupNode { n: number | null; r: number; fp?: string | undefined }
+interface ProgressGroupNode { n: number; r: number; fp?: string | undefined }
 interface ProgressBuild { tot: number | null; ts: number; groups: Record<string, ProgressGroupNode> }
 interface ProgressStore { v: number; builds: Record<string, ProgressBuild>; stamp?: unknown }
 interface LiveGroup { n: number; fp: string }
@@ -80,22 +80,9 @@ const progressStorage = (): Storage | null => {
 };
 const progressStamp = (guide: Guide | null = GUIDE_STATE.GUIDE) => ({ rev: Number(guide?.rev || 0) || 0, bundle: BUNDLE_VERSION });
 
-function migrateStore(raw: unknown): ProgressStore | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const r = raw as { v?: unknown; builds?: unknown } & Record<string, unknown>;
-  if (typeof r.v === 'number') return r.v <= PROG_V && r.builds && typeof r.builds === 'object' ? r as ProgressStore : null;
-  if (!Object.values(r).some(e => !!e && typeof e === 'object' && 'done' in e && Array.isArray(e.done))) return null;
-  const out = emptyStore();
-  for (const [k, v] of Object.entries(r)) {
-    if (!v || typeof v !== 'object' || !('done' in v) || !Array.isArray(v.done)) continue;
-    const groups: Record<string, ProgressGroupNode> = {};
-    v.done.forEach(g => {
-      const name = String(g || '');
-      if (name) groups[name] = { n: null, r: -1 };
-    });
-    out.builds[k] = { tot: null, ts: 0, groups };
-  }
-  return out;
+function savedStore(raw: unknown): ProgressStore | null {
+  const store = raw as Partial<ProgressStore> | null;
+  return store && typeof store === 'object' && typeof store.v === 'number' && store.v <= PROG_V && !!store.builds && typeof store.builds === 'object' ? store as ProgressStore : null;
 }
 
 export function readStore({ project, open, guide = open?.guide }: OpenedGuide = shownGuide()): ProgressStore {
@@ -106,7 +93,7 @@ export function readStore({ project, open, guide = open?.guide }: OpenedGuide = 
     const now = progressStamp(guide);
     if (Number(stamp.rev) !== now.rev || String(stamp.bundle) !== now.bundle) return emptyStore();
   }
-  const store = migrateStore(raw) || emptyStore();
+  const store = savedStore(raw) || emptyStore();
   store.builds = projectRecords(store.builds, storedDatasetId);
   return store;
 }
@@ -147,7 +134,7 @@ function reconcileBuild(b: ProgressBuild | null | undefined, lg: Record<string, 
   for (const g of names) {
     const live = lg[g], node = stored[g];
     if (!live || (node && typeof node === 'object' && node.fp && node.fp !== live.fp)) continue;
-    const r = !node || typeof node !== 'object' ? 0 : node.n == null ? live.n - 1 : Math.max(0, Math.min(Number.isFinite(Math.floor(Number(node.r))) ? Math.floor(Number(node.r)) : 0, live.n - 1));
+    const r = !node || typeof node !== 'object' ? 0 : Math.max(0, Math.min(Number.isFinite(Math.floor(Number(node.r))) ? Math.floor(Number(node.r)) : 0, live.n - 1));
     out.groups[g] = { n: live.n, r, fp: live.fp };
   }
   return out;

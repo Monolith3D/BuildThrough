@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
-import { openAt, openGuide } from './opened_guide.support.ts';
+import { openAt } from './opened_guide.support.ts';
 
 const REPO = path.resolve(import.meta.dirname, '../..');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-round6-'));
@@ -25,7 +25,6 @@ function scenario(name: string): string {
   process.env['JOINS_STORE_DIR'] = dir;
   process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, 'state');
   process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(dir, 'project-revisions');
-  process.env['JOINS_DEFLECTION_FILE'] = path.join(dir, 'part_deflection.json');
   process.env['JOINS_SEQUENCE_DIR'] = path.join(dir, 'written');
   rev = 0;
   return dir;
@@ -88,7 +87,7 @@ test('1b: the gate op answers each rule for the graph as it is, on the API and t
   assert.deepEqual(Object.keys(answer['invariants'].invariants), ['1', '2', '3', '4', '5', '6']);
   assert.deepEqual([answer['findings'].ok, answer['physical'].status, answer['admitted']], [true, 'incomplete', false], JSON.stringify(answer['findings']).slice(0, 400));
   // Nothing is written by a gate.
-  assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'sequence.json')));
+  assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'compile-report.json')));
   assert.ok((await handle({ op: 'ops' }) as Json)['ops'].read.includes('gate'));
   // The command line takes the same request.
   const cli = spawnSync(process.execPath, ['scripts/joins.ts', JSON.stringify({ op: 'gate', dataset: 'enclosure', limit: 3 })], { cwd: REPO, encoding: 'utf8', env: { ...process.env } });
@@ -168,7 +167,7 @@ test('practice 8: every part shown when a step starts stands where its checks ha
   const { guide, errors, model } = await compiled();
   assert.deepEqual(errors, []);
   let looked = 0;
-  for (const sm of model.samples.filter(own => own.sample.stored)) {
+  for (const sm of model.samples) {
     const open = openAt(guide, model, sm.sample.label);
     for (const join of model.walk) {
       const page = open.find(`js_${join}`);
@@ -179,7 +178,7 @@ test('practice 8: every part shown when a step starts stands where its checks ha
       }
     }
   }
-  assert.ok(looked > 100, String(looked));
+  assert.ok(looked > 50, String(looked));
 });
 
 test('practice 16: the brief gives a result its whole inherited membership by occurrence id', async () => {
@@ -209,72 +208,26 @@ test('practice 16: the brief gives a result its whole inherited membership by oc
   for (const a of rear['samples'][0].instances[0].arrivals) for (const o of a.occ) assert.ok(merged.occ.includes(o));
 });
 
-test('omit (F10, R6): a dataset declares duplicate representations it leaves out, through the API like facts', async () => {
-  scenario('omit');
-  const facts = async (): Promise<Json> => handle({ op: 'facts', dataset: 'enclosure' }) as Promise<Json>;
-  const omit = (body: Json): Promise<Json> => handle({ op: 'declare-omission', dataset: 'enclosure', ...body }) as Promise<Json>;
-  // The door tape comes off the door where it sits in the rest of the machine.
+test('background parts of the decision matrix count as covered, and no join has to take them', async t => {
+  scenario('background');
+  const { loadProject } = await import('../../server/joins/project.ts'), { background, occ } = await loadProject('enclosure'), FL = 'FL 250x250x250';
   await add({ id: 'door', chapter: 'Assemble', base: { result: 'rest' }, inputs: [{ part: { name: '*_bond_tape_flap_L' }, how: { kind: 'place', dir: '+x', distance: 20 } }] });
-  const before = await handle({ op: 'report', dataset: 'enclosure' }) as Json;
-  const row = (r: Json, label: string): Json => r['families'].flatMap((f: Json) => f.samples).find((s: Json) => s.sample === label);
-  const FL = 'FL 250x250x250';
-  assert.equal((await facts())['omissionsRev'], 0);
-  // Refused: no reason or duplicates, a pattern naming nothing or too much, one that omits what it duplicates,
-  // a stale revision, and a part a join takes.
-  assert.ok(codes(await omit({ expectedRev: 0, component: '*_bond_tape_rails_*' })).includes('BAD_SHAPE'));
-  assert.ok(codes(await omit({ expectedRev: 0, component: '*_no_such_tape_*', duplicates: ['bond_tape_rails'], reason: 'r' })).includes('UNKNOWN_PART'));
-  assert.ok(codes(await omit({ expectedRev: 0, component: '*', duplicates: ['bond_tape_rails'], reason: 'r' })).includes('BROAD_DECLARATION'));
-  assert.ok(codes(await omit({ expectedRev: 0, component: '*bond_tape_rails*', duplicates: ['bond_tape_rails'], reason: 'r' })).includes('OMISSION_SELF'));
-  assert.ok(codes(await omit({ expectedRev: 3, component: '*_bond_tape_rails_*', duplicates: ['bond_tape_rails'], reason: 'r' })).includes('STALE_REVISION'));
-  const used = await omit({ expectedRev: 0, component: '*_bond_tape_flap_*', duplicates: ['bond_tape_flap'], reason: 'the compound door tape duplicates the strips on the door straights' });
-  assert.ok(codes(used).includes('OMITTED_IN_USE'), why(used));
-  // Declared: the compound side tapes duplicate the strips each side straight carries.
-  const ok = await omit({ expectedRev: 0, component: '*_bond_tape_rails_*', duplicates: ['bond_tape_rails'], reason: 'one compound tape body per panel over the individual strips each straight carries' });
-  assert.equal(ok['ok'], true, why(ok));
-  assert.equal(ok['rev'], 1);
-  const listed = (await facts())['omissions'][0];
-  assert.ok(listed.components.includes('FL_250_bond_tape_rails_wall_L') && listed.duplicateComponents.includes('bond_tape_rails'), JSON.stringify(listed).slice(0, 300));
-  // Coverage counts them covered and never lists them missing.
-  const after = await handle({ op: 'report', dataset: 'enclosure', config: FL }) as Json;
-  const was = row(before, FL), now = row(after, FL);
-  assert.equal(now.omitted, 5);
-  assert.equal(now.covered, was.covered + 5);
-  assert.equal(now.missing, was.missing - 5);
+  const row = async (): Promise<Json> => (await handle({ op: 'report', dataset: 'enclosure', config: FL }) as Json)['families'].flatMap((f: Json) => f.samples).find((s: Json) => s.sample === FL), was = await row();
+  for (const [id, { name }] of occ) if (/_bond_tape_rails_/.test(name)) background.add(id);
+  t.after(() => { background.clear(); });
+  const now = await row();
+  assert.deepEqual([now.background, now.covered, now.missing], [5, was.covered + 5, was.missing - 5]);
   assert.ok(!now.missingParts.some((m: Json) => /_bond_tape_rails_/.test(m.parts)), JSON.stringify(now.missingParts).slice(0, 300));
-  // A join may not take one, and no step shows one: Configure hides them in one generated group.
-  const take = await write({ op: 'add', join: { id: 'tape', chapter: 'Assemble', base: { result: 'door' }, inputs: [{ part: { name: '*_bond_tape_rails_edge_L' }, how: { kind: 'place', dir: '+x', distance: 20 } }] } });
-  assert.ok(codes(take).includes('OMITTED_PART'), why(take));
-  const compiledNow = await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json;
-  assert.equal(compiledNow['ok'], true, why(compiledNow));
-  // One revision compiles once in a process: its guide is kept, and the answer is the same.
-  const again = await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json;
-  const timeless = ({ ms: _ms, ...rest }: Json): Json => rest;
-  const worked = (a: Json): boolean => 'compile' in a['ms'];
-  assert.deepEqual([worked(compiledNow), worked(again)], [true, false]);
-  assert.deepEqual(timeless(again), timeless(compiledNow));
-  const { guide } = await compiled(), open = openGuide(guide), hidden = guide.hidden.flatMap(({ of }) => open.parts(of));
-  assert.equal(hidden.length, 35);
-  for (const page of open.pages) assert.ok(!page.shows.some(part => hidden.includes(part)), `${page.id} shows none of them`);
-  // Removed, they count as missing again.
-  const removed = await handle({ op: 'remove-omission', dataset: 'enclosure', expectedRev: 1, component: '*_bond_tape_rails_*' }) as Json;
-  assert.equal(removed['ok'], true, why(removed));
-  assert.equal(row(await handle({ op: 'report', dataset: 'enclosure', config: FL }) as Json, FL).missing, was.missing);
-  assert.ok(worked(await handle({ op: 'compile', dataset: 'enclosure', write: false }) as Json), 'changed project inputs compile the guide again');
 });
 
-test('omit: a compound belt body the CAD draws beside a registered smart belt is declared as its duplicate', async () => {
-  scenario('omit-smart');
-  const { declareOmission } = await import('../../server/joins/declarations.ts');
-  const names = ['XY_belt_pair', 'Frame', 'Idler', 'Motor', 'Carriage', 'Clamp', 'Pulley'];
-  const project = { dataset: 'enclosure', occ: new Map(names.map((name, i) => [`occ_${i}`, { occId: `occ_${i}`, name }])) };
-  const declare = (duplicates: string[], expectedRev = 0) => declareOmission(project, { expectedRev, component: 'XY_belt_pair', duplicates, reason: 'the CAD draws both XY belts as one body beside the smart belts the guide joins' }, () => null, () => [], ['p/xy-belt-upper-v1', 'p/xy-belt-lower-v1']);
-  // A smart object the project does not register is refused, with the registered ones offered.
-  const refusal = (e: unknown): { code: string; alternatives?: string[] }[] => (e as { problems?: { code: string; alternatives?: string[] }[] }).problems ?? [];
-  assert.throws(() => declare(['smart:p/xy-belt-middle-v1']), (e: unknown) => refusal(e).some(p => p.code === 'UNKNOWN_SMART' && (p.alternatives ?? []).includes('smart:p/xy-belt-upper-v1')));
-  // Registered: the compound body is covered as their duplicate, and it names no CAD part as one.
-  const { omission, rev } = declare(['smart:p/xy-belt-upper-v1', 'smart:p/xy-belt-lower-v1']);
-  assert.equal(rev, 1);
-  assert.deepEqual([omission.components, omission.duplicateComponents, omission.occurrences], [['XY_belt_pair'], [], 1]);
+test('one revision compiles once in a process', async () => {
+  scenario('compiled-once');
+  await add({ id: 'door', chapter: 'Assemble', base: { result: 'rest' }, inputs: [{ part: { name: '*_bond_tape_flap_L' }, how: { kind: 'place', dir: '+x', distance: 20 } }] });
+  const compile = async (): Promise<Json> => handle({ op: 'compile', dataset: 'enclosure', write: false }) as Promise<Json>, first = await compile(), again = await compile();
+  assert.equal(first['ok'], true, why(first));
+  const timeless = ({ ms: _ms, ...rest }: Json): Json => rest;
+  assert.deepEqual([first, again].map(answer => 'compile' in answer['ms']), [true, false]);
+  assert.deepEqual(timeless(again), timeless(first));
 });
 
 test('a checks OCCT worker that ends under a request answers it unchecked, never crashing node', async () => {

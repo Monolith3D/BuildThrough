@@ -1,6 +1,5 @@
-# The OCCT worker's part lookup, without a CAD file: a part named by its solids gets exactly those solids,
-# a name the source has twice or not at all is missing with the reason, two different solids with the same
-# box have different identities, and a path naming an assembly is every leaf below it that no other occurrence is bound
+# The OCCT worker's part lookup, without a CAD file: two different solids with the same box have
+# different identities, and a path naming an assembly is every leaf below it that no other occurrence is bound
 # to. Run by tests/server/joins_review2.test.ts with the CadQuery venv's Python (it prints one JSON line).
 import json
 import os
@@ -18,8 +17,6 @@ filled = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 10, 10, 20).Solid()
 core = BRepPrimAPI_MakeBox(gp_Pnt(3, 3, -1), 4, 4, 22).Solid()
 hollow = worker.solids_in(BRepAlgoAPI_Cut(filled, core).Shape())[0]
 loc = TopLoc_Location()
-known = {'leaves': {}, 'names': {'shell': [(hollow, loc)], 'solid': [(filled, loc)], 'twice': [(hollow, loc), (filled, loc)]}}
-parts, why = worker.parts_of(known, {'named': {'occ-shell': ['shell'], 'occ-solid': ['solid'], 'occ-twice': ['twice'], 'occ-none': ['nothing']}})
 # A path naming an assembly (a pulley shown as one part) is every leaf below it, the first leaf first.
 tree = {'leaves': {'frame:1+pulley:1+core:1': (hollow, loc), 'frame:1+pulley:1+flange:1': (filled, loc), 'frame:1+pulley:10+core:1': (filled, loc)}}
 whole, whole_why = worker.parts_of(tree, {'occ': {'occ-pulley': 'frame:1+pulley:1', 'occ-core': 'frame:1+pulley:1+core:1', 'occ-gone': 'frame:1+pulley:2'}})
@@ -77,10 +74,6 @@ print(json.dumps({
     'twins_raw_keys': len(twins['leaves']),
     'twins_numbered': twin_x,
     'replaced_x': round(worker.world_box(*moved_parts['second'][0])[0], 3),
-    'shell': parts.get('occ-shell', [[None]])[0][0] is hollow,
-    'solid': parts.get('occ-solid', [[None]])[0][0] is filled,
-    'twice': why.get('occ-twice', ''),
-    'none': why.get('occ-none', ''),
     'same_box': worker.world_box(hollow, loc) == worker.world_box(filled, loc),
     'identities_differ': worker.identity_of(hollow) != worker.identity_of(filled),
     'assembly': [solid.IsSame(hollow) for solid, _ in whole.get('occ-pulley', [])] == [True, False],

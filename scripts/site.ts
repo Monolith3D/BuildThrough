@@ -60,7 +60,7 @@ export const siteHooks = {
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 const trackedSettings = (): Row => {
   const file = builderFile(ROOT, 'settings');
-  return fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8')) as Row : { version: 1, _rev: 0, projectAvailability: {}, unlistedSurfaces: {}, withheldSurfacePaths: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
+  return fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8')) as Row : { version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
 };
 const projectName = (project: { id: string; row: Row }): string => String(project.row['project'] ?? project.id);
 const resolveThemeSpec = (theme: string, profileDir: string): string => isThemeName(theme) && fs.existsSync(path.join(ROOT, THEMES_ROOT, theme, THEME_DOCUMENT)) ? theme : path.resolve(profileDir, theme);
@@ -400,7 +400,7 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const { pages: authoredPages, modelCards: authoredModelCards } = prepareAuthoredPages(authored, pagesDir);
   pages.push(...authoredPages);
   const folders = listed.filter(f => !authored.includes(f) && !paged.some(p => p.folder === f)).map(f => inScene.get(fs.realpathSync(f)) ?? f);
-  for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation', 'withheldSurfacePaths', 'unlistedSurfaces']) {
+  for (const key of ['projectAvailability', 'phaseSurfaces', 'stageReleases', 'projectPresentation']) {
     const map = settings[key];
     if (isObject(map)) settings[key] = Object.fromEntries(Object.entries(map).filter(([name]) => !pages.includes(name)));
   }

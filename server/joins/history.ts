@@ -1,8 +1,6 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EXAMPLE_LIMIT, exampleOf } from '../check_output.ts';
-import type { PhysicalIssue } from './geometry.ts';
 import { atomicWriteFile, countByCode as byCode, forEachLineSync, isRecord } from './util.ts';
 
 type Json = Record<string, unknown>;
@@ -95,15 +93,8 @@ export function appendReportReceipt(history: string, kind: 'compile' | 'gate', r
   const file = reportsFile(history);
   if (JSON.stringify(reportReceipt(history, kind, rev, graphSha256)) === JSON.stringify(summary)) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const torn = fs.existsSync(file) && fs.statSync(file).size > 0 && !fs.readFileSync(file).subarray(-1).equals(Buffer.from('\n'));
   const line: ReportReceipt = { format: REPORT_RECEIPT_FORMAT, kind, rev, graphSha256, at: new Date().toISOString(), summary };
-  const fd = fs.openSync(file, 'a');
-  try {
-    fs.writeSync(fd, (torn ? '\n' : '') + JSON.stringify(line) + '\n');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
+  appendLine(file, JSON.stringify(line), '\n');
   return true;
 }
 
@@ -121,84 +112,16 @@ export function shiftReportReceipts(history: string, offset: number): void {
   atomicWriteFile(file, fs.readFileSync(file, 'utf8').split('\n').map(line => line ? shift(line) : line).join('\n'), { sync: true });
 }
 
-type History = { stamp: string; hash: crypto.Hash; witnesses: Map<string, PhysicalIssue>; terminated: boolean };
-const histories = new Map<string, History>();
-const witnessKey = (e: PhysicalIssue): string => JSON.stringify([e.identity, e.proofIdentity, e.motionKeys]);
-const isWitness = (value: unknown): value is PhysicalIssue =>
-  isRecord(value) && (value['code'] === 'SWEEP_COLLISION' || value['code'] === 'FLOATING_PART')
-  && [...(value['code'] === 'SWEEP_COLLISION' ? ['operationIdentity'] : []), 'identity', 'join', 'sample', 'proofIdentity', 'message'].every(k => typeof value[k] === 'string')
-  && isStrings(value['motionKeys']) && isStrings(value['parts']);
-const acceptedRows = (record: unknown): unknown[] => isRecord(record) && isRecord(record['physical']) && Array.isArray(record['physical']['accepted']) ? record['physical']['accepted'] : [];
-const collectWitnesses = (state: History, record: unknown): void => {
-  for (const row of acceptedRows(record)) if (isRecord(row) && isWitness(row['acceptanceEvidence'])) state.witnesses.set(witnessKey(row['acceptanceEvidence']), row['acceptanceEvidence']);
-};
-const fileStatStamp = (file: string): string => {
-  const s = fs.statSync(file);
-  return `${s.dev}|${s.ino}|${s.size}|${s.mtimeMs}|${s.ctimeMs}`;
-};
-function rememberHistory(file: string, state: History): History {
-  histories.delete(file);
-  histories.set(file, state);
-  if (histories.size > 16) {
-    const oldest = histories.keys().next();
-    if (!oldest.done) histories.delete(oldest.value);
-  }
-  return state;
-}
-function readHistory(file: string): History | null {
+function appendLine(file: string, line: string, afterTorn: string): void {
+  const fd = fs.openSync(file, 'a+');
   try {
-    const before = fileStatStamp(file), cached = histories.get(file);
-    if (cached?.stamp === before) return rememberHistory(file, cached);
-    const state: History = { stamp: before, hash: crypto.createHash('sha256'), witnesses: new Map(), terminated: true };
-    state.terminated = forEachLineSync(file, (buf, info) => {
-      if (!info.terminated) return;
-      try { collectWitnesses(state, JSON.parse(buf.toString('utf8')) as unknown); } catch {}
-    }, { onChunk: chunk => { state.hash.update(chunk); } }).terminated;
-    if (fileStatStamp(file) !== before) throw new Error('history changed while reading');
-    return rememberHistory(file, state);
-  } catch {
-    histories.delete(file);
-    return null;
-  }
+    const { size } = fs.fstatSync(fd), last = Buffer.alloc(1);
+    if (size) fs.readSync(fd, last, 0, 1, size - 1);
+    fs.writeSync(fd, (size && last[0] !== 10 ? afterTorn : '') + line + '\n');
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
 }
-
-export const acceptanceWitnesses = (file: string): PhysicalIssue[] => [...(readHistory(file)?.witnesses.values() ?? [])];
-export const acceptanceHistoryDigest = (file: string): string => readHistory(file)?.hash.copy().digest('hex') ?? 'missing';
-
-export function appendAcceptanceHistory(file: string, record: Record<string, unknown>): void {
-  const previous = readHistory(file), seen = new Map(previous?.witnesses);
-  const rows = acceptedRows(record).map(row => {
-    if (!isRecord(row) || !isWitness(row['acceptanceEvidence'])) return row;
-    const e = row['acceptanceEvidence'];
-    const key = witnessKey(e);
-    const dup = JSON.stringify(seen.get(key)) === JSON.stringify(e);
-    seen.set(key, e);
-    if (!dup) return row;
-    const { acceptanceEvidence: _, ...copy } = row;
-    return copy;
-  });
-  const physical = record['physical'];
-  const next = isRecord(physical) && Array.isArray(physical['accepted']) ? { ...record, physical: { ...physical, accepted: rows } } : record;
-  const serialized = JSON.stringify(next);
-  const bytes = Buffer.from((previous && !previous.terminated ? '!\n' : '') + serialized + '\n');
-  try {
-    const fd = fs.openSync(file, 'a');
-    try {
-      fs.writeSync(fd, bytes);
-      fs.fsyncSync(fd);
-    } finally { fs.closeSync(fd); }
-    if (previous) {
-      previous.hash.update(bytes);
-      collectWitnesses(previous, JSON.parse(serialized) as unknown);
-      previous.stamp = fileStatStamp(file);
-      previous.terminated = true;
-      rememberHistory(file, previous);
-    } else histories.delete(file);
-  } catch (error) {
-    histories.delete(file);
-    throw error;
-  }
-}
+export const appendHistory = (file: string, record: Record<string, unknown>): void => appendLine(file, JSON.stringify(record), '!\n');
 
 export interface Receipt {
   rev: number;
@@ -210,7 +133,6 @@ export interface Receipt {
   positions: unknown[] | null;
   vars: unknown[] | null;
   joinOrder: string[] | null
-  covers: { before: unknown; after: unknown } | null;
   acceptances: { before: unknown; after: unknown } | null
   previousRev: number | null;
   draft: { findings: string[]; invariants: string[]; problems: string[] } | null;
@@ -240,7 +162,7 @@ export function readReceipts(file: string): ReceiptLine[] {
       previousGraphSha256: typeof value['previousGraphSha256'] === 'string' ? value['previousGraphSha256'] : null,
       changes: arrOrNull(value['changes']), presentation: arrOrNull(value['presentation']), positions: arrOrNull(value['positions']),
       vars: arrOrNull(value['vars']), joinOrder: stringsOrNull(value['joinOrder']),
-      covers: beforeAfter(value['covers']), acceptances: beforeAfter(value['acceptances']),
+      acceptances: beforeAfter(value['acceptances']),
       previousRev: typeof value['previousRev'] === 'number' ? value['previousRev'] : null,
       draft: isRecord(value['draft']) ? { findings: stringsOrNull(value['draft']['findings']) ?? [], invariants: stringsOrNull(value['draft']['invariants']) ?? [], problems: stringsOrNull(value['draft']['problems']) ?? [] } : null,
       start, end,

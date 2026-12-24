@@ -19,8 +19,8 @@ const saved=clickCell([0,0,0,1],23,67);
 function fixture(view:unknown={r:saved},reason:string|undefined='Look along the seating opening between preset directions') {
   const problems:Problem[]=[],g=emptyGraph('saved-view');
   const occ=new Map<string,Occurrence>(['body','insert'].map((id,i)=>{const at:Vec3=[0,0,i*4],box={min:[-2,-2,i*4-2] as Vec3,max:[2,2,i*4+2] as Vec3};return [id,{key:'occ|'+id,occId:id,geomId:id,name:id,path:[id],scope:[],world:[[1,0,0,0],[0,1,0,0],[0,0,1,at[2]],[0,0,0,1]],box,local:{min:[-2,-2,-2],max:[2,2,2]},center:at,fastener:null,deflection:null}];}));
-  const samples:Sample[]=[{key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:id=>occ.get(id)}];
-  const project={dataset:g.dataset,projectId:g.dataset,root:process.cwd(),occ,samples,checkSamples:new Map(samples.map(s=>[s.key,s])),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),references:new Map(),evaluator:null,factsHash:'one',contentHash:'one',deflectionFile:'',omitted:new Set()} as unknown as Project;
+  const samples:Sample[]=[{key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',seat:id=>occ.get(id)}];
+  const project={dataset:g.dataset,projectId:g.dataset,root:process.cwd(),occ,samples,checkSamples:new Map(samples.map(s=>[s.key,s])),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',background:new Set()} as unknown as Project;
   const join=normalizeJoin({id:'fit',chapter:'Fit',base:{part:{occ:['body']}},inputs:[{part:{occ:['insert']},how:{kind:'place',dir:'+z',distance:20}}]},problems);assert.ok(join);g.joins=[join];
   // As an older graph stores it: read, never written (normalizeCamera is the read of a stored camera).
   const camera=normalizeCamera({view,...(reason?{reason}:{})},'fit',problems);g.presentation={steps:{fit:{title:'Fit the insert',camera}}};

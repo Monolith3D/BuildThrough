@@ -155,7 +155,7 @@ function collectIntroParts(doc: IntroductionDocument, center: THREE.Vector3, fra
   ST.scene.updateMatrixWorld(true);
   const visible = new Map<string, { entry: BuilderRegistryEntry; meshes: THREE.Mesh[] }>();
   MODEL_STATE.registry.forEach((entry, key) => {
-    if (!entry || !Array.isArray(entry.meshes) || entry.replacedBySmartObject || offPage.has(key)) return;
+    if (!entry || !Array.isArray(entry.meshes) || offPage.has(key)) return;
     const meshes = entry.meshes.filter(m => m.visible && !!m.geometry && !!m.parent && !m.userData.beltEnd && !(m.material && !Array.isArray(m.material) && m.material.visible === false));
     if (meshes.length) visible.set(key, { entry, meshes });
   });

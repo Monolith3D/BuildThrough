@@ -1,4 +1,4 @@
-import { isIncludeField, matrixAxes, optionExclusions, resolveBuildConfig, type BuildConfig } from './build-lanes.js';
+import { matrixAxes, optionExclusions, resolveBuildConfig, type BuildConfig } from './build-lanes.js';
 import { drawnParts } from './build-projects.js';
 import { formatByteProgress } from './download-progress.js';
 import { GeometryFiles } from './geometry-files.js';
@@ -43,7 +43,7 @@ export function missingShapes(use: ShapesFor, config: BuildConfig = CONFIGURATIO
 export function* likelyShapes(): Generator<ShapeFile[]> {
   yield missingShapes('guide');
   const { MAT } = MATRIX_STATE, now = { ...CONFIGURATION_STATE.treeCfg }, shut = optionExclusions(MAT, now);
-  for (const axis of matrixAxes(MAT).filter(({ id }) => !isIncludeField(MAT, id))) for (const { code } of axis.values ?? []) {
+  for (const axis of matrixAxes(MAT)) for (const { code } of axis.values ?? []) {
     if (code !== now[axis.id] && !shut.has(axis.id + '|' + code)) yield missingShapes('configure', resolveBuildConfig(MAT, { ...now, [axis.id]: code }, axis.id));
   }
 }

@@ -2,7 +2,7 @@ import { GUIDE_FORMAT, type Guide } from '../core/guide.ts';
 import { readList } from '../core/guide-lists.ts';
 import { isObject } from './json_value.ts';
 
-const BY_LINE = new Set(['parts', 'lists', 'atoms', 'hidden', 'carts', 'copies', 'drawn', 'stages', 'pages']);
+const BY_LINE = new Set(['parts', 'lists', 'atoms', 'carts', 'copies', 'drawn', 'stages', 'pages']);
 
 export function guideText(guide: Guide): string {
   const fields = Object.entries(guide).filter(([, value]) => value !== undefined).map(([name, value]) => `${JSON.stringify(name)}: ${BY_LINE.has(name) && (value as unknown[]).length ? '[\n' + (value as unknown[]).map(row => JSON.stringify(row)).join(',\n') + '\n]' : JSON.stringify(value)}`);
@@ -58,8 +58,6 @@ export function guideProblems(doc: unknown): string[] {
   }
   for (const { id, at } of guide.carts) for (const [page, of] of at) { listed(of, `cart ${id}`); if (!guide.pages[page]) bad(`cart ${id} names page ${page}, which is missing`); }
   for (const [of] of guide.atoms) listed(of, 'atoms');
-  for (const { group, of } of guide.hidden) listed(of, `hidden ${group}`);
-  listed(guide.unlisted, 'unlisted');
   return problems;
 }
 
@@ -69,4 +67,4 @@ export function readGuide(text: string, name: string): Guide {
   return doc as Guide;
 }
 
-export const NO_GUIDE: Guide = Object.freeze({ format: GUIDE_FORMAT, rev: 0, parts: [], lists: [], atoms: [], hidden: [], carts: [], copies: [], drawn: [], stages: [], pages: [] });
+export const NO_GUIDE: Guide = Object.freeze({ format: GUIDE_FORMAT, rev: 0, parts: [], lists: [], atoms: [], carts: [], copies: [], drawn: [], stages: [], pages: [] });

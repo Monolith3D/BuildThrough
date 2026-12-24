@@ -138,10 +138,6 @@ export function ownRotations(op: Operation): Operation {
   if (!extra(op.rotations) && !(op.concurrent ?? []).some(c => extra(c.rotations))) return op;
   return { ...op, ...(op.rotations ? { rotations: own(op.rotations) } : {}), ...(op.concurrent ? { concurrent: op.concurrent.map(c => ({ ...c, ...(c.rotations ? { rotations: own(c.rotations) } : {}) })) } : {}) };
 }
-export function beforeLoweredFlexure(op: Operation): Operation | null {
-  const lowered = (ph: Phase): boolean => ph.label === LOWERED_LABEL && ph.permits.boundedFlexure === true;
-  return op.phases.some(lowered) ? { ...op, phases: op.phases.map(ph => lowered(ph) ? { ...ph, permits: NONE } : ph) } : null;
-}
 
 function hingeOf(sm: { sample: Pick<SeenBuild['sample'], 'seat'> }, h: Hinged | null): OpHinge | null {
   if (!h) return null;

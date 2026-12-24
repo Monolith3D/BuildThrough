@@ -16,7 +16,6 @@ for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_P
 process.env['JOINS_STORE_DIR'] = root;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'written');
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { enableBackgroundProof, proofIdle, proofQueue, runProof, scheduleProof } = await import('../../server/joins/proof.ts');
@@ -81,7 +80,6 @@ test('a kept collision reads as the blocker and where, a clear one resting on it
   const blocked = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');
   assert.equal(blocked?.status, 'collision', JSON.stringify(blocked));
   const first = must(blocked?.collisions?.[0], 'the collision');
-  assert.deepEqual(testing.olderNamesOf(first), []);
   assert.deepEqual(first, { part: project.occ.get(k.movers[0])?.name, blocker: project.occ.get(k.partners[member])?.name, mover: k.movers[0], other: k.partners[member], operation: op.key, operationIdentity: operationIdentity(project, sm as never, catalog as never, op as import('../../server/joins/operations.ts').Operation), phase: piece.phases[0].label, at: 42.5 });
   writeAnswer('enclosure', k.key, { status: 'clear', probes: 1, findings: [], seat: [], deflection: [], thread: [], contact: [{ m: 0, p: member }], excusedNames: [] });
   const proven = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');

@@ -3,16 +3,15 @@ import { test } from 'node:test';
 import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
-import { buildModel, contextAt } from '../../server/joins/resolve.ts';
-import { type ContextGeneratorPlugin, registerContextGenerator } from '../../core/project-plugins.js';
+import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { stepAdmission } from '../../server/joins/guide.ts';
 
 // Part b exists only in build B. A look at it that borrows a part both builds have is a page of build B alone.
 function fixture() {
   const occ = new Map<string, Occurrence>(['frame', 'shared', 'a', 'b'].map((id, i) => [id, { key: 'occ|' + id, occId: id, geomId: id, name: id, path: [id], scope: [], world: [[1, 0, 0, i * 10], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], center: [i * 10, 0, 0], box: { min: [i * 10 - 1, -1, -1], max: [i * 10 + 1, 1, 1] }, local: { min: [-1, -1, -1], max: [1, 1, 1] }, fastener: null, deflection: null }]));
-  const samples: Sample[] = ['A', 'B'].map(mode => ({ key: mode, params: { mode }, family: mode, label: mode, code: mode, evaluation: mode, occIds: new Set([...occ.keys()].filter(id => mode === 'B' || id !== 'b')), seatsHash: mode, stored: true, seat: id => mode === 'B' || id !== 'b' ? occ.get(id) : undefined }));
-  const project = { dataset: 'context-admission', projectId: 'context-admission', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'mode', values: ['A', 'B'] }], dimensions: [] }, references: new Map(), connections: [], connectionsOf: new Map(), omitted: new Set(), contentHash: 'one', factsHash: 'one', evaluator: null } as unknown as Project;
+  const samples: Sample[] = ['A', 'B'].map(mode => ({ key: mode, params: { mode }, family: mode, label: mode, code: mode, evaluation: mode, occIds: new Set([...occ.keys()].filter(id => mode === 'B' || id !== 'b')), seatsHash: mode, seat: id => mode === 'B' || id !== 'b' ? occ.get(id) : undefined }));
+  const project = { dataset: 'context-admission', projectId: 'context-admission', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'mode', values: ['A', 'B'] }], dimensions: [] }, connections: [], connectionsOf: new Map(), background: new Set(), contentHash: 'one', factsHash: 'one' } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = [
     { id: 'first', verb: 'inspect', chapter: 'Inspect', parts: [{ occ: ['shared', 'a'] }] },
@@ -30,13 +29,4 @@ test('a look belongs to the builds that have what it looks at, whatever it borro
   assert.ok(key);
   assert.deepEqual([...stepAdmission(model).get(key) ?? []], ['B']);
   assert.deepEqual(compileGraph(model).steps.find(s => s.join === 'second')?.samples, ['B']);
-});
-
-test('a generated scene a row leaves out is not even asked for in that build', () => {
-  const corner: Pick<ContextGeneratorPlugin, 'id' | 'smartKind' | 'normalizeDeclared'> = { id: 'corner', smartKind: 'corner-view', normalizeDeclared: raw => ({ region: raw['region'], problems: [] }) };
-  registerContextGenerator(corner as ContextGeneratorPlugin);
-  const problems: Problem[] = [], join = normalizeJoin({ id: 'look', verb: 'inspect', chapter: 'Inspect', context: { generator: 'corner', region: { at: 'left' }, reason: 'What is around it' } }, problems);
-  assert.ok(join, JSON.stringify(problems));
-  const asked = (without: string[]): string[] => { const found: Problem[] = []; contextAt({ root: process.cwd() }, { params: {}, label: 'A', without: new Set(without) }, join, found); return found.map(({ code }) => code); };
-  assert.deepEqual([asked([]), asked(['corner-view|look'])], [['CONTEXT_GENERATOR'], []]);
 });

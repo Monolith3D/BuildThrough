@@ -1,26 +1,9 @@
-import { codeHeadLength, isIncludeField, matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
 
-interface DimensionSurfaceGate { available(surface: string, project?: string): boolean; offered(surface: string, project?: string): boolean }
-let surfaceGate: DimensionSurfaceGate | null = null;
-export const setDimensionSurfaceGate = (gate: DimensionSurfaceGate | null): void => { surfaceGate = gate; };
-
-function surfacePasses(ask: 'available' | 'offered', matrix: BuildMatrix | null | undefined, dimension: MatrixDimension, project?: string): boolean {
-  const { surface } = dimension;
-  if (!surface) return true;
-  const owners = matrix?.combination && dimension.tabs?.length ? dimension.tabs : [project];
-  return owners.some(owner => !!surfaceGate?.[ask](surface, owner));
-}
-
-export function matrixDimensions(matrix: BuildMatrix | null | undefined, project?: string): MatrixDimension[] {
-  const declared = Array.isArray(matrix?.dimensions) ? matrix.dimensions : [];
-  return declared.some(d => d?.surface) ? declared.filter(d => surfacePasses('available', matrix, d, project)) : declared;
-}
-
-export const offeredDimensions = (matrix: BuildMatrix | null | undefined): MatrixDimension[] =>
-  matrixDimensions(matrix).filter(d => surfacePasses('offered', matrix, d));
+export const matrixDimensions = (matrix: BuildMatrix | null | undefined): MatrixDimension[] => Array.isArray(matrix?.dimensions) ? matrix.dimensions : [];
 
 export const configurableMatrix = (matrix: BuildMatrix | null | undefined): boolean =>
-  matrixAxes(matrix).some(axis => !sizeKeyed(axis) && !isIncludeField(matrix, axis.id) && (axis.values?.length ?? 0) > 1) || offeredDimensions(matrix).some(({ min, max }) => max > min);
+  matrixAxes(matrix).some(axis => !sizeKeyed(axis) && (axis.values?.length ?? 0) > 1) || matrixDimensions(matrix).some(({ min, max }) => max > min);
 
 const boundsMatch = (when: Record<string, string[]> | undefined, config: Record<string, unknown> | null | undefined): boolean => {
   if (!when || typeof when !== 'object' || !config) return false;
@@ -93,23 +76,6 @@ export function dimensionCode(matrix: BuildMatrix | null | undefined, size: Reco
   if (!dimensions.length) return '';
   const values = effectiveDimensionValues(matrix, size, config, dimensions);
   return dimensions.map(d => String(values[d.id])).join('-');
-}
-
-export function parseDimensionCode(matrix: BuildMatrix | null | undefined, parts: readonly unknown[] | null | undefined, config: Record<string, unknown> | null | undefined = null): Record<string, number> {
-  const list = Array.isArray(parts) ? parts : [];
-  return Object.fromEntries(matrixDimensions(matrix).map((d, i) => [d.id, clampDimension(d, list[i], config)]));
-}
-
-export function dimensionTail(matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): string[] {
-  if (!dimensions.length) return [];
-  const tail = String(code ?? '').split('-').slice(codeHeadLength(matrix));
-  const keyed = tail.length === 1 ? matrixAxes(matrix).find(a => sizeKeyed(a) && a.values.some(v => v.code.toUpperCase() === String(tail[0]).toUpperCase())) : null;
-  if (!keyed) return tail;
-  const numbers = String(tail[0]).toUpperCase().split('X');
-  return dimensions.map(d => {
-    const idx = (keyed.fromDimensions || []).indexOf(d.id);
-    return idx < 0 ? '' : String(numbers[idx] ?? '');
-  });
 }
 
 export function applySizeKeys(matrix: BuildMatrix | null | undefined, config: BuildConfig, size: Record<string, number> | null | undefined, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): boolean {

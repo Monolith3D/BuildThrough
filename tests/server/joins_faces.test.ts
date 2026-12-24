@@ -156,13 +156,13 @@ const holesAt = async (dataset: string, config: string, part: string): Promise<H
 test('a part of another dataset reads the same way: walls split into several groups are one hole each', async () => {
   // The enclosure fixture's printed corner: an insert pocket and two screw holes, each wall two face groups.
   const { loadProject } = await import('../../server/joins/project.ts');
-  const corner = [...(await loadProject('enclosure')).occ.values()].find(o => o.name === '[a]_gusset_x12' && o.path.some(s => s.startsWith('FL_300_Lid')))?.occId;
+  const corner = [...(await loadProject('enclosure')).occ.values()].find(o => o.name === '[a]_gusset_x12' && o.path.some(s => s.startsWith('FL_250_Lid')))?.occId;
   assert.ok(corner);
-  const holes = await holesAt('enclosure', 'FL 300x300x300', corner);
+  const holes = await holesAt('enclosure', 'FL 250x250x250', corner);
   assert.equal(holes.length, 3);
   for (const h of holes) assert.ok(h.groups.length > 1 && h.groups.every(g => g.startsWith('fg_')));
   assert.deepEqual(holes.map(h => h.diameter).sort(), [3.4, 3.4, 4.7]);
   assert.equal(holes.filter(h => h.fit === 'drill to clearance').length, 2, 'the screws through it are clearance');
-  const refused = await handle({ op: 'faces', dataset: 'enclosure', config: 'FL 300x300x300', part: corner, kind: 'plane' });
+  const refused = await handle({ op: 'faces', dataset: 'enclosure', config: 'FL 250x250x250', part: corner, kind: 'plane' });
   assert.equal(refused['ok'], false);
 });

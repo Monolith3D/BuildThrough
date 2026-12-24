@@ -12,7 +12,7 @@ const guide: Guide = {
   format: GUIDE_FORMAT, rev: 1,
   parts: ['frame', ['motor', { drive: { front: 'need' } }], ['motor', { drive: { all: 'need' } }], 'long', 'short', 'tmpdup|more'],
   lists: [[0], [0, 1, 2], [1], [2], [0, -4], [3, 4], [5], [], [3]],
-  atoms: [], hidden: [], drawn: [], stages: [{ id: 's', label: 'Motors' }],
+  atoms: [], drawn: [], stages: [{ id: 's', label: 'Motors' }],
   carts: [{ id: 'mount', name: 'Mount', unit: true, at: [[0, 0, null], [2, 1, null], [3, 1, 'machine']] }, { id: 'machine', name: 'Machine', at: [[3, 4, null]] }],
   copies: [{ id: 'more', of: 5, page: 3, copies: 1, offset: [0, 0, 9] }],
   pages: [
@@ -31,11 +31,9 @@ test('a build gets only the pages that have something of it', () => {
   assert.deepEqual(open('all', ['frame']).pages.map(page => page.id), ['look'], 'without its parts a page is gone');
 });
 
-test('a guide that covers only some builds has no pages in the others', () => {
-  const covering = { ...guide, covers: [{ drive: 'front', size: 'small' }] }, pagesOf = (config: Record<string, string>) => new BuildGuide(covering, { config, has: () => true }).pages.length;
-  assert.ok(pagesOf({ drive: 'front', size: 'small' }) > 0);
-  assert.equal(pagesOf({ drive: 'front', size: 'large' }), 0);
-  assert.equal(pagesOf({}), 0);
+test('a build whose options have no guide has no pages, and still has its parts', () => {
+  const build = new BuildGuide(guide, { config: { drive: 'front' }, guided: false, has: () => true });
+  assert.deepEqual([build.pages, build.parts(1)], [[], ['frame', 'motor']]);
 });
 
 test('one part that goes in two ways is two atoms, and the matrix cells pick one', () => {

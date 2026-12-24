@@ -3,7 +3,7 @@ import { overBuilds } from './findings.ts';
 import { modelInvariants } from './invariants.ts';
 import { baseRefs, type Graph, physicalOf, type Problem, type Selector } from './model.ts';
 import { occTable, sharingParts } from './part_set.ts';
-import { covered, type Project } from './project.ts';
+import { type Project } from './project.ts';
 import { buildMechanics, closeNames, finishModel, type GraphModel, type MechanicsModel, resolveSelector, selectorText } from './resolve.ts';
 import { resolveMechanics } from './vars.ts';
 import { memoWeak } from './util.ts';
@@ -12,7 +12,7 @@ import { presentationProblems } from './views.ts';
 export const graphProblems = (model: GraphModel): Problem[] => overBuilds([...model.problems, ...model.samples.flatMap(sm => sm.problems)]);
 
 function unknownParts(project: Project, graph: Graph): Problem[] {
-  const out: Problem[] = [], samples = project.samples.filter(s => covered(graph.covers, s));
+  const out: Problem[] = [], { samples } = project;
   const check = (sel: Selector, where: string, join?: string) => {
     if (join !== undefined && sel.position && !graph.positions[sel.position]) return;
     if (join !== undefined && (sel.seatedIn || sel.along)) {
@@ -21,7 +21,7 @@ function unknownParts(project: Project, graph: Graph): Problem[] {
       if (seatedIn) check(seatedIn, where + '.seatedIn', join);
       return;
     }
-    if (!samples.some(b => resolveSelector(project, graph, b, sel).length > 0)) out.push({ code: 'UNKNOWN_PART', ...(join !== undefined ? { join } : {}), message: `${where}: ${selectorText(sel)} names no part at any configuration${graph.covers ? ' the guide covers' : ''}`, alternatives: closeNames(project, sel.position ? (graph.positions[sel.position] ?? sel) : sel) });
+    if (!samples.some(b => resolveSelector(project, graph, b, sel).length > 0)) out.push({ code: 'UNKNOWN_PART', ...(join !== undefined ? { join } : {}), message: `${where}: ${selectorText(sel)} names no part at any configuration`, alternatives: closeNames(project, sel.position ? (graph.positions[sel.position] ?? sel) : sel) });
   };
   for (const j of graph.joins) {
     baseRefs(j).forEach((ref, i) => {
@@ -34,16 +34,6 @@ function unknownParts(project: Project, graph: Graph): Problem[] {
     });
   }
   for (const [name, sel] of Object.entries(graph.positions)) check(sel, `position ${name}`);
-  return out;
-}
-
-function omittedInUse(model: GraphModel): Problem[] {
-  const out: Problem[] = [], seen = new Set<string>();
-  for (const sm of model.samples) for (const [id, owner] of sm.owner) {
-    if (!model.project.omitted.has(id) || seen.has(owner.join)) continue;
-    seen.add(owner.join);
-    out.push({ code: 'OMITTED_PART', join: owner.join, sample: sm.sample.label, message: `${owner.join} takes ${model.project.occ.get(id)?.name ?? id} (${id}), which the dataset declares an omitted duplicate representation: the guide joins what it duplicates`, alternatives: ['take it out of the join', 'remove the omission first (remove-omission) if the guide joins this representation'] });
-  }
   return out;
 }
 
@@ -87,7 +77,7 @@ export function checkGraph(project: Project, graph: Graph): Checked {
   if (!state) {
     checkCounters.fresh++;
     known = known.slice(0, STATES_KEPT - 1);
-    const base = sharingParts(() => buildMechanics(project, mechanical), occTable(project)), own = [...unknownParts(project, mechanical), ...omittedInUse(base.model)], kept: Kept = {};
+    const base = sharingParts(() => buildMechanics(project, mechanical), occTable(project)), own = [...unknownParts(project, mechanical)], kept: Kept = {};
     state = { project, text, base, own, kept, graph, checked: new Checked(finishModel(base, graph), own, kept) };
   } else if (state.graph !== graph) Object.assign(state, { graph, checked: new Checked(finishModel(state.base, graph), state.own, state.kept) });
   known = [state, ...known.filter(one => one !== state)].slice(0, STATES_KEPT);

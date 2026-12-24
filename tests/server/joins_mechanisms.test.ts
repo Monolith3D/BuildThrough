@@ -159,10 +159,10 @@ for (const [name, rest] of [['written out', [{ id: 'rest', verb: 'given' }]], ['
   assert.ok(blocking(modelOf(design(machine), [...rest, offRest({ part: { occ: ['base', 'lid', 'screw'] } })])).includes('REST_EMPTY rest'), 'something must be left to build on');
 });
 
-test('a rest nothing is taken from adds nothing, and an omitted duplicate is no part of it', () => {
+test('a rest nothing is taken from adds nothing, and a background part is no part of it', () => {
   const alone = modelOf(design(machine), [lid]);
   assert.deepEqual([alone.walk.includes('rest'), sampleOf(alone).owner.get('base'), checkInvariants(alone).violations.filter(v => v.invariant === 3)], [false, undefined, []]);
   const omitting = design(machine, all(machine));
-  omitting.omitted.add('screw');
+  omitting.background.add('screw');
   assert.deepEqual(sampleOf(modelOf(omitting, [{ id: 'rest', verb: 'given' }, offRest({ part: { occ: ['lid'] } })])).nodes.get('rest')?.instances[0]?.startParts, ['base']);
 });

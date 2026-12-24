@@ -4,13 +4,12 @@ import { extrusionMesh, profileFilePath, railHoles, railMesh, round4 } from './p
 import { sani } from './util.js';
 import type { MeshData, SectionProfile } from './profile-sweep.js';
 import type { MeshLibrary, MeshLibraryEntry } from './meshlib.js';
-import type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
+import type { MemberRotation, MemberSpec } from './generated-member-specs.js';
 import { memberProfileIds } from './generated-member-specs.js';
 
-export type { MemberFastenerPart, MemberRotation, MemberSpec } from './generated-member-specs.js';
+export type { MemberRotation, MemberSpec } from './generated-member-specs.js';
 export {
-  EXTRUSION_BODY_FINISH, EXTRUSION_CUT_END_FINISH, MEMBERS_FILE, RAIL_FINISH_NAME,
-  RAIL_SCREW, RAIL_TNUT, X_RAIL_TNUT, generatedMembersFor, memberProfileIds, parseMemberSpecs, setGeneratedMembers,
+  MEMBERS_FILE, generatedMembersFor, memberProfileIds, parseMemberSpecs, setGeneratedMembers,
 } from './generated-member-specs.js';
 
 export function memberLibraryKey(spec: MemberSpec) { return sani(spec.comp); }
@@ -47,7 +46,7 @@ section, lengthMm: spec.lengthMm, holes: {
   return extrusionMesh(section, spec.lengthMm);
 }
 
-export function memberDatumMatrix(spec: MemberSpec): THREE.Matrix4 {
+export function memberDatumMatrix(spec: Pick<MemberSpec, 'rotation' | 'translationMm'>): THREE.Matrix4 {
   const m = memberRotation(spec.rotation), t = spec.translationMm;
   const tx = Number(t && t[0]);
   const ty = Number(t && t[1]);
@@ -108,41 +107,11 @@ function memberMaterial(name: string): THREE.MeshStandardMaterial {
   return material;
 }
 
-const RAIL_NUT_ALONG_MM = 8.5, RAIL_NUT_ACROSS_MM = 2.517, RAIL_SLOT_LIP_MM = 2, RAIL_NUT_SHOULDER_MM = 2.05235;
-
-function memberRailHeightMm(spec: MemberSpec, section?: SectionProfile | null): number | null {
-  const bounds = spec.cadBoundsMm, face = spec.counterboreFace;
-  if (bounds && face) {
-    const heightMm = round4(at(bounds.max, face.axis) - at(bounds.min, face.axis));
-    if (heightMm > 0) return heightMm;
-  }
-  const activeSection = section ?? drawnWith?.sections[spec.profile];
-  if (activeSection && typeof activeSection.widthV_mm === 'number' && activeSection.widthV_mm > 0) return activeSection.widthV_mm;
-  if (bounds && spec.rotation) {
-    const m = memberRotation(spec.rotation);
-    for (let i = 0; i < 3; i++) {
-      if (Math.abs(at(at(m, i), 1)) > 1 - 1e-6) {
-        const heightMm = round4(at(bounds.max, i) - at(bounds.min, i));
-        if (heightMm > 0) return heightMm;
-      }
-    }
-  }
-  return null;
-}
-
-export function memberFastenerMatrices(spec: MemberSpec, part: MemberFastenerPart, section?: SectionProfile | null): THREE.Matrix4[] {
-  const holes = spec.holes;
-  const heightMm = memberRailHeightMm(spec, section);
-  if (spec.kind !== 'rail' || !holes || heightMm === null) throw new RangeError('generated-members: ' + spec.comp + ' is not a rail with known section dimensions');
-  const datum = memberDatumMatrix(spec);
-  const seat = round4(heightMm / 2 - holes.counterboreDepthMm);
-  const nutY = round4(-heightMm / 2 - RAIL_SLOT_LIP_MM + RAIL_NUT_SHOULDER_MM);
-  return railHoles(spec.lengthMm, holes.pitchMm).map(z => {
-    const local = part === 'M3x8 SHCS'
-      ? [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, seat, z, 1]
-      : [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, RAIL_NUT_ACROSS_MM, nutY, round4(z + RAIL_NUT_ALONG_MM), 1];
-    return datum.clone().multiply(new THREE.Matrix4().fromArray(local));
-  });
+export function memberFastenerMatrices(spec: MemberSpec, part: string): THREE.Matrix4[] {
+  const { holes, fasteners = [] } = spec, fastener = fasteners.find(own => own.part === part);
+  if (!holes || !fastener) throw new RangeError('generated-members: ' + spec.comp + ' has no ' + part + ' in its holes');
+  const datum = memberDatumMatrix(spec), [x, y, z] = fastener.translationMm as [number, number, number];
+  return railHoles(spec.lengthMm, holes.pitchMm).map(hole => datum.clone().multiply(memberDatumMatrix({ rotation: fastener.rotation, translationMm: [x, y, round4(hole + z)] })));
 }
 
 function copiesGeometry(source: THREE.BufferGeometry, matrices: readonly THREE.Matrix4[]): THREE.BufferGeometry {
@@ -188,7 +157,7 @@ export function memberLibraryEntries(spec: MemberSpec, section: SectionProfile, 
       missing.push(spec.comp + ': ' + fastener.part);
       return;
     }
-    const matrices = memberFastenerMatrices(spec, fastener.part, section);
+    const matrices = memberFastenerMatrices(spec, fastener.part);
     sources.forEach(source => {
       const geometry = copiesGeometry(source.geom, matrices);
       geometry.name = memberLibraryKey(spec) + '--' + entries.length;

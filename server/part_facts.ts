@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { InputError } from './errors.ts';
-import { isFilled, manifestParts, storedText } from './json_value.ts';
+import { manifestParts, storedText } from './json_value.ts';
 import { JsonFloat, dumps, parseBytes, type JsonValue } from './storage_json.ts';
 import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, extentsOf, headDirection, leadingRadius, partAxis, screwAxisCandidate, trailingEnd, type GeometryCatalog, type LocalMesh } from './studio_geometry_meshes.ts';
 import { got } from './checked.ts';
@@ -146,7 +146,6 @@ export function partFactsLines(dataset: string, facts: Omit<WrittenPartFacts, 'f
   ];
 }
 
-export const DEFLECTION_FORMAT = 'monolith-part-deflection-v1', DEFLECTION_FILE = 'part_deflection.json';
 export type Deflection = 'flexure' | 'spring';
 export type DeflectionPartner = string | { pattern: string; maxMm: number };
 export const deflectionPattern = (partner: DeflectionPartner): string => typeof partner === 'string' ? partner : partner.pattern;
@@ -158,31 +157,6 @@ export interface DeflectionDeclaration {
   reason: string;
   maxMm?: number
 }
-export const deflectionPathFor = (manifestPath: string): string => path.join(path.dirname(manifestPath), DEFLECTION_FILE);
-
-export function readDeflections(bytes: Uint8Array | null | undefined): Map<string, DeflectionDeclaration> {
-  const out = new Map<string, DeflectionDeclaration>();
-  if (!bytes) return out;
-  const doc = parseBytes(bytes);
-  if (!isRecord(doc) || doc['format'] !== DEFLECTION_FORMAT || !Array.isArray(doc['parts'])) throw new Error(`${DEFLECTION_FILE} is not a ${DEFLECTION_FORMAT} document with a parts list`);
-  for (const entry of doc['parts']) {
-    const rec = isRecord(entry) ? entry : null;
-    const component = rec && isFilled(rec['component']) ? storedText(rec['component']) : '';
-    const deflects = rec?.['deflects'];
-    const reason = rec?.['reason'];
-    const into = rec?.['into'];
-    const maxMm = rec?.['maxMm'];
-    if (maxMm !== undefined && (typeof maxMm !== 'number' || !Number.isFinite(maxMm) || maxMm <= 0)) throw new Error(`${DEFLECTION_FILE} maxMm must be a finite positive number`);
-    const partners = Array.isArray(into) && into.length && into.every(p => typeof p === 'string' ? !!p : isRecord(p) && typeof p['pattern'] === 'string' && !!p['pattern'].trim() && typeof p['maxMm'] === 'number' && Number.isFinite(p['maxMm']) && p['maxMm'] > 0) ? [...into] as DeflectionPartner[] : null;
-    if (!component || (deflects !== 'flexure' && deflects !== 'spring') || typeof reason !== 'string' || !reason.trim() || (into !== undefined && partners === null)) {
-      throw new Error(`${DEFLECTION_FILE} entries name a component, deflects 'flexure' or 'spring', the components it deflects into (a list, optional) and a reason`);
-    }
-    if (out.has(component)) throw new Error(`${DEFLECTION_FILE} declares ${component} twice`);
-    out.set(component, { component, deflects, into: partners?.every(p => typeof p === 'string') ? [...new Set(partners)].sort() : partners, reason, ...(maxMm !== undefined ? { maxMm } : {}) });
-  }
-  return out;
-}
-
 export function deflectionFact(names: readonly string[], declared: ReadonlyMap<string, DeflectionDeclaration>): DeflectionFact | null {
   for (const name of names) {
     const found = declared.get(componentBaseName(name));

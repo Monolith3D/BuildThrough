@@ -24,7 +24,6 @@ function scenario(name: string): string {
   process.env['JOINS_STORE_DIR'] = dir;
   process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, 'state');
   process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(dir, 'project-revisions');
-  process.env['JOINS_DEFLECTION_FILE'] = path.join(dir, 'part_deflection.json');
   process.env['JOINS_SEQUENCE_DIR'] = path.join(dir, 'written');
   rev = 0;
   return dir;
@@ -143,7 +142,7 @@ test('landing 1b: an authored chapter order walks independent chapters in it, ne
 async function builds(): Promise<{ model: GraphModel; opened: [SampleModel, BuildGuide][] }> {
   const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide, errors } = compileGraph(model);
   assert.deepEqual(errors, []);
-  return { model, opened: model.samples.filter(sm => sm.sample.stored).map(sm => [sm, openAt(guide, model, sm.sample.label)]) };
+  return { model, opened: model.samples.map(sm => [sm, openAt(guide, model, sm.sample.label)]) };
 }
 const beatsOf = (guide: BuildGuide, join: string): BuildPage[] => guide.pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`));
 /** The parts a reader sees at one spot when a page ends and at another when the next page of the stage starts. */
@@ -330,7 +329,7 @@ test('landing R3: the taught step writes no aim its author did not name, and a p
   assert.ok((await aim()).every(focus => focus === null), 'it frames all its stage shows');
   // The author's focus is the first corner itself, never the group of all four.
   assert.equal((await write({ op: 'set-camera', id: 'all', camera: { focus: [{ part: { occ: copy(0) } }] } })).ok, true);
-  assert.deepEqual((await aim()).map(focus => focus?.size), learnt.samples.filter(sm => sm.sample.stored).map(() => 1));
+  assert.deepEqual((await aim()).map(focus => focus?.size), learnt.samples.map(() => 1));
 });
 
 test('landing R4: the copies stay out of sight until a later join takes them, the copies step shows them as render-only copies', async () => {
@@ -365,7 +364,7 @@ test('landing grid: copies lie in the bench plane of the face their unit rests o
     // A later join takes the corners as units: they are bench work, and the copies step shows a grid.
     await add(corners('all', '*_Back', extra));
     await add(panel('rear', '*_back_sheet', 'all', '+y'));
-    const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide } = compileGraph(model), sm = model.samples.find(m => m.sample.stored);
+    const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide } = compileGraph(model), sm = model.samples[0];
     const boxes = (sm?.nodes.get('all')?.instances[0]?.origin ?? []).flatMap(p => sm?.sample.seat(p)?.box ?? []);
     const along = (i: number): number => Math.max(...boxes.map(b => b.max[i] as number)) - Math.min(...boxes.map(b => b.min[i] as number));
     const direction = (id: string) => guide.pages.find(page => page.id === id)?.view?.r;

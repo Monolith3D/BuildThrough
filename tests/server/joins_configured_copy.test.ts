@@ -27,11 +27,11 @@ function fixture(together = false) {
   const samples: Sample[] = ['narrow', 'wide'].map(kind => {
     const ids = new Set(['support', 'keeper', ...(together ? ['slider', 'block'] : [kind === 'narrow' ? 'slider' : 'block'])]);
     return { key: kind, params: { kind }, family: kind, label: kind, code: kind, evaluation: 'kind=' + kind,
-      occIds: ids, seatsHash: 'configured-copy-' + kind, stored: true, seat: id => ids.has(id) ? occ.get(id) : undefined };
+      occIds: ids, seatsHash: 'configured-copy-' + kind, seat: id => ids.has(id) ? occ.get(id) : undefined };
   });
   const project = { dataset: 'configured-copy', projectId: 'configured-copy', root: process.cwd(), occ, samples,
-    checkSamples: new Map(samples.map(s => [s.key, s])), references: new Map(), space: { axes: [{ id: 'kind', values: ['narrow', 'wide'] }], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'made', contentHash: 'made', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    checkSamples: new Map(samples.map(s => [s.key, s])), space: { axes: [{ id: 'kind', values: ['narrow', 'wide'] }], dimensions: [] },
+    connections: [], connectionsOf: new Map(), factsHash: 'made', contentHash: 'made', background: new Set() } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = [
     { id: 'first', base: { result: 'rest' }, inputs: [{ part: { occ: ['slider'] }, how: { kind: 'place', dir: '+z', distance: 20 } }], name: 'Guide unit', chapter: 'Carriage work' },

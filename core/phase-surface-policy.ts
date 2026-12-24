@@ -27,15 +27,11 @@ export const PHASE_SURFACES: PhaseSurface[] = [
   { id: 'builder.guide', deployFlag: 'guidedSetup', phase: 'Plan', label: 'Guided setup', note: 'Starting-point recommendation', capability: 'guide', projectScoped: true },
   { id: 'builder.project-selector', phase: 'Plan', label: 'Project selector', note: 'Project platforms, their parts and builds of several parts', projectScoped: true, defaultOff: true },
   { id: 'builder.configure', phase: 'Configure', label: 'Configure', note: 'Decision-tree options', capability: 'configure' },
-  { id: 'builder.configure-sizing', phase: 'Configure', label: 'Build size', note: 'X and Y build size in Configure', projectScoped: true, defaultOff: true },
-  { id: 'builder.parametric-scene', phase: 'Configure', label: 'Any size', note: 'Every offered build size, drawn from the size recipe of the project', projectScoped: true, defaultOff: true },
   { id: 'builder.downloads-only', phase: 'Configure', label: 'Downloads only', note: 'Options and downloads, with no 3D model', projectScoped: true, defaultOff: true },
   { id: 'builder.download', deployFlag: 'deliverables', phase: 'Download', label: 'Download package', note: 'Files and BOM from the current build', capability: 'download' },
   { id: 'builder.step-download', deployFlag: 'deliverables', phase: 'Download', label: 'STEP download', note: 'The configured build as one STEP file', projectScoped: true, defaultOff: true },
-  { id: 'builder.prepare', deployFlag: 'deliverables', phase: 'Prepare', label: 'Prepare checks', note: 'Checks before assembly', capability: 'prepare' },
   { id: 'builder.stage-tiles', phase: 'Assemble', label: 'Assembly stages', note: 'Stage picker', capability: 'stages' },
-  { id: 'builder.stage-preview', phase: 'Assemble', label: 'Stage playback', note: 'Animated assembly instructions', capability: 'stages' },
-  { id: 'builder.verify', phase: 'Verify', label: 'Verify', note: 'Post-assembly checks', capability: 'verify' }
+  { id: 'builder.stage-preview', phase: 'Assemble', label: 'Stage playback', note: 'Animated assembly instructions', capability: 'stages' }
 ];
 
 export function phaseSurfaceById(id: string) {
