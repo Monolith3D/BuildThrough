@@ -7,7 +7,7 @@ import { contextGenerator } from '../../core/project-plugins.js';
 import { descriptorFields } from '../../core/smart-descriptor.js';
 import '../builder_contexts.ts';
 import { projectFolder } from '../dataset_documents.ts';
-import { continuationProblems, foldedHeadProblems, focusProblems, unknownHeadProblems, uncheckedPlayback } from './compile_lint.ts';
+import { continuationProblems, foldedHeadProblems, focusProblems, unknownHeadProblems } from './compile_lint.ts';
 import { singularName } from './copy.ts';
 import { PartBook, inOneOrder, type FoldedBuild } from './fold.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
@@ -93,7 +93,7 @@ class Compiler {
     this.model = model;
     this.sizes = sizes;
     this.table = occTable(model.project);
-    this.samples = model.samples.filter(sm => sm.sample.stored);
+    this.samples = model.samples;
     this.scenes = guideScenes(model);
     this.byId = new Map(model.graph.joins.map(join => [join.id, join]));
     this.stages = guideStages(model, this.samples);
@@ -487,7 +487,6 @@ class Compiler {
 
   private lint(looks: readonly RowLook[], report: CompileResult['steps']): void {
     const { model, samples } = this, rows = this.rows;
-    this.errors.push(...uncheckedPlayback(model, samples, step => { const layout = stepRowLayout(this.plansOf(step.key), this.teaching(step.join).teaching); return plan => layout.rowsOf(plan); }));
     const found = focusProblems(samples, rows.map(row => ({ join: row.step.join, focus: row.focus, inherits: row.focus === undefined && !row.follows && row.step.kind !== 'copies', stage: row.stage, cover: row.coverFocus, shows: row.shows })));
     this.errors.push(...found.errors);
     this.warnings.push(...found.warnings);

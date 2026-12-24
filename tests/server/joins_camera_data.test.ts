@@ -434,7 +434,7 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
       { key: 'js_d', join: 'd', stage: 'S3' },
     ],
     samples: [{
-      sample: { key: 'A', stored: true },
+      sample: { key: 'A' },
       states: new Map([
         ['js_a', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p2']), arrivals: [] }],
         ['js_c', { active: true, bench: false, start: new Set(['p1', 'p2']), finish: new Set(['p1', 'p2', 'p3']), arrivals: [] }],
@@ -456,7 +456,7 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
       { key: 'js_d', join: 'd', stage: 'S3' },
     ],
     samples: [{
-      sample: { key: 'A', stored: true },
+      sample: { key: 'A' },
       states: new Map([
         ['js_a', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p2', 'tool1']), arrivals: [{ kind: 'leave', occ: ['tool1'] }] }],
         ['js_c', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p3']), arrivals: [] }],

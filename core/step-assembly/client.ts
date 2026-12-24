@@ -9,7 +9,7 @@ import { bomItemInSource, bomLists, itemDisplayName, manifestParts } from '../bo
 import { DS_LABELS } from '../projects.js';
 import { projectFileLabel } from '../project-selector.js';
 import { isLocalHost } from '../deploy-flags.js';
-import { isPhaseSurfaceAvailable, isPhaseSurfaceOffered } from '../phase-surfaces.js';
+import { isPhaseSurfaceAvailable } from '../phase-surfaces.js';
 import { at, must } from '../checked.js';
 import { currentBuild, guideOf, type BuildProject } from '../build-projects.js';
 import type { PluginContext } from '../project-plugins.js';
@@ -124,7 +124,7 @@ export function linksStepFiles(matrix: { rows?: readonly { files?: readonly { ur
 const offersStep = ({ id, ds, matrix }: BuildProject): boolean => {
   const adapter = stepAdapterFor(id, ds);
   return !!(id && matrix && adapter && (adapter.sourcesFromTree === false || linksStepFiles(matrix))
-    && (isPhaseSurfaceOffered(STEP_DOWNLOAD_SURFACE, id) || (isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE, id) && urlParams().has('stepdownload'))));
+    && isPhaseSurfaceAvailable(STEP_DOWNLOAD_SURFACE, id));
 };
 export const stepDownloadOffered = (): boolean => currentBuild().projects.every(offersStep);
 

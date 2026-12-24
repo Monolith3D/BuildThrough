@@ -76,7 +76,7 @@ test('S2: an unmeasured changed insertion is written unchecked, compiles as unch
   assert.equal(built.ok, true, JSON.stringify(built).slice(0, 400));
   assert.equal(built.findings.physical.status, 'incomplete');
   assert.ok(Object.values(built.findings.physical.byCode).some(n => n > 0), JSON.stringify(built.findings.physical).slice(0, 400));
-  for (const file of [path.join(paths.dir, 'authority.json'), path.join(root, 'output/enclosure.json')]) fs.rmSync(file);
+  fs.rmSync(path.join(root, 'output/enclosure.json'));
 });
 
 test('S2: a text edit keeps unchanged standing proof debt visible without scheduling a new sweep', async () => {

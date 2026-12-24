@@ -33,9 +33,9 @@ function occurrence(p: Part): Occurrence {
 }
 function design(parts: Part[]): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  return { dataset: 'part', projectId: 'part', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+  return { dataset: 'part', projectId: 'part', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
 }
 function graphOf(joins: Json[], presentation: Json = {}): Graph {
   const graph = emptyGraph('part'), problems: Problem[] = [];

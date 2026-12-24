@@ -160,8 +160,8 @@ test('one load brings the guide and what it draws, and opens it last',async()=>{
       projectLease:()=>({current:()=>true}),beginGuideLoad:()=>({current:()=>true}),staticBundleId:()=>bundle,
       fetchGuide:async(name:string)=>{calls.push('guide:'+name);return {guide:null,failure:'',staticFallback:bundle,...answer};},
       loadMatrix:()=>{calls.push('matrix');return Promise.reject(new Error('asked again when a page needs it'));},
-      isContextGeneratorKind:(kind:string)=>kind==='frame-context',ensureBrowserPlugins:async(need:string)=>{calls.push(need);},contextGeneratorByKind:()=>null,
-      builderSourceRevisions:()=>({}),setGuide(key:string,value:unknown){state[key]=value;},
+      isContextGeneratorKind:(kind:string)=>kind==='frame-context',contextGeneratorByKind:(kind:string)=>{calls.push('context:'+kind);return null;},
+      setGuide(key:string,value:unknown){state[key]=value;},
       syncSmartObjectRegistry(){calls.push('drawn');},openGuideOfBuild(){calls.push('open');},
     }) as ()=>Promise<void>;
     await load();

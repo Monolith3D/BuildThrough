@@ -27,9 +27,9 @@ function fixture(withReady=false) {
       world: [[1, 0, 0, p.at[0]], [0, 1, 0, p.at[1]], [0, 0, 1, p.at[2]], [0, 0, 0, 1]],
       box, local: { min: half.map(x => -x) as Vec3, max: half as Vec3 }, center: p.at, fastener: null, deflection: null }];
   }));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  const project = { dataset: 'nested-completion', projectId: 'nested-completion', root: process.cwd(), occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+  const project = { dataset: 'nested-completion', projectId: 'nested-completion', root: process.cwd(), occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = [
     { id: 'inner', chapter: 'Prepare', base: { part: { name: 'Block' } }, inputs: [{ part: { name: 'Insert' }, how: { kind: 'place', dir: '+z', distance: 10 } }] },

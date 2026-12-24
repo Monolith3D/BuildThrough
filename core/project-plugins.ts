@@ -30,7 +30,7 @@ export interface GeneratorCutFile {
 }
 
 export interface ConfigNoticeContext {
-  dataset: { generated?: unknown; printer?: unknown } | null | undefined;
+  dataset: { generated?: unknown } | null | undefined;
   matrix: BuildMatrix;
   config: Record<string, string>;
   activeTab: string;
@@ -60,7 +60,7 @@ export interface SceneGeneratorLoadContext {
 export interface SceneGeneratorPlugin {
   readonly id: string;
   readonly phase: 'before-contributors' | 'after-contributors';
-  applies(ds: { generated?: unknown; printer?: unknown } | null | undefined): boolean;
+  applies(ds: { generated?: unknown } | null | undefined): boolean;
   load(ctx: SceneGeneratorLoadContext): Promise<void>;
   sync(of: PluginContext): { registryChanged: boolean };
   dispose(): void;
@@ -232,7 +232,7 @@ export function generatorReferenceBox(of: PluginContext): ContextBox | null {
   return generatorOf(of)?.contributorReferenceBox?.(of) ?? null;
 }
 
-export function upgradeConfigCode(matrix: BuildMatrix | null | undefined, code: unknown, ds: { generated?: unknown; printer?: unknown } | null | undefined): unknown {
+export function upgradeConfigCode(matrix: BuildMatrix | null | undefined, code: unknown, ds: { generated?: unknown } | null | undefined): unknown {
   if (!matrix) return code;
   const plugin = generatorPlugin(ds?.generated);
   return plugin?.upgradeConfigCode ? plugin.upgradeConfigCode(matrix, code) : code;
@@ -297,8 +297,4 @@ export function loadSitePlugins(): Promise<boolean> {
     return true;
   })();
   return sitePluginsPromise;
-}
-
-export async function ensureBrowserPlugins(_need?: string): Promise<void> {
-  await loadSitePlugins();
 }

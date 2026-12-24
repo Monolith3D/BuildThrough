@@ -117,7 +117,7 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
     if (bodies) bodies.push(id); else units.set(unit, [id]);
   };
   const source = BUILDER_DOCS_STATE._deliv?.bom ?? null;
-  const mapped = !!source && !Array.isArray(source) && !!source.occurrences && typeof source.occurrences === 'object';
+  const mapped = !!source?.occurrences && typeof source.occurrences === 'object';
   const parts = mapped ? null : new Map(manifestParts().map(part => [String(part.occId || '').trim(), part] as const));
   let selected: Iterable<string> = [];
   try { selected = openBomMember().occurrences; } catch {}

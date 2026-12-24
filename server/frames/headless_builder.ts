@@ -7,7 +7,6 @@ import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
 import { setConfiguration } from '../../core/state-configuration.js';
 import { setBuilderDocs } from '../../core/state-builder-docs.js';
-import { setAuthored, type AUTHORED_STATE } from '../../core/state-authored.js';
 import { GUIDE_STATE, setGuide } from '../../core/state-guide.js';
 import type { BuildGuide, Guide } from '../../core/guide.ts';
 import { MATRIX_STATE, setMatrix } from '../../core/state-matrix.js';
@@ -76,7 +75,6 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   setModel('MANIFEST', manifest);
   setProject('dsKey', project);
   setProject('projKey', project);
-  setAuthored('AUTHORED', {} as typeof AUTHORED_STATE.AUTHORED);
   setModel('BUILD', null);
   setCursor('cur', 0);
   setCursor('t', 0);

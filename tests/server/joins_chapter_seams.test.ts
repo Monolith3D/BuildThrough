@@ -43,9 +43,9 @@ const parts: Part[] = [
 ];
 function seamProject(): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  return { dataset: 'chapter-seams', projectId: 'chapter-seams', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+  return { dataset: 'chapter-seams', projectId: 'chapter-seams', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
 }
 function model(): GraphModel {
   const project = seamProject();
@@ -96,14 +96,14 @@ function inspectionModel(): GraphModel {
   const base = seamProject(), { occ } = base;
   const samples: Sample[] = ['plain', 'capped'].map(mode => {
     const occIds = new Set([...occ.keys()].filter(id => id !== 'cap' || mode === 'capped'));
-    return { key: mode, params: { mode }, family: mode, label: mode, code: mode, evaluation: mode, occIds, seatsHash: mode, stored: true, seat: id => occIds.has(id) ? occ.get(id) : undefined };
+    return { key: mode, params: { mode }, family: mode, label: mode, code: mode, evaluation: mode, occIds, seatsHash: mode, seat: id => occIds.has(id) ? occ.get(id) : undefined };
   });
   const dataset = 'inspection';
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { inspection: { manifest: 'manifest.json', smartObjects: 'smart.json' } } }));
   fs.writeFileSync(path.join(root, 'smart.json'), JSON.stringify({ descriptors: { belt: { kind: 'belt', states: { loose: {}, routed: {} } } } }));
   const project: Project = { ...base, dataset, projectId: dataset, samples, checkSamples: new Map(samples.map(s => [s.key, s])),
-    space: { source: 'declared', axes: [{ id: 'mode', values: ['plain', 'capped'] }], dimensions: [] } };
+    space: { axes: [{ id: 'mode', values: ['plain', 'capped'] }], dimensions: [] } };
   const g = emptyGraph(dataset), problems: Problem[] = [];
   g.joins = [
     { id: 'belt', verb: 'smart', descriptor: 'belt', initial: 'loose', chapter: 'Inspect' },

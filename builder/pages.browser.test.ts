@@ -103,7 +103,7 @@ test('a page has a tile for what the project has, and the first stage waits for 
     ['a guide kept back, its download failed', { ...KEPT, bom: 'failed' }, ['cfgtile', 'delivtile', 'soontile locked']],
     ['a guide kept back, no downloads', { ...KEPT, bom: 'failed', download: false }, ['cfgtile', 'soontile locked']],
     ['no guide yet, no downloads', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], download: false }, ['cfgtile', 'soontile locked']],
-    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {}, vkey: 'frames' }] }, ['cfgtile', 'delivtile', 'soontile locked']],
+    ['no guide yet, generated parts and files', { ...CHOSEN, guide: UNWRITTEN, bom: ['a'], rows: [{ id: 'r1', name: 'Frame', section: 'Frame', cells: {} }] }, ['cfgtile', 'delivtile', 'soontile locked']],
   ];
   for (const [name, given, tiles] of cases) {
     const page = await open({ rows: ROWS, guide: ONE, ...given });
@@ -127,7 +127,7 @@ test('a locked download opens nothing and says so', async () => {
 test('a parts list that did not load is asked for again when the page opens again, and only then', async () => {
   const own = await page(), asks: number[] = [], says = (what: RegExp) => own.locator('.delivtile .meta', { hasText: what }).waitFor(), list = '**/projects/demo/bom.json';
   let status = 503;
-  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: [{ name: 'Bracket', category: 'Parts', quantity: 1 }] }) : route.fulfill({ status }); });
+  await own.route(list, route => { asks.push(status); return status === 200 ? route.fulfill({ json: { data: [{ componentId: 'cmp_bracket', name: 'Bracket', category: 'Parts', quantity: 1 }] } }) : route.fulfill({ status }); });
   await open({ rows: ROWS, guide: ONE, bom: 'failed' });
   await says(/did not load/);
   await does(null, ['buildBuildTiles']);

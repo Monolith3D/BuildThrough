@@ -19,12 +19,9 @@ test('where the page sits in the journey', () => {
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 const store:Record<string,string>={};
 globalThis.localStorage=({getItem:(k:string)=>store[k]??null,setItem:(k:string,v:unknown)=>{store[k]=String(v);},removeItem:(k:string)=>{delete store[k];}}) as unknown as Storage;
-const { setAuthored }=await import('../core/state-authored.js');
-const { partial }=await import('../core/state-doubles.support.ts');
 const { phaseSurfaceAvailability, projectSurfacePhase, phaseSurfaceDefaultEnabled }=await import('../core/phase-surfaces.js');
 
 test('phase-surface availability honours the capability', () => {
-  setAuthored('AUTHORED', partial<import('../core/state-authored.js').AuthoredDocument>({}));
   assert.deepEqual([...phaseSurfaceAvailability({introduction:true, guide:true, configure:true})], ['builder.introduction','builder.guide','builder.configure']);
   assert.deepEqual([...phaseSurfaceAvailability({introduction:false, guide:true})], ['builder.guide']);
   assert.equal(projectSurfacePhase('builder.introduction'), 'Plan');

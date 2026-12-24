@@ -106,12 +106,12 @@ test('a join takes off the implicit rest by its fixed id, and the stored graph n
   assert.deepEqual(moved.proposedGraph?.joins.map(j => [j.id, j.base?.result]), [['install', 'tape'], ['tape', 'rest']]);
 });
 
-test('a forward graph is found by compile, which writes only the store\'s own guide', async () => {
+test('a forward graph is found by compile, which writes only its report', async () => {
   const paths = forward();
   foundForward(await ask({ op: 'compile', write: false, report: 'full' }), 'sheet');
-  for (const file of [paths.sequence, paths.report]) assert.equal(fs.existsSync(file), false, `compile without write: ${file}`);
+  assert.equal(fs.existsSync(paths.report), false, 'compile without write');
   foundForward(await ask({ op: 'compile', report: 'full' }), 'sheet');
-  for (const file of [paths.sequence, paths.report]) assert.equal(fs.existsSync(file), true, `compile writes the store's own guide: ${file}`);
+  assert.equal(fs.existsSync(paths.report), true);
   assert.equal(fs.existsSync(path.join(root, 'output', 'enclosure.json')), false, 'a compile serves nothing');
 });
 
@@ -213,7 +213,7 @@ test('every resolved instance comes off the assembled machine: installing one in
     assert.deepEqual(loose.map(p => [p.join, p.subject]).sort(), [['prep', 'prep#1'], ['prep', 'prep#2'], ['prep', 'prep#3']], JSON.stringify(loose).slice(0, 600));
     for (const p of loose) {
       assert.match(p.message, /built from loose parts that never come off the assembled machine/);
-      assert.equal(p.sample?.split(', ').length, 7, 'in every stored configuration');
+      assert.equal(p.sample?.split(', ').length, 2, 'in every build');
     }
   };
   store([]);

@@ -112,7 +112,6 @@ export interface Guide {
   carts: GuideCart[];
   copies: GuideCopy[];
   drawn: DrawnThing[];
-  faceGroups?: unknown;
   stages: GuideStage[];
   pages: GuidePage[];
 }

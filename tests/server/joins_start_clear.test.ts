@@ -45,9 +45,9 @@ function project(dataset: string): Project {
     key: `occ|${id}`, occId: id, geomId: id, name: id, path: [id], scope: [], world: IDENTITY,
     box, local: box, center: boxCenter(box), fastener: id === 'screw' ? { axis: [0, 0, -1], head: [0, 0, 1] } : null, deflection: null,
   }]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(Object.keys(boxes)), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  return { dataset, projectId: dataset, root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(Object.keys(boxes)), seatsHash: 'one', seat: id => occ.get(id) };
+  return { dataset, projectId: dataset, root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
+    connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
 }
 function graph(dataset: string, approach: number): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

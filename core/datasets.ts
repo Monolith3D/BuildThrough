@@ -22,6 +22,7 @@ interface DatasetRegistryRow extends ProjectLink {
   repo?: string;
   kitRepository?: string;
   stepAdapter?: string;
+  sizes?: string;
   recipeVersion?: string;
   description?: string;
   repoLicense?: string;
@@ -36,7 +37,7 @@ export function sourceProjectOf(row: Pick<DatasetRegistryRow, 'project'> | null 
 }
 interface DatasetRegistryDocument { schemaVersion: 3; datasets: Record<string, DatasetRegistryRow> }
 export type DatasetRow = DatasetRegistryRow & {
-  id: string; materialBindings: string; faceGroups: string; smartObjects: string; empty?: boolean;
+  id: string; materialBindings: string; faceGroups: string; smartObjects: string; partDetails: string; empty?: boolean;
   derivedPaths: Partial<Record<DerivedKey, string>> & { preflight?: string; buildPaths?: string; configsFull?: string };
 };
 
@@ -78,11 +79,12 @@ export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
   if (!validateDatasetRegistry(registry)) throw new Error('dataset registry is invalid');
   const datasets: Record<string, DatasetRow> = {};
   for (const [id, row] of Object.entries(registry.datasets)) {
-    const copy: DatasetRow = { ...row, id, derived: { ...row.derived }, derivedPaths: {}, materialBindings: '', faceGroups: '', smartObjects: '' };
+    const copy: DatasetRow = { ...row, id, derived: { ...row.derived }, derivedPaths: {}, materialBindings: '', faceGroups: '', smartObjects: '', partDetails: '' };
     copy.matrix = copy.matrix || joinPath(copy.base, PROJECT_BASE_FILES.matrix);
     copy.materialBindings = joinPath(copy.base, PROJECT_BASE_FILES.materialBindings);
     copy.faceGroups = joinPath(copy.base, PROJECT_BASE_FILES.faceGroups);
     copy.smartObjects = joinPath(copy.base, PROJECT_BASE_FILES.smartObjects);
+    copy.partDetails = joinPath(copy.base, PROJECT_BASE_FILES.partDetails);
     (Object.entries(DERIVED_FILES) as [DerivedKey, string][]).forEach(([key, file]) => {
       if (copy.derived[key]) copy.derivedPaths[key] = joinPath(copy.derivedDir, file);
     });

@@ -13,7 +13,9 @@ const read=(file:string):any=>JSON.parse(fs.readFileSync(new URL('../'+file,impo
 const recipe=read('tests/fixtures/enclosure/projects/enclosure/size_recipe.json') as SizeRecipe;
 const manifest=read('tests/fixtures/enclosure/projects/enclosure/manifest.json');
 const bbox=read('tests/fixtures/enclosure/projects/enclosure/derived/bbox_index.json').geometries;
-const configuration=read('tests/fixtures/enclosure/_joins/enclosure/configuration.json');
+/** The seven CAD trees the fixture stores: a family and the build size its parts were drawn at. */
+const trees=([['FL_250','FL',250,250],['FL_300','FL',300,300],['FL_350','FL',350,350],['FI_250','FI',250,250],['FI_300','FI',300,250],['FI_300_Cube','FI',300,300],['FI_350','FI',350,250]] as const)
+  .map(([tree,family,across,tall])=>({tree,family,size:{build_x:across,build_y:across,build_z:tall}}));
 
 interface Part { occId:string;name:string;tree:string;box:Box3 }
 /** A manifest part's box in the design frame (mm): its geometry's bounds through its placement (cm translation). */
@@ -54,11 +56,10 @@ test('the box grows with the build size from the reference tree\'s own, which pl
 
 test('at every stored size, every part is within 0.5 mm of where the stored tree has it',()=>{
   const report:string[]=[];
-  for(const sample of configuration.samples){
-    const {family,...size}=sample.params;
+  for(const {tree,family,size} of trees){
     const scene=sizedScene(recipe,{family},size);
-    assert.ok(scene,sample.tree);
-    const stored=parts.filter(p=>p.tree===sample.tree);
+    assert.ok(scene,tree);
+    const stored=parts.filter(p=>p.tree===tree);
     const free=new Set(stored.map(p=>p.occId));
     let seat=0, corner=0, matched=0;
     const predicted=scene.named.map(id=>[id,sizedBox(must(scene.part(id),id),must(referenceBox(id),id))] as const);
@@ -70,18 +71,18 @@ test('at every stored size, every part is within 0.5 mm of where the stored tree
         const d=dist(centre(p.box),centre(box));
         if(d<gap){ gap=d; best=p; }
       }
-      assert.ok(best,`${sample.tree}: ${byId.get(id)!.name} has its part`);
+      assert.ok(best,`${tree}: ${byId.get(id)!.name} has its part`);
       free.delete(best.occId);
       matched++;
       const faces=[0,1,2].flatMap(i=>[Math.abs(best.box.min[i]!-box.min[i]!),Math.abs(best.box.max[i]!-box.max[i]!)]);
       seat=Math.max(seat,gap);
       corner=Math.max(corner,...faces);
     }
-    assert.equal(free.size,0,`${sample.tree}: every stored part is matched`);
-    report.push(`${sample.tree} ${matched} parts: seat ${seat.toFixed(3)} mm, box ${corner.toFixed(3)} mm`);
-    assert.ok(seat<=0.5,`${sample.tree}: worst seat ${seat} mm`);
+    assert.equal(free.size,0,`${tree}: every stored part is matched`);
+    report.push(`${tree} ${matched} parts: seat ${seat.toFixed(3)} mm, box ${corner.toFixed(3)} mm`);
+    assert.ok(seat<=0.5,`${tree}: worst seat ${seat} mm`);
     // The 300 mm trees' bottom ring stands 0.6 mm lower than its 20 mm section in the CAD: 0.3 mm at its seat.
-    assert.ok(corner<=0.6,`${sample.tree}: worst box face ${corner} mm`);
+    assert.ok(corner<=0.6,`${tree}: worst box face ${corner} mm`);
   }
   console.log(report.join(String.fromCharCode(10)));
 });

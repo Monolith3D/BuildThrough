@@ -183,7 +183,7 @@ test('re-import --promote into an existing external project folder preserves set
     projectDoc.registry.description = 'External fixture description.';
     projectDoc.settings = {
       projectAvailability: true,
-      phaseSurfaces: { 'builder.configure-sizing': true },
+      phaseSurfaces: { 'builder.step-download': true },
     };
     fs.writeFileSync(projectDocPath, JSON.stringify(projectDoc, null, 2) + '\n', 'utf8');
     const lookPath = path.join(projectDir, 'guide', 'look.json');
@@ -214,7 +214,7 @@ test('re-import --promote into an existing external project folder preserves set
     assert.equal(afterDoc.registry.description, 'External fixture description.');
     assert.deepEqual(afterDoc.settings, {
       projectAvailability: true,
-      phaseSurfaces: { 'builder.configure-sizing': true },
+      phaseSurfaces: { 'builder.step-download': true },
     });
     assert.equal(fs.readFileSync(lookPath, 'utf8'), lookText);
     const afterFacts = readJson(factsPath) as { connections: { connections: Array<{ id: string }> } };

@@ -26,8 +26,8 @@ const part=(id:string,name:string,at:number[],size:number[],axis?:number[]):Occu
 const occ=new Map<string,Occurrence>([part('body','Extrusion',[0,0,0],[40,40,20]),part('cargo','Plate',[0,0,15],[40,40,10]),
   part('screw_a','M3x20 SHCS',[-10,0,-5],[3,3,20],[0,0,-1]),part('screw_b','M3x16 BHCS',[10,0,-5],[3,3,20],[1,0,0]),part('frame','Frame',[0,0,-30],[200,20,20])].map(p=>[p.occId,p]));
 nameParts(occ);
-const sample={key:'mount=E',params:{mount:'E'},family:'mount=E',label:'E',code:'E',evaluation:'mount=E',occIds:new Set(occ.keys()),seatsHash:'E',stored:true,seat:(id:string)=>occ.get(id)} as unknown as Sample;
-const project={dataset:'manuals',projectId:'manuals',root:'.',occ,samples:[sample],checkSamples:new Map([['mount=E',sample]]),references:new Map(),space:{axes:[{id:'mount',values:['E']}],dimensions:[],source:'matrix'},connections:[],connectionsOf:new Map(),evaluator:null,factsHash:'one',contentHash:'one',deflectionFile:'',omitted:new Set()} as unknown as Project;
+const sample={key:'mount=E',params:{mount:'E'},family:'mount=E',label:'E',code:'E',evaluation:'mount=E',occIds:new Set(occ.keys()),seatsHash:'E',seat:(id:string)=>occ.get(id)} as unknown as Sample;
+const project={dataset:'manuals',projectId:'manuals',root:'.',occ,samples:[sample],checkSamples:new Map([['mount=E',sample]]),space:{axes:[{id:'mount',values:['E']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',deflectionFile:'',omitted:new Set()} as unknown as Project;
 const compile=(label:string):BuildPage=>{
   const graph=emptyGraph('manuals'),problems:Problem[]=[];
   graph.joins=[
@@ -77,8 +77,8 @@ test('a held screw asked about alone keeps its own name, and a held cart alone i
 for(const held of [false,true])test(`a shared part two configurations bring with different inputs names alike in both${held?' (held)':''}`,()=>{
   const two=new Map<string,Occurrence>([part('body_a','Plate A',[0,0,0],[40,40,10]),part('body_b','Plate B',[0,0,0],[40,40,10]),part('screw','M3x20 SHCS',[0,0,-5],[3,3,20],[0,0,-1]),part('frame','Frame',[0,0,-30],[200,20,20])].map(p=>[p.occId,p]));
   nameParts(two);
-  const samples=['a','b'].map(v=>(({key:'mount='+v,params:{mount:v},family:'mount='+v,label:v,code:v,evaluation:'mount='+v,occIds:new Set(['body_'+v,'screw','frame']),seatsHash:v,stored:true,seat:(id:string)=>two.get(id)})));
-  const configured={...project,occ:two,samples,checkSamples:new Map(samples.map(s=>[s.family,s])),space:{axes:[{id:'mount',values:['a','b']}],dimensions:[],source:'matrix'}} as unknown as Project;
+  const samples=['a','b'].map(v=>(({key:'mount='+v,params:{mount:v},family:'mount='+v,label:v,code:v,evaluation:'mount='+v,occIds:new Set(['body_'+v,'screw','frame']),seatsHash:v,seat:(id:string)=>two.get(id)})));
+  const configured={...project,occ:two,samples,checkSamples:new Map(samples.map(s=>[s.family,s])),space:{axes:[{id:'mount',values:['a','b']}],dimensions:[]}} as unknown as Project;
   const graph=emptyGraph('manuals'),problems:Problem[]=[];
   graph.joins=[...['a','b'].map(v=>({id:'carrier_'+v,chapter:'Prepare',base:{part:{occ:['body_'+v]}},inputs:[{part:{occ:['screw']},how:{kind:'place',dir:'-z',distance:40},...(held?{held:true}:{})}],name:'Bracket '+v})),
     {id:'frame',verb:'reference',parts:[{occ:['frame']}]},

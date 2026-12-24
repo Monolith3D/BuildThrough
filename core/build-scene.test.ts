@@ -10,7 +10,6 @@ const { arrangePages, pageContext, placementProblems, showPartners, stageRevisio
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { currentBuild, partnerOf, setPartners } = await import('./build-projects.js');
 const { fitSamples } = await import('./consumer-fit.js');
-const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { showPage } = await import('./page-player.js');
 const { generatorPlugin, registerGeneratorPlugin, registerSceneGenerator } = await import('./project-plugins.js');
 const { registerSmartObjectDriver, syncSmartObjectRegistry } = await import('./smart-objects.js');
@@ -168,7 +167,6 @@ const beside: PairMatrix = {
   projects: ['rail', 'slider'], rows: [out('rail', 'old'), out('slider', 'dummy')], assemble: [{ project: 'slider', partner: 'rail' }],
   align: [{ project: 'slider', datum: { occurrences: ['beam'], min: [-50, 0, 0], max: [50, 20, 20], span: 'x' } }],
 };
-setDimensionSurfaceGate({ available: () => true, offered: () => true });
 const seenOn = (at: ReturnType<typeof openBuild>, page: string) => {
   arrangePages();
   showPartners(pageContext(key => key === 'occ|' + page));

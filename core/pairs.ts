@@ -13,10 +13,8 @@ export interface Place {
 }
 export interface Alignment {
   project: string;
-  when?: When;
   points?: Place[];
   origins?: Place[];
-  paths?: string[];
   matchBounds?: boolean;
   datum?: { occurrences: string[]; min: number[]; max: number[]; span?: 'x' | 'y' | 'z' };
 }
@@ -139,7 +137,6 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
         current.step = Math.max(current.step,d.step);
         current.tabs?.push(id);
         if (d.snap) current.snap = true;
-        if (d.surface !== current.surface) delete current.surface;
         for (const bound of d.bounds ?? []) current.bounds?.push({...bound,when:remap(bound.when,key)});
       } else dims.set(d.id,{...d,tabs:[id],...(d.when ? {when:remap(d.when,key)} : {}),bounds:(d.bounds ?? []).map(b => ({...b,when:remap(b.when,key)}))});
     }

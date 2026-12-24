@@ -48,7 +48,7 @@ test('reused identity does not freeze matrix selection or a generated registry',
   setMatrix('MAT', partial<import('./build-resolve.js').MatrixDocument>({axes:[{id:'fit',values:[{code:'A'},{code:'B'}]}],rows:[
     {id:'a',source:'A',cells:{fit:{A:'need'}},occurrences:['same.id','a:1']},
     {id:'b',source:'B',cells:{fit:{B:'need'}},occurrences:['sameid','b/2']},
-    {id:'drawn',vkey:'generated',cells:{fit:{A:'need'}}},
+    {id:'drawn',cells:{fit:{A:'need'}}},
   ]}));
   setModel('registry', new Map(registryEntries([['frame|post',{}]])));
   setModel('MANIFEST', {'generated:1':{parts:[]}});

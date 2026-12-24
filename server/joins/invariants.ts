@@ -170,14 +170,14 @@ type Found = Pick<InvariantReport, 'violations' | 'information'>;
 const checkedBuilds = new WeakMap<Project, Map<string, { text: string; found: Found }>>();
 
 export function modelInvariants(model: GraphModel): Found {
-  const stored = model.samples.filter(sm => sm.sample.stored), admission = stepAdmission(model), out: Found = { violations: [], information: [] };
+  const admission = stepAdmission(model), out: Found = { violations: [], information: [] };
   for (const sm of model.samples) for (const p of sm.problems) {
     if (p.code === 'TRAY_RESULT') out.violations.push({ invariant: 2, code: p.code, join: p.join, sample: sm.sample.label, message: p.message, ...(p.subject ? { part: p.subject } : {}) });
     if (p.code === 'JOINED_TWICE') out.violations.push({ invariant: 3, code: p.code, join: p.join, sample: sm.sample.label, message: p.message });
   }
-  const guide: CheckedGuide = { walk: model.walk, steps: model.steps, rest: !!restJoinOf(model.graph), arrives: model.walk.filter(id => stored.some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => i.arrivals.length))), omitted: [...model.project.omitted].sort() };
+  const guide: CheckedGuide = { walk: model.walk, steps: model.steps, rest: !!restJoinOf(model.graph), arrives: model.walk.filter(id => model.samples.some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => i.arrivals.length))), omitted: [...model.project.omitted].sort() };
   const known = memoWeak(checkedBuilds, model.project, () => new Map<string, { text: string; found: Found }>()), text = sha256(JSON.stringify(guide)), check = buildChecker(model.project, guide);
-  for (const { sample, copies, frames, owner, nodes, states, operations } of stored) {
+  for (const { sample, copies, frames, owner, nodes, states, operations } of model.samples) {
     const build: CheckedBuild = { sample, admitted: model.steps.map(step => !!admission.get(step.key)?.has(sample.key)), copies, frames, owner, nodes, states, operations }, own = buildText(text, model.walk, build), was = known.get(sample.key), now = was?.text === own ? was : { text: own, found: check(build) };
     known.set(sample.key, now);
     for (const one of now.found.violations) out.violations.push(one);

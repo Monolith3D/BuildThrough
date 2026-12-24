@@ -7,14 +7,13 @@ globalThis.window = globalThis as unknown as Window & typeof globalThis;
 const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor } = await import('./bom.js');
 const { arrangePages, placementProblems } = await import('./build-scene.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { beamLength, beamSizer, billOf, configure, openBuild, tree } = await import('./build-scene.support.ts');
 const { projectChoiceRows } = await import('../builder/reader-stages.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
-const { PROJECT_STATE, setProject } = await import('./state-project.js');
+const { setProject } = await import('./state-project.js');
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
 
@@ -28,7 +27,7 @@ const carrier: Side = {
     version: 1, names: { Lid: 'Top lid' }, supplyAxis: 'supply', shops: [{ id: 'metal', name: 'Metal shop' }], ordering: { Beam: { shop: 'metal', spec: 'Anodised' } },
     kits: [{ id: 'kit', name: { '*': 'Bolt kit' }, material: 'K', contents: { '*': { Bolt: 2 } } }], donors: [{ id: 'old', label: 'old carrier', parts: [{ name: 'Beam', quantity: 1 }] }],
   },
-  hidden: ['lid'], geometryMeta: { Lid: { links: [{ label: 'STL', url: 'https://github.com/example/lid/blob/main/lid.stl' }] } },
+  hidden: ['lid'], partDetails: { geometryMeta: { Lid: { links: [{ label: 'STL', url: 'https://github.com/example/lid/blob/main/lid.stl' }] } } },
 };
 const slide: Side = { matrix: tree({ opt: ['O'] }, ['left', 'right', 'stop']), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]], stop: [[45, 30, 0], [50, 35, 5]] }, bom: billOf({ left: 'End', right: 'End', stop: 'Stop' }), hidden: ['stop'] };
 const pair = (min: number, max: number, assemble: PairMatrix['assemble'] = []): PairMatrix => ({
@@ -36,8 +35,6 @@ const pair = (min: number, max: number, assemble: PairMatrix['assemble'] = []): 
   align: [{ project: 'slide', datum: { occurrences: ['beam'], min: [min, 0, 0], max: [max, 20, 20], span: 'x' } }],
 });
 const world = (more: Partial<World> = {}): World => ({ sides: { carrier, slide }, pairs: [pair(-50, 50)], size: { length: 200 }, ...more });
-
-setDimensionSurfaceGate({ available: () => true, offered: () => true });
 registerSupplyQuantity('beltLength', ({ build: { size: { length = 0 } }, project: { config } }) => ({ quantity: config.supply === 'K' ? length / 50 : 0 }));
 const named = (ids: string[]) => installProjectSelectorHooks({
   projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }], buildParts: project => ids.map(id => ({ label: id, project: id, guide: id === project })),
@@ -84,19 +81,15 @@ test('a parts list leaves out a project that finds no place, whatever is or was 
 
 test('each project lists its own options and sizes as when it stands alone, whichever guide is open', () => {
   const sides = { carrier: { ...carrier, choices: { supply: 'K' } }, slide: { ...slide, matrix: tree({ supply: ['S', 'K'], opt: ['O'] }, ['left', 'right', 'stop']), choices: { supply: 'S' } } }, said = (project?: string) => projectChoiceRows(project).map(({ label, value }) => [label, value]);
-  const ofCarrier = (_: string, project = PROJECT_STATE.projKey) => project === 'carrier';
-  setDimensionSurfaceGate({ available: ofCarrier, offered: ofCarrier });
-  try {
-    const together = inEvery(world({ sides }), () => Object.fromEntries(Object.keys(sides).map(id => [id, said(id)])));
-    const both = { carrier: [['supply', 'K'], ['Length', '200']], slide: [['supply', 'S'], ['opt', 'O']] };
-    assert.deepEqual(together, both);
-    for (const [id, own] of Object.entries({ carrier: { supply: 'K' }, slide: { supply: 'S', opt: 'O' } })) {
-      setMatrix('MAT', sides[id as keyof typeof sides].matrix);
-      setConfiguration('treeCfg', own);
-      setProject('projKey', id);
-      assert.deepEqual(said(), both[id as keyof typeof both], `${id} alone`);
-    }
-  } finally { setDimensionSurfaceGate({ available: () => true, offered: () => true }); }
+  const together = inEvery(world({ sides }), () => Object.fromEntries(Object.keys(sides).map(id => [id, said(id)])));
+  const both = { carrier: [['supply', 'K'], ['Length', '200']], slide: [['supply', 'S'], ['opt', 'O']] };
+  assert.deepEqual(together, both);
+  for (const [id, own] of Object.entries({ carrier: { supply: 'K' }, slide: { supply: 'S', opt: 'O' } })) {
+    setMatrix('MAT', sides[id as keyof typeof sides].matrix);
+    setConfiguration('treeCfg', own);
+    setProject('projKey', id);
+    assert.deepEqual(said(), both[id as keyof typeof both], `${id} alone`);
+  }
 });
 
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
@@ -120,14 +113,21 @@ test('repeated, limited, unlisted and generated parts count the same in every gu
   const plate: Side = { matrix: tree({ size: ['A', 'B'] }, ['sheet']), choices: { size: 'B' }, boxes: { sheet: [[0, 0, 0], [100, 100, 5]] }, bom: billOf({ sheet: 'Sheet' }), partNames: { version: 1, names: { Panel: 'Cut panel' } }, ds: { generated: 'panel-maker', derived: { bom: true } } };
   const foot: Side = {
     matrix: tree({ size: ['A', 'B'] }, ['pad', 'nut', 'shelf', 'jig']), boxes: { pad: [[0, 0, 0], [10, 10, 5]], nut: [[2, 2, 5], [4, 4, 8]], shelf: [[20, 0, 0], [30, 10, 5]], jig: [[0, 0, 0], [5, 5, 5]] },
-    bom: billOf({ pad: 'Pad', nut: 'Nut', shelf: 'Shelf', jig: 'Jig' }), paths: { pad: 'corner', nut: 'corner', shelf: 'middle', jig: 'corner' }, unlisted: ['jig'],
+    bom: billOf({ pad: 'Pad', nut: 'Nut', shelf: 'Shelf', jig: 'Jig' }), unlisted: ['jig'],
   };
   registerGeneratorPlugin({
     id: 'panel-maker', bomLines: ({ project: { config } }) => [{ name: 'Panel', quantity: config.size === 'B' ? 3 : 1, include: '', componentId: 'panel' }],
     cutFiles: ({ project: { config } }) => [{ name: `panel-${String(config.size)}.dxf`, text: '', quantity: 1, include: '' }],
   });
-  const seen = inEvery({ sides: { foot, plate }, pairs: [{ projects: ['foot', 'plate'], rows: [], align: [{ project: 'foot', paths: ['corner'], points: [{ at: [0, 0, 0] }, { at: [90, 0, 0] }] }] }] }, () => ({ bill: listed(), files: generatedPackageFiles().map(file => file.name) }));
+  const seen = inEvery({ sides: { foot, plate }, pairs: [{ projects: ['foot', 'plate'], rows: [{ target: { project: 'foot', occurrences: ['shelf'] }, cells: { pair: { both: 'out' } } }], align: [{ project: 'foot', points: [{ at: [0, 0, 0] }, { at: [90, 0, 0] }] }] }] }, () => ({ bill: listed(), files: generatedPackageFiles().map(file => file.name) }));
   assert.deepEqual(seen, { bill: [['foot', [['Nut', 2], ['Pad', 2]]], ['plate', [['Sheet', 1], ['Panel', 3]]]], files: ['panel-B.dxf'] });
+});
+
+test('a supply is listed when a chosen row names it, one no row names in every build', () => {
+  const matrix = tree({ size: ['A', 'B'] }, ['pad']), stock = ['Thin tube', 'Thick tube', 'Glue'].map(name => ({ name, category: 'bought', quantity: 1 }));
+  matrix.rows.push(...[['A', 'Thin tube'], ['B', 'Thick tube']].map(([code = '', name = '']) => ({ id: name, name, section: 'all', cells: { size: { [code]: 'need' } }, smartObjects: ['supply|' + name] })));
+  const foot: Side = { matrix, choices: { size: 'B' }, boxes: { pad: [[0, 0, 0], [10, 10, 5]] }, bom: billOf({ pad: 'Pad' }, { supplies: stock }) };
+  assert.deepEqual(inEvery({ sides: { foot }, pairs: [] }, listed).map(([, items]) => items), [[['Glue', 1], ['Pad', 1], ['Thick tube', 1]]]);
 });
 
 test('a project with nothing to list hides no other list', () => {

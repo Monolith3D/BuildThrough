@@ -1,5 +1,5 @@
 import type { Object3D } from 'three';
-import { manifestParts, type BomSource, type ManifestDocument } from './bom.js';
+import { manifestParts, type BomDocument, type ManifestDocument } from './bom.js';
 import type { BuildConfig } from './build-lanes.js';
 import { must } from './checked.js';
 import type { DatasetRow } from './datasets.js';
@@ -7,14 +7,14 @@ import { effectiveDimensionValues } from './dimensions.js';
 import { BuildGuide, type Guide } from './guide.js';
 import type { MatrixDocument } from './matrix-document.js';
 import { partsLeftOut, selectedOccurrenceIds } from './matrix-selection-domain.js';
-import { activePairs, combineMatrices, matches, memberConfig, pairEffects, type Alignment, type PairMatrix } from './pairs.js';
+import { activePairs, combineMatrices, memberConfig, pairEffects, type Alignment, type PairMatrix } from './pairs.js';
 import { partNamesDocument, type PartNamesDocument } from './part-names.js';
 import type { PluginContext } from './project-plugins.js';
 import { pairs } from './project-selector.js';
 import { PROJECTS } from './projects.js';
 import { sceneOccurrenceId, sceneOf, type SceneAsset } from './scene-assets.js';
 import type { ProjectSizes } from './sizing.js';
-import { AUTHORED_STATE, type AuthoredDocument } from './state-authored.js';
+import type { PartDetails } from './part-details.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { GUIDE_STATE } from './state-guide.js';
@@ -36,11 +36,10 @@ export interface LoadedProject {
   smartObjects: unknown;
   matrix: MatrixDocument | null;
   guide: Guide | null;
-  bom: BomSource | null;
+  bom: BomDocument | null;
   partNames: PartNamesDocument | null;
   sizes: ProjectSizes | null;
-  geometryMeta: NonNullable<AuthoredDocument['geometryMeta']>;
-  geometryAppearances: NonNullable<AuthoredDocument['geometryAppearances']>;
+  partDetails: PartDetails;
   drawnByGuide?: ReadonlySet<string>;
   fixed?: { config: BuildConfig; size: Record<string, number> };
 }
@@ -68,12 +67,12 @@ export const partnerOf = (id: string): LoadedProject | null => partners.find(pro
 const unchanged = (was: readonly unknown[], now: readonly unknown[]): boolean => was.length === now.length && now.every((value, i) => value === was[i]);
 let open: { of: readonly unknown[]; project: LoadedProject } | null = null;
 export function openProject(): LoadedProject {
-  const id = currentProjectKey(), { MAT, SIZES } = MATRIX_STATE, { DS } = PROJECT_STATE, { registry, cells, MANIFEST, MATERIAL_BINDINGS, smartObjectDescriptors } = MODEL_STATE, { AUTHORED } = AUTHORED_STATE, { GUIDE } = GUIDE_STATE;
-  const cell = cells?.[0]?.group, bom = BUILDER_DOCS_STATE._deliv?.bom ?? null, partNames = partNamesDocument(), of = [id, DS, registry, cell, MANIFEST, MATERIAL_BINDINGS, smartObjectDescriptors, MAT, GUIDE, bom, partNames, SIZES, AUTHORED?.geometryMeta, AUTHORED?.geometryAppearances];
+  const id = currentProjectKey(), { MAT, SIZES } = MATRIX_STATE, { DS } = PROJECT_STATE, { registry, cells, MANIFEST, MATERIAL_BINDINGS, PART_DETAILS, smartObjectDescriptors } = MODEL_STATE, { GUIDE } = GUIDE_STATE;
+  const cell = cells?.[0]?.group, bom = BUILDER_DOCS_STATE._deliv?.bom ?? null, partNames = partNamesDocument(), of = [id, DS, registry, cell, MANIFEST, MATERIAL_BINDINGS, smartObjectDescriptors, MAT, GUIDE, bom, partNames, SIZES, PART_DETAILS];
   if (!open || !unchanged(open.of, of)) open = { of, project: {
     id, ds: DS, role: 'guide', registry, cell, manifest: MANIFEST, materialBindings: MATERIAL_BINDINGS, smartObjects: smartObjectDescriptors,
     matrix: MAT?.combination?.members.find(member => member.id === id)?.matrix ?? MAT, guide: GUIDE, bom, partNames,
-    sizes: SIZES ?? null, geometryMeta: AUTHORED?.geometryMeta ?? {}, geometryAppearances: AUTHORED?.geometryAppearances ?? {},
+    sizes: SIZES ?? null, partDetails: PART_DETAILS ?? {},
   } };
   return open.project;
 }
@@ -99,7 +98,7 @@ export const stageBuild = (config: BuildConfig = CONFIGURATION_STATE.treeCfg ?? 
 export const guideOf = ({ projects }: Build): BuildProject => projects.find(project => project.role === 'guide') as BuildProject;
 
 export function alignmentOf(build: Build, id: string): { align: Alignment; partner: BuildProject } | null {
-  for (const { projects, align } of build.pairs) for (const rule of align ?? []) if (rule.project === id && matches(rule.when, build.choices)) {
+  for (const { projects, align } of build.pairs) for (const rule of align ?? []) if (rule.project === id) {
     const partner = build.projects.find(project => project.id !== id && projects.includes(project.id));
     return partner ? { align: rule, partner } : null;
   }
@@ -107,11 +106,10 @@ export function alignmentOf(build: Build, id: string): { align: Alignment; partn
 }
 const lefts = new WeakMap<BuildProject, ReadonlySet<string>>();
 export function leftOut(build: Build, project: BuildProject): ReadonlySet<string> {
-  const known = lefts.get(project), { id, matrix, config, manifest } = project;
+  const known = lefts.get(project), { id, matrix, config } = project;
   if (known) return known;
-  const chosen = new Set([...selectedOccurrenceIds(matrix, config)].map(occurrenceRegistryKey)), paths = alignmentOf(build, id)?.align.paths;
+  const chosen = new Set([...selectedOccurrenceIds(matrix, config)].map(occurrenceRegistryKey));
   const out = new Set([...[...partsLeftOut(matrix, config)].map(name => name.includes('|') ? name : occurrenceRegistryKey(name)).filter(key => !chosen.has(key)), ...[...build.hidden.get(id) ?? []].map(occurrenceRegistryKey)]);
-  if (paths) for (const { occId, path } of manifestParts(manifest)) if (occId && !String(path ?? '').split('+').some(part => paths.includes(part))) out.add(occurrenceRegistryKey(occId));
   lefts.set(project, out);
   return out;
 }

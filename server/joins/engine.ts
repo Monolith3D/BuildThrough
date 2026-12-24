@@ -49,7 +49,6 @@ export interface GeometryEngine {
   withGeometry<T>(project: Project, sample: Sample, catalog: native.Catalog, work: (scene: GeometryScene) => Promise<T>, deadline?: number): Promise<T>
   mover: (g: native.BuildGeometry, hinge: Hinge, rotations?: Map<string, FrameRotation>) => Pick<GeometryMover, 'sourcePoses'>
   ensureMeshes: typeof native.ensureMeshes;
-  meshParts: typeof native.meshParts
   toSource: typeof native.toSolidCraft;
   pointToSource: typeof native.pointToSolidCraft
   closeSession: typeof native.closeSession;
@@ -92,7 +91,7 @@ const defaultEngine: GeometryEngine = {
     },
   }), deadline),
   mover: (g, hinge, rotations) => new native.Mover(null, g, hinge, rotations),
-  ensureMeshes: native.ensureMeshes, meshParts: native.meshParts, toSource: native.toSolidCraft, pointToSource: native.pointToSolidCraft,
+  ensureMeshes: native.ensureMeshes, toSource: native.toSolidCraft, pointToSource: native.pointToSolidCraft,
   closeSession: native.closeSession, killSession: native.killSession, invalidateDesign: native.invalidateDesign, sessionInfo: native.sessionInfo,
   inLane: (lane, work) => native.inLane(lane as native.Lane, work), lanesFor: native.lanesFor, laneCount: native.laneCount,
   placementBounds: native.placementBounds, distanceBounds: native.distanceBounds, distanceCommon: native.distanceCommon,
@@ -141,7 +140,6 @@ export const knownCatalog: GeometryEngine['knownCatalog'] = (...a) => geometryEn
 export const buildSources: GeometryEngine['buildSources'] = (...a) => geometryEngine().buildSources(...a);
 export const withGeometry: GeometryEngine['withGeometry'] = (...a) => geometryEngine().withGeometry(...a);
 export const ensureMeshes: GeometryEngine['ensureMeshes'] = (...a) => geometryEngine().ensureMeshes(...a);
-export const meshParts: GeometryEngine['meshParts'] = (...a) => geometryEngine().meshParts(...a);
 export const placementBounds: GeometryEngine['placementBounds'] = (...a) => geometryEngine().placementBounds(...a);
 export const distances = native.distances;
 export const distanceBounds: GeometryEngine['distanceBounds'] = (...a) => geometryEngine().distanceBounds(...a);

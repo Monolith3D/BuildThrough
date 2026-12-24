@@ -88,7 +88,7 @@ test('1b: the gate op answers each rule for the graph as it is, on the API and t
   assert.deepEqual(Object.keys(answer['invariants'].invariants), ['1', '2', '3', '4', '5', '6']);
   assert.deepEqual([answer['findings'].ok, answer['physical'].status, answer['admitted']], [true, 'incomplete', false], JSON.stringify(answer['findings']).slice(0, 400));
   // Nothing is written by a gate.
-  assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'sequence.json')));
+  assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'compile-report.json')));
   assert.ok((await handle({ op: 'ops' }) as Json)['ops'].read.includes('gate'));
   // The command line takes the same request.
   const cli = spawnSync(process.execPath, ['scripts/joins.ts', JSON.stringify({ op: 'gate', dataset: 'enclosure', limit: 3 })], { cwd: REPO, encoding: 'utf8', env: { ...process.env } });
@@ -168,7 +168,7 @@ test('practice 8: every part shown when a step starts stands where its checks ha
   const { guide, errors, model } = await compiled();
   assert.deepEqual(errors, []);
   let looked = 0;
-  for (const sm of model.samples.filter(own => own.sample.stored)) {
+  for (const sm of model.samples) {
     const open = openAt(guide, model, sm.sample.label);
     for (const join of model.walk) {
       const page = open.find(`js_${join}`);
@@ -179,7 +179,7 @@ test('practice 8: every part shown when a step starts stands where its checks ha
       }
     }
   }
-  assert.ok(looked > 100, String(looked));
+  assert.ok(looked > 50, String(looked));
 });
 
 test('practice 16: the brief gives a result its whole inherited membership by occurrence id', async () => {
@@ -253,7 +253,7 @@ test('omit (F10, R6): a dataset declares duplicate representations it leaves out
   assert.deepEqual([worked(compiledNow), worked(again)], [true, false]);
   assert.deepEqual(timeless(again), timeless(compiledNow));
   const { guide } = await compiled(), open = openGuide(guide), hidden = guide.hidden.flatMap(({ of }) => open.parts(of));
-  assert.equal(hidden.length, 35);
+  assert.equal(hidden.length, 10);
   for (const page of open.pages) assert.ok(!page.shows.some(part => hidden.includes(part)), `${page.id} shows none of them`);
   // Removed, they count as missing again.
   const removed = await handle({ op: 'remove-omission', dataset: 'enclosure', expectedRev: 1, component: '*_bond_tape_rails_*' }) as Json;

@@ -18,7 +18,7 @@ type Finish = BuilderMaterial<THREE.MeshStandardMaterial>;
 
 const libraryId = (value: unknown): string => typeof value === 'string' && /^n:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) ? value : '';
 function materialId({ name, userData }: Finish, part: string, project: LoadedProject | null): string {
-  const named = materialSigFromName(name), authored = project?.geometryAppearances[geometryKeyOfEntry(project.registry.get(part), part)]?.slots?.[named];
+  const named = materialSigFromName(name), authored = project?.partDetails.geometryAppearances?.[geometryKeyOfEntry(project.registry.get(part), part)]?.slots?.[named];
   return libraryId(authored) || libraryId(userData.materialId) || project?.materialBindings?.[named] || named;
 }
 function projectOf(object: THREE.Object3D | null): LoadedProject | null {

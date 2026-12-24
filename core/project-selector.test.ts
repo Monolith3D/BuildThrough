@@ -5,7 +5,7 @@ const selector = await import('./project-selector.js');
 const { projectsHomeAddress } = await import('./projects-home.js');
 const { PHASE_SURFACES } = await import('./phase-surface-policy.js');
 
-const ON = { phaseSurfaces: { 'alpha-one': { 'builder.project-selector': true }, alpha: { 'builder.configure-sizing': true } } };
+const ON = { phaseSurfaces: { 'alpha-one': { 'builder.project-selector': true }, alpha: { 'builder.step-download': true } } };
 
 test('the selector is a project surface that is off by default', () => {
   const surface = PHASE_SURFACES.find(item => item.id === selector.PROJECT_SELECTOR_SURFACE);

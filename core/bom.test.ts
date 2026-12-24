@@ -1,12 +1,12 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomDocument, type BomItem, type BomSizedRules, type BomSource, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
 import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
-import { setAuthored, type AuthoredDocument } from './state-authored.js';
+import type { PartDetails } from './part-details.js';
 import { setBuilderDocs } from './state-builder-docs.js';
 import { setConfiguration } from './state-configuration.js';
 import { listGuide } from './state-doubles.support.ts';
@@ -24,7 +24,7 @@ const motors: BomDocument = { schemaVersion: 2, data: [{ name: 'Bracket', catego
   occurrences: { occ_a1: { item: 'cmp_a' }, occ_a2: { item: 'cmp_a' }, occ_m1a: { item: 'asm:motor', unit: 'M:1' }, occ_m1b: { item: 'asm:motor', unit: 'M:1' }, occ_m2a: { item: 'asm:motor', unit: 'M:2' }, occ_m2b: { item: 'asm:motor', unit: 'M:2' } } };
 const SMALL = { size: { small: ['occ_a1', 'occ_a2', 'occ_m1a', 'occ_m1b', 'occ_rail'], large: ['occ_m2a', 'occ_m2b'] } };
 
-interface Build { bom?: BomSource; parts?: Record<string, Record<string, string[]>> | null; config?: Record<string, string>; manifest?: ManifestDocument | null; names?: PartNamesDocument | null; donor?: string; about?: AuthoredDocument['geometryMeta'] }
+interface Build { bom?: BomDocument; parts?: Record<string, Record<string, string[]>> | null; config?: Record<string, string>; manifest?: ManifestDocument | null; names?: PartNamesDocument | null; donor?: string; about?: PartDetails['geometryMeta'] }
 /** Opens a build: `parts` says which occurrences each choice of an axis brings. */
 function build({ bom = motors, parts = SMALL, config = {}, manifest: listed = null, names = null, donor = '', about = {} }: Build = {}): void {
   setMatrix('MAT', parts && { version: 1, sections: [], axes: Object.entries(parts).map(([id, codes]) => ({ id, values: Object.keys(codes).map(code => ({ code })) })),
@@ -34,7 +34,7 @@ function build({ bom = motors, parts = SMALL, config = {}, manifest: listed = nu
   setModel('BUILD', null);
   setModel('MANIFEST', listed);
   setGuide('GUIDE', null);
-  setAuthored('AUTHORED', { v: 1, _rev: 0, steps: {}, groups: {}, geometryRoles: {}, roleGroup: {}, deletedKeys: {}, inserts: [], _insSeq: 0, geometryMeta: about });
+  setModel('PART_DETAILS', about ? { geometryMeta: about } : {});
   setBuilderDocs('_deliv', { bom });
   setPartNames(names);
   setBomDonor(donor);
@@ -43,15 +43,15 @@ const counts = (list: readonly BomItem[] = currentBomRows()) => list.map(({ name
 const names = (more: Partial<PartNamesDocument>): PartNamesDocument => ({ version: 1, names: {}, ...more });
 
 test('a build counts the parts its choices bring, each bought assembly once', () => {
-  const of = (source: BomSource, listed: ManifestDocument | null, ...ids: string[]) => bomRowsForOccurrences(source, listed, new Set(ids), meta);
-  const plain = of(rows, manifest, 'occ_a1', 'occ_a2');
+  const of = (source: BomDocument, listed: ManifestDocument | null, ...ids: string[]) => bomRowsForOccurrences(source, listed, new Set(ids), meta);
+  const plain = of({ data: rows }, manifest, 'occ_a1', 'occ_a2');
   assert.deepEqual([plain.applied, plain.matchedOccurrences, counts(plain.rows)], [true, 2, [['Bracket', 2]]]);
   assert.deepEqual([at(plain.rows, 0).description, bomItemLinks(at(plain.rows, 0)).length], ['Printed bracket', 2]);
-  assert.deepEqual(counts(of([at(rows, 0), { ...at(rows, 0), name: 'Bracket:1', quantity: 1 }, { ...at(rows, 0), name: 'Bracket:2', quantity: 1 }], manifest, 'occ_a1', 'occ_a2').rows), [['Bracket', 2]], 'rows of one component are one row');
+  assert.deepEqual(counts(of({ data: [at(rows, 0), { ...at(rows, 0), name: 'Bracket:1', quantity: 1 }, { ...at(rows, 0), name: 'Bracket:2', quantity: 1 }] }, manifest, 'occ_a1', 'occ_a2').rows), [['Bracket', 2]], 'rows of one component are one row');
   const mapped = of(motors, null, 'occ_a1', 'occ_a2', 'occ_m1a', 'occ_m1b', 'occ_rail', 'occ|occ_m2a');
   assert.deepEqual([mapped.applied, mapped.matchedOccurrences, counts(mapped.rows).sort()], [true, 5, [['Bracket', 2], ['NEMA17 S45R', 2]]], 'two bodies of one motor are one motor, and a rail without an entry is not counted');
   assert.equal(must(mapped.rows.find(({ name }) => name === 'Bracket'), 'the bracket').description, 'Printed bracket');
-  assert.deepEqual([of(motors, null, 'occ_rail'), of([], manifest, 'occ_a1'), of(rows, manifestOf({ occ_x: 'cmp_x' }), 'occ_x')].map(({ applied, reason }) => [applied, reason]),
+  assert.deepEqual([of(motors, null, 'occ_rail'), of({}, manifest, 'occ_a1'), of({ data: rows }, manifestOf({ occ_x: 'cmp_x' }), 'occ_x')].map(({ applied, reason }) => [applied, reason]),
     [[false, 'manifest-occurrence-mismatch'], [false, 'bom-source-empty'], [false, 'bom-identity-mismatch']]);
 });
 
@@ -78,14 +78,15 @@ test('the open build is what the parts list, its files and the sheet are made of
   build({ config: { size: 'small' } });
   assert.deepEqual([counts().sort(), bomNativeIssue()], [[['Bracket', 2], ['NEMA17 S45R', 1]], null]);
   assert.deepEqual(['occ_m1b', 'occ|occ_a1', 'occ_rail'].map(id => bomItemForOccurrence(id)), [{ item: 'asm:motor', unit: 'M:1', row: motors.data?.[1] }, { item: 'cmp_a', unit: 'occ_a1', row: motors.data?.[0] }, null], 'a body answers with its assembly, a part for itself');
-  for (const bom of [{ data: rows }, rows]) { build({ bom }); assert.equal(bomItemForOccurrence('occ_a1'), null, 'a list without that map answers nothing'); }
+  build({ bom: { data: rows } });
+  assert.equal(bomItemForOccurrence('occ_a1'), null, 'a list without that map answers nothing');
 });
 
 test('a build that cannot be counted lists nothing and says why', () => {
-  const open = (parts: Record<string, Record<string, string[]>> | null, bom: BomSource) => { build({ parts, bom, config: { size: 'small' } }); return [counts(), bomNativeIssue()?.code]; };
+  const open = (parts: Record<string, Record<string, string[]>> | null, bom: BomDocument) => { build({ parts, bom, config: { size: 'small' } }); return [counts(), bomNativeIssue()?.code]; };
   assert.deepEqual(open(null, { ...motors, rules: { supplies: [{ name: 'Belt', category: 'self-sourced', quantity: 4 }] } }), [[], 'decision-tree-occurrences-missing'], 'not even the supplies');
   assert.match(must(bomNativeIssue(), 'the reason').message, /imported part occurrences/);
-  const member = memberBomRows({ project: 'sub', source: { ...motors, rules: { supplies: [{ name: 'Belt', category: 'self-sourced', unit: 'm', quantity: 4, when: { size: ['large'] } }] } }, manifest: null, occurrences: ['occ_a1'], geometryMeta: {}, material: '', cfg: { size: 'large' } });
+  const member = memberBomRows({ project: 'sub', source: { ...motors, rules: { supplies: [{ name: 'Belt', category: 'self-sourced', unit: 'm', quantity: 4 }] } }, manifest: null, occurrences: ['occ_a1'], geometryMeta: {}, material: '' });
   assert.deepEqual(member.map(({ project, name, quantity }) => [project, name, quantity]), [['sub', 'Bracket', 1], ['sub', 'Belt', 4]]);
   assert.equal(bomNativeIssue()?.code, 'decision-tree-occurrences-missing', 'a project beside it does not clear that');
   assert.deepEqual(open({ size: { small: ['occ_a1'] } }, { data: [{ name: 'Old', category: 'Parts', quantity: 1 }] }), [[], 'bom-native-identity-missing']);
@@ -113,7 +114,7 @@ test('where a part comes from depends on the choice that decides it', () => {
 const sheet = (...lines: string[]): string => lines.join('\r\n');
 test('the sheet has a column only for what a line of it says', () => {
   const belt = { name: 'GT2 belt, 9/10 mm', category: 'self-sourced', unit: 'm', quantityFrom: 'beltLength', note: '3 m for a 250 mm bed.', when: { size: ['large'] } }, { note: _note, ...silent } = belt;
-  const open = (...supplies: object[]) => { build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies } } as BomDocument }); return bomCsv(); }, COLUMNS = 'Part Name,Quantity,Category,Kit,Per Kit,Source';
+  const open = (...supplies: object[]) => { build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies } } }); return bomCsv(); }, COLUMNS = 'Part Name,Quantity,Category,Kit,Per Kit,Source';
   let answer: SupplyAnswer = { unavailable: 'Not known yet.' };
   registerSupplyQuantity('beltLength', () => answer);
   assert.equal(open(), sheet(COLUMNS, 'NEMA17 S45R,1,Parts,,,'));
@@ -128,7 +129,7 @@ test('the list of a build is worked out once, and again when shapes of it arrive
   setModel('registry', new Map());
   let quantity = 3;
   registerSupplyQuantity('beltLength', () => ({ quantity }));
-  build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies: [{ name: 'Belt', category: 'self-sourced', quantityFrom: 'beltLength' }] } } as BomDocument });
+  build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies: [{ name: 'Belt', category: 'self-sourced', quantityFrom: 'beltLength' }] } } });
   const first = currentBomRows();
   quantity = 4;
   assert.equal(currentBomRows(), first);
@@ -154,9 +155,9 @@ test('the sheet says where to order, in the order of the shops, and no cell can 
 
 test('a supply says how much a build needs of it, or why that is not known', () => {
   const supply = { category: 'self-sourced', unit: 'm', quantityFrom: 'beltLength', note: '3 m for a 250 mm bed.' }, name = 'GT2 belt, 9/10 mm', { category, note } = supply;
-  const supplies = [{ ...supply, name: 'GT2 belt, 6 mm', when: { belt: ['6'] } }, { ...supply, name, when: { belt: ['9'] } }];
-  const of = (answer: SupplyAnswer = {}, sets = 1, rules: object[] = supplies) => supplyRows({ data: rows, rules: { supplies: rules } }, { belt: '9' }, undefined, sets, from => from === 'beltLength' ? answer : {});
-  assert.deepEqual(supplyRows({ data: rows, rules: { supplies } }, { belt: 'x' }), [], 'a choice no supply names brings no row');
+  const supplies = [{ ...supply, name: 'GT2 belt, 6 mm' }, { ...supply, name }], thin = 'supply|GT2 belt, 6 mm';
+  const of = (answer: SupplyAnswer = {}, sets = 1, rules: object[] = supplies) => supplyRows({ data: rows, rules: { supplies: rules } }, new Set([thin]), undefined, sets, from => from === 'beltLength' ? answer : {});
+  assert.deepEqual(supplyRows({ data: rows, rules: { supplies } }, new Set([thin, 'supply|' + name])), [], 'a supply the build leaves out brings no row');
   assert.deepEqual(of(), [{ category, name, note }], 'without an answer the row keeps its rule in words');
   assert.deepEqual([of({ quantity: 4 }), of({ quantity: 1.5 }, 2)], [4, 3].map(quantity => [{ category, name, quantity, unit: 'm' }]));
   assert.deepEqual(of({ unavailable: 'Not known at this size.' }), [{ category, name, note: 'Not known at this size. ' + note }]);
@@ -173,7 +174,7 @@ test('equal lines are one line, in order, and each keeps its links once', () => 
     'https://example.com/bracket': false, 'https://example.com/model.step': true, 'https://example.com/model.iges': true, 'https://example.com/model.igs': true, 'https://example.com/model.stl.html': false };
   assert.deepEqual(Object.keys(files).filter(isDownloadableFileUrl), Object.keys(files).filter(url => files[url]));
   const own = { ...at(rows, 0), description: 'Keep own', external_links: ['First', 'Again'].map(title => ({ url: 'https://example.com/dup.stl', title })) };
-  const row = at(bomRowsForOccurrences([own], manifest, new Set(['occ_a1']), { geo_a: { description: 'Other', note: 'A note', links: [{ url: 'https://example.com/dup.stl', label: 'Third' }, { url: 'https://example.com/extra.step' }] } }).rows, 0);
+  const row = at(bomRowsForOccurrences({ data: [own] }, manifest, new Set(['occ_a1']), { geo_a: { description: 'Other', note: 'A note', links: [{ url: 'https://example.com/dup.stl', label: 'Third' }, { url: 'https://example.com/extra.step' }] } }).rows, 0);
   assert.deepEqual([row.description, row.note, bomItemLinks(row)], ['Keep own', 'A note', [{ title: 'First', url: 'https://example.com/dup.stl' }, { title: 'Source', url: 'https://example.com/extra.step' }]]);
   build({ manifest, config: { size: 'small' }, bom: { data: [{ ...at(rows, 0), url: 'https://example.com/page', external_links: [{ url: 'https://example.com/page' }, { url: 'https://example.com/part.dxf', title: 'DXF' }] }] } });
   assert.deepEqual([[...linkedBomIdentities()], allFileParts().map(({ url }) => url)], [['cmp_a'], ['https://example.com/page', 'https://example.com/part.dxf']]);
@@ -217,15 +218,15 @@ test('the units of one part are shared out in the order they are built in, a kit
 
 test('a parts list or a list of the model with a mistake is refused, and every mistake is named', () => {
   const problems = (doc: unknown) => validateBomDocument(doc), says = (doc: unknown, ...texts: string[]) => { const found = problems(doc).join('\n'); for (const text of texts) assert.ok(found.includes(text), `${text} in ${found}`); };
-  assert.deepEqual([problems([{ name: 'Part', quantity: 1, items: [{ name: 'Sub', quantity: 2 }] }]), problems({ ...motors, rules: { version: 2, ignoreComponents: [], aliases: {}, purchasedComponents: ['Driver board'] } })], [[], []]);
+  assert.deepEqual([problems({ data: [{ name: 'Part', componentId: 'cmp_p', quantity: 1, items: [{ name: 'Sub', quantity: 2 }] }] }), problems({ ...motors, rules: { version: 2, ignoreComponents: [], aliases: {}, purchasedComponents: ['Driver board'] } })], [[], []]);
   for (const bad of ['Board', [''], [' _Board'], [3]]) says({ ...motors, rules: { purchasedComponents: bad } }, 'purchasedComponents');
-  says('bad', 'object or an array');
+  says('bad', 'must be an object');
   says({ schemaVersion: '2', data: [] }, 'schemaVersion');
   says({ data: [{ quantity: 1 }] }, 'componentId');
   assert.ok(problems({ data: [{ name: 'A', kind: 'invalid', quantity: Infinity, categories: { a: 1 }, mergedFrom: [''], selectors: [1], external_links: [{ url: '' }], items: 'bad' }] }).length >= 6);
   says({ data: [{ name: 'A', componentId: 'cmp_a' }], occurrences: Object.fromEntries(Array.from({ length: 7 }, (_, i) => ['o' + i, { item: 'missing_' + i }])) }, '2 further occurrences');
   assert.ok(problems({ data: [], occurrences: { o1: { item: '', unit: '' } } }).length >= 2);
-  says({ data: [], rules: { version: '1', ignoreComponents: [''], ignoreContainers: [''], aliases: { a: '' }, separateParts: [{ container: 'c', component: '', name: 'n' }], categories: { default: '', order: [''], rules: 'bad' }, supplies: [{ name: 'Belt', quantity: 1.5, quantityFrom: 'beltLength', when: { belt: [''] } }, { name: '', quantity: 0 }] } },
+  says({ data: [], rules: { version: '1', ignoreComponents: [''], ignoreContainers: [''], aliases: { a: '' }, separateParts: [{ container: 'c', component: '', name: 'n' }], categories: { default: '', order: [''], rules: 'bad' }, supplies: [{ name: 'Belt', quantity: 1.5, quantityFrom: 'beltLength' }, { name: '', quantity: 0 }] } },
     'positive integer without quantityFrom', 'separateParts', 'categories');
   const part = { occId: 'o1', rel: ['A'], ungrouped: false, cfg: { s: '1' }, m: Array(16).fill(0), c: [0, 0, 0], meshFrame: { matrixMm: Array(16).fill(0), geometryId: 'g', geometryHash: 'h', referenceHash: 'r' } };
   assert.deepEqual(validateManifestDocument({ v: { variant: 'v', doc: 'd', objects: { a: 'b' }, parts: [part] } }), []);
@@ -265,7 +266,7 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   assert.equal(packageFolder(res.rows.find(r=>r.fileFolder==='STLs/Horizontals')),'STLs/Horizontals');
   assert.equal(res.rows.find(r=>r.name==='Corner')?.url,'https://example.invalid/repo/blob/main/STLs/corner.stl');
   assert.equal(res.lengths.get('Foam tape'),2000);
-  const supplies=supplyRows({schemaVersion:2,data:[],rules:{sized,supplies:[{name:'Foam tape',category:'self-sourced',unit:'m',quantityFrom:'sizedLength'}]}},{},res.lengths);
+  const supplies=supplyRows({schemaVersion:2,data:[],rules:{sized,supplies:[{name:'Foam tape',category:'self-sourced',unit:'m',quantityFrom:'sizedLength'}]}},undefined,res.lengths);
   assert.equal(supplies[0]?.quantity,2);
   assert.deepEqual(validateBomDocument({schemaVersion:2,data:[],rules:{sized}}),[]);
   const badSized=validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},supplies:{'Foam tape':{roundUpM:-1}},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}});
@@ -282,7 +283,7 @@ test('a project sizes its own sheet and cut pieces from size expressions, and th
   ],occurrences:{...Object.fromEntries(names.map((_,i)=>['occ_plate'+(i?String(i):''),{item:'cmp_plate'+String(i)}])),occ_rod1:{item:'cmp_rod'},occ_rod2:{item:'cmp_rod'},occ_peg:{item:'cmp_peg'}},
   rules:{sized:{at:{size_a:200,size_b:200},sheets,cuts:{Rod:{mm:'size_a + 55'}}}}});
   const plate:Sheets[string]={thicknessMm:2,cut:[{mm:'size_a * 2 - 40'},{mm:'(size_b + 75) - 15'}],outline:{cornerRadiusMm:2}};
-  const open=(bom:BomSource)=>{
+  const open=(bom:BomDocument)=>{
     build({bom,config:{style:'A'},parts:{style:{A:['occ_plate',...Array.from({length:12},(_,i)=>'occ_plate'+String(i+1)),'occ_rod1','occ_rod2','occ_peg']}}});
     Object.assign(must(MATRIX_STATE.MAT,'the matrix'),{dimensions:['size_a','size_b'].map(id=>({id,label:id,unit:'mm',min:100,max:500,step:10,default:200}))});
     setConfiguration('cfgSize', {size_a:200,size_b:200});
@@ -355,7 +356,7 @@ test('a repeated project counts parts per copy and rounds its supply length afte
   ],occurrences:{occ_clip:{item:'cmp_clip'},occ_strip:{item:'cmp_strip'}},rules:{version:1,ignoreComponents:[],aliases:{},
     sized:{at:{},lengths:{Strip:{mm:150,supply:'Tape'}},supplies:{Tape:{roundUpM:0.1}}},
     supplies:[{name:'Tape',category:'self-sourced',unit:'m',quantityFrom:'sizedLength'}]}};
-  const rows=(sets:number)=>memberBomRows({project:'addon',source,manifest:null,occurrences:['occ_clip','occ_strip'],geometryMeta:{},material:'',cfg:{},sets}).map(row=>[row.name,row.quantity]);
+  const rows=(sets:number)=>memberBomRows({project:'addon',source,manifest:null,occurrences:['occ_clip','occ_strip'],geometryMeta:{},material:'',sets}).map(row=>[row.name,row.quantity]);
   assert.deepEqual(rows(1),[['Clip',1],['Tape',0.2]]);
   assert.deepEqual(rows(3),[['Clip',3],['Tape',0.5]],'three seats of 150 mm need 0.5 m, not three rounded 0.2 m');
 });

@@ -42,9 +42,9 @@ function project(dataset: string, families: Record<string, string[]>): Project {
     key: `occ|${id}`, occId: id, geomId: id, name: id, path: [id], scope: [], world: IDENTITY,
     box, local: box, center: boxCenter(box), fastener: null, deflection: null,
   }]));
-  const samples: Sample[] = Object.entries(families).map(([f, ids]) => ({ key: f, params: {}, family: f, label: f, code: f, evaluation: f, occIds: new Set(ids), seatsHash: f, stored: true, seat: id => occ.get(id) }));
-  return { dataset, projectId: dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(), space: { axes: [], dimensions: [] },
-    connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const samples: Sample[] = Object.entries(families).map(([f, ids]) => ({ key: f, params: {}, family: f, label: f, code: f, evaluation: f, occIds: new Set(ids), seatsHash: f, seat: id => occ.get(id) }));
+  return { dataset, projectId: dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [], dimensions: [] },
+    connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
 }
 function graph(dataset: string, stops: string[]): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

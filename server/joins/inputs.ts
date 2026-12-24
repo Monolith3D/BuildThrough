@@ -3,10 +3,9 @@ import { collisionProxyStamp, STANDARD_COMPONENTS_ENV } from '../../pipeline/sta
 import { NATIVE_LIBRARY_INDEX } from '../cad_source_identity.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
 import { localRegistryFile, projectFolder } from '../dataset_documents.ts';
-import { factsFileOf, partFactsDir } from '../part_facts.ts';
-import { builderFile, sourceFile } from '../project_files.ts';
+import { factsFileOf } from '../part_facts.ts';
+import { builderFile, folderName, sourceFile } from '../project_files.ts';
 import { buildSources, geometryEngine } from './engine.ts';
-import { listEvaluations } from './evaluate.ts';
 import { acceptanceHistoryDigest } from './history.ts';
 import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder, type Seat } from './project.ts';
 import { buildSources as nativeBuildSources, fileSha } from './solidcraft.ts';
@@ -19,14 +18,13 @@ export function proofInputIdentity(project: Project): string {
   const row = registryRow(project.dataset, project.root);
   const base = rowFolder(row, project.root);
   const paths = storePaths(project.dataset, project.root);
-  const evalMeasures = listEvaluations(project.root, project.dataset).map(e => e.measure);
   const engine = process.env['STUDIO_GEOMETRY_ENGINE'];
   const files = new Set<string>([
     builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')), sourceFile(project.root, String(row.manifest)),
     matrixFileOf(row, project.root), factsFileOf(project.root, project.dataset), project.deflectionFile,
-    path.join(base, 'derived/bbox_index.json'), path.join(partFactsDir(project.root, project.dataset), 'configuration.json'),
+    path.join(base, 'derived/bbox_index.json'), path.join(base, folderName('sizeRecipe')),
     path.join(base, 'fusion_identity.json'), path.join(base, 'cad_sources.json'),
-    path.join(paths.dir, 'deflections.json'), path.join(paths.dir, 'omissions.json'), paths.history, ...evalMeasures,
+    path.join(paths.dir, 'deflections.json'), path.join(paths.dir, 'omissions.json'), paths.history,
   ]);
   if (engine && engine !== 'opencascade' && engine !== 'solidcraft') files.add(engine.includes('#') ? engine.slice(0, engine.lastIndexOf('#')) : engine);
   const missing: string[] = [], nativeSources = geometryEngine().buildSources === nativeBuildSources;
@@ -39,8 +37,8 @@ export function proofInputIdentity(project: Project): string {
     process.env['JOINS_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_SCENE_ASSET_SOURCE_ROOT'] ?? '',
     process.env[STANDARD_COMPONENTS_ENV] ?? '', engine ?? '', process.env['MONOLITH_STUDIO_STATE_ROOT'] ?? '', collisionProxyStamp(),
     fusionStamp, cadStamp, fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')),
-    cadRoot ? fileStamp(path.join(cadRoot, NATIVE_LIBRARY_INDEX)) : '', evalMeasures,
-    [...project.checkSamples.values()].map(s => [s.key, s.seatsHash, s.geometry?.step ?? '', s.geometry ? fileStamp(s.geometry.step) : '']),
+    cadRoot ? fileStamp(path.join(cadRoot, NATIVE_LIBRARY_INDEX)) : '',
+    [...project.checkSamples.values()].map(s => [s.key, s.seatsHash]),
   ]) : '';
   const hit = nativeSources ? proofSourceCache.get(project) : undefined;
   if (hit && hit.key === sourceKey && hit.files.every((f, i) => fileStamp(f) === hit.stamps[i])) {
@@ -50,7 +48,7 @@ export function proofInputIdentity(project: Project): string {
     const discovered = new Set<string>(), listed = new Set<Seat>();
     for (const sample of project.checkSamples.values()) {
       const seats = [...sample.occIds].flatMap(id => sample.seat(id) ?? []);
-      if (nativeSources && !sample.geometry && listed.size && seats.every(seat => listed.has(seat))) continue;
+      if (nativeSources && listed.size && seats.every(seat => listed.has(seat))) continue;
       try {
         const source = buildSources(project, sample);
         for (const file of [...source.files, ...(source.inputs ?? [])]) {

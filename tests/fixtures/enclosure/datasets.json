@@ -23,6 +23,7 @@
    "project": "enclosure",
    "projectLabel": "Enclosure fixture",
    "label": "Enclosure fixture",
+   "sizes": "size_recipe.json",
    "manifest": "tests/fixtures/enclosure/projects/enclosure/manifest.json",
    "base": "tests/fixtures/enclosure/projects/enclosure/",
    "seq": "enclosure",

@@ -326,11 +326,7 @@ const byCentre = (ids: Iterable<string>, seat: SeatOf): string[] => {
   });
 };
 function orderOf(project: Project, sample: Sample): ReadonlyMap<string, number> {
-  const place = (at: Sample): Map<string, number> => new Map(byCentre(admittedOccurrences(at), id => at.seat(id)).map((id, i) => [id, i]));
-  return viewOf(project, sample).order ??= (() => {
-    const own = place(sample), label = sample.geometry?.reference, reference = label ? project.samples.find(s => s.stored && s.label === label) : undefined, first = reference && place(reference);
-    return first ? new Map([...own].map(([id, i]) => [id, first.get(id) ?? first.size + i])) : own;
-  })();
+  return viewOf(project, sample).order ??= new Map(byCentre(admittedOccurrences(sample), id => sample.seat(id)).map((id, i) => [id, i]));
 }
 
 function levenshtein(a: string, b: string): number {

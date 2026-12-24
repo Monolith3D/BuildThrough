@@ -9,11 +9,12 @@ import { at } from './checked.js';
 import type { BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
-import { alignmentOf, chosenParts, currentBuild, guideOf, partnerOf, type Build, type BuildProject } from './build-projects.js';
+import { alignmentOf, chosenParts, currentBuild, guideOf, leftOut, partnerOf, type Build, type BuildProject } from './build-projects.js';
 import { standsOf } from './build-scene.js';
 import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
+import type { PartDetails } from './part-details.js';
 import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument } from './part-names.js';
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
@@ -81,8 +82,7 @@ export interface BomSupply {
   unit?: string;
   quantity?: number;
   quantityFrom?: string;
-  note?: string;
-  when?: Record<string, string[]>
+  note?: string
 }
 export interface BomSizeLaw { mm: number | string; per?: Record<string, number> }
 export interface BomReleasedPrintType { label: string; folder: string; released: { mm: number; file: string }[] }
@@ -118,17 +118,16 @@ export interface BomDocument {
   occurrences?: Record<string, BomOccurrenceRef>;
   rules?: BomDocumentRules
 }
-export type BomSource = BomItem[] | BomDocument;
 export interface BomOccurrenceItem { item: string; unit: string; row: BomItem }
 export interface BomMember {
   project: string;
   partNames?: PartNamesDocument | null;
-  source: BomSource | null;
+  source: BomDocument | null;
   manifest: ManifestDocument | null;
   occurrences: Iterable<string>;
   geometryMeta: GeometryMetadata;
   material: string;
-  cfg: Record<string, unknown> | null;
+  leftOut?: ReadonlySet<string>;
   size?: Readonly<Record<string, number>> | null;
   sets?: number;
   supply?: (name: string) => SupplyAnswer;
@@ -136,7 +135,7 @@ export interface BomMember {
 }
 export interface GeneratedPackageFile { folder: string; name: string; text: string }
 export interface BomSection { label: string; categories: Array<[string, BomItem[]]> }
-type GeometryMetadata = Record<string, { description?: string; note?: string; links?: ExternalLinkInput[] }>;
+type GeometryMetadata = NonNullable<PartDetails['geometryMeta']>;
 interface BomOccurrenceResult {
   applied: boolean;
   reason?: string;
@@ -147,19 +146,19 @@ interface BomOccurrenceResult {
 const stripOcc = (v: unknown) => String(v || '').replace(/^occ\|/, '');
 const stripOccTrim = (v: unknown) => stripOcc(v).trim();
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
-const bomRulesOf = (source: BomSource | null | undefined): BomDocumentRules | null => !source || Array.isArray(source) ? null : source.rules || null;
+const bomRulesOf = (source: BomDocument | null | undefined): BomDocumentRules | null => source?.rules ?? null;
 const addCount = (map: Map<string, number>, key: string, delta: number) => { map.set(key, (map.get(key) || 0) + delta); };
 const addToSetMap = (map: Map<string, Set<string>>, key: string, value: string) => {
   let set = map.get(key);
   if (!set) map.set(key, set = new Set());
   set.add(value);
 };
-const bomSource = (): BomSource | null => {
+const bomSource = (): BomDocument | null => {
   const doc = BUILDER_DOCS_STATE._deliv?.bom;
-  return Array.isArray(doc) || (doc && typeof doc === 'object') ? doc : null;
+  return doc && typeof doc === 'object' ? doc : null;
 };
-const bomOccurrences = (source: BomSource | null | undefined): Record<string, BomOccurrenceRef> | null => {
-  const occ = !source || Array.isArray(source) ? null : source.occurrences;
+const bomOccurrences = (source: BomDocument | null | undefined): Record<string, BomOccurrenceRef> | null => {
+  const occ = source?.occurrences;
   return occ && typeof occ === 'object' && !Array.isArray(occ) ? occ : null;
 };
 
@@ -167,14 +166,14 @@ export function prettyBomName(value: unknown) {
   const text = String(value || '').replace(/^_+/, '').replace(/_/g, ' ').trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 }
-export const bomSourceRows = (source: BomSource | null | undefined): BomItem[] => Array.isArray(source) ? source : (Array.isArray(source?.data) ? source.data : []);
+export const bomSourceRows = (source: BomDocument | null | undefined): BomItem[] => Array.isArray(source?.data) ? source.data : [];
 export function bomCategoryFor(item: BomItem | null | undefined, material: string): string | undefined {
   const categories = item?.categories;
   if (!categories || typeof categories !== 'object') return item?.category || undefined;
   const key = String(material || '').trim();
   return (key && categories[key]) || categories[ANY_BUILD] || item.category || undefined;
 }
-export function bomCategoryOrder(source: BomSource | null | undefined = bomSource()): string[] {
+export function bomCategoryOrder(source: BomDocument | null | undefined = bomSource()): string[] {
   const order = bomRulesOf(source)?.categories?.order;
   return Array.isArray(order) && order.length ? order.map(String) : BOM_CAT_ORDER;
 }
@@ -194,7 +193,7 @@ function bomTemplates(rows: BomItem[]): Map<string, BomItem> {
   return templates;
 }
 
-export function bomItemInSource(occId: string, source: BomSource | null | undefined): BomOccurrenceItem | null {
+export function bomItemInSource(occId: string, source: BomDocument | null | undefined): BomOccurrenceItem | null {
   const occurrences = bomOccurrences(source);
   if (!occurrences) return null;
   const id = stripOccTrim(occId), ref = id ? occurrences[id] : undefined;
@@ -203,7 +202,7 @@ export function bomItemInSource(occId: string, source: BomSource | null | undefi
   const row = item ? bomTemplates(bomSourceRows(source)).get(item) : undefined;
   return row ? { item, unit: String(ref.unit || id), row } : null;
 }
-export const bomLists = (occId: string, source: BomSource | null | undefined = bomSource()): boolean => {
+export const bomLists = (occId: string, source: BomDocument | null | undefined = bomSource()): boolean => {
   const known = bomOccurrences(source);
   return !known || Object.hasOwn(known, stripOccTrim(occId));
 };
@@ -266,7 +265,7 @@ function occurrenceNames(manifest: ManifestDocument | null | undefined): Map<str
   return names;
 }
 
-export function bomRowsForOccurrences(source: BomSource | null | undefined, manifest: ManifestDocument | null | undefined, occurrenceIds: Iterable<string> | null | undefined, geometryMeta: GeometryMetadata = {}, material = ''): BomOccurrenceResult {
+export function bomRowsForOccurrences(source: BomDocument | null | undefined, manifest: ManifestDocument | null | undefined, occurrenceIds: Iterable<string> | null | undefined, geometryMeta: GeometryMetadata = {}, material = ''): BomOccurrenceResult {
   const fail = (reason: string, matchedOccurrences = 0): BomOccurrenceResult => ({ applied: false, reason, matchedOccurrences, rows: [] });
   const selected = new Set([...(occurrenceIds || [])].map(stripOccTrim).filter(Boolean));
   if (!selected.size) return fail('decision-tree-occurrences-missing');
@@ -479,13 +478,12 @@ function sizedSupply(name: string, measured: ReadonlyMap<string, number>, sized:
   return { quantity: round3(Math.ceil(mm / 1000 / step - 1e-9) * step) };
 }
 
-export function supplyRows(source: BomSource | null | undefined = bomSource(), cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, measured: ReadonlyMap<string, number> = new Map(), sets = 1, answer: (name: string) => SupplyAnswer = () => ({})): BomItem[] {
+export function supplyRows(source: BomDocument | null | undefined, leftOut: ReadonlySet<string> = new Set(), measured: ReadonlyMap<string, number> = new Map(), sets = 1, answer: (name: string) => SupplyAnswer = () => ({})): BomItem[] {
   const rules = bomRulesOf(source);
   const supplies = rules?.supplies;
   const sized = rules?.sized || null;
   if (!Array.isArray(supplies)) return [];
-  const config = cfg || {};
-  return supplies.filter(s => s?.name && s.category && matchesBomConfig(s.when, config)).map(supply => {
+  return supplies.filter(s => s?.name && s.category && !leftOut.has('supply|' + s.name)).map(supply => {
     const from = supply.quantity === undefined ? supply.quantityFrom : undefined, measuredLength = from === 'sizedLength';
     const each = supply.quantity !== undefined ? { quantity: supply.quantity } : measuredLength ? sizedSupply(String(supply.name), measured, sized) : from ? answer(from) : {};
     const quantity = round3((each.quantity ?? 0) * (measuredLength ? 1 : sets));
@@ -506,7 +504,7 @@ function memberOf(build: Build, project: BuildProject): BomMember {
   const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
   return {
     project: role === 'guide' ? '' : id, partNames, source: project.bom, manifest: project.manifest, occurrences: chosenParts(build, project).filter(part => !unlisted.has(part)),
-    geometryMeta: project.geometryMeta, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', cfg: config, size: build.size, sets: sets || 1, supply: name => supplyQuantity(name, { build, project }), optional: build.projects.length > 1,
+    geometryMeta: project.partDetails.geometryMeta ?? {}, material: partNames?.supplyAxis ? config[partNames.supplyAxis] ?? '' : '', leftOut: leftOut(build, project), size: build.size, sets: sets || 1, supply: name => supplyQuantity(name, { build, project }), optional: build.projects.length > 1,
   };
 }
 export const openBomMember = (build: Build = currentBuild()): BomMember => memberOf(build, guideOf(build));
@@ -522,7 +520,7 @@ export function memberBomRows(member: BomMember): BomItem[] {
   const sets = member.sets ?? 1;
   const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
   const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
-  const rows = [...counted, ...supplyRows(member.source, member.cfg, lengths, sets, member.supply)];
+  const rows = [...counted, ...supplyRows(member.source, member.leftOut, lengths, sets, member.supply)];
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
 export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
@@ -603,7 +601,7 @@ export function aggregateBom(rows: BomItem[] = currentBomRows(), order: string[]
   return ordered;
 }
 
-function categoryBesideKits(item: BomItem, material: string, source: BomSource | null): string {
+function categoryBesideKits(item: BomItem, material: string, source: BomDocument | null): string {
   const resolved = bomCategoryFor(item, material);
   if (resolved && resolved !== 'kit') return resolved;
   const any = item.categories && typeof item.categories === 'object' ? item.categories[ANY_BUILD] : undefined;
@@ -615,7 +613,7 @@ const matchesBomConfig = (when: Record<string, string[]> | undefined, config: Re
   Object.entries(when || {}).every(([axis, codes]) => Array.isArray(codes) && codes.map(String).includes(String(config[axis] ?? '')));
 
 const selectedDonors = new Map<string, string>();
-interface BomNaming { project: string; table: PartNamesDocument | null; source: BomSource | null; cfg: Record<string, unknown> | null | undefined }
+interface BomNaming { project: string; table: PartNamesDocument | null; source: BomDocument | null; cfg: Record<string, unknown> | null | undefined }
 const guideNaming = (cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg): BomNaming => ({ project: '', table: partNamesDocument(), source: bomSource(), cfg });
 const namingOf = ({ id, role, partNames, bom, config }: BuildProject): BomNaming => ({ project: role === 'guide' ? '' : id, table: partNames, source: bom, cfg: config });
 const donorNaming = (): BomNaming => listedProjects(currentBuild()).map(namingOf).find(n => n.table?.donors?.length) ?? guideNaming();
@@ -935,14 +933,12 @@ function validateBomRules(rules: unknown, path: string): string[] {
     ...checkOpt(rec, p, 'sized', validateSizedRules),
     ...checkOpt(rec, p, 'supplies', (v, sp) => checkArrayRecords(v, sp, (e, sPath) => [
       ...reqNonEmptyStr(e.name, childPath(sPath, 'name')), ...checkOptionalStrings(e, sPath, ['category', 'unit', 'quantityFrom', 'note']),
-      ...(e.quantity !== undefined && (!Number.isSafeInteger(e.quantity) || Number(e.quantity) <= 0 || e.quantityFrom !== undefined) ? [problemAt(childPath(sPath, 'quantity'), 'must be a positive integer without quantityFrom')] : []),
-      ...checkOpt(e, sPath, 'when', (wv, wp) => checkRecordEntries(wv, wp, reqNonEmptyArr))
+      ...(e.quantity !== undefined && (!Number.isSafeInteger(e.quantity) || Number(e.quantity) <= 0 || e.quantityFrom !== undefined) ? [problemAt(childPath(sPath, 'quantity'), 'must be a positive integer without quantityFrom')] : [])
     ]))
   ]);
 }
 export function validateBomDocument(doc: unknown): string[] {
-  if (Array.isArray(doc)) return checkArrayItems(doc, '', (row, p) => validateBomRow(row, p, false));
-  if (!isRecord(doc)) return [problemAt('', 'BOM must be an object or an array of rows')];
+  if (!isRecord(doc)) return [problemAt('', 'BOM must be an object')];
   const identities = new Set<string>(), problems = [
     ...checkOpt(doc, '', 'schemaVersion', requireFiniteNumber),
     ...checkArrayItems(doc.data, 'data', (row, p) => {

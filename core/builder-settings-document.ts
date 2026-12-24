@@ -9,7 +9,6 @@ export interface BuilderSettingsDocument {
   phaseSurfaces: Record<string, BoolMap>;
   cfgCameraDir: number[] | null;
   withheldSurfacePaths?: Record<string, Record<string, Record<string, unknown>>>;
-  unlistedSurfaces?: unknown;
   projectsHome?: unknown;
   stageReleases?: Record<string, BoolMap>;
   unreleasedParts?: unknown;

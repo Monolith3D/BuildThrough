@@ -11,7 +11,6 @@ const { createReaderSurfaces } = await import('../builder/reader-surfaces.js');
 const { fetchBuilderVersion, licenceRowHTML } = await import('../builder/about-surface.js');
 const { loadLook } = await import('./appearance.js');
 const { loadBuilderCopy } = await import('./builder-copy.js');
-const { loadBuilderProject } = await import('./builder-project.js');
 const { loadBuilderSettings } = await import('./builder-settings.js');
 const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.js');
 const { loadForm } = await import('./form.js');
@@ -21,7 +20,7 @@ const { isPhaseSurfaceAvailable } = await import('./phase-surfaces.js');
 const { fetchProjectPayload } = await import('./project-payload.js');
 const { thumbnailUrl } = await import('./project-thumbnail-sidecar.js');
 const { ST } = await import('./state.js');
-const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('./state-builder-docs.js');
+const { setBuilderDocs } = await import('./state-builder-docs.js');
 const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const { setProject } = await import('./state-project.js');
 const { SETTINGS_STATE } = await import('./state-settings.js');
@@ -61,16 +60,14 @@ test('a local page reads fresh files, a packaged one reads those of its release'
 test('every document of a packaged Builder is read as a file and still checked', async () => {
   page({ bundle: ID });
   setProject('DS', datasetRow({ seq: 'sample', project: 'sample' }));
-  const project = { version: 1, sourceRevision: 5, geometryRoles: {}, geometryMeta: {}, geometryAppearances: {}, phases: {} }, look = { version: 2, _rev: 1, exposure: 1, env: 1, mats: {}, light: { ...DEFAULT_LIGHT_SETTINGS } };
+  const look = { version: 2, _rev: 1, exposure: 1, env: 1, mats: {}, light: { ...DEFAULT_LIGHT_SETTINGS } };
   const docs: Record<string, unknown> = {
-    'variants/_settings/builder.json': { version: 1, _rev: 4, projectAvailability: { sample: true }, phaseSurfaces: { sample: { 'builder.introduction': false } } }, 'variants/_builder_project/sample.json': project, 'variants/_builder_copy/sample.json': { version: 1, _rev: 3, records: { title: { title: 'Sample' } } },
+    'variants/_settings/builder.json': { version: 1, _rev: 4, projectAvailability: { sample: true }, phaseSurfaces: { sample: { 'builder.introduction': false } } }, 'variants/_builder_copy/sample.json': { version: 1, _rev: 3, records: { title: { title: 'Sample' } } },
     [FILE]: guide, 'variants/_forms/sample.json': { version: 1, _rev: 1, questions: [] }, 'variants/_look/sample.json': look, 'variants/_look/_global.json': look,
   };
   const asked = serve(docs);
   await loadBuilderSettings();
   assert.deepEqual([SETTINGS_STATE.BUILDER_SETTINGS.projectAvailability, SETTINGS_STATE.BUILDER_SETTINGS.cfgCameraDir, isPhaseSurfaceAvailable('builder.introduction', 'sample')], [{ sample: true }, null, false]);
-  await loadBuilderProject();
-  assert.equal(BUILDER_DOCS_STATE.BUILDER_PROJECT, project);
   await loadBuilderCopy();
   await loadForm();
   assert.deepEqual(await fetchGuide('sample'), { guide, failure: '', staticFallback: true });
@@ -80,8 +77,6 @@ test('every document of a packaged Builder is read as a file and still checked',
   await fetchProjectPayload('variants/projects/sample/');
   assert.deepEqual(asked.map(({ url }) => url).sort(), [...Object.keys(docs), 'variants/projects/sample/payload.json'].map(url => `${url}?v=${ID}`).sort());
   assert.ok(asked.every(({ options }) => options.cache === 'default'));
-  docs['variants/_builder_project/sample.json'] = { ...project, sourceRevision: -1 };
-  await assert.rejects(loadBuilderProject(), /missing or invalid/);
   Reflect.deleteProperty(docs, FILE);
   assert.match((await fetchGuide('sample')).failure, /404/);
 });

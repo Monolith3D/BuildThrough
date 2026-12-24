@@ -36,7 +36,6 @@ test('S0: erasing or demoting established intent refuses without changing graph,
     assert.ok(result.problems.some((p: Json) => p.code === 'INTENT_REPLACEMENT_REQUIRED'));
     assert.deepEqual(fs.readFileSync(paths.graph), before);
     assert.deepEqual(fs.existsSync(paths.history) ? fs.readFileSync(paths.history) : null, history);
-    assert.equal(fs.existsSync(paths.sequence), false);
   }
 });
 

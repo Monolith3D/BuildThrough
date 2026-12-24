@@ -72,10 +72,10 @@ test('a mark behind its part is drawn last and is never covered, other marks can
   assert.ok((look[1]?.order ?? 0) > 1000 * (look[0]?.order ?? 0));
 });
 
-test('a mark can name a group of faces that the guide or the project lists', () => {
+test('a mark can name a group of faces that the project lists', () => {
   const { a } = model({ a: [0, 0, 0] });
-  setModel('FACE_GROUPS', groups({ rows: { geometry: 'geo_a', mesh: 0, ranges: [[2, 3], [8, 1]] } }));
-  open([marked([face({ faces: undefined, group: 'pair' })]), marked([face({ faces: undefined, group: 'rows' })]), marked([face({ faces: undefined, group: 'nowhere' })])], { faceGroups: groups({ pair: { geometry: 'geo_a', mesh: 0, faces: [4, 5] } }) });
+  setModel('FACE_GROUPS', groups({ rows: { geometry: 'geo_a', mesh: 0, ranges: [[2, 3], [8, 1]] }, pair: { geometry: 'geo_a', mesh: 0, faces: [4, 5] } }));
+  open([marked([face({ faces: undefined, group: 'pair' })]), marked([face({ faces: undefined, group: 'rows' })]), marked([face({ faces: undefined, group: 'nowhere' })])]);
   assert.deepEqual([0, 1, 2].map(index => { mark(index); return marks(a); }), [[2], [4], []]);
 });
 

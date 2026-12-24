@@ -105,7 +105,6 @@ function validateDimension(dimension: unknown, path: string, taken: Set<string>,
     if (!SLUG_ID_RE.test(record.id)) problems.push(problemAt(idPath, SLUG_ID_MSG + JSON.stringify(record.id)));
     if (taken.has(record.id)) problems.push(problemAt(idPath, 'names a field or build-code position the tree already has: ' + JSON.stringify(record.id)));
   }
-  if (record.surface !== undefined) problems.push(...requireString(record.surface, childPath(path, 'surface'), { nonEmpty: true }));
   const [min, max, step, fallback] = (['min', 'max', 'step', 'default'] as const).map(field => {
     const found = requireFiniteNumber(record[field], childPath(path, field));
     problems.push(...found);
@@ -150,7 +149,7 @@ function validateRow(row: unknown, path: string, codesByAxis: AxisCodes, section
   if (problems.length) return problems;
   const record = row as Record<string, unknown>;
   problems.push(...requireString(record.id, childPath(path, 'id'), { nonEmpty: true }),
-    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'vkey', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath']));
+    ...checkOptionalStrings(record, path, ['name', 'kind', 'source', 'sourcePath', 'section', 'optAxis', 'optCode', 'sourceType', 'supersededBySourcePath']));
   if (typeof record.section === 'string' && record.section && !sections.has(record.section))
     problems.push(problemAt(childPath(path, 'section'), 'names a section the tree does not declare: ' + JSON.stringify(record.section)));
   if (typeof record.optAxis === 'string' && record.optAxis) {

@@ -9,7 +9,7 @@ import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at } from '../core/checked.js';
-import { bomItemInSource, bomNativeIssue, configuredBom, generatedPackageFiles, type BomSource } from '../core/bom.js';
+import { bomItemInSource, bomNativeIssue, configuredBom, generatedPackageFiles, type BomDocument } from '../core/bom.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
@@ -123,7 +123,7 @@ const soonTileEl = (withNote = true): HTMLElement => wireTile(tileEl({ cls: 'soo
 
 export function projectChoiceRows(project = ''): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
-  const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg }, dims = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix, project).some(own => own.id === dim.id && dimensionApplies(own, cfg) && fieldInBuild(member.matrix, own, cfg)));
+  const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg }, dims = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(own => own.id === dim.id && dimensionApplies(own, cfg) && fieldInBuild(member.matrix, own, cfg)));
   const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
   const [a, b] = dims.length === 2 && (dims[0]?.unit || '') === (dims[1]?.unit || '') ? dims.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {
@@ -209,7 +209,7 @@ export function createStagesScreen(R: ReaderContext) {
   const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
     setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables,
     pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds,
-    phaseIntro, stageRuns, histPush, gotoProjects, applyView } = R;
+    stageRuns, histPush, gotoProjects, applyView } = R;
 
   const collapsedParts = partCollapse();
   let treeFailure: { dataset: typeof PROJECT_STATE.DS; reason: string } | null = null;
@@ -264,7 +264,7 @@ export function createStagesScreen(R: ReaderContext) {
     const { g, start: i, end, steps } = run;
     const n = steps.length;
     const th = ctx.thumbs[g];
-    const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomSource | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
+    const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomDocument | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
     const before = new Set((partner?.runs ?? stageRuns()).filter(r => r.end < i).flatMap(r => at(shown, r.end).shows));
     const { descriptors } = (partner?.own.smartObjects ?? {}) as { descriptors?: Parameters<typeof narrates>[1] };
     const parts = at(shown, end).shows.filter(key => {
@@ -314,13 +314,13 @@ export function createStagesScreen(R: ReaderContext) {
   }
   function onlyWayOn(): 'config' | 'deliv' | null {
     const choices = hasProjectConfig();
-    if ((choices && !MATRIX_STATE.MAT) || R.introductionListed() || R.primerAvailable() || questionsListed()) return null;
+    if ((choices && !MATRIX_STATE.MAT) || R.introductionAvailable() || R.primerAvailable() || questionsListed()) return null;
     if (choices && !CONFIGURATION_STATE.configured) return 'config';
     if ((choices && !hasResolvedBuild()) || !['open', 'failed'].includes(downloadState())) return null;
     return guideSections().some(({ state, runs }) => state === 'refused' || (state === 'open' && runs.length > 0)) ? null : 'deliv';
   }
   function journeyPhases(): PhaseName[] {
-    const planned = R.introductionListed() || R.primerAvailable() || questionsListed();
+    const planned = R.introductionAvailable() || R.primerAvailable() || questionsListed();
     const guided = guideSections().some(({ state, runs, part, partner }) => state === 'open' && (runs.length > 0 || (part?.guide === false && !partner)));
     return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : guided);
   }
@@ -403,7 +403,7 @@ export function createStagesScreen(R: ReaderContext) {
     document.body.classList.toggle('preconfig', unconfig);
     let activePhase = unconfig ? (projectSurfacePhase('builder.configure') || projectSurfacePhase('builder.guide')) : projectSurfacePhase('builder.stage-tiles');
     const buildIntro = unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
-    setPageIntro('buildHd', activePhase || '', phaseIntro(activePhase, buildIntro));
+    setPageIntro('buildHd', activePhase || '', buildIntro);
     const { GUIDE: guide } = GUIDE_STATE;
     const unwritten = !!guide && !guide.pages.length;
     const parts = buildParts();
@@ -417,7 +417,7 @@ export function createStagesScreen(R: ReaderContext) {
       if (lead) el.classList.add('entry-lead');
       entry.appendChild(el);
     };
-    if (R.introductionListed()) appendEntryTile('guidetile introtile', tcopy('introduction', 'title', 'Introduction'), tcopy('introduction', 'note', 'What it is, and which build fits'), 'Read', () => {
+    if (R.introductionAvailable()) appendEntryTile('guidetile introtile', tcopy('introduction', 'title', 'Introduction'), tcopy('introduction', 'note', 'What it is, and which build fits'), 'Read', () => {
       R.enterIntroduction();
       histPush('intro');
     });
@@ -521,8 +521,8 @@ export function createStagesScreen(R: ReaderContext) {
     if (anyStage) activePhase = allDone ? (projectSurfacePhase('builder.verify') || projectSurfacePhase('builder.stage-tiles')) : (progressPhase || firstOpenPhase || projectSurfacePhase('builder.stage-tiles'));
     if (mustDownload && !progressPhase) activePhase = projectSurfacePhase('builder.download') || activePhase;
     setJourney(activePhase);
-    const downloadFirstIntro = packageWithheld() ? copyText('builder.page.bom-first', 'intro', 'Review your parts list in Download first. The stages open after it.') : phaseIntro(activePhase, copyText('builder.page.download-first', 'intro', 'Download your package first: the files, the BOM and your configuration. The stages open after it.'));
-    setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : phaseIntro(activePhase, buildIntro));
+    const downloadFirstIntro = packageWithheld() ? copyText('builder.page.bom-first', 'intro', 'Review your parts list in Download first. The stages open after it.') : copyText('builder.page.download-first', 'intro', 'Download your package first: the files, the BOM and your configuration. The stages open after it.');
+    setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : buildIntro);
   }
 
   const pub = { enterBuilder, openProject, redrawProject, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };

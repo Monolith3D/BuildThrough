@@ -32,7 +32,7 @@ export function atSize(project: Project, recipe: SizeRecipe, build: Sample, size
     if (base) seats.set(id, sized ? resizedSeat(base, sizedBox(sized, box), sized.shift) : base);
   }
   const params = { ...build.params, ...scene.size }, key = paramsKey(params);
-  return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), stored: true, reference: build });
+  return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), reference: build });
 }
 
 const sizedSamples = new WeakMap<Sample, Map<string, Sample>>();
@@ -49,7 +49,7 @@ export class Sizes {
     const text = sha256(JSON.stringify(recipe));
     for (const { sample } of samples) {
       const family = recipe.families[String(sample.params[recipe.axis])], dims = Object.keys(family?.size ?? {});
-      if (!family || !sample.stored || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) continue;
+      if (!family || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) continue;
       for (const dim of dims) {
         const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, offered = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
         sizes.grid[dim] = offered.length ? offered : [family.size[dim] as number];

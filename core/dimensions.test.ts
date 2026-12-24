@@ -8,8 +8,7 @@ const { configCode, parseConfigCode, resolveBuildConfig, singleBuildMatrix, size
 const { formatBuilderHash, isConfigCode, parseBuilderHash } = await import('./builder-route.js');
 const { at, must } = await import('./checked.js');
 const { applyCfgCode, cfgCodeHonoured } = await import('./config-resolve.js');
-const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, parseDimensionCode, setDimensionSurfaceGate, stepDimension, unstoredSizeText } = await import('./dimensions.js');
-const { combineMatrices } = await import('./pairs.js');
+const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionTail, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, parseDimensionCode, stepDimension, unstoredSizeText } = await import('./dimensions.js');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { cfgCode } = await import('./util.js');
@@ -84,20 +83,8 @@ test('a choice made by the sizes follows them, also where no parts are stored fo
   assert.deepEqual([must(read(tree, 'P1-250X250X250') || null, 'the build')[0], cfgCodeHonoured('P1-250X250X250')], [{ family: 'P1', size: '250X250X250' }, true]);
 });
 
-test('a site that offers the sizes of one project offers them whichever guide of a build is open', () => {
-  const carrier = { ...plain, dimensions: [{ ...X, surface: 'builder.size' }] }, ids = (list: { id: string }[]) => list.map(({ id }) => id);
-  setDimensionSurfaceGate({ available: (_, project) => project === 'carrier', offered: (_, project) => project === 'carrier' });
-  try {
-    for (const guide of ['carrier', 'module']) {
-      const combined = combineMatrices([{ id: 'carrier', label: 'Carrier', matrix: carrier }, { id: 'module', label: 'Module', matrix: { ...plain, axes: [{ id: 'opt', values: [{ code: 'O' }] }] } }], [{ projects: ['carrier', 'module'], rows: [] }], guide);
-      assert.deepEqual([ids(matrixDimensions(combined)), ids(offeredDimensions(combined))], [['x'], ['x']], guide);
-    }
-    assert.deepEqual([ids(matrixDimensions(carrier)), ids(matrixDimensions(carrier, 'carrier'))], [[], ['x']]);
-  } finally { setDimensionSurfaceGate(null); }
-});
-
 test('Configure has something to choose only where it shows a choice', () => {
   const one = { id: 'build', values: [{ code: 'A' }] }, two = (id: string) => ({ id, values: [{ code: 'Y' }, { code: 'N' }] }), offers: [object | null, boolean][] = [[null, false], [{ axes: [] }, false], [{ axes: [one], dimensions: [{ ...X, min: 300, max: 300 }] }, false], [{ axes: [], dimensions: [X] }, true], [{ axes: [one, two('rail')] }, true],
-    [{ axes: [one, two('with_doors')] }, false], [{ axes: [one], dimensions: [{ ...X, surface: 'builder.configure-sizing' }] }, false]];
+    [{ axes: [one, two('with_doors')] }, false], [{ axes: [one], dimensions: [{ ...X }] }, true]];
   for (const [matrix, expected] of offers) assert.equal(configurableMatrix(matrix as Parameters<typeof configurableMatrix>[0]), expected, JSON.stringify(matrix));
 });

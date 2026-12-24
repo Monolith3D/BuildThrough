@@ -21,9 +21,9 @@ function design(parts: Part[], configs: { key: string; parts: string[] }[]): Pro
       box: { min: p.at.map((v, i) => v - (half[i] ?? 0)) as Vec3, max: p.at.map((v, i) => v + (half[i] ?? 0)) as Vec3 }, local: { min: half.map(v => -v) as Vec3, max: half }, center: [...p.at] as Vec3, fastener: null, deflection: null };
     return [p.id, o];
   }));
-  const samples: Sample[] = configs.map(c => ({ key: `cfg=${c.key}`, params: { cfg: c.key }, family: `cfg=${c.key}`, label: c.key, code: c.key, evaluation: c.key, occIds: new Set(c.parts), seatsHash: c.key, stored: true, seat: (id: string) => c.parts.includes(id) ? occ.get(id) : undefined }));
-  return { dataset: 'slots', projectId: 'slots', root: os.tmpdir(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), references: new Map(),
-    space: { axes: [{ id: 'cfg', values: configs.map(c => c.key) }], dimensions: [], source: 'matrix' }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const samples: Sample[] = configs.map(c => ({ key: `cfg=${c.key}`, params: { cfg: c.key }, family: `cfg=${c.key}`, label: c.key, code: c.key, evaluation: c.key, occIds: new Set(c.parts), seatsHash: c.key, seat: (id: string) => c.parts.includes(id) ? occ.get(id) : undefined }));
+  return { dataset: 'slots', projectId: 'slots', root: os.tmpdir(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
+    space: { axes: [{ id: 'cfg', values: configs.map(c => c.key) }], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
 }
 const parts: Part[] = [
   { id: 'plate', at: [0, 0, 0], size: [100, 100, 4] },

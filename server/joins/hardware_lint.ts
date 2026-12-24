@@ -39,9 +39,8 @@ const radialGap = (a: Vec3, b: Vec3, axis: Vec3): number => {
 };
 const lintSamples = (model: GraphModel): SampleModel[] => {
   const checked = model.project.checkSamples ? new Set(model.project.checkSamples.values()) : new Set();
-  const stored = model.samples.filter(sm => sm.sample.stored);
-  const chosen = stored.filter(sm => checked.has(sm.sample));
-  return chosen.length ? chosen : stored;
+  const chosen = model.samples.filter(sm => checked.has(sm.sample));
+  return chosen.length ? chosen : model.samples;
 };
 const clampedCache = new WeakMap<Project, Map<string, string[]>>();
 const throughBores = new WeakMap<object, Map<string, boolean | null>>();

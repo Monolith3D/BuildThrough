@@ -43,7 +43,7 @@ test('CAD decoration cleanup preserves exact hardware designations and half lett
 });
 
 test('compiler uses the cleaner for generated names and retains hardware case', () => {
-  const names = sizeNeutralNames({ axes: [], dimensions: [] } as unknown as Parameters<typeof sizeNeutralNames>[0], ['[a]_knuckle_b_x2', 'M3X16 SHCS', '24mm pivot pin']);
+  const names = sizeNeutralNames({ axes: [], dimensions: [] }, ['[a]_knuckle_b_x2', 'M3X16 SHCS', '24mm pivot pin']);
   const knuckle = names.get('[a]_knuckle_b_x2'); assert.ok(knuckle);
   assert.equal(readerName(knuckle), 'Knuckle B');
   assert.equal(names.get('M3X16 SHCS'), 'M3X16 SHCS');
@@ -219,7 +219,6 @@ test('compile and write-sequence share retained alias admission and leave that t
   const paths = storePaths('enclosure'), table = path.join(store, 'written', 'enclosure.part_names.json');
   fs.mkdirSync(paths.dir, { recursive: true }); fs.mkdirSync(path.dirname(table), { recursive: true });
   fs.writeFileSync(paths.graph, JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 0, presentation: {}, positions: {}, joins: [] }));
-  fs.writeFileSync(path.join(paths.dir, 'authority.json'), '{}');
   const { loadProject } = await import('../../server/joins/project.ts');
   const project = await loadProject('enclosure');
   const part = [...project.occ.values()].find(o => o.name === '[a]_knuckle_b_x2'); assert.ok(part);
@@ -245,7 +244,7 @@ test('compile and write-sequence share retained alias admission and leave that t
     if (op === 'compile') assert.ok(findings(result).some(p => p.rule === 'PROCESS_STATUS' && p.where.path.includes('partNames')));
     else assert.ok(installed(result).findings.compiled.byCode['COPY_INVALID'], JSON.stringify(result).slice(0, 500));
   }
-  for (const file of [table, path.join(paths.dir, 'authority.json'), output, paths.sequence, paths.report]) fs.rmSync(file);
+  for (const file of [table, output, paths.report]) fs.rmSync(file);
 });
 
 test('compile finds every copy offence, and build writes the guide with them in the answer', async () => {
@@ -261,7 +260,7 @@ test('compile finds every copy offence, and build writes the guide with them in 
     assert.ok(installed(a).findings.compiled.byCode['COPY_INVALID'], JSON.stringify(a).slice(0, 500));
     assert.equal(installed(a).changes?.new.count, pass === 'first' ? undefined : 0);
   }
-  for (const file of [paths.sequence, paths.report, path.join(store, 'written', 'enclosure.json'), path.join(paths.dir, 'authority.json')]) fs.rmSync(file);
+  for (const file of [paths.report, path.join(store, 'written', 'enclosure.json')]) fs.rmSync(file);
 });
 
 test('imported part identities keep their physical specification, authored copy does not', () => {

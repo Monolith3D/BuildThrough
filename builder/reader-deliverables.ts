@@ -5,7 +5,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument, type BomItem, type BomSource } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
 import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -156,13 +156,12 @@ async function fetchWithTimeout<T>(run: (signal: AbortSignal) => Promise<Respons
   } finally { clearTimeout(timer); }
 }
 
-async function loadDeliverableItem(kind: 'bom', url: string | undefined, force: boolean, owns: () => boolean): Promise<BomSource>;
+async function loadDeliverableItem(kind: 'bom', url: string | undefined, force: boolean, owns: () => boolean): Promise<BomDocument>;
 async function loadDeliverableItem(kind: 'preflight', url: string | undefined, force: boolean, owns: () => boolean): Promise<Record<string, PreflightDocument>>;
-async function loadDeliverableItem(kind: 'bom' | 'preflight', url: string | undefined, force: boolean, owns: () => boolean): Promise<BomSource | Record<string, PreflightDocument>> {
-  const empty = kind === 'bom' ? [] : {};
+async function loadDeliverableItem(kind: 'bom' | 'preflight', url: string | undefined, force: boolean, owns: () => boolean): Promise<BomDocument | Record<string, PreflightDocument>> {
   if (!url) {
     if (owns()) delete BUILDER_DOCS_STATE._delivFailures?.[kind];
-    return empty;
+    return {};
   }
   try {
     const j: unknown = await fetchWithTimeout(signal => fetchData(url, (path, opts) => fetch(path, { ...opts, ...(force ? { cache: 'no-store' as const } : {}), signal })), r => r.json());
@@ -171,11 +170,10 @@ async function loadDeliverableItem(kind: 'bom' | 'preflight', url: string | unde
       if (problems.length) throw documentRefusal(BOM_DOCUMENT_LABEL, url, problems);
     }
     if (owns()) delete BUILDER_DOCS_STATE._delivFailures?.[kind];
-    if (kind !== 'bom') return j || {};
-    return j && typeof j === 'object' && !Array.isArray(j) && 'data' in j ? j as BomDocument : (Array.isArray(j) ? j : []) as BomItem[];
+    return j as BomDocument | Record<string, PreflightDocument> | null ?? {};
   } catch (e) {
     if (owns()) delivFailures()[kind] = fetchFailure(kind, url, e);
-    return empty;
+    return {};
   }
 }
 
@@ -437,7 +435,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const owns = () => delivPending === request && PROJECT_STATE.DS === dataset && delivSourceKey() === key;
     request.promise = (async () => {
       const [bom, pf] = await Promise.all([
-        opts.kind && opts.kind !== 'bom' ? Promise.resolve(current.bom || []) : loadDeliverableItem('bom', paths.bom, !!opts.force, owns),
+        opts.kind && opts.kind !== 'bom' ? Promise.resolve(current.bom || {}) : loadDeliverableItem('bom', paths.bom, !!opts.force, owns),
         opts.kind && opts.kind !== 'preflight' ? Promise.resolve(current.preflight || {}) : loadDeliverableItem('preflight', paths.preflight, !!opts.force, owns),
       ]);
       if (!owns()) return null;

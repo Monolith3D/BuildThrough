@@ -12,7 +12,6 @@ import { CONFIGURATION_STATE, setConfiguration } from '../core/state-configurati
 import { SURFACES_STATE, routeLease, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
 import { allLeases } from '../core/state-lease.js';
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
-import { setAuthored } from '../core/state-authored.js';
 import { MATRIX_STATE, setMatrix } from '../core/state-matrix.js';
 import { GUIDE_STATE, beginGuideLoad, pages, setGuide } from '../core/state-guide.js';
 import { MODEL_STATE, setModel } from '../core/state-model.js';
@@ -22,9 +21,8 @@ import { at } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
 import { DATASETS } from '../core/datasets.js';
 import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadDataset, loadPartners, setBuildState } from '../core/boot.js';
-import { contextGeneratorByKind, ensureBrowserPlugins, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
-import { loadBuilderProject } from '../core/builder-project.js';
-import { builderSourceRevisions, installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
+import { contextGeneratorByKind, isContextGeneratorKind, sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
+import { installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
 import { staticBundleId } from '../core/data-transport.js';
 import { fetchGuide } from '../core/guide-load.js';
 import { showPage } from '../core/page-player.js';
@@ -122,13 +120,11 @@ async function loadGuide(): Promise<void> {
   const [{ guide, failure, staticFallback }] = await Promise.all([fetchGuide(PROJECT_STATE.DS.seq || ''), MATRIX_STATE.MAT || !PROJECT_STATE.DS.matrix ? null : loadMatrix().catch(() => null)]);
   if (!guide && (failure || staticBundleId())) throw new Error('Assembly instructions unavailable: ' + (failure || 'the guide is missing'));
   for (const kind of new Set(guide?.drawn.filter(object => object.context !== undefined || isContextGeneratorKind(object.kind)).map(object => object.kind))) {
-    await ensureBrowserPlugins('context:' + kind);
     await contextGeneratorByKind(kind)?.prepareBrowser?.({ onReady: refreshBuild, ...(guide ? { guide } : {}) });
   }
   if (!project.current() || !load.current()) throw new Error('Assembly load superseded');
   setGuide('GUIDE', guide);
   setGuide('_guideStaticFallback', staticFallback);
-  setGuide('BUILDER_SOURCE_REVISIONS', builderSourceRevisions(BUILDER_DOCS_STATE.BUILDER_PROJECT, guide));
   syncSmartObjectRegistry();
   openGuideOfBuild();
 }
@@ -207,7 +203,6 @@ setSurfaces('_baseView', 'builder');
 setConfiguration('treeCfg', {});
 setConfiguration('guideAnswers', {});
 setConfiguration('cfgSize', null);
-setAuthored('AUTHORED', { v: 1, _rev: 0, steps: {}, groups: {}, geometryRoles: {}, geometryMeta: {}, geometryAppearances: {}, roleGroup: {}, deletedKeys: {}, inserts: [], _insSeq: 0 });
 setPlayer('annoSpan', 1);
 setPlayer('hlUnits', []);
 setPlayer('_hlPrev', new Map());
@@ -757,7 +752,7 @@ wireControls();
 const bootLease = projectLease();
 loadDataset(loader, {
   loadProjectData: async () => {
-    await Promise.all([loadBuilderProject(), loadPartners(loader)]);
+    await loadPartners(loader);
     if (readBuilderRoute(location).project.includes('+')) await loadMatrix();
     const project = currentProjectKey();
     const base = PROJECT_STATE.DS?.base || '';
@@ -781,8 +776,8 @@ loadDataset(loader, {
   markBootComplete();
   requestBuilderFrame();
   if (!bootLease.current()) return;
-  if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !BUILDER_DOCS_STATE._builderProjectStaticFallback && !GUIDE_STATE._guideStaticFallback))
-    installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.BUILDER_SOURCE_REVISIONS });
+  if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !GUIDE_STATE._guideStaticFallback))
+    installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.GUIDE?.rev });
   await hideLoading();
   await forgetOldModels();
 }).catch((error: unknown) => {

@@ -35,9 +35,9 @@ function design(secondTurned = true): Project {
     occ.set(`plate${i}`, occurrence(`plate${i}`, 'plate', [x, 0, 0], [40, 20, 4], turned));
     occ.set(`clip${i}`, occurrence(`clip${i}`, 'clip', [x, 0, 4], [10, 6, 4], turned));
   }
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-  return { dataset: 'rock-axis', projectId: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+  return { dataset: 'rock-axis', projectId: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
 }
 function graphOf(axis: string): Graph {
   const graph = emptyGraph('rock-axis'), problems: Problem[] = [];
@@ -101,9 +101,9 @@ test('a whole unit rocked in is a copy only when its rock is the same in its own
       occ.set(`unit${i}`, occurrence(`unit${i}`, 'unit', [x, 0, 10], [20, 20, 10], turned));
       occ.set(`cargo${i}`, occurrence(`cargo${i}`, 'cargo', [x, 0, 17], [6, 6, 4], turned));
     }
-    const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) };
-    return { dataset: 'rock-axis', projectId: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(),
-      space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+    const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
+    return { dataset: 'rock-axis', projectId: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+      space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
   };
   const classes = (secondTurned: boolean, axis: string): number => {
     const graph = emptyGraph('rock-axis'), problems: Problem[] = [];

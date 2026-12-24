@@ -24,11 +24,11 @@ globalThis.fetch = ((url: string, { cache }: { cache?: string }) => new Promise(
 const settle = () => new Promise<void>(resolve => { setImmediate(resolve); });
 const open = (name: string) => { asked = []; setBuilderDocs('_deliv', null); setBuilderDocs('_delivFailures', {}); setProject('DS', datasetRow({ seq: name, derivedPaths: { bom: name + '/bom.json', preflight: name + '/preflight.json' } })); };
 const last = (file: string) => must([...asked].reverse().find(({ url }) => url.split('?')[0]?.endsWith(file)), 'the read of ' + file);
-const parts = (name: string) => [{ name, quantity: 1 }], checks = (title: string) => ({ build: { preflight: [{ title }] } });
+const parts = (name: string) => ({ data: [{ name, quantity: 1 }] }), checks = (title: string) => ({ build: { preflight: [{ title }] } });
 /** What is held now: the first part, the first check, and whether something is missing. */
 function held() {
   const { bom, preflight, sourceFailed } = must(BUILDER_DOCS_STATE._deliv, 'the loaded lists');
-  return [Array.isArray(bom) ? bom[0]?.name : bom, preflight?.build?.preflight?.[0]?.title, sourceFailed];
+  return [bom?.data?.[0]?.name, preflight?.build?.preflight?.[0]?.title, sourceFailed];
 }
 const failure = () => BUILDER_DOCS_STATE._deliv?.failures?.bom?.message;
 async function load(name: string): Promise<void> {

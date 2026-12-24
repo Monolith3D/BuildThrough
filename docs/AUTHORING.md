@@ -35,7 +35,7 @@ matrix.
 - `sizes` narrow a size both projects have: `dim`, `min`, `max`, `step`, `snap` and `when`.
 - `align` places one `project` at the other. `points` are positions in the other's model, one set of parts at each, and `origins` say
   which spot of its own model goes there (`at` in mm, `rotate` in degrees, `when`). A coordinate may follow a size:
-  `{ "size": "build_x", "times": 0.5, "plus": 20 }`. `paths` keep only the named assemblies, `matchBounds` lets the outlines meet, and
+  `{ "size": "build_x", "times": 0.5, "plus": 20 }`. `matchBounds` lets the outlines meet, and
   `datum` lays the project onto a part both of them model.
 
 ## A partner as guide context
@@ -75,7 +75,7 @@ Plan backwards: the first removal is the last step. Insert deeper removals earli
 
 ## What a guide file holds
 
-`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them. What the guide draws itself is picked there too: a row lists it in `smartObjects` by its name in the guide (`belt|<join id>`), a stand-in scene as `asset|<descriptor>`.
+`build` writes one file for every build, never edited by hand. The decision matrix picks the parts, the file says what happens with them. What the guide draws itself too: a row lists it in `smartObjects`, a belt as `belt|<join id>`, a stand-in scene as `asset|<descriptor>`, a supply to buy as `supply|<name>` (one no row lists is in every build).
 
 - **`parts`**: every part once. A part that plays differently for some choices (`need`, `out`) is there once for each.
 - **`lists`**: groups of parts by position, which everything else points at. `[4, -2]` is 4, 5, 6.

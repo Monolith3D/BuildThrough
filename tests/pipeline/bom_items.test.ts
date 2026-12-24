@@ -329,20 +329,17 @@ test('supplies are read, validated and echoed', () => {
     supplies: [{
       name: 'GT2 belt, 9/10 mm', category: 'self-sourced', unit: 'm',
       quantityFrom: 'beltLength', note: '3 m for a 250 mm bed.',
-      when: { belt: ['9', '6'] },
     }],
   });
   assert.deepEqual(rules.supplies.map(item => item.name), ['GT2 belt, 9/10 mm']);
-  assert.deepEqual(rules.supplies[0]?.when, { belt: ['6', '9'] }, 'codes are sorted, so the echo is deterministic');
   assert.deepEqual(rules.echo().supplies, [{
-    name: 'GT2 belt, 9/10 mm', category: 'self-sourced', when: { belt: ['6', '9'] },
+    name: 'GT2 belt, 9/10 mm', category: 'self-sourced',
     unit: 'm', quantityFrom: 'beltLength', note: '3 m for a 250 mm bed.',
   }], 'the echo carries the row whole');
   const cases: [Dict, string][] = [
     [{ supplies: {} }, 'supplies must be a list'],
     [{ supplies: [{ category: 'self-sourced' }] }, 'a supply without a name is not a row'],
     [{ supplies: [{ name: 'Belt' }] }, 'a supply without a category has nowhere to be listed'],
-    [{ supplies: [{ name: 'Belt', category: 'c', when: { belt: [] } }] }, 'an empty code list matches nothing'],
     [{ supplies: [{ name: 'Belt', category: 'c' }, { name: 'Belt', category: 'd' }] }, 'two rows, one name'],
   ];
   for (const [broken, why] of cases) assertRejects({ version: bom.RULES_VERSION, ...broken }, why);

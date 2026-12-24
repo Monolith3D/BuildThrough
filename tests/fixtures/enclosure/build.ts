@@ -365,7 +365,7 @@ for (const p of parts) {
 const decisionMatrix = {
   version: 1,
   axes: [{ id: 'family', label: 'Frame', values: [{ code: 'FL', label: 'FL', default: true }, { code: 'FI', label: 'FI' }] }],
-  dimensions: ['x', 'y', 'z'].map(a => ({ id: `build_${a}`, label: `Build ${a.toUpperCase()}`, unit: 'mm', min: 250, max: 600, step: 50, default: 250, surface: 'builder.parametric-scene' })),
+  dimensions: ['x', 'y', 'z'].map(a => ({ id: `build_${a}`, label: `Build ${a.toUpperCase()}`, unit: 'mm', min: 250, max: 600, step: 50, default: 250 })),
   sections: [{ id: 'OPT', label: 'Options' }, ...sections],
   rows: [
     { id: 'opt_family_fl', name: 'option:family.FL', section: 'OPT', kind: 'option', optAxis: 'family', optCode: 'FL', cells: {} },
@@ -378,17 +378,6 @@ const decisionMatrix = {
     }),
   ],
   _rev: 1,
-};
-
-const configuration = {
-  format: 'monolith-join-configuration-v1',
-  about: 'A synthetic enclosure in two families, FL and FI (whose uprights come in two halves), offered at 250 to 600 mm per build axis in 50 mm steps, played at every offered size from the family\'s reference tree through the size recipe. Seven stored CAD trees are its samples.',
-  space: {
-    axes: [{ id: 'family', values: ['FL', 'FI'] }],
-    dimensions: ['x', 'y', 'z'].map(a => ({ id: `build_${a}`, label: `Build ${a.toUpperCase()}`, min: 250, max: 600, step: 50, default: 250 })),
-  },
-  samples: SAMPLES.map(s => ({ params: { family: s.family, build_x: s.x, build_y: s.y, build_z: s.z }, tree: s.tree })),
-  evaluator: { kind: 'solidcraft-parametric', about: 'A parametric model of the enclosure in the folder JOINS_PARAMETRIC_ROOT names, evaluated headless by its script. No such model ships with the fixture.', rootEnv: 'JOINS_PARAMETRIC_ROOT', script: 'scripts/evaluate_enclosure.py', rows: { FL: 'FL', FI: 'FI' }, step: 'Enclosure-{key}.step', measure: 'Enclosure-{key}-measure.json' },
 };
 
 const fastenerGeometries: Record<string, unknown> = {};
@@ -467,7 +456,7 @@ const registry = { schemaVersion: 3, datasets: { [FRAME_DATASET]: {
   appearances: rel(path.join(FRAME_DIR, 'appearances.json')), derivedDir: rel(path.join(FRAME_DIR, 'derived')) + '/',
   derived: { bom: false, provenance: false },
 }, [DATASET]: {
-  project: DATASET, projectLabel: 'Enclosure fixture', label: 'Enclosure fixture',
+  project: DATASET, projectLabel: 'Enclosure fixture', label: 'Enclosure fixture', sizes: 'size_recipe.json',
   manifest: rel(path.join(PROJECT_DIR, 'manifest.json')), base: rel(PROJECT_DIR) + '/', seq: DATASET, instanced: true,
   lib: rel(path.join(PROJECT_DIR, 'shared.glb')), matrix: rel(path.join(PROJECT_DIR, 'decision_matrix.json')),
   appearances: rel(path.join(PROJECT_DIR, 'appearances.json')), derivedDir: rel(path.join(PROJECT_DIR, 'derived')) + '/',
@@ -489,7 +478,6 @@ write(path.join(PROJECT_DIR, 'shared.glb'), glb);
 write(path.join(PROJECT_DIR, 'face_groups.json'), { format: 'monolith-face-groups-v1', groups: faceGroups });
 write(path.join(PROJECT_DIR, 'derived', 'bbox_index.json'), bbox);
 write(path.join(JOINS_DIR, 'facts.json'), facts);
-write(path.join(JOINS_DIR, 'configuration.json'), configuration, 1);
 write(path.join(JOINS_DIR, 'directional.json'), directionalFacts, 1);
 write(path.join(JOINS_DIR, 'deflections.json'), deflections, 1);
 // Preserve the committed frame-tree fixture decision matrix when regenerating the enclosure fixture.

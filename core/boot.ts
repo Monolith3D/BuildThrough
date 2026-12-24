@@ -10,7 +10,7 @@ import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.
 import { readBuildCode } from './pairs.js';
 import { pairs } from './project-selector.js';
 import { readBuilderRoute, routeProjects } from './builder-route.js';
-import { fetchBuilderProject } from './builder-project.js';
+import { partDetailsProblems, type PartDetails } from './part-details.js';
 import { fetchGuide } from './guide-load.js';
 import { applySizeKeys, configurableMatrix, effectiveDimensionValues } from './dimensions.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
@@ -36,11 +36,10 @@ import type { BuildSpec } from './build-resolve.js';
 import { syncFaceAppearances, type FaceGroupCatalog } from './face-highlights.js';
 import { refreshTransparentEdges } from './transparent-material.js';
 import { invalidate } from './instance.js';
-import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomSource, type ManifestDocument } from './bom.js';
-import { ensureBrowserPlugins, loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
+import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomDocument, type ManifestDocument } from './bom.js';
+import { loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
-import { stepAdapterFor } from './step-assembly/adapters/index.js';
 
 interface BootHooks {
   loadProjectData: () => Promise<void>;
@@ -51,13 +50,6 @@ type DocumentValidator = (document: unknown) => string[];
 
 const objectDoc = (doc: unknown): doc is Record<string, unknown> => !!(doc && typeof doc === 'object' && !Array.isArray(doc));
 const hasBeltDescriptor = (doc: unknown) => objectDoc(doc) && objectDoc(doc.descriptors) && Object.values(doc.descriptors).some(entry => objectDoc(entry) && entry.kind === 'belt');
-const beltModelsOf = (doc: unknown): Set<string> => {
-  const models = new Set<string>();
-  if (objectDoc(doc) && objectDoc(doc.descriptors)) {
-    for (const entry of Object.values(doc.descriptors)) if (objectDoc(entry) && entry.kind === 'belt' && typeof entry.model === 'string') models.add(entry.model);
-  }
-  return models;
-};
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error || '');
 const bindingsOf = (doc: { bindings?: Record<string, string> } | null | undefined) => doc?.bindings && typeof doc.bindings === 'object' ? doc.bindings : {};
 
@@ -181,16 +173,18 @@ async function overlayProjectMembers(library: MeshLibrary, ds: DatasetRow): Prom
 const projectManifest = (path: string) => fetchRequiredJson<ManifestDocument>(path, MANIFEST_DOCUMENT_LABEL, validateManifestDocument);
 const projectBindings = (ds: DatasetRow) => ds.materialBindings ? fetchRequiredJson<{ bindings: Record<string, string> }>(ds.materialBindings, 'Project material bindings', doc => objectDoc(doc) && objectDoc(doc.bindings) ? [] : ['bindings: must be an object of source material -> library material']) : Promise.reject<{ bindings: Record<string, string> }>(new Error('Project material bindings path is missing'));
 const projectSmartObjects = (ds: DatasetRow) => fetchOptionalJson<unknown>(ds.smartObjects, 'Project smart objects', null, doc => objectDoc(doc) && doc.format === 'monolith-smart-objects-v1' && objectDoc(doc.descriptors) ? [] : ['must be a monolith-smart-objects-v1 document with a descriptors object']);
+const projectPartDetails = (ds: DatasetRow) => fetchOptionalJson<PartDetails>(ds.partDetails, 'Project part details', {}, partDetailsProblems);
 
 async function loadBelts(doc: unknown, { base }: DatasetRow): Promise<void> {
   if (!hasBeltDescriptor(doc)) return;
-  const [belts] = await Promise.all([import('./belt-driver/index.js'), ...[...beltModelsOf(doc)].filter(m => m !== 'path-belt').map(m => ensureBrowserPlugins('belt:' + m))]);
+  const [belts] = await Promise.all([import('./belt-driver/index.js'), loadSitePlugins()]);
   await belts.loadBeltDescriptorData(doc, base, url => fetchRequiredJson<unknown>(url, 'Belt paths'));
 }
 
 export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promise<void> {
   if (!PROJECT_STATE.DS || PROJECT_STATE.DS.empty) {
     setModel('MATERIAL_BINDINGS', {});
+    setModel('PART_DETAILS', {});
     setModel('FACE_GROUPS', { format: 'monolith-face-groups-v1', groups: {} });
     setModel('smartObjectDescriptors', null);
     setModel('MANIFEST', null);
@@ -198,16 +192,18 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   }
   const project = projectLease();
   const owned = () => { if (!project.current()) throw new Error('Project load superseded'); };
-  const [{ manifest, scene }, materialBindingDoc, faceGroupDoc, smartObjectDoc] = await Promise.all([
+  const [{ manifest, scene }, materialBindingDoc, faceGroupDoc, smartObjectDoc, partDetails] = await Promise.all([
     projectModel(loader, PROJECT_STATE.DS),
     projectBindings(PROJECT_STATE.DS),
     fetchOptionalJson<FaceGroupCatalog>(PROJECT_STATE.DS.faceGroups, 'Project face groups', { format: 'monolith-face-groups-v1', groups: {} }, doc => objectDoc(doc) && doc.format === 'monolith-face-groups-v1' && objectDoc(doc.groups) ? [] : ['must be a monolith-face-groups-v1 document with a groups object']),
     projectSmartObjects(PROJECT_STATE.DS),
+    projectPartDetails(PROJECT_STATE.DS),
   ]);
   owned();
   setModel('MATERIAL_BINDINGS', bindingsOf(materialBindingDoc));
   setModel('FACE_GROUPS', faceGroupDoc);
   setModel('smartObjectDescriptors', smartObjectDoc);
+  setModel('PART_DETAILS', partDetails);
   setModel('MANIFEST', manifest);
   const library = buildMeshLib(scene);
   await overlayProjectMembers(library, PROJECT_STATE.DS);
@@ -221,13 +217,6 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   (window as Window & { __meshLib?: MeshLibrary }).__meshLib = library;
   buildShared([...manifestParts(manifest), ...narration], library);
   const ds = PROJECT_STATE.DS;
-  const pluginNeeds: string[] = [];
-  if (ds.generated) pluginNeeds.push('generator:' + String(ds.generated));
-  if (ds.stepAdapter && !stepAdapterFor(String(ds.project || ds.id || 'project'), ds)) pluginNeeds.push('step:' + String(ds.stepAdapter));
-  if (pluginNeeds.length) {
-    await Promise.all(pluginNeeds.map(need => ensureBrowserPlugins(need)));
-    owned();
-  }
   for (const generator of sceneGenerators()) if (!generator.applies(ds)) generator.dispose();
   await loadPartNames(String(PROJECT_STATE.DS.base || ''), PROJECT_STATE.DS.partNames !== false);
   owned();
@@ -257,22 +246,22 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
 async function loadPartner(loader: ModelLoader, id: string, code?: string): Promise<Omit<LoadedProject, 'role'>> {
   const ds = rowOf(id), registry: LoadedProject['registry'] = new Map();
   if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
-  const [model, tree, bom, partNames, { guide }, { document: { geometryMeta, geometryAppearances } }] = await Promise.all([
+  const [model, tree, bom, partNames, { guide }, partDetails] = await Promise.all([
     ds.empty ? sized(ds) : Promise.all([projectModel(loader, ds), projectBindings(ds), projectSmartObjects(ds)]),
-    fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomSource>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
-    readPartNames(ds.base, ds.partNames !== false), fetchGuide(ds.seq || id), fetchBuilderProject(ds.seq || id),
+    fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomDocument>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
+    readPartNames(ds.base, ds.partNames !== false), fetchGuide(ds.seq || id), projectPartDetails(ds),
   ]);
   const [{ manifest, scene } = { manifest: null, scene: null }, bindings, smartObjects = null] = model ?? [], library = buildMeshLib(scene ?? new THREE.Group());
   if (scene) await overlayProjectMembers(library, ds);
   await loadBelts(smartObjects, ds);
-  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizes(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
+  const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizes(ds), alone = code ? readBuildCode(matrix, code) : undefined;
   if (code && !alone) throw new Error(id + ' has no build ' + code);
   if (sizes?.failure) throw sizes.failure;
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = scene || ds.generated ? buildShared(manifestParts(manifest), library, registry) : undefined;
   if (cell) cell.visible = false;
   return {
-    id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, geometryMeta, geometryAppearances,
+    id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, partDetails,
     drawnByGuide: partsInEveryVariant(borrowedParts(), matrix, part => registry.get(occurrenceRegistryKey(part))),
     ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
   };

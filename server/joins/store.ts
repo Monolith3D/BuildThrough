@@ -72,7 +72,6 @@ interface StorePaths {
   dir: string;
   graph: string;
   notes: string;
-  sequence: string;
   report: string;
   lock: string;
   history: string;
@@ -91,7 +90,7 @@ export function storePaths(dataset: string, root = BUILDER_ROOT): StorePaths {
   const dir = override ? path.join(override, dataset) : datasetDocument(root, dataset, 'joins');
   const state = override ? path.join(override, '.state') : path.join(defaultStateRoot(root), 'joins');
   return {
-    dir, graph: path.join(dir, 'graph.json'), notes: path.join(dir, NOTES_FILE), sequence: path.join(dir, 'sequence.json'), report: path.join(dir, 'compile-report.json'),
+    dir, graph: path.join(dir, 'graph.json'), notes: path.join(dir, NOTES_FILE), report: path.join(dir, 'compile-report.json'),
     lock: path.join(state, `${dataset}.lock`), history: path.join(state, `${dataset}.history.jsonl`), cache: path.join(state, `${dataset}.geometry-cache.json`),
     renumber: path.join(state, `${dataset}.renumber.json`), lean: path.join(state, `${dataset}.history.lean.json`),
   };
@@ -104,7 +103,7 @@ export function readGraphState(dataset: string, root = BUILDER_ROOT): { graph: G
   const stored = latestStored(dataset, root);
   if (!stored.missingStore) return { graph: stored.graph, sha256: stored.sha256, missingStore: false, splitBrain: false, artifacts: [] };
   const paths = storePaths(dataset, root);
-  const artifacts = [paths.sequence, paths.report, path.join(paths.dir, 'authority.json')].filter(f => fs.existsSync(f));
+  const artifacts = [paths.report].filter(f => fs.existsSync(f));
   if (fs.existsSync(paths.history) && fs.statSync(paths.history).size > 0) artifacts.push(paths.history);
   const served = datasetDocument(root, dataset, 'sequence');
   if (readGuideRevision(served, dataset).compiled) artifacts.push(served);

@@ -32,9 +32,8 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
   const modules:Record<string,unknown>={
     './belt-driver/index.js':{loadBeltDescriptorData:()=>{events.push('belts');return Promise.resolve();}},
   };
-  const ensureBrowserPlugins=async(need?:string)=>{
-    if(need) imports.push('plugin:'+need);
-    if(need==='generator:frame'){
+  const loadSitePlugins=async()=>{
+    if(generated==='frame'){
       registeredScenes.set('frame',{
         id:'frame',phase:'before-contributors',applies:d=>d?.generated==='frame',
         load:async()=>{events.push('sections');events.push('hardware');await Promise.all([sections.promise,hardware.promise]);},
@@ -52,14 +51,14 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     ST,PROJECT_STATE:ST,setProject:(key:string,value:unknown)=>(ST[key]=value),MODEL_STATE:ST,setModel:(key:string,value:unknown)=>(ST[key]=value),
     projectLease:()=>{ const ds=ST.DS; return {current:()=>ds===ST.DS}; },window:{},console,Promise,Error,
     __import:async(specifier:string)=>{imports.push(specifier);return modules[specifier];},
-    loadSitePlugins:async()=>false,ensureBrowserPlugins,
+    loadSitePlugins,
     registerSceneGenerator:(g:{id:string;phase:string;applies:(d:Record<string,unknown>)=>boolean;load:()=>Promise<void>;sync:()=>{registryChanged:boolean};dispose:()=>void})=>{registeredScenes.set(g.id,g);},
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
     bundleLacksData:()=>false,
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
     MANIFEST_DOCUMENT_LABEL:'manifest',
-    manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],
+    manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],partDetailsProblems:()=>[],
     documentRefusal:(_label:string,_path:string,problems:string[])=>new Error(problems.join(',')),
     fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async()=>{},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
     openModel:async(loader:{loadAsync:(path:string)=>unknown},_id:string,[index]:[string],parts:unknown)=>(await Promise.all([loader.loadAsync(index),parts]))[0],
@@ -147,10 +146,6 @@ test('plain projects load neither the frame generator nor the belt driver; belt 
   await belted.boot.loadDataset(belted.loader,belted.hooks);
   assert.deepEqual(belted.imports,['./belt-driver/index.js']);
   assert.ok(belted.events.includes('belts'));
-  const legacyBelted=fixture({generated:'',smartDescriptors:{'demo/xy':{kind:'belt',model:'xy-belt'},'demo/z':{kind:'belt',model:'z-belt'}}});
-  legacyBelted.settle();
-  await legacyBelted.boot.loadDataset(legacyBelted.loader,legacyBelted.hooks);
-  assert.deepEqual(legacyBelted.imports,['./belt-driver/index.js','plugin:belt:xy-belt','plugin:belt:z-belt']);
 });
 
 // A project loaded in place while this one waits (core/state-project.ts projectLease): the stale load

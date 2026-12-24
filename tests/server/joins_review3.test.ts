@@ -183,7 +183,7 @@ test('N5: a unit moves whole: moving part of it alone is refused before anything
   assert.equal(whole.ok, true, why(whole));
 });
 
-test('N6: an adoption that fails puts every file back, and can be tried again', async () => {
+test('N6: a build that fails puts every file back, and can be tried again', async () => {
   const dir = scenario('n6');
   // The output transaction has no physical motion to prove in this empty-document fixture.
   // The Builder's sequence cannot be written (a folder where the file goes).
@@ -196,10 +196,9 @@ test('N6: an adoption that fails puts every file back, and can be tried again', 
   assert.equal(failed.ok, false, why(failed));
   assert.ok(codes(failed).includes('SEQUENCE_WRITE_FAILED'), why(failed));
   const paths = storePaths('enclosure');
-  assert.ok(!fs.existsSync(path.join(paths.dir, 'authority.json')), 'no authority without its sequence');
-  assert.ok(!fs.existsSync(paths.sequence) && !fs.existsSync(paths.report), 'nothing half written');
+  assert.ok(!fs.existsSync(paths.report), 'nothing half written');
   fs.rmSync(path.join(dir, 'written', 'enclosure.json'), { recursive: true });
   const retried = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
   assert.equal(retried.ok, true, why(retried));
-  assert.ok(fs.existsSync(path.join(paths.dir, 'authority.json')) && fs.existsSync(path.join(dir, 'written', 'enclosure.json')));
+  assert.ok(fs.existsSync(path.join(dir, 'written', 'enclosure.json')));
 });

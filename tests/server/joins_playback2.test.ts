@@ -11,7 +11,6 @@ import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
 import { must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
-import { firstDifference } from '../../server/joins/compile_lint.ts';
 import { validateCopy } from '../../server/joins/copy.ts';
 import { partNamesOf } from '../../server/joins/names.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
@@ -62,7 +61,7 @@ async function compiled(): Promise<CompileResult & { model: GraphModel; opened: 
   const { buildModel } = await import('../../server/joins/resolve.ts');
   const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), made = compileGraph(model);
   assert.deepEqual(made.errors, []);
-  return { ...made, model, opened: model.samples.filter(sm => sm.sample.stored).map(sm => [sm, openAt(made.guide, model, sm.sample.label)]) };
+  return { ...made, model, opened: model.samples.map(sm => [sm, openAt(made.guide, model, sm.sample.label)]) };
 }
 
 test('S4: configured carrier slots and an ordinary input share one authored teaching batch through the API',async()=>{
@@ -177,10 +176,4 @@ test('3: one capitalisation and one number for every display name, in the compil
   assert.ok(rules(own => { must(own.pages.flatMap(page => page.moves ?? []).find(move => move.name), 'a named move').name = '1x Gussets'; }).includes('DISPLAY_NUMBER'));
   assert.ok(rules(() => {}, { partNames: { '[a]_knuckle_c_x2': 'Knuckle c' } }).includes('DISPLAY_CASE'));
   assert.ok(rules(own => { must(own.pages[0], 'a page').title = 'Fit the knuckle c pin'; }).includes('DISPLAY_CASE'));
-});
-
-test('a step played differently at another size names the first beat that differs', () => {
-  assert.equal(firstDifference(['0:line:a', '0:line:b'], ['0:line:a', '0:line:c']), ': beat 2 plays "0:line:c" here against "0:line:b"');
-  assert.equal(firstDifference(['0:line:a'], ['0:line:a', '0:line:b']), ': beat 2 plays "0:line:b" here against "nothing"');
-  assert.equal(firstDifference(['0:line:a'], ['0:line:a']), '');
 });

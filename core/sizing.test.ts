@@ -13,7 +13,6 @@ globalThis.window = {} as Window & typeof globalThis;
 const { geometryArrived, setBuildState } = await import('./boot.js');
 const { currentBuild } = await import('./build-projects.js');
 const { arrangePages } = await import('./build-scene.js');
-const { setDimensionSurfaceGate } = await import('./dimensions.js');
 const { recipeSizer } = await import('./recipe-sizer.js');
 const { forgetOpenGuide, openGuideOfBuild } = await import('./open-guide.js');
 const { boxAsLoaded, readSizes, registerSizer, sizedBoxKey, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
@@ -22,10 +21,9 @@ const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { partialBuild } = await import('./state-doubles.support.ts');
+const { datasetRow, partialBuild } = await import('./state-doubles.support.ts');
+const { setProject } = await import('./state-project.js');
 const { syncTransparentEdges } = await import('./transparent-material.js');
-
-setDimensionSurfaceGate({ available: () => true, offered: () => true });
 const HOME: Vec = [0, 0, 0], STANDARD = { build_x: 250, build_y: 250, build_z: 250 }, steps = [250, 300, 350, 400, 450, 500, 550, 600];
 const BOXES: Record<string, [size: Vec, seat: Vec]> = { post: [[20, 20, 430], [-195, -195, 215]], beam: [[300, 10, 10], [0, 0, 100]], nut: [[6, 6, 6], [150, 0, 50]], twin: [[6, 6, 6], [-150, 0, 50]], foot: [[10, 10, 10], [0, -195, 0]] };
 const still = { dims: [], values: [0] }, along = (step: number) => ({ dims: ['build_x'], values: steps.map((_, i) => i * step) });
@@ -45,9 +43,10 @@ function sized(pages: NamedPage[] = [{ id: 'one', shows: ['occ|nut'] }], fields:
     const shape = (meshes['occ|' + id] as THREE.Mesh).geometry = new THREE.BoxGeometry(...size);
     if (entry) entry.shapes = [shape];
   }
-  setMatrix('MAT', { axes: [{ id: 'family', values: [{ code: 'A', default: true }] }], rows: [], dimensions: Object.keys(STANDARD).map(id => ({ id, min: 250, max: 600, step: 50, default: 250, surface: recipeSizer.surface })) } as never);
+  setMatrix('MAT', { axes: [{ id: 'family', values: [{ code: 'A', default: true }] }], rows: [], dimensions: Object.keys(STANDARD).map(id => ({ id, min: 250, max: 600, step: 50, default: 250 })) } as never);
   setConfiguration('treeCfg', { family: 'A' });
   open(pages, { sizes, ...fields });
+  setProject('DS', datasetRow({ sizes: recipeSizer.file }));
   setMatrix('SIZES', { sizer: recipeSizer, doc: recipe });
   choose();
   return (id: string) => meshes['occ|' + id] as THREE.Mesh;
@@ -142,15 +141,13 @@ test('a part whose triangles come later takes the size that is chosen by then, w
   assert.deepEqual([reach(beam, 'x'), beam.geometry], [[-150, 150], shape]);
 });
 
-test('the sizes of a project are read by the sizer its dimensions name, and a missing or wrong file leaves the standard size', async t => {
+test('the sizes of a project are read by the sizer of the file it names, and a missing or wrong file leaves the standard size', async t => {
   const told = t.mock.method(console, 'warn', () => undefined), files: Record<string, unknown> = { 'p/good/own.json': { fits: true }, 'p/wrong/own.json': {} };
   t.mock.method(globalThis, 'fetch', (url: string) => Promise.resolve({ ok: url in files, status: url in files ? 200 : url.includes('/none/') ? 404 : 500, json: () => Promise.resolve(files[url]) }));
-  registerSizer({ surface: 'own', file: 'own.json', onPages: false, problems: doc => (doc as { fits?: boolean }).fits ? [] : ['does not fit'], at: () => null });
-  const read = async (folder: string, surface = 'own') => { const sizes = await readSizes({ dimensions: [{ id: 'length', surface }] } as never, 'p/' + folder); return sizes && [sizes.sizer.file, sizes.doc, !!sizes.failure]; };
-  assert.deepEqual([await read('good'), await read('none'), await read('good', 'other')], [['own.json', { fits: true }, false], ['own.json', null, false], null]);
-  setDimensionSurfaceGate({ available: () => false, offered: () => false });
-  assert.deepEqual(await read('good'), ['own.json', { fits: true }, false], 'the switch says whether a size is offered, not whether a project has one: another project may offer it');
-  setDimensionSurfaceGate({ available: () => true, offered: () => true });
+  registerSizer({ file: 'own.json', onPages: false, problems: doc => (doc as { fits?: boolean }).fits ? [] : ['does not fit'], at: () => null });
+  const read = async (folder: string, file = 'own.json') => { const sizes = await readSizes({ base: 'p/' + folder, sizes: file }); return sizes && [sizes.sizer.file, sizes.doc, !!sizes.failure]; };
+  assert.deepEqual([await read('good'), await read('none'), await read('good', 'other.json')], [['own.json', { fits: true }, false], ['own.json', null, false], null]);
+  assert.equal(await readSizes({ base: 'p/good' }), null, 'a project that names no file has none');
   assert.equal(told.mock.callCount(), 0);
   assert.deepEqual([await read('wrong'), await read('broken'), told.mock.callCount()], [['own.json', null, true], ['own.json', null, true], 2]);
 });

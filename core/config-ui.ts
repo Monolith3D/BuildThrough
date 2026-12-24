@@ -10,7 +10,7 @@ import { cfgDetail, cfgDetailId } from './config-detail.js';
 import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, isIncludeField, matrixTabs, sizeKeyed, tabIncludeField, unstoredSizeKey, type BuildConfig, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
-import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, offeredDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
+import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
 import { placementProblems } from './build-scene.js';
 import { runCommand } from './app-control.js';
 import { pluginConfigNotices } from './project-plugins.js';
@@ -622,7 +622,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   });
   const leftOut = new Set(tabs.filter(t => !inBuild.includes(t)).map(t => t.id));
   const allCells = configurableAxisStates(MATRIX_STATE.MAT.axes.filter(a => !isIncludeField(MATRIX_STATE.MAT, a.id) && !sizeKeyed(a)), ex);
-  const allDimStates = offeredDimensions(MATRIX_STATE.MAT).map(d => ({ dim: d.tabs ? { ...d, tab: fieldTab(MATRIX_STATE.MAT, d, CONFIGURATION_STATE.treeCfg) || '' } : d, on: dimensionApplies(d, CONFIGURATION_STATE.treeCfg) }));
+  const allDimStates = matrixDimensions(MATRIX_STATE.MAT).map(d => ({ dim: d.tabs ? { ...d, tab: fieldTab(MATRIX_STATE.MAT, d, CONFIGURATION_STATE.treeCfg) || '' } : d, on: dimensionApplies(d, CONFIGURATION_STATE.treeCfg) }));
   const live = ttl && MATRIX_STATE.MAT.combination ? inBuild : ttl ? liveConfigTabs(inBuild, [...allCells.map(s => ({ tab: s.axis.tab, on: s.on })), ...allDimStates.map(s => ({ tab: s.dim.tab, on: s.on }))]) : [];
   const activeTab = activeConfigTab(live);
   if (ttl) {
@@ -696,7 +696,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
       });
     });
   }
-  for (const sel of ['[data-plugin-notice]', '[data-printer-clearance]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
+  for (const sel of ['[data-plugin-notice]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
   const problems = placementProblems();

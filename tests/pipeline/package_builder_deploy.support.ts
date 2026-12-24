@@ -23,7 +23,7 @@ export type DatasetRow = { seq: string; lib: string; base: string; derivedDir: s
 type BundledRow = { seq: string; lib: string; derivedDir: string; form?: unknown; derived?: unknown };
 export type BundledRegistry = { datasets: Record<string, BundledRow> };
 export type SettingsDoc = {
-  phaseSurfaces: Record<string, Record<string, unknown>>; unlistedSurfaces?: Record<string, Record<string, unknown>>;
+  phaseSurfaces: Record<string, Record<string, unknown>>;
   projectAvailability?: Record<string, unknown>; projectPresentation?: Record<string, unknown>;
 };
 type GateReports = {

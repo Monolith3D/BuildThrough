@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as dsreg from './dataset_registry.ts';
-import * as builderProjectProjection from './builder_project_projection.ts';
 import type { ReleasedGuide } from './builder_stage_release.ts';
 import * as quantizeGlb from './quantize_glb.ts';
 import { geometryGroups, isPacked, joinGeometry, packModel, splitGeometry } from './geometry_files.ts';
@@ -77,7 +76,7 @@ export const MANIFEST_NAME = 'bundle-manifest.json';
 export const SOURCE_PROVENANCE_NAME = 'source-provenance.json';
 export const GEOMETRY_LICENSE_NOTICE = 'assets/project-geometry-license.txt';
 export const ROOT_NOTICES: Record<string, string> = { 'LICENSE.txt': 'LICENSE', 'NOTICE.txt': 'NOTICE' };
-export const FORBIDDEN_PARTS = new Set(['pipeline', 'authoring', '.transactions', '_history', '_intake', '_rebuild', '_authored']);
+export const FORBIDDEN_PARTS = new Set(['pipeline', 'authoring', '.transactions', '_history', '_intake', '_rebuild']);
 export const FORBIDDEN_SUFFIXES = new Set(['.step', '.stp', '.obj', '.mtl', '.f3d', '.fcstd']);
 const STATIC_SUFFIXES = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.hdr', '.txt']);
 const TEST_ONLY_SUFFIXES = ['.test.ts', '.support.ts', '.fixture.json'] as const;
@@ -491,7 +490,7 @@ export function builderSettings(registry: Registry, settings: Dict | null = null
   const entries = datasetEntries(registry);
   const projectIds = new Set(entries.map(([id, row]) => projectOf(id, row)));
   const allowed = new Set([...projectIds, ...entries.map(([, row]) => String(row.seq)), ...entries.map(([id]) => id)]);
-  for (const field of ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'projectPresentation', 'phaseSurfaces']) {
+  for (const field of ['projectAvailability', 'withheldSurfacePaths', 'projectPresentation', 'phaseSurfaces']) {
     const value = document[field];
     if (isObject(value)) document[field] = objectFrom(objectKeys(value).filter(k => allowed.has(k)).map(k => [k, value[k]] as const));
   }
@@ -542,7 +541,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     for (const id of shipped.stages) say(`  stage left out: ${seq}: ${id} not released`);
     const state = deployScope.surfaceState(project, settings, flags);
     const surfaceFiles = deployScope.surfaceProjectFiles(state).map(name => path.join(paths.root, name)).filter(item => fs.existsSync(item));
-    profilesNeeded ||= (surfaceFiles.length > 0 && deployScope.needsProfiles(state)) || fs.existsSync(path.join(paths.root, folderName('members')));
+    profilesNeeded ||= isFilled(row.sizes) || (surfaceFiles.length > 0 && state['builder.step-download'] === true) || fs.existsSync(path.join(paths.root, folderName('members')));
     const faceGroups = path.join(paths.root, folderName('faceGroups'));
     if (sourceHashes?.has(faceGroups) && fs.existsSync(faceGroups) !== (sourceHashes.get(faceGroups) !== null)) throw new OperationError('source changed after provenance validation: face_groups.json presence');
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
@@ -571,6 +570,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
       } else if (typeof ships !== 'string' && surfaceFiles.includes(file)) required.push(file);
       if (kind === 'smartObjects') required.push(...sceneAssets.files);
     }
+    if (isFilled(row.sizes)) required.push(path.join(paths.root, String(row.sizes)));
     if (state['builder.step-download'] === true) {
       const partLibrary = row.stepAdapter === 'part-library';
       const cadFile = dsreg.datasetFile(paths, 'cadSources');
@@ -599,10 +599,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const bundledGlb = path.join(outDir, rel(paths.glb));
     const quantization = quantizeGlb.isGlb(bundledGlb) ? quantizeGlb.quantizeFile(bundledGlb) : { changed: false } as Dict;
     if (quantization.changed) say(`  quantized ${rel(paths.glb)}: ${String(quantization.before)} -> ${String(quantization.after)} bytes, max vertex displacement ${toFixedHalfEven(quantization.maxDisplacementMm as number, 6)} mm`);
-    const authoredPath = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'authored'));
-    const builderProjectPath = bundlePath(datasetId, row, 'builderProject');
-    writeJson(path.join(outDir, builderProjectPath), builderProjectProjection.projectAuthoredDoc(fs.existsSync(authoredPath) ? readJsonText(authoredPath) : {}, seq));
-    copied.push(builderProjectPath, sequenceRelative);
+    copied.push(sequenceRelative);
     for (const [relative, fallback] of [[bundlePath(datasetId, row, 'look'), lookSkeleton()], [bundlePath(datasetId, row, 'builderCopy'), copySkeleton()]] as [string, Dict][]) copyOrFallback(sourceFile(packagerConfig.ROOT, relative), relative, fallback);
   }
   if (profilesNeeded) for (const item of profileFiles(packagerConfig.ROOT)) if (!fs.existsSync(path.join(outDir, rel(item)))) {
@@ -873,15 +870,11 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
   return placed;
 }
 
-export function rebuildPayloadSidecars(outDir: string, registry: Registry): string[] {
-  const rebuilt: string[] = [];
-  for (const id of objectKeys(registry.datasets)) {
-    const relative = rel(path.join(packagerHooks.datasetPaths(id, registry).root, PAYLOAD_NAME));
-    writeJson(path.join(outDir, relative), bundledPayloadDocument(outDir, id, registry));
-    rebuilt.push(relative);
-  }
-  return rebuilt;
-}
+export const writePayloadSidecars = (outDir: string, registry: Registry): string[] => objectKeys(registry.datasets).map(id => {
+  const relative = rel(path.join(packagerHooks.datasetPaths(id, registry).root, PAYLOAD_NAME));
+  writeJson(path.join(outDir, relative), bundledPayloadDocument(outDir, id, registry));
+  return relative;
+});
 
 const derivedMap = (paths: dsreg.DatasetPaths, base?: (target: string) => string): Map<string, string> =>
   new Map(objectKeys(paths.derived).filter(n => paths.derived[n]).map(n => [n, base ? base(paths.derivedFile(n)) : paths.derivedFile(n)]));
@@ -1426,7 +1419,8 @@ export function verifyLoadingBudgets(outDir: string, closure: Dict, violations: 
     const registry = readJson(registryFile(outDir)) as Dict;
     for (const id of objectKeys(registry.datasets as Dict).sort(compareCodePoints)) {
       const row = (registry.datasets as Dict)[id] as Dict;
-      measure('projectMetadata', [bundlePath(id, row, 'builderProject')]);
+      const details = bundlePath(id, row, 'partDetails');
+      if (fs.existsSync(path.join(outDir, details))) measure('projectMetadata', [details]);
     }
   } catch (error) {
     if (!isBundleDataError(error, MissingKeyError)) throw error;
@@ -1661,13 +1655,14 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const derivedDeclared = new Set<string>();
   const derivedPossible = new Set<string>();
   const withheld: string[] = [];
-  let generated = false;
+  let generated = false, sized = false;
   for (const id of ids) {
     const row = datasets[id] as Dict;
     projects.add(projectOf(id, row));
     sequences.add(String(row.seq));
     if (isFilled(row.form)) forms.add(String(row.form).replace(/\\/g, '/')); else withheld.push(`${id}: builder.guide`);
     if (!(isFilled(row.derived) && isFilled((row.derived as Dict).bom))) withheld.push(`${id}: builder.download`);
+    sized ||= isFilled(row.sizes);
     generated ||= row.generated === 'frame' || fs.existsSync(path.join(outDir, String(row.base), folderName('members')));
     for (const name of objectKeys(dsreg.DERIVED_FILES)) {
       const relative = path.join(row.derivedDir as string, must(dsreg.DERIVED_FILES[name], `derived file name ${name}`)).split(path.sep).join('/');
@@ -1701,11 +1696,10 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (!runtimeAssets[relative] && (fs.existsSync(asset) || isLink(asset))) violations.push(`withheld surface runtime asset shipped: ${relative}`);
   }
   const surfaceFiles = new Map<string, string>();
-  let sized = false;
   for (const project of projects) {
     const state = got(states, project);
     for (const name of deployScope.withheldSurfaceProjectFiles(state)) surfaceFiles.set(projectFolderRel(project) + name, 'withheld');
-    if (deployScope.needsProfiles(state) && deployScope.surfaceProjectFiles(state).some(n => fs.existsSync(path.join(outDir, projectFolderRel(project), n)))) sized = true;
+    if (state['builder.step-download'] && deployScope.surfaceProjectFiles(state).some(n => fs.existsSync(path.join(outDir, projectFolderRel(project), n)))) sized = true;
   }
   const runtimeRoot = path.join(outDir, '_runtime');
   for (const id of fs.existsSync(runtimeRoot) ? fs.readdirSync(runtimeRoot).sort(compareCodePoints) : []) {
@@ -1984,7 +1978,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     rebuildDerivedProvenance(outDir, registry);
     const cards = placeCards(outDir, registry, bundleSettings, options.cards ? resolvePath(options.cards) : null);
     data.push(...Object.values(cards).flatMap(card => card.from === 'project' || card.from === 'store' ? [card.path] : []));
-    for (const relative of rebuildPayloadSidecars(outDir, registry)) say(`  payload sidecar rebuilt from bundle bytes: ${relative}`);
+    data.push(...writePayloadSidecars(outDir, registry));
     if (removedFields.length) say(`  authoring-only JSON fields removed: ${removedFields.length}`);
     stampDataIdentity(outDir);
     const identities = (builderDataAssets.identity(outDir) as builderDataAssets.DataIdentity).files;

@@ -6,10 +6,10 @@ import type { GraphModel } from './resolve.ts';
 import { addTo, memoWeak } from './util.ts';
 
 const configWordsMemo = new WeakMap<object, string[]>();
-export function configurationWords(project: { space: ConfigSpace; samples: readonly { stored: boolean; evaluation: string }[] }): string[] {
+export function configurationWords(project: { space: ConfigSpace; samples: readonly { evaluation: string }[] }): string[] {
   return memoWeak(configWordsMemo, project, () => {
     const out = new Set(project.space.axes.flatMap(a => a.values.map(v => v.toLowerCase())));
-    for (const s of project.samples) if (s.stored) for (const kv of s.evaluation.split(',')) {
+    for (const s of project.samples) for (const kv of s.evaluation.split(',')) {
       for (const t of (kv.includes('=') ? kv.slice(kv.indexOf('=') + 1) : '').split(/[_-]/)) if (t) out.add(t.toLowerCase());
     }
     return [...out];

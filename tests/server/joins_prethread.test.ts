@@ -19,10 +19,10 @@ function fixture(held: unknown = 'threaded', receiverPresent = true) {
       world: [[1, 0, 0, p.at[0]], [0, 1, 0, p.at[1]], [0, 0, 1, p.at[2]], [0, 0, 0, 1]],
       box, local: { min: half.map(x => -x) as Vec3, max: half }, center: p.at, fastener: p.id === 'screw' ? { axis: [0, 0, 1], head: [0, 0, 1] } : null, deflection: null }];
   }));
-  const samples: Sample[] = [{ key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', stored: true, seat: id => occ.get(id) }];
+  const samples: Sample[] = [{ key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) }];
   const connection = { id: 'joint', kind: 'fastens', status: 'verified', axis: null, pattern: '', members: [{ occId: 'screw', role: 'fastener' }, { occId: 'pin', role: 'threaded-into' }, { occId: 'plate', role: 'clamped' }] };
-  const project = { dataset: 'optional-inventory', projectId: 'optional-inventory', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.key, s])), references: new Map(),
-    space: { axes: [], dimensions: [] }, connections: [connection], connectionsOf: new Map([...occ.keys()].map(id => [id, [connection]])), evaluator: null, factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
+  const project = { dataset: 'optional-inventory', projectId: 'optional-inventory', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.key, s])),
+    space: { axes: [], dimensions: [] }, connections: [connection], connectionsOf: new Map([...occ.keys()].map(id => [id, [connection]])), factsHash: 'one', contentHash: 'one', deflectionFile: '', omitted: new Set() } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   const joins = [
     { id: 'prepare', chapter: 'Prepare', base: { part: { occ: [receiverPresent ? 'pin' : 'plate'] } }, inputs: [{ part: { occ: ['screw'] }, ...(held === false ? {} : { held }), how: { kind: 'screw', distance: 15 } }] },

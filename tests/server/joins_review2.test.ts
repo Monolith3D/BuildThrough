@@ -49,7 +49,7 @@ const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Jso
 async function playedBy(join: string): Promise<[string, BuildPage[]][]> {
   const model = buildModel(await loadProject('enclosure'), readGraph('enclosure')), { guide, errors } = compileGraph(model);
   assert.deepEqual(errors, []);
-  return model.samples.filter(sm => sm.sample.stored).map(({ sample: { label } }) => [label, openAt(guide, model, label).pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`))]);
+  return model.samples.map(({ sample: { label } }) => [label, openAt(guide, model, label).pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`))]);
 }
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -70,10 +70,10 @@ test('H1: a result on a waypoint path plays the path it was checked on, not a di
 
 test('H6: checking one join never calls a family checked while another join there has no answer', async () => {
   // Continues the H1 graph: the bench unit and its install into the rest of the machine.
-  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 300x300x250', joins: ['unit'] } as never) as Json;
+  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', joins: ['unit'] } as never) as Json;
   assert.equal(checked.ok, true, why(checked));
   const family = (checked.families as Json[]).find(p => p.family === 'FI');
-  assert.ok(family, 'FI 300x300x250 names the FI family');
+  assert.ok(family, 'FI 250x250x250 names the FI family');
   assert.notEqual(family.status, 'checked', JSON.stringify(family));
   assert.ok((family.notChecked ?? []).includes('install'), JSON.stringify(family));
 });
@@ -94,63 +94,9 @@ test('H5: a fastener on a path is a screw operation, and a last leg across its a
   // Along the head side it is accepted, it turns in on its last leg, and the connection order is checked.
   const good = await write({ op: 'add', join: { id: 'good_screw', base: { result: 'base' }, inputs: [{ part: { name: 'M3X6 BHCS', in: '*_Back' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 30 }, { dir: '+x', distance: 20 }], [{ dir: 'head', distance: 30 }]] } }] } });
   assert.ok(codes(good).includes('CONNECTION_ORDER') || good.ok, why(good));
-  const brief = await handle({ op: 'brief', dataset: 'enclosure', join: 'good_screw', config: 'FI 300x300x250' } as never) as Json;
+  const brief = await handle({ op: 'brief', dataset: 'enclosure', join: 'good_screw', config: 'FI 250x250x250' } as never) as Json;
   assert.ok((brief.problems as Json[]).some(p => p.code === 'CONNECTION_ORDER'), 'the screw threads into corners nothing has joined yet: said, not skipped');
   assert.ok(JSON.stringify(brief).includes('"screw":true'), 'a fastener on a path is a screw operation');
-});
-
-test('H7: an operation multiplicity that differs with the size is a compile finding, naming the configuration', async () => {
-  scenario('h7');
-  const project = await loadProject('enclosure');
-  const occ: string[] = [];
-  for (const s of project.samples.filter(x => x.stored)) {
-    const clips = [...s.occIds].filter(id => project.occ.get(id)?.name === 'latch_pin_x60').sort();
-    occ.push(clips[0] as string);
-    if (s.label === 'FI 350x350x250') occ.push(clips[1] as string);
-  }
-  // The clips come off the rest of the machine, the frame staying in it.
-  const add = await write({ op: 'add', join: { id: 'clips', base: { result: 'rest' }, inputs: [{ part: { occ }, how: { kind: 'place', dir: '+z', distance: 100 } }] } });
-  assert.equal(add.ok, true, 'no check is per size: the write stands');
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure', write: false, report: 'full' } as never) as Json;
-  assert.equal(compiled.ok, true, why(compiled));
-  // FI 350 would play a second clip window the fixed-frame family is not checked with.
-  assert.ok((compiled.findings as Json[]).some(p => p.code === 'UNCHECKED_PLAYBACK' && p.sample === 'FI 350x350x250'), why(compiled));
-  // A tool join seats its stand-ins through a wrapped sample. The configurations are still the ones a read asks for and
-  // the compiler compares: the same finding, and reads by configuration that answer.
-  const tool = await write({ op: 'add', join: { id: 'guide', verb: 'tool', base: { result: 'clips' }, inputs: [{ part: { name: 'M3X6 BHCS', in: '*_Back' }, how: { kind: 'place', dir: '+z', distance: 40 } }] } });
-  assert.equal(tool.ok, true, why(tool));
-  interface Row { code?: string; sample?: string; exists?: boolean; joined?: number; count?: number; missingParts?: unknown[]; samples?: Row[]; joins?: { inputs: { count: number }[] }[] }
-  const at = { dataset: 'enclosure', config: 'FI 350x350x250' };
-  const read = async (op: string, list: string, more: object = {}): Promise<Row[]> => ((await handle({ op, ...at, ...more }))[list] ?? []) as Row[];
-  assert.ok((await read('compile', 'findings', { write: false, report: 'full' })).some(p => p.code === 'UNCHECKED_PLAYBACK' && p.sample === 'FI 350x350x250'));
-  assert.deepEqual((await read('motions', 'samples', { ids: ['clips'] })).map(x => [x.sample, x.joins?.[0]?.inputs[0]?.count]), [['FI 350x350x250', 2]]);
-  assert.deepEqual((await read('brief', 'samples', { join: 'clips' })).map(x => [x.sample, x.exists]), [['FI 350x350x250', true]]);
-  assert.ok((await read('report', 'families')).flatMap(f => f.samples ?? []).find(x => x.sample === 'FI 350x350x250')?.missingParts?.length, 'the configuration asked lists its missing parts');
-  const clips = await read('catalog', 'rows', { name: 'latch_pin_x60' });
-  assert.deepEqual(clips.map(row => row.joined), clips.map(row => row.count), 'every clip is in a join, the rest of the machine or the one that takes it off');
-});
-
-test('H7: an evaluated size takes parts in its reference tree\'s order, whatever the model\'s numeric noise', async () => {
-  scenario('h7-order');
-  const { resolveSelector } = await import('../../server/joins/resolve.ts');
-  const project = await loadProject('enclosure');
-  const reference = project.samples.find(s => s.label === 'FL 250x250x250');
-  assert.ok(reference);
-  // The same occurrences at seats a hundredth of a millimetre off, the way a model evaluation places
-  // parts the CAD lines up exactly: alternately ahead and behind along x.
-  let flip = 0;
-  const noise = new Map([...reference.occIds].sort().map(id => [id, (flip++ % 2 ? 0.01 : -0.01)]));
-  const evaluated = {
-    ...reference, key: 'noisy', label: 'FL noisy', stored: false,
-    seat: (id: string) => { const s = reference.seat(id); return s ? { ...s, center: [s.center[0] + (noise.get(id) ?? 0), s.center[1], s.center[2]] as [number, number, number] } : s; },
-    geometry: { step: '', solids: new Map(), boxes: new Map(), offset: [0, 0, 0] as [number, number, number], residualMm: 0.01, reference: reference.label, unmapped: [], deviations: [] },
-  };
-  const withEvaluated = { ...project, samples: [...project.samples, evaluated] };
-  const graph = readGraph('enclosure');
-  const screws = { name: 'M3X16 SHCS', in: ['*Left_Wall*'] };
-  const atReference = resolveSelector(withEvaluated, graph, reference, screws);
-  assert.ok(atReference.length > 2, 'several screws, taken one after another');
-  assert.deepEqual(resolveSelector(withEvaluated, graph, evaluated as never, screws), atReference, 'in the reference order');
 });
 
 test('H8: a result moved and not returned stays moved, and what is built on it is built where it is', async () => {
@@ -170,7 +116,7 @@ test('H8: a result moved and not returned stays moved, and what is built on it i
   // The panel is built on the bench where its installation begins: the side panel goes on 100 mm along +x from there.
   const shifted = (frame: readonly number[]): number[] => frame.map((v, i) => v + (i === 0 ? 100 : 0));
   let landing = '';
-  for (const sm of model.samples.filter(m => m.sample.stored)) {
+  for (const sm of model.samples) {
     const [op] = sm.operations.get('after_move') ?? [], [built] = sm.operations.get('panel') ?? [];
     assert.ok(op && built, `after_move plays at ${sm.sample.label}`);
     assert.deepEqual(op.frame, shifted(built.frame), 'built where the panel now is');
@@ -322,16 +268,12 @@ test('M9: a declared flexure or spring is excused on a straight insertion, never
   assert.ok(checkPhases(op).some(ph => ph.kind === 'turn' && ph.permits.seat && !ph.permits.deflection), 'the closing turn keeps its seat partners, not the declarations');
 });
 
-test('H4: an evaluation part is its named solids, never whichever solid has its box', async (t) => {
+test('H4: a part is the solids at its path, never whichever solid has its box', async (t) => {
   const python = OCCT_PYTHON;
   if (!python || !fs.existsSync(python)) { t.skip('no OCCT Python (JOINS_OCCT_PYTHON) here'); return; }
   const { execFileSync } = await import('node:child_process');
   const out = execFileSync(python, ['-I', '-B', path.join(import.meta.dirname, 'joins_flatten_step_check.py')], { encoding: 'utf8' }).trim().split(/\r?\n/).pop() as string;
   const r = JSON.parse(out) as Json;
-  assert.equal(r.shell, true, 'the shell is the shell');
-  assert.equal(r.solid, true, 'the filled solid is the filled solid');
-  assert.match(r.twice, /named 2 times/, 'a name the source has twice is not guessed');
-  assert.match(r.none, /missing/);
   assert.equal(r.same_box, true, 'the two solids share one box');
   assert.equal(r.identities_differ, true, 'and are two identities');
   assert.equal(r.identity_stable, true, 'one shape is one identity');

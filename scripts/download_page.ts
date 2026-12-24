@@ -103,7 +103,7 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
 export async function withholdFromProject(folder: string, project: string, withheld: WithheldOptions, to: string): Promise<string> {
   const { scene } = await withholdOptions(project, readJson(path.join(folder, folderFile('decisionTree') as string)) as Row, withheld);
   fs.rmSync(to, { recursive: true, force: true });
-  fs.cpSync(folder, to, { recursive: true, dereference: true });
+  await fs.promises.cp(folder, to, { recursive: true, dereference: true });
   const write = (kind: Parameters<typeof folderFile>[0], document: unknown): void => fs.writeFileSync(path.join(to, folderFile(kind) as string), dumps(document, { indent: 2, ensureAscii: false }) + '\n');
   write('decisionTree', scene);
   const primer = path.join(to, folderFile('primer') as string);
@@ -134,9 +134,10 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const { guide } = source, excluded = new Set(guide?.unlisted === undefined ? [] : publishedParts(guide, guide.unlisted).map(bare));
   const occurrences = Object.fromEntries(sourceOccurrences.filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !excluded.has(bare(id)) && !gone.has(bare(id))));
   const { note: _note, _rev: _revision, source: _source, ...tree } = matrix;
-  const rows = (matrix['rows'] as Row[]).map(({ id, section, kind, optAxis, optCode, when, cells, occurrences: held }) => ({
+  const rows = (matrix['rows'] as Row[]).map(({ id, section, kind, optAxis, optCode, when, cells, occurrences: held, smartObjects }) => ({
     id, section, kind, ...(optAxis === undefined ? {} : { optAxis, optCode }), ...(when === undefined ? {} : { when }), cells,
     ...(Array.isArray(held) ? { occurrences: held.filter(occurrence => Object.prototype.hasOwnProperty.call(occurrences, bare(occurrence))) } : {}),
+    ...(Array.isArray(smartObjects) ? { smartObjects: smartObjects.filter(name => String(name).startsWith('supply|') && !gone.has(String(name))) } : {}),
   }));
   const sections = Array.isArray(matrix['sections']) ? (matrix['sections'] as Row[]).map(section => ({ id: section['id'], label: section['id'] })) : undefined;
   const table = isRecord(source.partNames) ? source.partNames : null;
@@ -150,7 +151,7 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     return [name, rest];
   })) : value;
   const partNames = table ? { ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined;
-  const supplies = rules['supplies'];
+  const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
   const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
     (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));
   const records = isRecord(source.copy) && isRecord(source.copy['records']) ? Object.entries(source.copy['records']).filter(([id]) => offered.has(id)) : [];

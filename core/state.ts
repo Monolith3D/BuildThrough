@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ThumbnailCache } from './consumer-thumbs.js';
 import type { AppCommand, SaveStatus, UiMode } from './app-control.js';
-import type { BomDocument, BomItem, ManifestDocument } from './bom.js';
+import type { BomDocument, ManifestDocument } from './bom.js';
 import type { FaceGroupCatalog } from './face-highlights.js';
 import type { LookDocument } from './appearance.js';
 import { generation, type Lease } from './state-lease.js';
@@ -29,7 +29,7 @@ export interface BuilderFailure {
   category?: string
 }
 export interface BuilderDeliverables {
-  bom?: BomItem[] | BomDocument;
+  bom?: BomDocument;
   preflight?: Record<string, { preflight: { id?: string; title?: string; items?: unknown[] }[]; bom_mode?: string }>;
   sourceFailed?: boolean;
   failures?: Record<string, BuilderFailure>
@@ -57,7 +57,6 @@ export interface BuilderRegistryEntry {
   componentId?: string;
   occId?: string;
   path?: string;
-  sourcePath?: string;
   c?: number[] | undefined;
   m?: number[] | undefined;
 }

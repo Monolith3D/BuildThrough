@@ -37,8 +37,8 @@ function makeBoxOcc(id: string, name: string, min: Vec3, max: Vec3): Occurrence 
 
 function syntheticProject(parts: Occurrence[]): { project: Project; sample: Sample } {
   const occ = new Map(parts.map(p => [p.occId, p]));
-  const sample: Sample = { key: 'cfg', params: {}, family: 'cfg', label: 'cfg', code: 'cfg', evaluation: 'cfg', occIds: new Set(occ.keys()), seatsHash: 'h', stored: true, seat: id => occ.get(id) };
-  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [], source: 'declared' }, checkSamples: new Map([['cfg', sample]]), evaluator: null, deflectionFile: '', factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', references: new Map(), omitted: new Set() };
+  const sample: Sample = { key: 'cfg', params: {}, family: 'cfg', label: 'cfg', code: 'cfg', evaluation: 'cfg', occIds: new Set(occ.keys()), seatsHash: 'h', seat: id => occ.get(id) };
+  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['cfg', sample]]), deflectionFile: '', factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', omitted: new Set() };
   return { project, sample };
 }
 
@@ -344,7 +344,6 @@ test('compile locks against concurrent revisions and pins the compiled graph sha
   assert.equal(receipts1.at(-1)?.graphSha256, sha1);
 
   // Concurrent write lands mid-compile: compile refuses STALE_REVISION without overwriting outputs or appending a mismatched receipt.
-  const seqBefore = fs.readFileSync(paths.sequence, 'utf8');
   const repBefore = fs.readFileSync(paths.report, 'utf8');
   const receiptCountBefore = receipts1.length;
   let bumped = false;
@@ -361,7 +360,6 @@ test('compile locks against concurrent revisions and pins the compiled graph sha
   assert.equal(staleCompile.ok, false, JSON.stringify(staleCompile));
   assert.equal(staleCompile['refused'], true);
   assert.equal((staleCompile['problems'] as { code: string }[])[0]?.code, 'STALE_REVISION');
-  assert.equal(fs.readFileSync(paths.sequence, 'utf8'), seqBefore, 'sequence.json untouched on stale compile');
   assert.equal(fs.readFileSync(paths.report, 'utf8'), repBefore, 'compile-report.json untouched on stale compile');
   assert.equal(readReceipts().length, receiptCountBefore, 'no stale receipt appended');
   assert.equal(rev2, rev1 + 1);
@@ -372,21 +370,21 @@ test('store split-brain guard exposes missingStore and warns when compiled artif
   fs.rmSync(paths.dir, { recursive: true, force: true });
   fs.rmSync(paths.history, { force: true });
 
-  // Clean missing store (no local compiled sequence/authority/history).
+  // Clean missing store (no compile report, no history).
   const clean = readGraphState('fresh_unseen_dataset', root);
   assert.equal(clean.missingStore, true);
   assert.equal(clean.splitBrain, false);
   assert.deepEqual(clean.artifacts, []);
   assert.equal(clean.warning, undefined);
 
-  // Split-brain: sequence.json exists in the store directory without graph.json.
+  // Split-brain: a compile report exists in the store directory without graph.json.
   fs.mkdirSync(paths.dir, { recursive: true });
-  fs.writeFileSync(paths.sequence, JSON.stringify({ dataset: 'enclosure', _rev: 42 }));
+  fs.writeFileSync(paths.report, JSON.stringify({ dataset: 'enclosure', graphRev: 42 }));
   const split = readGraphState('enclosure');
   assert.equal(split.missingStore, true);
   assert.equal(split.splitBrain, true);
-  assert.ok(split.artifacts.includes(paths.sequence));
-  assert.match(split.warning ?? '', /graph\.json is missing.*sequence\.json/);
+  assert.ok(split.artifacts.includes(paths.report));
+  assert.match(split.warning ?? '', /graph\.json is missing.*compile-report\.json/);
 
   const graphAns = await handle({ op: 'graph', dataset: 'enclosure' });
   assert.equal(graphAns.ok, true, JSON.stringify(graphAns));

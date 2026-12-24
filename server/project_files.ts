@@ -52,6 +52,7 @@ export const PROJECT_FILES = {
   materialBindings: { place: project(PROJECT_BASE_FILES.materialBindings), ships: 'present', publish: true, payload: true },
   faceGroups: { place: project(PROJECT_BASE_FILES.faceGroups), ships: 'present', publish: true, payload: true },
   smartObjects: { place: project(PROJECT_BASE_FILES.smartObjects), ships: 'present', publish: true, payload: true, authoringFields: [['descriptors', '*', 'placement', 'note'], ['descriptors', '*', 'provenance'], ['descriptors', '*', 'stateNotes']] },
+  partDetails: { place: project(PROJECT_BASE_FILES.partDetails), ships: 'present', publish: true, payload: true },
   partNames: { place: project('part_names.json'), ships: 'present', publish: true },
   members: { place: project('members.json'), ships: 'present', publish: true },
   xyBeltPaths: { place: project('xy_belt_paths.json'), ships: 'present', publish: true },
@@ -59,13 +60,13 @@ export const PROJECT_FILES = {
   form: { place: area('_forms', 'seq', 'form.json'), field: 'form', ships: ['builder.guide'], declared: true, publish: true, payload: true, authoringFields: [['questionProtocol']] },
   bom: { place: derived(DERIVED_FILES.bom, 'bom'), ships: 'declared', publish: true, payload: true },
   provenance: { place: derived(DERIVED_FILES.provenance, 'provenance'), ships: ['builder.download'], declared: true, publish: true, payload: true },
-  payload: { place: project('payload.json'), ships: 'present', publish: true },
+  payload: { place: project('payload.json'), ships: 'built', publish: false },
   introduction: { place: project('introduction.json'), ships: ['builder.introduction'], publish: true },
   primer: { place: project('primer.json'), ships: ['builder.primer'], publish: true },
-  sizing: { place: project('sizing.json'), ships: ['builder.configure-sizing', 'builder.step-download'], publish: true, authoringFields: [['note']] },
+  sizing: { place: project('sizing.json'), ships: 'never', publish: true, authoringFields: [['note']] },
   stepSeats: { place: project('step_seats.json'), ships: ['builder.step-download'], publish: true },
   cadSources: { place: project('cad_sources.json'), ships: ['builder.step-download'], publish: true },
-  sizeRecipe: { place: project('size_recipe.json'), ships: ['builder.parametric-scene'], publish: true },
+  sizeRecipe: { place: project('size_recipe.json'), ships: 'never', publish: true },
   frameHardware: { place: project('hardware.glb'), ships: 'generated', publish: true },
   frameCatalog: { place: project('frame_catalog.json'), ships: 'generated', publish: true },
   printerPreview: { place: project('gantry-preview.glb'), ships: 'generated', publish: true },
@@ -83,8 +84,6 @@ export const PROJECT_FILES = {
   objAssignment: { place: project('obj_assignment.json'), ships: 'never', publish: false },
   fusionIdentity: { place: project('fusion_identity.json'), ships: 'never', publish: false },
   sequence: { place: area('_sequence', 'seq', 'sequence.json'), ships: 'built', publish: true, payload: true },
-  authored: { place: area('_authored', 'seq', 'authored.json'), ships: 'never', publish: true },
-  builderProject: { place: area('_builder_project', 'seq', null), ships: 'built', publish: false, payload: true },
   look: { place: area('_look', 'seq', 'look.json'), ships: 'always', publish: true, payload: true },
   builderCopy: { place: area('_builder_copy', 'seq', 'copy.json'), ships: 'always', publish: true, payload: true },
   joins: { place: area('_joins', 'dataset', 'joins', ''), ships: 'never', publish: true },
@@ -220,7 +219,7 @@ export const MATERIALS_ENV = 'BUILDER_MATERIALS';
 export const LIBRARY_PART_NAMES_ENV = 'BUILDER_LIBRARY_PART_NAMES';
 export const PROJECT_DOCUMENT = 'project.json';
 export const PROJECT_FORMAT = 'builder-project-v1';
-export const PROJECT_SETTINGS = ['projectAvailability', 'unlistedSurfaces', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
+export const PROJECT_SETTINGS = ['projectAvailability', 'withheldSurfacePaths', 'phaseSurfaces', 'projectPresentation', 'stageReleases'] as const;
 const MODEL = 'model/';
 const GUIDE = 'guide/';
 const ASSETS = 'assets/';

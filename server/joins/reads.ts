@@ -8,9 +8,9 @@ import { connectionRole, faceLibrary, holeFit, libraryHoles, libraryRevolved, sc
 import { REST_CONTACT_MM, REST_TIP_DEG, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts';
 import { displacedOf, presentOf, type Operation } from './operations.ts';
-import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
+import { type Project, type Sample, type Seat, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
 import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithHead, partsText, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
-import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourceOf, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
+import { type RequestedPart, placementsFrame, seatOffset, sourceOf, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
 import { errMsg, into, isRecord, occName, pushTo, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
 import { declaredFlex } from './geometry.ts';
@@ -73,7 +73,6 @@ function designOf(project: Project, sample: Sample, sources: ReturnType<typeof b
 }
 
 function fitFrame(project: Project, sample: Sample, design: Design): Frame | null {
-  if (sample.geometry) return { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [...sample.geometry.offset] as Vec3, residualMm: sample.geometry.residualMm, from: 'the evaluation offset' };
   const catalog = knownCatalog(project, sample);
   if (catalog?.frame) return { rotation: catalog.frame.rotation.map(r => [...r]), translation: [...catalog.frame.translation] as Vec3, residualMm: catalog.frame.residualMm, from: 'the solid catalog' };
   const fit = placementsFrame(design.placed, design.boxes, id => sample.seat(id));
@@ -96,8 +95,7 @@ async function ensureParts(project: Project, sample: Sample, ids: Iterable<strin
     else pushTo(byFile, s.file, { id, ...s });
   }
   for (const [file, parts] of byFile) {
-    const from = parts.some(p => p.names) ? await evaluationSlice(project, file, parts.flatMap(p => p.names ?? [])) : file;
-    const answer = await worker().request({ load: true, key: design.key, source: from, ...sourcePartsRequest(parts) }, 600000);
+    const answer = await worker().request({ load: true, key: design.key, source: file, ...sourcePartsRequest(parts) }, 600000);
     if (answer['ok'] !== true) throw new GeometryUnavailable(`reading ${path.basename(file)} failed: ${String(answer['error'] ?? 'no answer')}`);
     if (design.generation !== worker().generation) {
       design.generation = worker().generation;
@@ -111,7 +109,7 @@ async function ensureParts(project: Project, sample: Sample, ids: Iterable<strin
     for (const id of (answer['missing'] as string[] | undefined) ?? []) if (!design.missing.has(id)) design.missing.set(id, 'not in its CAD source');
   }
   design.frame = fitFrame(project, sample, design);
-  if (design.frame && !sample.geometry) {
+  if (design.frame) {
     const F: Mat = [[...(design.frame.rotation[0] ?? []), design.frame.translation[0]], [...(design.frame.rotation[1] ?? []), design.frame.translation[1]], [...(design.frame.rotation[2] ?? []), design.frame.translation[2]], [0, 0, 0, 1]];
     for (const [id, flat] of design.placed) {
       const seat = sample.seat(id);
@@ -167,15 +165,12 @@ function framesOf(design: Design): Frames {
 function sampleOf(project: Project, wanted: unknown): { sample: Sample; note?: string } {
   let list: Sample[];
   try { list = pickSamples(project, wanted ?? project.samples[0]?.key); } catch (error) {
-    if (error instanceof Unevaluated) refuse('UNEVALUATED', error.message, [...(project.evaluator ? [`evaluate it first: {"op": "evaluate", "config": ${JSON.stringify(error.params)}}`] : []), ...error.nearest.map(l => `config: "${l}"`)]);
     refuse('UNKNOWN_CONFIG', errMsg(error), project.samples.slice(0, 8).map(s => `config: "${s.label}"`));
   }
   const first = list[0];
   if (!first) refuse('UNKNOWN_CONFIG', 'a read needs one configuration', project.samples.slice(0, 8).map(s => `config: "${s.label}"`));
   if (list.length === 1) return { sample: first };
-  const ref = project.references.get(first.family)?.sample;
-  const sample = ref && list.includes(ref) ? ref : first;
-  return { sample, note: `${list.length} configurations match, read at ${sample.label}` };
+  return { sample: first, note: `${list.length} configurations match, read at ${first.label}` };
 }
 
 interface Scene {

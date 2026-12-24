@@ -40,8 +40,7 @@ export interface MatrixDimension {
   when?: Record<string, string[]>;
   bounds?: MatrixDimensionBounds[];
   tab?: string;
-  tabs?: string[];
-  surface?: string
+  tabs?: string[]
 }
 export interface MatrixTab { id: string; label: string; include?: string; guide?: boolean }
 export interface BuildMatrix {
