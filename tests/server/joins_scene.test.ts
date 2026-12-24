@@ -133,6 +133,7 @@ test('a STEP file is cut the same with a spaced or named DATA section, comments 
   assert.deepEqual(cut('data-named', STEP.replace('DATA;', "DATA('one');")), plain);
   assert.deepEqual(cut('data-comments', STEP.slice(0, first) + '\n/* #1=X(;) */' + STEP.slice(first)), plain);
   assert.deepEqual(cut('data-sections', STEP.slice(0, middle) + '\nENDSEC;\nDATA;' + STEP.slice(middle)), plain);
+  assert.deepEqual(cut('commented-sections', STEP.slice(0, middle) + '\nENDSEC; /* the second part */\n/* of the file */ DATA;' + STEP.slice(middle)), plain);
 });
 test('slices preserve whitespace and complete multiline STEP records', () => {
   const dir = scenario('split-whitespace');

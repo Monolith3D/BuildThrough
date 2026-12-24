@@ -42,14 +42,14 @@ function syntheticProject(parts: Occurrence[]): { project: Project; sample: Samp
   return { project, sample };
 }
 
-function mockReadsEngine(sample: Sample, onRequest: (body: GeometryReadRequest) => Record<string, unknown>, generation: number): GeometryEngine {
+function mockReadsEngine(sample: Sample, onRequest: (body: GeometryReadRequest, timeoutMs?: number) => Record<string, unknown> | Promise<Record<string, unknown>>, generation: number): GeometryEngine {
   const base = geometryEngine('solidcraft');
   return {
     ...base,
     name: 'mock-reads',
     buildSources: (_p, _s, wanted) => ({ files: [], source: new Map([...(wanted ?? sample.occIds)].map(id => [id, { file: 'fixture.step', path: id }])) }),
     knownCatalog: () => ({ key: 'k', frame: { rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], translation: [0, 0, 0], residualMm: 0 }, solids: new Map(), missing: new Map() }),
-    reads: { generation, pid: 1, request: async body => onRequest(body), close: () => undefined, kill: () => undefined },
+    reads: { generation, pid: 1, request: async (body, timeoutMs) => onRequest(body, timeoutMs), close: () => undefined, kill: () => undefined },
   };
 }
 
@@ -130,8 +130,51 @@ test('the ways out of a tool are read from the CAD of the part it stands in for,
   const [ways] = await read();
   assert.equal(ways?.directions.length, 6, JSON.stringify(ways));
   assert.ok(ways.directions.every(d => d['clear'] === true));
-  const before = asked.length, [late] = await read(-1);
-  assert.deepEqual([late?.directions, late?.reason, asked.length], [[], 'time budget', before]);
+  for (const budget of [-1, NaN]) {
+    const before = asked.length, [late] = await read(budget);
+    assert.deepEqual([late?.directions, asked.length], [[], before], String(budget));
+    assert.match(late?.reason ?? '', /request budget expired/);
+  }
+});
+
+test('a budget that runs out while the CAD loads is refused before the worker is asked again', async t => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_mover', 'Screw', [0, 0, 0], [2, 2, 10]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1])]);
+  const join = must(normalizeJoin({ id: 'fit', verb: 'join', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Screw' }, how: { kind: 'place', dir: '+z', distance: 60 } }] }, []), 'fit');
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins: [join] }), limits: [string, number][] = [];
+  const now = performance.now.bind(performance);
+  let later = 0;
+  t.mock.method(performance, 'now', () => now() + later);
+  const engine = mockReadsEngine(sample, (body, timeoutMs) => {
+    limits.push(['load' in body ? 'load' : 'cast', timeoutMs ?? Infinity]);
+    if ('load' in body) later = 70000;
+    return 'load' in body ? { ok: true, loaded: ['occ_mover', 'occ_base'], placed: {}, boxes: {} } : { ok: true, paths: (body as unknown as { paths: unknown[] }).paths.map(() => ({ hits: {} })), seat: {} };
+  }, 9006);
+  const [late] = await withGeometryEngine(engine, () => freeDirections(project, model, at(model.samples, 0), 'fit', { timeoutMs: 60000 })) as unknown as { directions: Json[]; reason?: string }[];
+  assert.deepEqual(limits.map(([what]) => what), ['load'], 'the cast is never asked');
+  assert.ok(limits.every(([, ms]) => ms > 0 && ms <= 60000), `the load has the budget of the read: ${JSON.stringify(limits)}`);
+  assert.match(late?.reason ?? '', /request budget expired/);
+});
+
+test('reads at a join with a tool in the scene know the tool: as the part that moves, as a neighbour and as what is in the way', async () => {
+  const { project, sample } = syntheticProject([makeBoxOcc('occ_pin', 'Pin', [0, 0, 20], [2, 2, 30]), makeBoxOcc('occ_base', 'Base', [-5, -5, -10], [5, 5, -1]), makeBoxOcc('occ_screw', 'Screw', [0, 0, 0], [2, 2, 10])]);
+  const made = (raw: Json): Join => must(normalizeJoin(raw, []), String(raw['id']));
+  const joins = [made({ id: 'guide', verb: 'tool', base: { part: { name: 'Base' } }, inputs: [{ part: { name: 'Pin' }, how: { kind: 'place', dir: '+z', distance: 40 } }] }), made({ id: 'fit', verb: 'join', base: { result: 'guide' }, inputs: [{ part: { name: 'Screw' }, how: { kind: 'place', dir: '+x', distance: 40 } }] })];
+  const model = buildModel(project, { ...emptyGraph(project.dataset), joins }), tool = must(model.samples[0]?.operations.get('guide')?.[0]?.movers[0], 'the tool');
+  assert.ok([...must(model.samples[0]?.operations.get('fit')?.[0], 'fit').present].includes(tool), 'the tool stands there while the screw goes in');
+  const engine: GeometryEngine = {
+    ...mockReadsEngine(sample, body => 'load' in body ? { ok: true, loaded: [tool, 'occ_base', 'occ_screw'], placed: {}, boxes: {} }
+      : 'nearby' in body ? { ok: true, near: { [tool]: { d: 10, lb: 10, ub: 10, a: [1, 1, 10], b: [1, 1, 20] } } }
+        : { ok: true, hits: {}, seat: {}, paths: ((body as { paths?: Vec3[][] }).paths ?? []).map(([leg]) => ({ hits: leg && leg[2] > 0 && (body as unknown as { others: string[] }).others.includes(tool) ? { [tool]: { travel: 10, mover: 'occ_screw', kind: 'hit' } } : {} })) }, 9007),
+    buildSources: () => ({ files: [], source: new Map(['occ_pin', 'occ_base', 'occ_screw'].map(id => [id, { file: 'fixture.step', path: id }])) }),
+  };
+  const read = (req: Json): Promise<Json> => withGeometryEngine(engine, () => geometryRead(project, () => model, { config: 'cfg', ...req }, {}));
+  const ways = await read({ op: 'free-directions', part: 'Screw', at: 'fit' });
+  assert.equal((ways['directions'] as Json[]).find(d => d['dir'] === '+z')?.['blockedBy'], 'Pin');
+  assert.equal(((await read({ op: 'obstruction', part: 'Screw', at: 'fit', dir: '+z' }))['first'] as Json)['part'], 'Pin');
+  const near = await read({ op: 'neighbours', part: 'Screw', at: 'fit', within: 15 });
+  assert.deepEqual((near['neighbours'] as Json[]).map(n => [n['part'], n['occ']]), [['Pin', tool]]);
+  // The tool itself, by the name of the part it stands in for and by its own id.
+  for (const part of ['Pin', tool]) assert.deepEqual((await read({ op: 'free-directions', part, at: 'guide' }))['moving'], [{ part: 'Pin', occ: tool }], part);
 });
 
 test('a neighbour a part is declared to flex into is named as declared, with a limit or without one', async () => {

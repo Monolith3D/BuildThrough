@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import { encodePng } from '../frames/raster_image.ts';
 import type { Mat } from '../numeric.ts';
-import { type GeometryReadQuery, GeometryUnavailable, ReadsWorkerGone, buildSources, geometryEngine, knownCatalog } from './engine.ts';
+import { type GeometryReadQuery, GeometryUnavailable, ReadsWorkerGone, buildSources, geometryEngine, knownCatalog, remainingMs } from './engine.ts';
 import { connectionRole, faceLibrary, holeFit, libraryHoles, libraryRevolved, screwInHole } from './faces.ts';
 import { REST_CONTACT_MM, REST_TIP_DEG, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts';
@@ -11,7 +11,7 @@ import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
 import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithHead, partsText, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
 import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourceOf, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
-import { errMsg, into, isRecord, occName, pushTo, sha256 } from './util.ts';
+import { errMsg, into, isRecord, occName as nameOf, pushTo, realOf, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
 import { declaredFlex } from './geometry.ts';
 import { type FrameRotation, sameTransform, standingBox } from './working.ts';
@@ -30,8 +30,9 @@ const MESH_ENGINE = 'mesh';
 const clock = (): number => performance.now();
 const msSince = (t0: number): number => Math.round((clock() - t0) * 10) / 10;
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+const occName = (project: Project, id: string): string => nameOf(project, realOf(id));
 const named = (project: Project, id: string): { part: string; occ: string } => ({ part: occName(project, id), occ: id });
-const whoText = (project: Project, movers: readonly string[]): string => movers.length === 1 ? String(project.occ.get(movers[0] ?? '')?.name) : `${movers.length} parts`;
+const whoText = (project: Project, movers: readonly string[]): string => movers.length === 1 ? occName(project, movers[0] ?? '') : `${movers.length} parts`;
 const limitOf = (req: Json): number => typeof req['limit'] === 'number' && req['limit'] > 0 ? Math.floor(req['limit']) : 60;
 function refuse(code: string, message: string, alternatives?: string[]): never {
   throw new Refused([{ code, message, ...(alternatives ? { alternatives } : {}) }]);
@@ -81,7 +82,9 @@ function fitFrame(project: Project, sample: Sample, design: Design): Frame | nul
   return { rotation: [0, 1, 2].map(i => [0, 1, 2].map(j => fit.frame[i]?.[j] ?? 0)), translation: [fit.frame[0]?.[3] ?? 0, fit.frame[1]?.[3] ?? 0, fit.frame[2]?.[3] ?? 0], residualMm: 0, from: `the placements of ${plural(fit.agree, 'loaded part')}` };
 }
 
-async function ensureParts(project: Project, sample: Sample, ids: Iterable<string>, timings: Record<string, number>): Promise<Design> {
+type Reading = Pick<Ctx, 'project' | 'sample' | 'timings' | 'until'>;
+async function ensureParts({ project, sample, timings, until }: Reading, ids: Iterable<string>): Promise<Design> {
+  remainingMs(until);
   const wanted = [...ids];
   const sources = buildSources(project, sample, wanted);
   const design = designOf(project, sample, sources);
@@ -96,8 +99,8 @@ async function ensureParts(project: Project, sample: Sample, ids: Iterable<strin
     else pushTo(byFile, s.file, { id, ...s });
   }
   for (const [file, parts] of byFile) {
-    const from = parts.some(p => p.names) ? await evaluationSlice(project, file, parts.flatMap(p => p.names ?? [])) : file;
-    const answer = await worker().request({ load: true, key: design.key, source: from, ...sourcePartsRequest(parts) }, 600000);
+    const from = parts.some(p => p.names) ? await evaluationSlice(project, file, parts.flatMap(p => p.names ?? []), until) : file;
+    const answer = await worker().request({ load: true, key: design.key, source: from, ...sourcePartsRequest(parts) }, remainingMs(until, 600000));
     if (answer['ok'] !== true) throw new GeometryUnavailable(`reading ${path.basename(file)} failed: ${String(answer['error'] ?? 'no answer')}`);
     if (design.generation !== worker().generation) {
       design.generation = worker().generation;
@@ -134,10 +137,11 @@ async function ensureParts(project: Project, sample: Sample, ids: Iterable<strin
   return design;
 }
 
-async function ask(project: Project, sample: Sample, ids: string[], body: GeometryReadQuery, timings: Record<string, number>, timeoutMs = 120000): Promise<Json> {
+async function ask(reading: Reading, ids: string[], body: GeometryReadQuery, timeoutMs = 120000): Promise<Json> {
+  const { timings, until } = reading;
   for (let attempt = 0; ; attempt++) {
-    const design = await ensureParts(project, sample, ids, timings), t0 = clock();
-    const answer = await worker().request({ ...body, key: design.key }, timeoutMs);
+    const design = await ensureParts(reading, ids), t0 = clock();
+    const answer = await worker().request({ ...body, key: design.key }, remainingMs(until, timeoutMs));
     timings['worker'] = (timings['worker'] ?? 0) + msSince(t0);
     if (answer['ok'] === true) return answer;
     if (answer['reload'] === true && attempt === 0) {
@@ -254,7 +258,7 @@ function partsNamed(project: Project, model: () => GraphModel, sample: Sample, v
   const out: string[] = [];
   for (const item of Array.isArray(value) ? value : [value]) {
     let ids: string[];
-    if (typeof item === 'string' && project.occ.has(item)) ids = sampleHasOccurrence(sample, item) ? [item] : [];
+    if (typeof item === 'string' && project.occ.has(realOf(item))) ids = sampleHasOccurrence(sample, realOf(item)) ? [item] : [];
     else {
       const problems: Problem[] = [], sel = normalizeSelector(item, where, problems);
       if (!sel || problems.length) throw new Refused(problems.length ? problems : [{ code: 'BAD_SHAPE', message: `${where} is not a part selector` }]);
@@ -262,7 +266,7 @@ function partsNamed(project: Project, model: () => GraphModel, sample: Sample, v
       if (!ids.length) refuse('UNKNOWN_PART', `${where}: ${selectorText(sel)} names no part at ${sample.label}`, closeNames(project, sel));
     }
     if (!ids.length) refuse('UNKNOWN_PART', `${where}: ${String(item)} is not a part of ${sample.label}`);
-    const here = scene ? ids.filter(id => scene.has(id)) : ids;
+    const here = scene ? ids.flatMap(id => scene.has(id) ? [id] : [...scene].filter(own => own !== id && realOf(own) === id)) : ids;
     if (!here.length) refuse('NOT_PRESENT', `${where}: ${[...new Set(ids.map(id => occName(project, id)))].join(', ')} is not present in the scene of this read`, ['omit at to read the whole configuration', 'at the join that installs it, or a later one', 'moment: "after" to include what the join itself brings']);
     for (const id of here) if (!out.includes(id)) out.push(id);
   }
@@ -273,7 +277,7 @@ const onePart = (project: Project, ids: string[], where: string, sample: Sample)
   : refuse('AMBIGUOUS_PART', `${where} names ${ids.length} parts here: name one (its occurrence id), or use parts: [...] to move them as one`, ids.slice(0, 8).map(id => `"${id}" (${occName(project, id)} at ${JSON.stringify(roundVec(sample.seat(id)?.center ?? [0, 0, 0], 1))})`));
 
 const declaredPair = (project: Project, a: string, b: string): string | null => {
-  const flex = declaredFlex(project, a, b);
+  const flex = declaredFlex(project, realOf(a), realOf(b));
   return flex && `${occName(project, flex.part)} is declared a ${flex.fact.kind} into ${flex.into}`;
 };
 
@@ -421,7 +425,7 @@ const needLoaded = (project: Project, design: Design, ids: string[]): void => {
   if (lost.length) throw new GeometryUnavailable(`no geometry for ${lost.slice(0, 3).map(id => `${occName(project, id)} (${design.missing.get(id) ?? 'not loaded'})`).join(', ')}`);
 };
 async function loadFor(ctx: Ctx, required: string[], optional: string[] = []): Promise<{ design: Design; fr: Frames; loaded: string[] }> {
-  const design = await ensureParts(ctx.project, ctx.sample, [...required, ...optional], ctx.timings);
+  const design = await ensureParts(ctx, [...required, ...optional]);
   if (required.length) needLoaded(ctx.project, design, required);
   return { design, fr: framesOf(design), loaded: optional.filter(id => design.loaded.has(id)) };
 }
@@ -442,11 +446,11 @@ async function distanceRead(ctx: Ctx): Promise<Json> {
   pairs.sort((p, q) => boxDistance(boxOfSeat(scene, p[0]) as Box, boxOfSeat(scene, p[1]) as Box) - boxDistance(boxOfSeat(scene, q[0]) as Box, boxOfSeat(scene, q[1]) as Box));
   const asked = pairs.slice(0, MAX_PAIRS);
   const ids = [...new Set(asked.flat())];
-  const design = await ensureParts(project, sample, ids, ctx.timings);
+  const design = await ensureParts(ctx, ids);
   const fr = framesOf(design);
   const ok = asked.filter(([x, y]) => design.loaded.has(x) && design.loaded.has(y));
   if (!ok.length) needLoaded(project, design, ids);
-  const answer = await ask(project, sample, ids, { distance: true, pairs: ok, poses: posesOf(scene, design, fr, ids), exact: req['exact'] === true }, ctx.timings, 300000);
+  const answer = await ask(ctx, ids, { distance: true, pairs: ok, poses: posesOf(scene, design, fr, ids), exact: req['exact'] === true }, 300000);
   const rows = (answer['pairs'] as Json[]).map((r, k) => {
     const [x, y] = ok[k] as [string, string];
     const d = Number(r['d'] ?? NaN);
@@ -479,18 +483,18 @@ async function neighboursRead(ctx: Ctx): Promise<Json> {
     const legs = [scale(d, within)], swept = growBoxBy(sweptBox(pbox, legs), 0.05);
     const others = [...scene.parts].filter(id => id !== part && boxesOverlap(swept, boxOfSeat(scene, id) as Box));
     const { design, fr, loaded } = await loadFor(ctx, [part], others);
-    const answer = loaded.length ? await ask(project, sample, [part, ...loaded], { cast: true, movers: [part], others: loaded, legs: legs.map(v => fr.toSrcDir(v)), poses: posesOf(scene, design, fr, [part, ...loaded]), touch: TOUCH_MM, all: true, seatedFit: req['seatedFit'] !== false }, ctx.timings) : { hits: {}, seat: {} };
+    const answer = loaded.length ? await ask(ctx, [part, ...loaded], { cast: true, movers: [part], others: loaded, legs: legs.map(v => fr.toSrcDir(v)), poses: posesOf(scene, design, fr, [part, ...loaded]), touch: TOUCH_MM, all: true, seatedFit: req['seatedFit'] !== false }) : { hits: {}, seat: {} };
     const hits = Object.entries((answer['hits'] ?? {}) as Record<string, Json>).map(([id, h]) => ({ ...named(project, id), atMm: round(Number(h['travel']), 3), face: faceOf(fr, h['face']), point: h['point'] ? roundVec(fr.point(h['point']), 3) : null })).sort((x, y) => x.atMm - y.atMm);
     const touching = Object.entries((answer['seat'] ?? {}) as Record<string, Json>).map(([id, s]) => ({ ...named(project, id), overlap: s['overlap'] === true }));
     return {
       ...head(ctx, scene), engine: MESH_ENGINE, part: named(project, part), along: dirText(roundVec(d, 4)), withinMm: within,
-      reading: hits.length ? `moving ${dirText(roundVec(d, 3))}, ${project.occ.get(part)?.name} meets ${hits.map(h => `${h.part} at ${h.atMm} mm`).slice(0, 6).join(', ')}` : `moving ${dirText(roundVec(d, 3))}, ${project.occ.get(part)?.name} meets nothing within ${within} mm`,
+      reading: hits.length ? `moving ${dirText(roundVec(d, 3))}, ${occName(project, part)} meets ${hits.map(h => `${h.part} at ${h.atMm} mm`).slice(0, 6).join(', ')}` : `moving ${dirText(roundVec(d, 3))}, ${occName(project, part)} meets nothing within ${within} mm`,
       neighbours: hits, touchingAtStart: touching, ...unreadField(project, design, others),
     };
   }
   const others = [...scene.parts].filter(id => id !== part && boxDistance(pbox, boxOfSeat(scene, id) as Box) <= within + 1);
   const { design, fr, loaded } = await loadFor(ctx, [part], others);
-  const answer = loaded.length ? await ask(project, sample, [part, ...loaded], { nearby: true, part, others: loaded, within, poses: posesOf(scene, design, fr, [part, ...loaded]) }, ctx.timings) : { near: {} };
+  const answer = loaded.length ? await ask(ctx, [part, ...loaded], { nearby: true, part, others: loaded, within, poses: posesOf(scene, design, fr, [part, ...loaded]) }) : { near: {} };
   const rows = Object.entries((answer['near'] ?? {}) as Record<string, Json>).map(([id, r]) => {
     const pa = fr.point(r['a']), pb = fr.point(r['b']);
     let v = sub(pb, pa);
@@ -510,7 +514,7 @@ async function neighboursRead(ctx: Ctx): Promise<Json> {
   }).sort((x, y) => x.distanceMm - y.distanceMm);
   return {
     ...head(ctx, scene), engine: MESH_ENGINE, part: named(project, part), withinMm: within,
-    reading: rows.length ? `within ${within} mm of ${project.occ.get(part)?.name}: ${rows.slice(0, 8).map(r => `${r.part} ${r.distanceMm} mm ${r.side}`).join(', ')}` : `nothing within ${within} mm of ${project.occ.get(part)?.name}`,
+    reading: rows.length ? `within ${within} mm of ${occName(project, part)}: ${rows.slice(0, 8).map(r => `${r.part} ${r.distanceMm} mm ${r.side}`).join(', ')}` : `nothing within ${within} mm of ${occName(project, part)}`,
     neighbours: rows, ...unreadField(project, design, others),
   };
 }
@@ -548,7 +552,7 @@ interface CastOut {
   notRead: Json[]
 }
 async function castOut(ctx: Ctx, scene: Scene, movers: string[], paths: Vec3[][], all = false, seatedFit = true): Promise<CastOut> {
-  const { project, sample } = ctx;
+  const { project } = ctx;
   const mbox = unionOf(movers.map(id => boxOfSeat(scene, id))) as Box;
   const sweeps = paths.map(legs => growBoxBy(sweptBox(mbox, legs), 0.05));
   const others = [...scene.parts].filter(id => !movers.includes(id) && sweeps.some(sw => boxesOverlap(sw, boxOfSeat(scene, id) as Box)));
@@ -556,7 +560,7 @@ async function castOut(ctx: Ctx, scene: Scene, movers: string[], paths: Vec3[][]
   if (!others.length) return { paths: lengths.map(length => ({ hit: null, length, clearByBoxes: true, unproven: false, unreadCount: 0 })), seat: [], candidates: 0, notRead: [] };
   const { design, fr, loaded } = await loadFor(ctx, movers, others);
   const answer = loaded.length
-    ? await ask(project, sample, [...movers, ...loaded], { cast: true, movers, others: loaded, paths: paths.map(legs => legs.map(v => fr.toSrcDir(v))), poses: posesOf(scene, design, fr, [...movers, ...loaded]), touch: TOUCH_MM, all, seatedFit }, ctx.timings, ctx.until === undefined ? undefined : Math.max(1, Math.min(120000, ctx.until - clock())))
+    ? await ask(ctx, [...movers, ...loaded], { cast: true, movers, others: loaded, paths: paths.map(legs => legs.map(v => fr.toSrcDir(v))), poses: posesOf(scene, design, fr, [...movers, ...loaded]), touch: TOUCH_MM, all, seatedFit })
     : { paths: paths.map(() => ({ hits: {} })), seat: {} };
   const describe = ([id, h]: [string, Json]): Json => {
     const slope = Math.max(Number(h['slope'] ?? 1), 1e-3);
@@ -647,7 +651,7 @@ export async function freeDirections(project: Project, model: GraphModel, sm: Sa
     const scene: Scene = { sample: sm.sample, parts: new Set([...(bench ? own : presentOf(op)), ...op.movers]), offsets: new Map(bench ? [] : displacedOf(op)), rotations: new Map(op.rotations), op, base: null, json: {} };
     const about = { input: op.input, order: op.order, parts: partsText(project, op.movers), current: op.phases.map(ph => ph.label).join(', ') };
     try {
-      if (clock() > until) throw new GeometryUnavailable('time budget');
+      remainingMs(until);
       const { rows, cast } = await directionsOut({ project, model: () => model, req: {}, timings: {}, sample: sm.sample, until }, scene, op.movers), driver = rows.find(row => row['headSide']);
       out.push({ ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) });
     } catch (error) { out.push({ ...about, directions: [], status: 'unchecked', reason: errMsg(error) }); }
@@ -686,7 +690,7 @@ async function featuresRead(ctx: Ctx): Promise<Json> {
   const { fr } = await loadFor(ctx, [part]);
   const nearBox = unionOf(near.map(id => sample.seat(id)?.box ?? null));
   const region = srcRegion(fr, nearBox);
-  const answer = await ask(project, sample, [part], { features: true, part, ...(region ? { region } : {}) }, ctx.timings);
+  const answer = await ask(ctx, [part], { features: true, part, ...(region ? { region } : {}) });
   const seat = sample.seat(part);
   const own = (answer['ownBox'] as number[] | undefined) ?? [];
   const toFeature = (f: Json): Json => {
@@ -738,7 +742,7 @@ async function brepRead(ctx: Ctx): Promise<Json> {
   const { design, fr } = await loadFor(ctx, ids);
   const touch = typeof req['touch'] === 'number' && req['touch'] >= 0 ? Math.min(req['touch'], 5) : TOUCH_MM;
   const region = srcRegion(fr, unionOf(near.map(id => boxOfSeat(scene, id))), 2);
-  const answer = await ask(project, sample, ids, { brep: true, part, ...(other ? { other } : {}), poses: posesOf(scene, design, fr, ids), touch, ...(region ? { region } : {}) }, ctx.timings, 300000);
+  const answer = await ask(ctx, ids, { brep: true, part, ...(other ? { other } : {}), poses: posesOf(scene, design, fr, ids), touch, ...(region ? { region } : {}) }, 300000);
   const box = (b: unknown): Json => {
     const v = Array.isArray(b) ? b.map(Number) : [];
     const corners = boxCorners({ min: [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0], max: [v[3] ?? 0, v[4] ?? 0, v[5] ?? 0] }).map(c => fr.point(c));
@@ -839,7 +843,7 @@ async function restFacesRead(ctx: Ctx): Promise<Json> {
   ctx.timings['scene'] = msSince(t0);
   const { design, fr, loaded: loadedWith } = await loadFor(ctx, [part], withIds);
   const loaded = [part, ...loadedWith];
-  const answer = await ask(project, sample, loaded, { rest: true, parts: loaded, poses: {}, dirs: REST_FACES.map(face => fr.toSrcDir(restOutward(face))), tol: tolerance, band }, ctx.timings, 300000);
+  const answer = await ask(ctx, loaded, { rest: true, parts: loaded, poses: {}, dirs: REST_FACES.map(face => fr.toSrcDir(restOutward(face))), tol: tolerance, band }, 300000);
   const raw = (answer['faces'] as Json[] | undefined) ?? [];
   const measures: RestMeasure[] = REST_FACES.map((face, k) => {
     const r = raw[k] ?? {};
@@ -905,7 +909,7 @@ async function sectionRead(ctx: Ctx): Promise<Json> {
   const clipBox = clip ? [Math.min(clip[0] as number, clip[2] as number), Math.min(clip[1] as number, clip[3] as number), Math.max(clip[0] as number, clip[2] as number), Math.max(clip[1] as number, clip[3] as number)] : undefined;
   let answer: Json = {};
   for (const tol of [0.01, 0.05, 0.2]) {
-    answer = await ask(project, sample, loaded, { section: true, parts: loaded, poses: posesOf(scene, design, fr, loaded), origin: fr.toSrcPoint(origin), normal: fr.toSrcDir(normal), u: fr.toSrcDir(u), simplify: tol, ...(clipBox ? { clip: clipBox } : {}) }, ctx.timings);
+    answer = await ask(ctx, loaded, { section: true, parts: loaded, poses: posesOf(scene, design, fr, loaded), origin: fr.toSrcPoint(origin), normal: fr.toSrcDir(normal), u: fr.toSrcDir(u), simplify: tol, ...(clipBox ? { clip: clipBox } : {}) });
     if (Object.values((answer['loops'] ?? {}) as Record<string, Json[]>).flat().reduce((n, l) => n + ((l['points'] as unknown[]).length), 0) <= MAX_SECTION_POINTS) {
       json['simplifiedMm'] = tol;
       break;
@@ -1020,7 +1024,8 @@ export async function geometryRead(project: Project, model: () => GraphModel, re
   const handler = READ_HANDLERS[op];
   if (!handler) refuse('UNKNOWN_OP', `unknown read ${op}`, [...READ_OPS]);
   try {
-    return await handler({ project, model, req, timings, sample, ...(note ? { sampleNote: note } : {}) });
+    const known = atOf(req) ? modelsAt(model().samples, [sample])[0]?.sample : undefined;
+    return await handler({ project, model, req, timings, sample: known ?? sample, ...(note ? { sampleNote: note } : {}) });
   } catch (error) {
     if (error instanceof ReadsWorkerGone) refuse('READS_WORKER_GONE', error.message, ['ask the read again: a new worker is started above the memory the reads need', 'free memory first if the machine is under pressure']);
     if (error instanceof GeometryUnavailable) refuse('GEOMETRY_UNAVAILABLE', error.message);
