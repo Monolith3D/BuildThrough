@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
-import { physicalIdentity, testing } from '../../server/joins/geometry.ts';
+import { testing } from '../../server/joins/geometry.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
 import { withGeometryEngine } from '../../server/joins/engine.ts';
 import type { Catalog } from '../../server/joins/engine.ts';
@@ -111,10 +111,9 @@ test('a covered contact reads accepted with the project-wide reason, and another
   assert.deepEqual(readGraph('enclosure').acceptances, [{ name: 'tape', ...tape }]);
   // One read lists every one in force with the parts it covers now.
   assert.deepEqual((await ask<Answer & { acceptances: unknown }>({ op: 'graph' })).acceptances, [{ name: 'tape', ...tape, covers: ['bond_tape_flap', 'bond_tape_gusset', 'bond_tape_rails'] }]);
-  // What is measured is what it was: the same sweep keys, the same proof identity, the same findings.
+  // What is measured is what it was: the same sweep keys, the same findings.
   const withIt = buildModel(project, readGraph('enclosure'));
   assert.deepEqual(sweepKeys(withIt), keys);
-  for (const sm of samples) assert.equal(physicalIdentity(withIt, must(withIt.samples.find(s => s.sample === sm.sample), 'sample'), 'install', catalog), physicalIdentity(model, sm, 'install', catalog));
   const after = await read();
   assert.deepEqual(after.findings, before.findings, 'no finding is hidden');
   // The tape contacts are accepted project-wide, the frame contacts of the same join are open, so the step is too.

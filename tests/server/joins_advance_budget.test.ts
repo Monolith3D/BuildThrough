@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { testing } from '../../server/joins/geometry.ts';
-import type { AdvanceEvent, Probe, SweepSpec } from '../../server/joins/geometry.ts';
+import type { AdvanceEvent, Probe, SweepSpec } from '../../server/joins/sweep.ts';
 import type { Box, Vec3 } from '../../server/joins/vec.ts';
 
 function fixture(collision: boolean, progressing = false) {

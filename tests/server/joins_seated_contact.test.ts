@@ -6,7 +6,7 @@ import { testing } from '../../server/joins/geometry.ts';
 import { boxDistance, shiftBox } from '../../server/joins/vec.ts';
 import type { Box, Vec3 } from '../../server/joins/vec.ts';
 import type { Pose } from '../../server/joins/operations.ts';
-import type { SweepSpec } from '../../server/joins/geometry.ts';
+import type { SweepSpec } from '../../server/joins/sweep.ts';
 
 const python = process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? process.env['JOINS_OCCT_PYTHON'];
 test('native pocket read separates seated contact from a later lip of the same receiver', { skip: python ? false : 'needs the OCCT Python (STUDIO_NATIVE_OCCT_PYTHON or JOINS_OCCT_PYTHON), not configured here' }, () => {

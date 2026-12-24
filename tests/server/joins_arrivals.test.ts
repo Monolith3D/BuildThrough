@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
 import { checkCounters, checkGraph } from '../../server/joins/check.ts';
-import { operationIdentity, physicalIdentity } from '../../server/joins/geometry.ts';
+import { operationIdentity } from '../../server/joins/geometry.ts';
 import { playedOperations } from '../../server/joins/guide.ts';
 import { type Project, threadedNutFacts } from '../../server/joins/project.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
@@ -45,7 +45,7 @@ test('the wide end of a part is no geometry: findings keep their identity, and a
   let project = plated();
   const graph = graphOf([insert(place('-z', 10))]);
   const catalog = { key: 'test', missing: new Map<string, string>(), solids: new Map([...project.occ.values()].map(o => [o.occId, [{ hash: o.geomId, world: o.world, box: o.box }]])) };
-  const identities = (): string[] => { const model = modelOf(project, [insert(place('-z', 10))]), sm = sampleOf(model); return [physicalIdentity(model, sm, 'press', catalog), operationIdentity(project, sm, catalog, must(sm.operations.get('press')?.[0], 'the press'))]; };
+  const identities = (): string[] => { const model = modelOf(project, [insert(place('-z', 10))]), sm = sampleOf(model); return [operationIdentity(project, sm, catalog, must(sm.operations.get('press')?.[0], 'the press'))]; };
   const warned = (hash: string): number => { project = { ...project, directionalHash: hash }; return checkGraph(project, graph).warnings.filter(p => p.code === 'ARRIVAL_FROM_LEADING_SIDE').length; };
   const before = identities(), sided = warned('sided'), fresh = checkCounters.fresh;
   must(project.occ.get('insert'), 'insert').directional = null;

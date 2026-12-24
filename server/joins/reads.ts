@@ -5,15 +5,16 @@ import { encodePng } from '../frames/raster_image.ts';
 import type { Mat } from '../numeric.ts';
 import { type GeometryReadQuery, GeometryUnavailable, ReadsWorkerGone, buildSources, geometryEngine, knownCatalog } from './engine.ts';
 import { connectionRole, faceLibrary, holeFit, libraryHoles, libraryRevolved, screwInHole } from './faces.ts';
-import { isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
+import { REST_CONTACT_MM, REST_TIP_DEG, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { type Problem, REST_FACES, Refused, normalizeSelector } from './model.ts';
-import { displacedOf, type Operation } from './operations.ts';
+import { displacedOf, presentOf, type Operation } from './operations.ts';
 import { type Project, type Sample, type Seat, Unevaluated, familyLabel, modelsAt, pickSamples, sampleHasOccurrence, withNarrationParticipants } from './project.ts';
-import { type GraphModel, closeNames, dirText, directionsWithHead, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
-import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
+import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithHead, partsText, relativeDirection, resolveSelector, selectorText } from './resolve.ts';
+import { type RequestedPart, evaluationSlice, placementsFrame, seatOffset, sourceOf, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
 import { errMsg, into, isRecord, occName, pushTo, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
-import { type FrameRotation, sameTransform, transformedBox } from './working.ts';
+import { declaredFlex } from './geometry.ts';
+import { type FrameRotation, sameTransform, standingBox } from './working.ts';
 export { closeReads, killReads } from './engine.ts';
 export { ReadsWorker, ReadsWorkerGone, placementsFrame, seatOffset } from './solidcraft.ts';
 
@@ -90,7 +91,7 @@ async function ensureParts(project: Project, sample: Sample, ids: Iterable<strin
   if (!need.length) return design;
   const t0 = clock(), byFile = new Map<string, RequestedPart[]>();
   for (const id of need) {
-    const s = source.get(id);
+    const s = sourceOf(source, id);
     if (!s) design.missing.set(id, 'no CAD source entry for it (cad_sources.json or fusion_identity.json)');
     else pushTo(byFile, s.file, { id, ...s });
   }
@@ -220,7 +221,7 @@ function sceneOf(project: Project, model: () => GraphModel, sample: Sample, req:
     op = moving;
     for (const id of [...moving.present, ...moving.movers]) parts.add(id);
     for (const [id, off] of displacedOf(moving)) offsets.set(id, off);
-    for (const [id, rot] of moving.rotations ?? []) if (parts.has(id)) rotations.set(id, rot);
+    for (const [id, rot] of moving.rotations ?? []) rotations.set(id, rot);
   } else if (moment === 'before' || moment === 'after') {
     for (const id of sm.present.get(`${at.join}|${inst.id}`) ?? []) parts.add(id);
     if (moment === 'after') for (const a of inst.arrivals) for (const id of a.occ) parts.add(id);
@@ -271,13 +272,10 @@ function partsNamed(project: Project, model: () => GraphModel, sample: Sample, v
 const onePart = (project: Project, ids: string[], where: string, sample: Sample): string => ids.length === 1 ? ids[0] as string
   : refuse('AMBIGUOUS_PART', `${where} names ${ids.length} parts here: name one (its occurrence id), or use parts: [...] to move them as one`, ids.slice(0, 8).map(id => `"${id}" (${occName(project, id)} at ${JSON.stringify(roundVec(sample.seat(id)?.center ?? [0, 0, 0], 1))})`));
 
-function declaredPair(project: Project, a: string, b: string): string | null {
-  const one = (x: string, y: string): string | null => {
-    const fact = project.occ.get(x)?.deflection, other = project.occ.get(y)?.name ?? '';
-    return fact && fact.into !== null && fact.into.includes(other) ? `${occName(project, x)} is declared a ${fact.kind} into ${other}` : null;
-  };
-  return one(a, b) ?? one(b, a);
-}
+const declaredPair = (project: Project, a: string, b: string): string | null => {
+  const flex = declaredFlex(project, a, b);
+  return flex && `${occName(project, flex.part)} is declared a ${flex.fact.kind} into ${flex.into}`;
+};
 
 function directionOf(value: unknown, seat: Seat | undefined, where: string, base?: Seat, rot?: FrameRotation, baseRot?: FrameRotation): Vec3 {
   if (typeof value === 'string') {
@@ -291,9 +289,7 @@ function directionOf(value: unknown, seat: Seat | undefined, where: string, base
 
 const boxOfSeat = (scene: Scene, id: string): Box | null => {
   const seat = scene.sample.seat(id);
-  if (!seat) return null;
-  const rot = scene.rotations.get(id);
-  return shiftBox(rot ? transformedBox(seat.box, rot.matrix) : seat.box, scene.offsets.get(id) ?? [0, 0, 0]);
+  return seat ? standingBox(seat.box, scene.rotations.get(id), scene.offsets.get(id)) : null;
 };
 const unionOf = (boxes: (Box | null)[]): Box | null => {
   const list = boxes.filter((b): b is Box => !!b);
@@ -390,7 +386,8 @@ interface Ctx {
   req: Json;
   timings: Record<string, number>;
   sample: Sample;
-  sampleNote?: string
+  sampleNote?: string;
+  until?: number
 }
 const head = (ctx: Ctx, scene: Scene): Json => ({ sample: ctx.sample.label, family: familyLabel(ctx.sample.family), ...(ctx.sampleNote ? { configNote: ctx.sampleNote } : {}), scene: scene.json });
 const namedMany = (ctx: Ctx, field: string, scene: Set<string> | null): string[] => partsNamed(ctx.project, ctx.model, ctx.sample, ctx.req[field], field, scene);
@@ -559,7 +556,7 @@ async function castOut(ctx: Ctx, scene: Scene, movers: string[], paths: Vec3[][]
   if (!others.length) return { paths: lengths.map(length => ({ hit: null, length, clearByBoxes: true, unproven: false, unreadCount: 0 })), seat: [], candidates: 0, notRead: [] };
   const { design, fr, loaded } = await loadFor(ctx, movers, others);
   const answer = loaded.length
-    ? await ask(project, sample, [...movers, ...loaded], { cast: true, movers, others: loaded, paths: paths.map(legs => legs.map(v => fr.toSrcDir(v))), poses: posesOf(scene, design, fr, [...movers, ...loaded]), touch: TOUCH_MM, all, seatedFit }, ctx.timings)
+    ? await ask(project, sample, [...movers, ...loaded], { cast: true, movers, others: loaded, paths: paths.map(legs => legs.map(v => fr.toSrcDir(v))), poses: posesOf(scene, design, fr, [...movers, ...loaded]), touch: TOUCH_MM, all, seatedFit }, ctx.timings, ctx.until === undefined ? undefined : Math.max(1, Math.min(120000, ctx.until - clock())))
     : { paths: paths.map(() => ({ hits: {} })), seat: {} };
   const describe = ([id, h]: [string, Json]): Json => {
     const slope = Math.max(Number(h['slope'] ?? 1), 1e-3);
@@ -627,27 +624,44 @@ async function obstructionRead(ctx: Ctx): Promise<Json> {
   };
 }
 
+async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<{ rows: Json[]; cast: CastOut }> {
+  const only = movers.length === 1 ? movers[0] : undefined, fastener = only === undefined ? undefined : ctx.sample.seat(only)?.fastener, turn = only === undefined ? undefined : scene.rotations.get(only);
+  const side = fastener?.head ?? fastener?.inferredHead ?? null, headSide = side && turn ? unit(transformDir(turn.matrix, side)) : side;
+  const ways = directionsWithHead(headSide, 4).map(([label, d]) => ({ label, d, ...reachAlong(scene, movers, d) }));
+  const cast = await castOut(ctx, scene, movers, ways.map(({ d, reach }) => [scale(d, Math.max(reach, 1))]), false, ctx.req['seatedFit'] !== false);
+  const rows = ways.map(({ label, d, clearByBoxes }, k): Json => {
+    const out = cast.paths[k] as PathOut, hit = out.hit, base: Json = { dir: label, ...(headSide && len(sub(d, headSide)) < 1e-6 ? { headSide: true } : {}) };
+    if (clearByBoxes || out.clearByBoxes) return { ...base, clear: true, clearAfterMm: 0, by: 'boxes: nothing present along it' };
+    const blocked = hit ? { blockedBy: hit['part'], occ: hit['occ'], face: hit['face'], point: hit['point'] } : {};
+    if (out.unproven) return { ...base, clear: false, unproven: true, attemptedMm: round(out.length, 2), ...(hit ? { ...blocked, loadedAtMm: hit['atMm'] } : {}) };
+    return hit ? { ...base, clear: false, freeMm: hit['atMm'], ...blocked } : { ...base, clear: true, clearAfterMm: round(out.length, 2) };
+  });
+  return { rows, cast };
+}
+
+export async function freeDirections(project: Project, model: GraphModel, sm: SampleModel, join: string, { bench = false, timeoutMs = 300000 }: { bench?: boolean; timeoutMs?: number } = {}): Promise<Json[]> {
+  const inst = sm.nodes.get(join)?.instances[0], out: Json[] = [], until = clock() + timeoutMs;
+  if (!inst) return out;
+  for (const op of (sm.operations.get(join) ?? []).filter(o => o.instance === inst.id && o.kind !== 'unit' && o.kind !== 'actuate').sort((a, b) => a.order - b.order)) {
+    const own = [...inst.baseParts, ...inst.startParts, ...inst.arrivals.filter(o => o.order < op.order).flatMap(o => o.occ)];
+    const scene: Scene = { sample: sm.sample, parts: new Set([...(bench ? own : presentOf(op)), ...op.movers]), offsets: new Map(bench ? [] : displacedOf(op)), rotations: new Map(op.rotations), op, base: null, json: {} };
+    const about = { input: op.input, order: op.order, parts: partsText(project, op.movers), current: op.phases.map(ph => ph.label).join(', ') };
+    try {
+      if (clock() > until) throw new GeometryUnavailable('time budget');
+      const { rows, cast } = await directionsOut({ project, model: () => model, req: {}, timings: {}, sample: sm.sample, until }, scene, op.movers), driver = rows.find(row => row['headSide']);
+      out.push({ ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) });
+    } catch (error) { out.push({ ...about, directions: [], status: 'unchecked', reason: errMsg(error) }); }
+  }
+  return out;
+}
+
 async function freeDirectionsRead(ctx: Ctx): Promise<Json> {
   const { project, model, req, sample } = ctx, t0 = clock();
   const movers = moversOf(ctx, namesScene(model, sample, req));
   const scene = sceneOf(project, model, sample, req, movers);
   const seat = movers.length === 1 ? sample.seat(movers[0] ?? '') : undefined;
   ctx.timings['scene'] = msSince(t0);
-  const rawHead = seat?.fastener?.head ?? seat?.fastener?.inferredHead ?? null;
-  const moverRot = movers.length === 1 ? scene.rotations.get(movers[0] ?? '') : undefined;
-  const headSide = rawHead ? (moverRot ? unit(transformDir(moverRot.matrix, rawHead)) : rawHead) : null;
-  const dirs = directionsWithHead(headSide, 4);
-  const reaches = dirs.map(([, d]) => reachAlong(scene, movers, d));
-  const cast = await castOut(ctx, scene, movers, dirs.map(([, d], k) => [scale(d, Math.max(reaches[k]?.reach ?? 1, 1))]), false, req['seatedFit'] !== false);
-  const rows: Json[] = dirs.map(([label, d], k) => {
-    const out = cast.paths[k] as PathOut;
-    const base: Json = { dir: label, ...(headSide && len(sub(d, headSide)) < 1e-6 ? { headSide: true } : {}) };
-    if (reaches[k]?.clearByBoxes || out.clearByBoxes) return { ...base, clear: true, clearAfterMm: 0, by: 'boxes: nothing present along it' };
-    if (out.unproven) return { ...base, clear: false, unproven: true, attemptedMm: round(out.length, 2), ...(out.hit ? { blockedBy: out.hit['part'], occ: out.hit['occ'], loadedAtMm: out.hit['atMm'], face: out.hit['face'], point: out.hit['point'] } : {}) };
-    return out.hit
-      ? { ...base, clear: false, freeMm: out.hit['atMm'], blockedBy: out.hit['part'], occ: out.hit['occ'], face: out.hit['face'], point: out.hit['point'] }
-      : { ...base, clear: true, clearAfterMm: round(out.length, 2) };
-  });
+  const { rows, cast } = await directionsOut(ctx, scene, movers);
   const who = whoText(project, movers);
   const free = rows.filter(r => r['clear'] === true).map(r => String(r['dir']));
   const overlapping = cast.seat.filter(t => t['overlap'] === true).map(t => String(t['part']));
@@ -781,9 +795,7 @@ export interface RestFace {
   reading: string
 }
 
-const REST_CONTACT_MM = 0.02;
 const REST_BAND_MM = 0.2;
-const REST_TIP_DEG = 10;
 const FLAT_TIP_DEG = 30;
 const SETTLED_ALIKE = 0.9;
 const mm = (v: number): string => String(round(v, v >= 10 ? 0 : 1));

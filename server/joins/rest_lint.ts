@@ -7,7 +7,7 @@ import type { LintFinding } from './hardware_lint.ts';
 import { continues, heldInHand, literalOf, type Graph } from './model.ts';
 import type { GraphModel } from './resolve.ts';
 import { hardwareOf, type Project, type Seat } from './project.ts';
-import { groundFacesOf, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
+import { REST_CONTACT_MM, REST_TIP_DEG, groundFacesOf, isPrintedPart, printPlateFaceOf, restOutward } from './ground.ts';
 import { into, pushTo } from './util.ts';
 import { hull2, orthoBasis, round, unit } from './vec.ts';
 
@@ -15,7 +15,6 @@ export const REST_FOOTPRINT_SHARE = 0.75;
 export const REST_SETTLE_SHARE = 0.03;
 export const REST_SETTLE_MIN_MM = 0.2;
 export const FOOTPRINT_POINTS = 200_000;
-const REST_CONTACT_MM = 0.02, REST_TIP_DEG = 10;
 export interface ViewJoinFacts {
   face?: GizmoFace | undefined;
   hand: boolean;

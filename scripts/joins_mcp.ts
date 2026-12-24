@@ -105,14 +105,14 @@ const TOOLS: ToolSpec[] = [
     'Read AUTHORING.md before authoring. Pass dataset for its knowledge folder and stored preferences. Call first.',
     { dataset: str('Optional dataset id for preferences') }, []),
   toolSpec('joins_read', true,
-    'Read-only graph, CAD catalog, and dossier views: graph (rev, walk, chapters, problems, acceptances, covers, proof), walk, inventory (counts by subassembly, config default covered/"all"), facts (rev, omissionsRev, connections), configuration, catalog, part (dossier, facts, placements), uses (vars/peers, paged), motions, brief (geometry:true adds OCCT free dirs), scene, ops.', {
+    'Read-only graph, CAD catalog, and dossier views: graph (rev, walk, chapters, problems, acceptances, covers, proof), walk, inventory (counts by subassembly, config default covered/"all"), facts (rev, omissionsRev, connections), configuration, catalog, part (dossier, facts, placements), uses (vars/peers, paged), motions, brief (geometry:true adds free dirs), scene, ops.', {
     mode: str('View', { enum: [...READ_MODES] }), dataset,
     config: desc('Config(s) or one config for catalog/scene (default: evaluated samples)'),
     filter: str('inventory subassembly glob'), name: str('catalog CAD glob', { default: '*' }),
     in: desc('catalog ancestor glob(s)'), parent: str('catalog subassembly glob'),
     part: str('part CAD glob or occ id'), join: desc('brief join id/object or uses join id'),
     var: str('uses var name'), ids: arr('motions join ids', STR_ITEM), chapter: str('motions chapter'),
-    geometry: bool('brief: add OCCT free dirs'), bench: bool('brief: bench free dirs'),
+    geometry: bool('brief: add free dirs'), bench: bool('brief: bench free dirs'),
     timeoutMs: num('brief deadline ms', { exclusiveMinimum: 0 }), meshes: bool('scene: false for counts only'),
     limit: num('part/uses max items', { minimum: 1 }), cursor: num('uses cursor', { minimum: 0 }),
   }, ['mode'], rules('mode', READ_MODES, { part: ['dataset', 'part'], brief: ['dataset', 'join'], scene: ['dataset', 'config'], ops: [] }, ['dataset'])),
