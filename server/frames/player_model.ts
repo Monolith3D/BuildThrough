@@ -7,12 +7,11 @@ import { loadMemberSections, overlayGeneratedMembers, parseMemberSpecs } from '.
 import type { Guide } from '../../core/guide.ts';
 import { buildMeshLib, type MeshLibrary } from '../../core/meshlib.js';
 import { profileFilePath } from '../../core/profile-sweep.js';
-import { contextGeneratorByKind } from '../../core/project-plugins.js';
 import { loadSceneAssetLibrary } from '../../core/scene-asset-runtime.js';
 import { sani } from '../../core/util.js';
 import { projectFolder } from '../dataset_documents.ts';
 import { ensureNodePluginsLoaded } from '../plugin_runtime.ts';
-import { DERIVED_DIR, folderName, sourceFile, standardComponentsRoot } from '../project_files.ts';
+import { DERIVED_DIR, folderName, sourceFile } from '../project_files.ts';
 import { partnerModel } from '../scene_assets.ts';
 
 export interface PlayerModel {
@@ -35,7 +34,6 @@ export async function loadPlayerModel(root: string, project: string, guide: Guid
   if (members.length) overlayGeneratedMembers(library, members, await loadMemberSections(members, read));
   const descriptors = optional(base + folderName('smartObjects'));
   if (guide.drawn.length) await loadBeltDescriptorData(descriptors, base, read);
-  for (const kind of new Set(guide.drawn.map(object => object.kind))) await contextGeneratorByKind(kind)?.prepareNode?.({ builderRoot: root, standardComponentsDir: standardComponentsRoot(), readBytes: bytes });
   const borrowed = await loadSceneAssetLibrary(descriptors, read, scene, library, async id => {
     const { manifest, library: file } = partnerModel(root, id);
     return { manifest, scene: (await scene(file)).scene };

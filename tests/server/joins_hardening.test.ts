@@ -14,13 +14,13 @@ import { turnMatrix } from '../../server/joins/working.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { reportReceipt, reportsFile } from '../../server/joins/history.ts';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-hardening-'));
 const storeDir = path.join(root, 'store');
 process.env['JOINS_STORE_DIR'] = storeDir;
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 
 const { handle } = await import('../../server/joins/api.ts');
 const { readGraphState, storePaths, storedGraphSha } = await import('../../server/joins/store.ts');
@@ -37,8 +37,8 @@ function makeBoxOcc(id: string, name: string, min: Vec3, max: Vec3): Occurrence 
 
 function syntheticProject(parts: Occurrence[]): { project: Project; sample: Sample } {
   const occ = new Map(parts.map(p => [p.occId, p]));
-  const sample: Sample = { key: 'cfg', params: {}, family: 'cfg', label: 'cfg', code: 'cfg', evaluation: 'cfg', occIds: new Set(occ.keys()), seatsHash: 'h', stored: true, seat: id => occ.get(id) };
-  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [], source: 'declared' }, checkSamples: new Map([['cfg', sample]]), evaluator: null, deflectionFile: '', factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', references: new Map(), omitted: new Set() };
+  const sample: Sample = { key: 'cfg', params: {}, family: 'cfg', label: 'cfg', code: 'cfg', evaluation: 'cfg', occIds: new Set(occ.keys()), seatsHash: 'h', seat: id => occ.get(id) };
+  const project: Project = { dataset: 'synth', projectId: 'synth', root, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['cfg', sample]]), factsHash: 'h', connections: [], connectionsOf: new Map(), contentHash: 'h', background: new Set() };
   return { project, sample };
 }
 
@@ -351,13 +351,13 @@ test('rotated parts in a scene send 3x4 rigid poses and are caught by rotated bo
 test('render and frame refuse multi-id requests with a clear message naming camera', async () => {
   const dir = path.join(storeDir, 'enclosure');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify({
+  storePlan(path.join(dir, 'graph.json'), {
     ...emptyGraph('enclosure'), rev: 1,
     joins: [
       { id: 'j1', verb: 'given', parts: [{ name: '*_back_sheet' }] },
       { id: 'j2', verb: 'given', parts: [{ name: '*_lid_sheet' }] },
     ],
-  }));
+  });
   for (const op of ['render', 'frame'] as const) {
     const res = await handle({ op, dataset: 'enclosure', ids: ['j1', 'j2'] });
     assert.equal(res.ok, false, `${op} must refuse multiple ids`);
@@ -393,7 +393,6 @@ test('compile locks against concurrent revisions and pins the compiled graph sha
   assert.equal(receipts1.at(-1)?.graphSha256, sha1);
 
   // Concurrent write lands mid-compile: compile refuses STALE_REVISION without overwriting outputs or appending a mismatched receipt.
-  const seqBefore = fs.readFileSync(paths.sequence, 'utf8');
   const repBefore = fs.readFileSync(paths.report, 'utf8');
   const receiptCountBefore = receipts1.length;
   let bumped = false;
@@ -410,7 +409,6 @@ test('compile locks against concurrent revisions and pins the compiled graph sha
   assert.equal(staleCompile.ok, false, JSON.stringify(staleCompile));
   assert.equal(staleCompile['refused'], true);
   assert.equal((staleCompile['problems'] as { code: string }[])[0]?.code, 'STALE_REVISION');
-  assert.equal(fs.readFileSync(paths.sequence, 'utf8'), seqBefore, 'sequence.json untouched on stale compile');
   assert.equal(fs.readFileSync(paths.report, 'utf8'), repBefore, 'compile-report.json untouched on stale compile');
   assert.equal(readReceipts().length, receiptCountBefore, 'no stale receipt appended');
   assert.equal(rev2, rev1 + 1);
@@ -421,21 +419,21 @@ test('store split-brain guard exposes missingStore and warns when compiled artif
   fs.rmSync(paths.dir, { recursive: true, force: true });
   fs.rmSync(paths.history, { force: true });
 
-  // Clean missing store (no local compiled sequence/authority/history).
+  // Clean missing store (no compile report, no history).
   const clean = readGraphState('fresh_unseen_dataset', root);
   assert.equal(clean.missingStore, true);
   assert.equal(clean.splitBrain, false);
   assert.deepEqual(clean.artifacts, []);
   assert.equal(clean.warning, undefined);
 
-  // Split-brain: sequence.json exists in the store directory without graph.json.
+  // Split-brain: a compile report exists in the store directory without graph.json.
   fs.mkdirSync(paths.dir, { recursive: true });
-  fs.writeFileSync(paths.sequence, JSON.stringify({ dataset: 'enclosure', _rev: 42 }));
+  fs.writeFileSync(paths.report, JSON.stringify({ dataset: 'enclosure', graphRev: 42 }));
   const split = readGraphState('enclosure');
   assert.equal(split.missingStore, true);
   assert.equal(split.splitBrain, true);
-  assert.ok(split.artifacts.includes(paths.sequence));
-  assert.match(split.warning ?? '', /graph\.json is missing.*sequence\.json/);
+  assert.ok(split.artifacts.includes(paths.report));
+  assert.match(split.warning ?? '', /graph\.json is missing.*compile-report\.json/);
 
   const graphAns = await handle({ op: 'graph', dataset: 'enclosure' });
   assert.equal(graphAns.ok, true, JSON.stringify(graphAns));

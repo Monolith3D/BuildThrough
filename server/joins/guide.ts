@@ -91,11 +91,10 @@ export const playsIn = (node: NodeModel | undefined): boolean =>
   !!node && (!!node.context || !!node.preparation?.length || !!node.worked?.size || (node.join.verb === 'state' && node.exists) || node.instances.some(i => i.arrivals.length > 0 || i.startParts.length > 0));
 
 export function guideSteps(model: Pick<GraphModel, 'graph' | 'walk' | 'chapterOf' | 'chainStart'>, samples: readonly SampleModel[]): GuideStep[] {
-  const stored = samples.filter(sm => sm.sample.stored);
   const out: GuideStep[] = [];
   const working = new Map<string, SampleModel[]>();
   const copied = new Map<string, boolean>();
-  const workingOf = (id: string): SampleModel[] => into(working, id, () => stored.filter(sm => playsIn(sm.nodes.get(id))));
+  const workingOf = (id: string): SampleModel[] => into(working, id, () => samples.filter(sm => playsIn(sm.nodes.get(id))));
   const hasCopies = (id: string): boolean => into(copied, id, () =>
     workingOf(id).some(sm => (sm.nodes.get(id)?.instances ?? []).some(i => sm.copies.instances.has(instanceKey(id, i.id)) || i.arrivals.some(a => sm.copies.windows.has(windowKey(id, i.id, a.order))))));
   const consumers = new Map<string, string[]>();
@@ -361,7 +360,6 @@ export interface CopyPattern {
   rowOffset: Vec3;
   slot: number
   kind?: 'context';
-  clip?: string;
   sources: Set<string>;
   standsFor: Set<string>;
   destinations?: { source: string; target: string }[];
@@ -660,7 +658,7 @@ export interface GuideScenes {
 }
 const scenesMemo = new WeakMap<GraphModel, GuideScenes>();
 export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMemo, model, () => {
-  const out: GuideScenes = { extras: new Map(), patterns: new Map(), sets: new Map(), smart: new Set() }, samples = model.samples.filter(sm => sm.sample.stored), byId = new Map(model.graph.joins.map(j => [j.id, j])), faces = groundFacesOf(model);
+  const out: GuideScenes = { extras: new Map(), patterns: new Map(), sets: new Map(), smart: new Set() }, { samples } = model, byId = new Map(model.graph.joins.map(j => [j.id, j])), faces = groundFacesOf(model);
   const stageKeys = new Map<string, string>(), joinOf = new Map<string, string>(), copyGeomMemo = new Map<string, CopyGeom>(), benchByStep = new Map<string, { sm: SampleModel; targets: ReadonlySet<string>; extras: Set<string> }[]>();
   let chapter: string | null = null, head = '';
   for (const step of model.steps) {
@@ -699,7 +697,7 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
       for (const represented of state.represented ?? []) extras.add(narrationDuplicateTarget(copyPattern(model, sm, step, represented, out.patterns, out.sets, stageKey, faces.get(step.join), copyGeomMemo).id));
       for (const p of state.context?.participants ?? []) {
         if (p.kind === 'occurrence') {
-          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set(), ...(p.clip ? { clip: p.clip } : {}) }));
+          const pattern = into<string, CopyPattern>(into(out.patterns, stageKey, () => new Map()), p.id, () => ({ id: p.id, kind: 'context', createdAtStepKey: step.key, copies: 1, offset: p.offset, columns: 0, rowOffset: [0, 0, 0], slot: 1, sources: new Set(), standsFor: new Set() }));
           p.sources.forEach(s => pattern.sources.add(occurrenceTarget(s)));
           into(out.sets, step.key, () => new Map()).set(p.id, pattern);
         }
@@ -717,7 +715,7 @@ export const guideScenes = (model: GraphModel): GuideScenes => memoWeak(scenesMe
 
 export function stepAdmission(model: GraphModel): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
-  const samples = model.samples.filter(sm => sm.sample.stored);
+  const { samples } = model;
   for (const sm of samples) for (const step of model.steps) if (sm.states.get(step.key)?.active) addTo(out, step.key, sm.sample.key);
   for (const patterns of guideScenes(model).patterns.values()) for (const pt of patterns.values()) for (const sm of samples) {
     if (pt.kind !== 'context' && [...pt.sources].some(k => sampleHasOccurrence(sm.sample, k.slice('occ|'.length)))) addTo(out, pt.createdAtStepKey, sm.sample.key);

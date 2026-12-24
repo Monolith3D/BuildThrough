@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import type { Guide, Vec } from '../../core/guide.ts';
 import { sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
@@ -6,7 +5,7 @@ import { type CopyPattern, copyGridFor, type GuideStep, guideScenes } from './gu
 import type { Problem } from './model.ts';
 import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
 import { BitBuilder, type PartSet, type PartTable } from './part_set.ts';
-import { type Project, paramsKey, registryRow, resizedSeat, rowFolder, type Sample, type Seat, withSceneAssetSeats } from './project.ts';
+import { type Project, paramsKey, readSizes, registryRow, resizedSeat, type Sample, type Seat, sizeRecipeFile, withSceneAssetSeats } from './project.ts';
 import { type GraphModel, buildModel } from './resolve.ts';
 import { into, memoWeak, sha256 } from './util.ts';
 import { round } from './vec.ts';
@@ -15,11 +14,10 @@ type Shifts = NonNullable<Guide['sizes']>['shifts'];
 type Sized = { dims: string[]; own: GraphModel; at: GraphModel[] };
 const ZERO: Vec = [0, 0, 0];
 
-export const sizeRecipeFile = (project: Project): string => path.join(rowFolder(registryRow(project.dataset, project.root), project.root), 'size_recipe.json');
 export function readSizeRecipe(project: Project): SizeRecipe | null {
-  const file = sizeRecipeFile(project);
-  if (!fs.existsSync(file)) return null;
-  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown, problems = sizeRecipeProblems(doc);
+  const file = sizeRecipeFile(registryRow(project.dataset, project.root), project.root);
+  if (!file) return null;
+  const doc = readSizes(file), problems = sizeRecipeProblems(doc);
   if (problems.length) throw new Error(`${path.relative(project.root, file)} is not a size recipe: ${problems.join('; ')}`);
   return doc as SizeRecipe;
 }
@@ -32,7 +30,7 @@ export function atSize(project: Project, recipe: SizeRecipe, build: Sample, size
     if (base) seats.set(id, sized ? resizedSeat(base, sizedBox(sized, box), sized.shift) : base);
   }
   const params = { ...build.params, ...scene.size }, key = paramsKey(params);
-  return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), stored: true, reference: build });
+  return withSceneAssetSeats(project, { ...build, key, params, label: `${build.label} at ${Object.values(scene.size).join('x')}`, evaluation: `the size recipe at ${key}, parts named as at ${build.label}`, seat: id => seats.get(id), reference: build });
 }
 
 const sizedSamples = new WeakMap<Sample, Map<string, Sample>>();
@@ -49,7 +47,7 @@ export class Sizes {
     const text = sha256(JSON.stringify(recipe));
     for (const { sample } of samples) {
       const family = recipe.families[String(sample.params[recipe.axis])], dims = Object.keys(family?.size ?? {});
-      if (!family || !sample.stored || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) continue;
+      if (!family || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) continue;
       for (const dim of dims) {
         const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, offered = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
         sizes.grid[dim] = offered.length ? offered : [family.size[dim] as number];

@@ -7,7 +7,6 @@ import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
 import { setConfiguration } from '../../core/state-configuration.js';
 import { setBuilderDocs } from '../../core/state-builder-docs.js';
-import { setAuthored, type AUTHORED_STATE } from '../../core/state-authored.js';
 import { GUIDE_STATE, setGuide } from '../../core/state-guide.js';
 import type { BuildGuide, Guide } from '../../core/guide.ts';
 import { MATRIX_STATE, setMatrix } from '../../core/state-matrix.js';
@@ -25,14 +24,13 @@ import type { MeshLibrary } from '../../core/meshlib.js';
 import type { MeshFrame } from '../../core/placement.js';
 import { sceneOccurrences } from '../../core/placement.js';
 import { openSceneAsset, sceneAssetDescriptors } from '../../core/scene-assets.js';
-import { contextGeneratorByKind, scenePlacementMatrix } from '../../core/project-plugins.js';
+import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { syncSceneAssetSeats } from '../../core/scene-asset-runtime.js';
 import { NO_GUIDE, readGuide } from '../guide_file.ts';
 import type { PlayerModel } from './player_model.ts';
 
 type Descriptor = { extends?: string;[key: string]: unknown };
 type DescriptorDoc = { format?: string; descriptors?: Record<string, Descriptor> };
-type BuilderSettings = { withheldSurfacePaths?: unknown;[key: string]: unknown };
 type CensusPart = ManifestPart & { meshFrame?: MeshFrame; narrationOnly?: boolean; sceneAsset?: { descriptor: string } };
 type CensusManifest = Record<string, ManifestEntry & { parts?: CensusPart[] }>;
 
@@ -44,12 +42,7 @@ function stubDriver(descriptors: DescriptorDoc, geometry: THREE.BufferGeometry):
     create({ record }) {
       const own = table[record.descriptor];
       const descriptor = own?.extends ? { ...table[own.extends], ...own } : own;
-      const gen = contextGeneratorByKind(record.kind);
-      if (gen) {
-        if (gen.specProblems(record.context).length) return null;
-      } else if (record.context !== undefined || !descriptor) {
-        return null;
-      }
+      if (!descriptor) return null;
       return { meshes: [new THREE.Mesh(geometry, new THREE.MeshBasicMaterial())], apply() {} };
     },
   };
@@ -67,7 +60,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   const matrix = JSON.parse(text(`${projectDir}/decision_matrix.json`)) as MatrixDocument;
   const guideFile = options.guideFile ?? `${areaFolderRel('sequence')}${project}.json`, guide = options.guide ?? (existsSync(pathResolve(sourceFile(root, guideFile))) ? readGuide(text(guideFile), guideFile) : NO_GUIDE);
   const settingsPath = pathResolve(sourceFile(root, BUILDER_FILES.settings));
-  const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {}) as BuilderSettings;
+  const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {});
   const descriptorPath = `${projectDir}/smart_objects.json`, { model } = options;
   if (!model && options.smartObjects == null) options.onRead?.(pathResolve(sourceFile(root, descriptorPath)));
   const descriptors: DescriptorDoc = model ? model.descriptors as DescriptorDoc ?? {} : options.smartObjects != null ? structuredClone(options.smartObjects)
@@ -76,7 +69,6 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   setModel('MANIFEST', manifest);
   setProject('dsKey', project);
   setProject('projKey', project);
-  setAuthored('AUTHORED', {} as typeof AUTHORED_STATE.AUTHORED);
   setModel('BUILD', null);
   setCursor('cur', 0);
   setCursor('t', 0);

@@ -63,7 +63,7 @@ class PagePlaces {
 
 function copiedCorners(open: BuildGuide, key: string, seatOf: (part: string) => Place | null): Vec3[] {
   const copy = open.guide.copies.find(({ id }) => COPY_PREFIX + id === key), lay = open.lays(copy?.lay);
-  if (!copy || copy.clip) return [];
+  if (!copy) return [];
   return open.parts(copy.of).flatMap(part => {
     const own = copy.destinations?.filter(({ source }) => source === part).map(({ target }) => placed(seatOf(target)?.corners ?? [], lay(part))), corners = own ? [] : placed(seatOf(part)?.corners ?? [], lay(part));
     return own?.flat() ?? Array.from({ length: copy.copies }, (_, i) => spotOfCopy(copy, open, i + 1)).flatMap(by => corners.map(corner => add(corner, by)));
@@ -78,12 +78,12 @@ export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, build
     if (own.size > 1 && new Set([...own].map(textOf)).size > 1) apart.push(id);
   }
   const alike = new Map<string, { id: number; seat: (key: string) => Place | null }>(), opened = builds.map(sm => {
-    const { sample } = sm, own = openBuild(guide, sm), contexts = new Map(guide.drawn.flatMap(({ key, id }) => { const member = sm.nodes.get(id)?.context?.participants.find(one => one.kind === 'generated' && one.target === key); return member?.kind === 'generated' ? [[key, member.frame.box] as const] : []; }));
-    const { id, seat } = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], own.build.config) ? 1 : 0).join(''), apart.map(part => { const where = sample.seat(part); return where && textOf(where); }), [...contexts]]), () => {
+    const { sample } = sm, own = openBuild(guide, sm);
+    const { id, seat } = into(alike, JSON.stringify([guide.parts.map(part => typeof part === 'string' || cellsSelected(part[1], own.build.config) ? 1 : 0).join(''), apart.map(part => { const where = sample.seat(part); return where && textOf(where); })]), () => {
       const seats = new Map<string, Place | null>();
       const seatOf = (key: string): Place | null => into(seats, key, () => {
-        const part = key.slice(4), where = key.startsWith('occ|') ? sample.seat(part) ?? seated.get(part) : undefined, local = where?.local ?? project.occ.get(part)?.local, context = contexts.get(key);
-        return where ? placeOf(local ? partCorners(local, where.world, [0, 0, 0]) : boxCorners(where.box)) : context ? placeOf(boxCorners(context)) : null;
+        const part = key.slice(4), where = key.startsWith('occ|') ? sample.seat(part) ?? seated.get(part) : undefined, local = where?.local ?? project.occ.get(part)?.local;
+        return where ? placeOf(local ? partCorners(local, where.world, [0, 0, 0]) : boxCorners(where.box)) : null;
       });
       return { id: alike.size, seat: seatOf };
     });

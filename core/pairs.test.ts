@@ -32,7 +32,7 @@ test('a guide context names both projects of its pair', () => {
 
 import { placements } from './build-scene.js';
 import { OVERLAY_LAYER } from './project-plugins.js';
-import { combineMatrices, combinedCode, readCombinedCode } from './pairs.js';
+import { combineMatrices, combinedCode, readBuildCode } from './pairs.js';
 import { resolveBuildConfig } from './build-lanes.js';
 
 test('independent axes with the same name survive a saved build and pair restrictions', () => {
@@ -42,7 +42,7 @@ test('independent axes with the same name survive a saved build and pair restric
   assert.ok(doc.combination);
   const cfg = resolveBuildConfig(doc,{colour:'R','b.colour':'R'});
   assert.equal(combinedCode(doc.combination,cfg,{}),'R+G');
-  assert.deepEqual(readCombinedCode(doc.combination,'R+G')?.config,cfg);
+  assert.deepEqual(readBuildCode(doc,'R+G'),{config:cfg,size:{},exact:true});
 });
 test('repeated placement subtracts the chosen origin at each attachment point', () => {
   const poses = placements({project:'a',origins:[{at:[0,0,10]}],points:[

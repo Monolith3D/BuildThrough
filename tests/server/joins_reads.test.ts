@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-reads-'));
 delete process.env['SOLIDCRAFT_CLI'];
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 
 const { handle } = await import('../../server/joins/api.ts');
 const { closeReads } = await import('../../server/joins/reads.ts');
@@ -33,12 +33,12 @@ const STRAIGHT = occOf('FL_250mm_upright_x6', 'FL_250_Left_Flap:1');
 assert.ok(SCREW && STRAIGHT);
 // The guide: the rear corners prepared on the bench, and the left door's C hinge screwed to its straight.
 fs.mkdirSync(path.join(root, 'store', 'enclosure'), { recursive: true });
-fs.writeFileSync(path.join(root, 'store', 'enclosure', 'graph.json'), JSON.stringify({ format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 1, presentation: {}, positions: {}, joins: [
+storePlan(path.join(root, 'store', 'enclosure', 'graph.json'), { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 1, presentation: {}, positions: {}, joins: [
   { id: 'prep_corner', verb: 'join', chapter: 'Prepare', base: { part: { name: '[a]_gusset_x12', in: ['*Back_Gusset_Unit*'] } },
     inputs: [{ part: { name: 'M3_Threaded_Insert', in: ['*Back_Gusset_Unit*'] }, how: { kind: 'place', dir: '+y', distance: 20 }, together: true }] },
   { id: 'ldoor_frame', verb: 'join', chapter: 'Assemble', base: { part: { name: 'FL_*mm_upright_x6', in: ['*_Left_Flap'] } },
     inputs: [{ part: { name: '[a]_knuckle_c_x2', in: ['*_Left_Flap'] }, how: { kind: 'place', dir: '-y', distance: 20 } }, { part: { name: 'M3X16 SHCS', in: ['*Knuckle_Unit_Flap_C*'] }, how: { kind: 'screw', distance: 20 } }] },
-] }));
+] });
 
 test.after(() => {
   closeReads();

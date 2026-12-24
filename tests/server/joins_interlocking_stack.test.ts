@@ -8,8 +8,8 @@ import {compileGraph} from '../../server/joins/compile.ts';
 
 function fixture(overlap=true){
   const occ=new Map<string,Occurrence>(['frame','body','cap'].map((id,i)=>{const z=i*5;return[id,{key:'occ|'+id,occId:id,geomId:id,name:id,path:[id],scope:[],world:[[1,0,0,0],[0,1,0,0],[0,0,1,z],[0,0,0,1]],center:[0,0,z],box:{min:[-4,-4,z-1],max:[4,4,z+1]},local:{min:[-4,-4,-1],max:[4,4,1]},fastener:null,deflection:null}];}));
-  const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',stored:true,seat:id=>occ.get(id)};
-  const project={dataset:'bench-test',projectId:'bench-test',root:process.cwd(),occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},references:new Map(),connections:[],connectionsOf:new Map(),omitted:new Set(),contentHash:'one',factsHash:'one',evaluator:null} as unknown as Project;
+  const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',seat:id=>occ.get(id)};
+  const project={dataset:'bench-test',projectId:'bench-test',root:process.cwd(),occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),background:new Set(),contentHash:'one',factsHash:'one'} as unknown as Project;
   const graph=emptyGraph(project.dataset),problems:Problem[]=[];
   const body=occ.get('body'),cap=occ.get('cap'),frame=occ.get('frame');assert.ok(body);assert.ok(cap);assert.ok(frame);
   Object.assign(frame,{box:{min:[-1,-1,-30],max:[1,1,30]},local:{min:[-1,-1,-30],max:[1,1,30]}});

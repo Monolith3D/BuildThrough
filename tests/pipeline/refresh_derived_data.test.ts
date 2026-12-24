@@ -111,6 +111,15 @@ test('bom rules beside the manifest shape the generated bom and its validation',
   });
 });
 
+test('a body the decision matrix says the CAD draws twice is on no parts list, and the check knows it', () => {
+  withTemp('builder-derived-twice-', root => {
+    const [manifestPath, glbPath] = syntheticSources(root), listed = (): string[] => Object.keys((derived.readJson(got(derived.generateDatasetArtifacts('sample-project', { row: { derived: { bom: true, provenance: false } }, manifestPath, glbPath, outputDir: path.join(root, 'generated') }), 'bom')) as BomDoc).occurrences), [twice = '', ...others] = listed();
+    fs.writeFileSync(path.join(root, 'decision_matrix.json'), JSON.stringify({ rows: [{ id: 'all', occurrences: [twice, ...others], duplicates: [twice] }] }));
+    assert.deepEqual(listed(), others);
+    assert.deepEqual(derived.validateGenerated('sample-project', { manifestPath, glbPath, artifacts: new Map([['bom', path.join(root, 'generated', 'bom.json')]]) }), []);
+  });
+});
+
 test('a provenance override hashes the live unselected artifact', () => {
   withTemp('builder-derived-provenance-only-', root => {
     const [manifestPath, glbPath] = syntheticSources(root);

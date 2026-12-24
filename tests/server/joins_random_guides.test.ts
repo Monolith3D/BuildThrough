@@ -67,6 +67,6 @@ test('an own part and a borrowed one that go in at once are checked against each
 });
 
 test('which builds were worked out before says nothing about the copies of the others', () => {
-  const graph = (covers: Choices['covers']): Graph => guideFrom({ ...firstChoices, nuts: 'loose', stop: 'before', covers }), project = randomProject();
-  for (const covers of ['C', 'D', 'CD', 'A', 'D'] as const) assert.deepEqual(windowsOf(buildModel(project, graph(covers))), windowsOf(fresh(project, graph(covers))), covers);
+  const graph = guideFrom({ ...firstChoices, nuts: 'loose', stop: 'before' }), project = randomProject(), of = (own: Project, builds: string): number[] => windowsOf(buildModel(own, graph, own.samples.filter(({ params }) => builds.includes(String(params['v'])))));
+  for (const builds of ['C', 'D', 'CD', 'A', 'D']) assert.deepEqual(of(project, builds), of({ ...project }, builds), builds);
 });

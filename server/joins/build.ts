@@ -4,7 +4,7 @@ import { FullOutputError, fullOutputCap, fullOutputPath, writeCappedJson } from 
 import { datasetDocument } from '../dataset_documents.ts';
 import { commitLock } from '../files.ts';
 import { guideText } from '../guide_file.ts';
-import { areaFolderRel, sourceFile } from '../project_files.ts';
+import { sourceFile } from '../project_files.ts';
 import { camerasInside } from './camera_check.ts';
 import { type Checked, checkGraph } from './check.ts';
 import { type CompileResult, compileGraph } from './compile.ts';
@@ -20,11 +20,11 @@ import { openPlaybackRig } from './mesh_library.ts';
 import { type Graph, GRAPH_FORMAT, type Problem, refuse, Refused, reverseAuthoringProblems } from './model.ts';
 import { partNamesOf } from './names.ts';
 import { playedOverlaps } from './played_overlap.ts';
-import { BUILDER_ROOT, covered, fileStamp, loadProject, type Project, registryRow } from './project.ts';
+import { BUILDER_ROOT, fileStamp, loadProject, type Project, registryRow, sizeRecipeFile } from './project.ts';
 import { proofQueue } from './proof.ts';
 import { looseInstanceProblems, suppliedFormOf } from './resolve.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
-import { sizeRecipeFile, Sizes } from './sizes.ts';
+import { Sizes } from './sizes.ts';
 import { graphAt, raiseRevisionMark, readGraph, readGuideRevision, storePaths, storedGraphSha, withStoreLock, writeOutput } from './store.ts';
 import { atomicWriteFile, countByCode, errMsg, into, pushTo, sha256 } from './util.ts';
 import { referenceProblems } from './vars.ts';
@@ -46,7 +46,7 @@ const joinsOf = ({ pages }: CompileResult): Map<string, string> => new Map([...p
 export const forgetCompiled = (dataset: string): void => { if (kept?.project.dataset === dataset) kept = null; };
 
 export function compileNow(project: Project, graph: Graph, timings: Record<string, number>, opts: { untitled?: 'allow'; keep?: true; sizes?: boolean; onProgress?: OnProgress | undefined } = {}): Compiled {
-  const inputs = proofInputIdentity(project), sized = opts.sizes === true && fileStamp(sizeRecipeFile(project)), of = JSON.stringify([graph, inputs, opts.untitled ?? '', sized]), done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); };
+  const inputs = proofInputIdentity(project), recipe = sizeRecipeFile(registryRow(project.dataset, project.root), project.root), sized = opts.sizes === true && recipe && fileStamp(recipe), of = JSON.stringify([graph, inputs, opts.untitled ?? '', sized]), done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); };
   if (kept?.project === project && kept.of === of) return kept.compiled;
   kept = null;
   const tc = clock(), checked = checkGraph(project, graph), { model } = checked;
@@ -74,8 +74,8 @@ type Physical = { status: string; findings: PhysicalIssue[]; accepted: { identit
 export type Report = Json & { steps: Json[]; standing: Problem[]; findings: Finding[]; warnings: Problem[]; physical: Physical; lint: Finding[]; open: string[] };
 interface Measured { rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> }
 let played: { of: string; measured: Measured } | null = null;
-async function measurePlayed({ project, graph, checked: { model }, inputs, made }: Compiled): Promise<Measured> {
-  const pages = joinsOf(made), codes = [...project.checkSamples.values()].filter(sample => sample.stored && covered(graph.covers, sample)).map(sample => sample.code), facts = viewJoinFacts(model), { lib } = registryRow(project.dataset, project.root), of = sha256(JSON.stringify([project.dataset, project.contentHash, lib ? fileStamp(sourceFile(project.root, String(lib))) : '', inputs, codes, [...facts], [...pages], made.guide]));
+async function measurePlayed({ project, checked: { model }, inputs, made }: Compiled): Promise<Measured> {
+  const pages = joinsOf(made), codes = [...project.checkSamples.values()].map(sample => sample.code), facts = viewJoinFacts(model), { lib } = registryRow(project.dataset, project.root), of = sha256(JSON.stringify([project.dataset, project.contentHash, lib ? fileStamp(sourceFile(project.root, String(lib))) : '', inputs, codes, [...facts], [...pages], made.guide]));
   if (played?.of === of) return played.measured;
   const rig = await openPlaybackRig(project, made.guide, { requireLib: true });
   let measured: Measured = { rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };
@@ -155,12 +155,11 @@ export async function storeGuide(project: Project, graph: Graph, graphSha: strin
   const compiled = compileNow(project, graph, timings, { keep: true, sizes, onProgress }), report = await reportOf(compiled, timings, { arrivals, onProgress }), summary = compileSummary(report), t = clock();
   if (req['write'] !== false) withStoreLock(dataset, (current, currentSha) => {
     if (current.rev !== graph.rev || currentSha !== graphSha) refuse('STALE_REVISION', `the graph moved to revision ${current.rev} while revision ${graph.rev} was being compiled: nothing was written`, { alternatives: ['compile again'] });
-    atomicWriteFile(paths.sequence, guideText(compiled.made.guide), { sync: true });
     writeOutput(paths.report, { ...summary, open: openAfter(openBefore(paths.report), report.open, arrivals) });
     appendReportReceipt(paths.history, 'compile', graph.rev, graphSha, summary);
   });
   timings['write'] = ms(t);
-  return { rev: graph.rev, sequence: req['write'] !== false ? paths.sequence : null, ...(full ? report : summary) };
+  return { rev: graph.rev, ...(full ? report : summary) };
 }
 
 function openFindings({ project, graph, checked }: Compiled, issues: readonly PhysicalIssue[], invariants: InvariantReport): Problem[] {
@@ -187,7 +186,7 @@ function writePartNames(dataset: string, names: Record<string, string>): Json {
 const guideTarget = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR'] ? path.join(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`) : datasetDocument(BUILDER_ROOT, dataset, 'sequence');
 
 export async function buildGuide(project: Project, graph: Graph, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
-  const { dataset } = graph, paths = storePaths(dataset), target = guideTarget(dataset), marker = path.join(paths.dir, 'authority.json'), readRevision = (): { bytes: Buffer | null; rev: number | null; sha: string | null } => { const bytes = readIfFile(target); return { bytes, rev: readGuideRevision(target, dataset).rev, sha: bytes ? sha256(bytes) : null }; };
+  const { dataset } = graph, paths = storePaths(dataset), target = guideTarget(dataset), readRevision = (): { bytes: Buffer | null; rev: number | null; sha: string | null } => { const bytes = readIfFile(target); return { bytes, rev: readGuideRevision(target, dataset).rev, sha: bytes ? sha256(bytes) : null }; };
   const replaced = readRevision(), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { onProgress }), invariants = invariantsOf(compiled.checked, graph), { made: { guide, steps }, inputs, partNames } = compiled;
   const before = openBefore(paths.report), stillOpen = openAfter(before, report.open, false), t = clock(), written = await withLock(paths.lock.replace(/\.lock$/, '.write-sequence.lock'), async () => {
     const now = readGraph(dataset);
@@ -197,15 +196,14 @@ export async function buildGuide(project: Project, graph: Graph, timings: Record
       const current = readRevision();
       if (current.sha !== replaced.sha) refuse('STALE_DESTINATION', `${target} is revision ${String(current.rev)} sha256 ${String(current.sha)}, not the expected revision ${String(replaced.rev)} sha256 ${String(replaced.sha)}: nothing was written`, { alternatives: ['build again'] });
       if (current.rev !== null && current.rev > graph.rev) refuse('REVISION_BELOW_SERVED', `${target} is revision ${current.rev}, above graph revision ${graph.rev}: a project's revision only goes up, nothing was written`, { alternatives: [`renumber with expectedRev ${graph.rev} (or write the graph) to take a revision above it, then build again`] });
-      const was = [paths.report, paths.sequence, target, marker].map(file => ({ file, bytes: readIfFile(file) }));
+      const was = [paths.report, target].map(file => ({ file, bytes: readIfFile(file) }));
       try {
-        const text = guideText(guide), sha = sha256(text), graphSha = storedGraphSha(dataset), summary = compileSummary({ ...report, guideSha: sha }), adopts = !fs.existsSync(marker);
+        const text = guideText(guide), sha = sha256(text), graphSha = storedGraphSha(dataset), summary = compileSummary({ ...report, guideSha: sha });
         raiseRevisionMark(dataset, graph.rev, 'build');
         writeOutput(paths.report, { ...summary, open: stillOpen });
         appendReportReceipt(paths.history, 'compile', graph.rev, graphSha, summary);
-        for (const file of [paths.sequence, target]) atomicWriteFile(file, text, { sync: true });
-        if (adopts) writeOutput(marker, { format: 'monolith-join-authority-v1', dataset, sequence: `${areaFolderRel('sequence')}${dataset}.json`, adoptedRev: graph.rev, adoptedAt: new Date().toISOString(), replaces: null });
-        return { sequence: target, guideSha: sha, graphRev: graph.rev, ...(adopts ? { adopted: marker } : {}), partNames: writePartNames(dataset, partNames) };
+        atomicWriteFile(target, text, { sync: true });
+        return { sequence: target, guideSha: sha, graphRev: graph.rev, partNames: writePartNames(dataset, partNames) };
       } catch (error) {
         for (const { file, bytes } of was) try { if (bytes) fs.writeFileSync(file, bytes); else fs.rmSync(file, { force: true }); } catch {}
         if (error instanceof Refused) throw error;

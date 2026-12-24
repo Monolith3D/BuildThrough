@@ -27,10 +27,10 @@ function design(omitted: string[]): Project {
     box: bounds, local: bounds, center: boxCenter(bounds),
     fastener: id === 'screw' ? { axis: [0, 0, 1], head: [0, 0, 1] } : null, deflection: null,
   }]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'omitted', stored: true, seat: id => occ.get(id) };
-  return { dataset: `omitted-${omitted.length}`, projectId: 'omitted', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'omitted', seat: id => occ.get(id) };
+  return { dataset: `omitted-${omitted.length}`, projectId: 'omitted', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
     connections, connectionsOf: new Map([...occ.keys()].map(id => [id, connections.filter(c => c.members.some(m => m.occId === id))])),
-    evaluator: null, factsHash: 'omitted', contentHash: 'omitted', deflectionFile: '', omitted: new Set(omitted) } as unknown as Project;
+    factsHash: 'omitted', contentHash: 'omitted', background: new Set(omitted) };
 }
 function graph(dataset: string, helperLater: boolean): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];
@@ -47,7 +47,7 @@ const orderProblems = (omitted: string[]): Problem[] => {
   return [...model.problems, ...sm.problems].filter(x => x.code === 'CONNECTION_ORDER');
 };
 
-test('a clamped member the guide omits is not required before the screw', () => {
+test('a clamped member that is background is not required before the screw', () => {
   assert.deepEqual(orderProblems(['helper']), []);
 });
 

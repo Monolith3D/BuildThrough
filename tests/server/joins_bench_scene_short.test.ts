@@ -18,10 +18,10 @@ function design(dataset: string, bodies: Record<string, Box>): Project {
     key: `occ|${id}`, occId: id, geomId: id, name: id, path: [id], scope: [], world: IDENTITY,
     box: bounds, local: bounds, center: boxCenter(bounds), fastener: null, deflection: null,
   }]));
-  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: dataset, stored: true, seat: id => occ.get(id) };
-  return { dataset, projectId: dataset, root: process.cwd(), occ, samples: [sample], checkSamples: new Map([['one', sample]]), references: new Map(), space: { axes: [], dimensions: [] },
+  const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: dataset, seat: id => occ.get(id) };
+  return { dataset, projectId: dataset, root: process.cwd(), occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map([...occ.keys()].map(id => [id, []])),
-    evaluator: null, factsHash: dataset, contentHash: dataset, deflectionFile: '', omitted: new Set() } as unknown as Project;
+    factsHash: dataset, contentHash: dataset, background: new Set() } as unknown as Project;
 }
 function graph(dataset: string, joins: Json[]): Graph {
   const g = emptyGraph(dataset), problems: Problem[] = [];

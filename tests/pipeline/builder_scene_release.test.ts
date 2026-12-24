@@ -94,7 +94,7 @@ test('a released stage moves with the size of the build as it did in the whole g
   assert.deepEqual(read(released, { size })[0]?.moves[0]?.from, [150, 0, 0]);
 });
 
-test('a real copy carries the scene its pages play, and the bundle check fails once it is left out', async () => {
+test('a real copy carries the scene its pages play and the sizes the project names, and the bundle check fails once the scene is left out', async () => {
   const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'scene-bundle-')), base = folder('sample');
   const config = packager.packagerConfig.ROOT, datasetPaths = packager.packagerHooks.datasetPaths;
   try {
@@ -118,6 +118,14 @@ test('a real copy carries the scene its pages play, and the bundle check fails o
     assert.deepEqual(check(), ['sample: the bundled sequence plays narration scenes the bundle does not carry: fixture']);
     write(shipped, guideOf({ a: { a1: ['occ|one'] } }));
     assert.deepEqual(check(), [], 'nothing played and nothing owed');
+    // A project names the file of its sizes: that one ships, a forgotten one stays behind, and a missing one stops the site.
+    const sized = { datasets: { sample: { seq: 'sample', sizes: 'thickness.json' } } }, pack = () => packager.copyProjectData(bundle, sized, { settings: {}, flags: {}, bundleSettings: {}, everyStage: true });
+    write(path.join(base, 'thickness.json'), { sheet: 3 });
+    write(path.join(base, 'size_recipe.json'), {});
+    await pack();
+    assert.deepEqual(['thickness.json', 'size_recipe.json'].map(name => fs.existsSync(path.join(bundle, 'variants/projects/sample', name))), [true, false]);
+    fs.rmSync(path.join(base, 'thickness.json'));
+    await assert.rejects(pack, /declared file missing: .*thickness\.json/);
   } finally {
     packager.packagerConfig.ROOT = config;
     packager.packagerHooks.datasetPaths = datasetPaths;

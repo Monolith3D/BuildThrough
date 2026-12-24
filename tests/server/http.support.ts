@@ -20,7 +20,7 @@ export interface Served {
   close(): Promise<void>;
 }
 
-const SAVED_KEYS = ['studioDir', 'dataRoot', 'authDir', 'lookDir', 'builderCopyDir', 'formDir', 'settingsDir', 'sequenceDir', 'readonly', 'shared'] as const;
+const SAVED_KEYS = ['studioDir', 'dataRoot', 'lookDir', 'builderCopyDir', 'formDir', 'settingsDir', 'sequenceDir', 'readonly', 'shared'] as const;
 
 /** Point the app's document folders at `root`. */
 export function pointAppAt(folder: string): void {
@@ -28,7 +28,6 @@ export function pointAppAt(folder: string): void {
   Object.assign(app.appState, {
     studioDir: root,
     dataRoot: root,
-    authDir: path.join(root, 'variants', '_authored'),
     lookDir: path.join(root, 'variants', '_look'),
     builderCopyDir: path.join(root, 'variants', '_builder_copy'),
     formDir: path.join(root, 'variants', '_forms'),

@@ -22,23 +22,6 @@ test('config summary keeps only meaningful choices',()=>{
   ]);
 });
 
-test('a part left out of the build has no choices in its summary, and its switch is not one', () => {
-  const tree = {
-    axes: [
-      { id: 'with_base', label: 'Base', tab: 'base', values: [{ code: 'Y' }, { code: 'N' }] },
-      { id: 'vertical', label: 'Vertical profile', tab: 'base', values: [{ code: '20', label: '2020' }, { code: '44', label: '4040' }] },
-      { id: 'mode', label: 'Mode', tab: 'core', values: [{ code: 'S', label: 'Single' }, { code: 'D', label: 'Dual' }] },
-      { id: 'with_addon', label: 'Addon', tab: 'addon', values: [{ code: 'Y', label: 'Included' }, { code: 'N', label: 'Not included' }] },
-      { id: 'addon_style', label: 'Style', tab: 'addon', values: [{ code: 'S', label: 'Standard' }] },
-    ],
-    rows: [],
-    tabs: [{ id: 'core', label: 'Core' }, { id: 'base', label: 'Base', include: 'with_base' }, { id: 'addon', label: 'Addon' }],
-  };
-  const ids = (config: Record<string, string>) => configChoiceRows(tree as never, config).map(row => row.id);
-  assert.deepEqual(ids({ with_base: 'Y', vertical: '20', mode: 'D', with_addon: 'Y', addon_style: 'S' }), ['vertical', 'mode', 'addon_style']);
-  assert.deepEqual(ids({ with_base: 'N', vertical: '20', mode: 'D', with_addon: 'N', addon_style: 'S' }), ['mode']);
-});
-
 test('size-keyed fields stay out of configChoiceRows because the dimensions carry them', () => {
   const tree = {
     axes: [

@@ -1,17 +1,14 @@
 import type { BuilderCopyDocument } from './builder-copy.js';
-import type { BuilderProjectDocument } from './builder-project.js';
 import type { FormDocument } from './form.js';
 import type { BuilderDeliverables, BuilderFailure } from './state.js';
 import { generation, type Lease } from './state-lease.js';
 import { stateOwner } from './state.js';
 
 interface BuilderDocsFields {
-  BUILDER_PROJECT: BuilderProjectDocument;
   FORM: FormDocument | null;
   BUILDER_COPY: BuilderCopyDocument;
   INTRO: import('./introduction.js').IntroductionDocument | null;
   PRIMER: import('./primer.js').PrimerDocument | null;
-  _builderProjectStaticFallback: boolean;
   _deliv: BuilderDeliverables | null;
   _delivFailures: Record<string, BuilderFailure>;
 }

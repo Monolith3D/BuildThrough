@@ -168,7 +168,7 @@ test('a guide context names one exact build of its partner', temporary(async dir
   const paths = packager.packagerHooks.datasetPaths;
   const axis = (id: string, codes: string[], more = {}) => ({ id, label: id, values: codes.map(code => ({ code, label: code })), ...more });
   packager.writeJson(file,{ version: 1, sections: [], rows: [], axes: [axis('kind',['K','S']), axis('ends',[],{ codeFields: ['front','rear'], values: ['NF','FN'].map(code => ({ code, label: code, codeParts: [...code] })) }), axis('span',['100X100','200X200'],{ fromDimensions: ['build_x','build_y'] })],
-    dimensions: ['build_x','build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100, surface: 'builder.configure-sizing' })) });
+    dimensions: ['build_x','build_y'].map(id => ({ id, label: id, min: 100, max: 200, step: 50, default: 100 })) });
   packager.packagerHooks.datasetPaths = ((id: string) => ({ matrix: id === 'alpha' ? file : path.join(directory,'absent.json') })) as unknown as typeof paths;
   try {
     const has = await packager.buildsOf(registry);
@@ -223,17 +223,6 @@ test('the output cannot contain the source', () => {
   }
 });
 
-test('a shared surface file ships when either owner is on', () => {
-  const state: Record<string, boolean> = {};
-  for (const surface of deployScope.projectSurfaces()) state[surface] = false;
-  assert.ok(deployScope.withheldSurfaceProjectFiles(state).includes('sizing.json'));
-  for (const owner of ['builder.configure-sizing', 'builder.step-download']) {
-    const on = { ...state, [owner]: true };
-    assert.ok(deployScope.surfaceProjectFiles(on).includes('sizing.json'));
-    assert.ok(!deployScope.withheldSurfaceProjectFiles(on).includes('sizing.json'));
-  }
-});
-
 test('with no settings file the bundle settings keep each project folder\'s own availability, withheld paths and presentation', temporary(directory => {
   const before = packager.packagerConfig.ROOT, saved = process.env[PROJECTS_ENV];
   packager.packagerConfig.ROOT = path.join(directory, 'checkout');
@@ -241,7 +230,7 @@ test('with no settings file the bundle settings keep each project folder\'s own 
     const skeleton = { version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null };
     configureProjects([]);
     assert.deepEqual(packager.builderSettings({ schemaVersion: 3, datasets: {} }), skeleton, 'without a project folder the default stays');
-    const own: Dict = { projectAvailability: false, withheldSurfacePaths: { 'builder.stage-preview': { size: ['S'] } }, projectPresentation: { thumbnailConfig: 'S-1' } };
+    const own: Dict = { projectAvailability: false, projectPresentation: { thumbnailConfig: 'S-1' } };
     const folder = path.join(directory, 'projects', 'sample-project');
     fs.mkdirSync(folder, { recursive: true });
     const settings = Object.fromEntries(Object.entries(own).map(([key, value]) => [key, { 'sample-project': value }]));
@@ -859,8 +848,8 @@ test('loading profiles cannot hide broken lazy imports or invent entrypoints', S
 
 function loadingFixture(root: string): Dict {
   const closure = closureFixture(root);
-  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { fixture: { seq: 'different-sequence-key' }, second: { seq: 'second' } } });
-  for (const key of ['different-sequence-key', 'second']) packager.writeJson(path.join(root, `variants/_builder_project/${key}.json`), {});
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { fixture: { base: 'variants/projects/fixture/' }, second: { base: 'variants/projects/second/' }, plain: { base: 'variants/projects/plain/' } } });
+  for (const key of ['fixture', 'second']) packager.writeJson(path.join(root, `variants/projects/${key}/part_details.json`), {});
   fs.mkdirSync(path.join(root, 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, 'core/shell.css'), 'body{color:black}');
   return { ok: true, ...closure };
@@ -877,11 +866,11 @@ test('loading budgets measure each shipped project and all styles', SLOW, tempor
   assert.equal(rows.length, 4);
   assert.equal(rows[0]?.bytes, (rows[0]?.files as string[]).reduce((sum, item) => sum + fs.statSync(path.join(directory, item)).size, 0));
   assert.deepEqual(rows[1]?.files, ['core/lazy.css', 'core/shell.css']);
-  assert.deepEqual(rows[2]?.files, ['variants/_builder_project/different-sequence-key.json']);
+  assert.deepEqual(rows[2]?.files, ['variants/projects/fixture/part_details.json']);
 }));
 
-test('loading budgets refuse an eager renderer, a missing profile and missing data', SLOW, temporary(directory => {
-  const closure = loadingFixture(directory);
+test('loading budgets refuse an eager renderer and a missing profile', SLOW, temporary(directory => {
+  loadingFixture(directory);
   const eager = { ok: true, ...closureFixture(directory, true) };
   let issues: string[] = [];
   assert.ok(!packager.verifyLoadingBudgets(directory, eager, issues).ok);
@@ -891,17 +880,13 @@ test('loading budgets refuse an eager renderer, a missing profile and missing da
     assert.ok(!packager.verifyLoadingBudgets(directory, broken, issues).ok);
     assert.ok(issues.some(issue => issue.includes('loading budgets unavailable')), issues.join('\n'));
   }
-  fs.unlinkSync(path.join(directory, 'variants/_builder_project/second.json'));
-  issues = [];
-  assert.ok(!packager.verifyLoadingBudgets(directory, closure, issues).ok);
-  assert.ok(issues.some(issue => issue.includes('second.json')), issues.join('\n'));
 }));
 
 test('loading budgets fail one byte over each limit', SLOW, temporary(directory => {
   const closure = loadingFixture(directory);
   const targets: Record<string, string> = {
     metadataModules: 'common.js', stylesheets: 'core/shell.css',
-    projectMetadata: 'variants/_builder_project/different-sequence-key.json',
+    projectMetadata: 'variants/projects/fixture/part_details.json',
   };
   for (const [name, relative] of Object.entries(targets)) {
     const target = path.join(directory, relative);
@@ -947,9 +932,9 @@ test('the packager writes compact UTF-8 with one LF', temporary(directory => {
 test('a bundle whose surface record is missing or partial fails verification instead of reading as all on', temporary(directory => {
   const root = path.join(directory, 'bundle');
   packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { project: 'example', seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
-  // Data owned by Build size and STEP download. Read as all on, a silent record shipped it unchecked.
+  // Data owned by STEP download. Read as all on, a silent record shipped it unchecked.
   fs.mkdirSync(path.join(root, 'variants/projects/example'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'variants/projects/example/sizing.json'), '{}');
+  fs.writeFileSync(path.join(root, 'variants/projects/example/step_seats.json'), '{}');
   const settingsPath = path.join(root, 'variants/_settings/builder.json');
   const scan = (): string[] => {
     const violations: string[] = [];
@@ -960,7 +945,7 @@ test('a bundle whose surface record is missing or partial fails verification ins
   let violations = scan();
   assert.ok(violations.some(item => item.startsWith('bundle settings missing or unreadable')), violations.join('\n'));
   assert.ok(violations.some(item => item.startsWith('bundle settings do not record example surfaces')), violations.join('\n'));
-  assert.ok(violations.includes('withheld surface data shipped: variants/projects/example/sizing.json'), violations.join('\n'));
+  assert.ok(violations.includes('withheld surface data shipped: variants/projects/example/step_seats.json'), violations.join('\n'));
 
   // The record last night's bundle carried: only the switched-off surfaces.
   packager.writeJson(settingsPath, { phaseSurfaces: { example: { 'builder.introduction': false } } });
@@ -971,15 +956,14 @@ test('a bundle whose surface record is missing or partial fails verification ins
   packager.writeJson(settingsPath, { phaseSurfaces: {} });
   assert.ok(scan().some(item => item.startsWith('bundle settings do not record example surfaces')));
 
-  packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { example: surfaceRecord({ 'builder.configure-sizing': true }) } });
+  packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { example: surfaceRecord({ 'builder.step-download': true }) } });
   assert.deepEqual(scan(), []);
   packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { example: surfaceRecord() } });
-  assert.deepEqual(scan(), ['withheld surface data shipped: variants/projects/example/sizing.json']);
+  assert.deepEqual(scan(), ['withheld surface data shipped: variants/projects/example/step_seats.json']);
 }));
 
 test('a surface state that leaves a surface out is refused, never guessed', () => {
   assert.throws(() => deployScope.surfaceProjectFiles({}), /surface state does not record builder\./);
-  assert.throws(() => deployScope.needsProfiles({ 'builder.configure-sizing': false }), /does not record builder\.step-download/);
   assert.deepEqual(deployScope.unrecordedSurfaces(surfaceRecord()), []);
   assert.deepEqual(deployScope.unrecordedSurfaces({}), deployScope.projectSurfaces());
 });

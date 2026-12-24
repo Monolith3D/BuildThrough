@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 globalThis.location=({search:'',pathname:'/builder.html'}) as unknown as Location;
 const { fetchRequiredJson, loadDataset }=await import('./boot.js');
-const { AUTHORED_STATE, setAuthored }=await import('./state-authored.js');
+const { MODEL_STATE, setModel }=await import('./state-model.js');
 const { setProject }=await import('./state-project.js');
 const { datasetRow }=await import('./state-doubles.support.ts');
 
@@ -86,11 +86,10 @@ test('optional JSON falls back only when it is absent', async ()=>{
     'Project smart objects could not be fetched: Failed to fetch','a network failure is not absence');
 });
 
-test('an empty project loads nothing and leaves the edits of the page alone', async ()=>{
+test('an empty project loads nothing and has no part details', async ()=>{
   setProject('DS', datasetRow({empty:true}));
-  setAuthored('AUTHORED', {v:1,_rev:0,steps:{},groups:{},geometryRoles:{},roleGroup:{},deletedKeys:{},
-    inserts:[{id:'ins_previous'}],_insSeq:1});
-  const previous=JSON.stringify(AUTHORED_STATE.AUTHORED), refuse=()=>Promise.reject(new Error('an empty project asks for nothing'));
+  setModel('PART_DETAILS', {geometryMeta:{plate:{note:'of the project before'}}});
+  const refuse=()=>Promise.reject(new Error('an empty project asks for nothing'));
   await loadDataset({loadAsync:refuse}, {loadProjectData:refuse,loadGuide:refuse});
-  assert.equal(JSON.stringify(AUTHORED_STATE.AUTHORED),previous);
+  assert.deepEqual(MODEL_STATE.PART_DETAILS,{});
 });

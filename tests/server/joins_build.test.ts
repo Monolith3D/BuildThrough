@@ -22,7 +22,7 @@ after(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
 interface Counted { count: number; byCode: Record<string, number> }
 interface Answer {
-  ok: boolean; rev?: number; problems?: { code: string }[]; graphRev?: number; guideSha?: string; adopted?: string; renumbered?: unknown;
+  ok: boolean; rev?: number; problems?: { code: string }[]; graphRev?: number; guideSha?: string; renumbered?: unknown;
   changes?: { new: Counted; carried: Counted; fixed: Counted & { keys: string[] } } | null; findings?: { physical: Counted & { status: string } }; invariants?: Counted & { ok: boolean };
   affectedStages?: { chapter: string | null; direct: boolean }[]; staleCameras?: { join: string; chapter: string | null; reasons: string[] }[];
 }
@@ -46,7 +46,7 @@ function serve(rev: number): string {
 let store = 0;
 beforeEach(() => {
   const dir = path.join(root, `store${++store}`);
-  Object.assign(process.env, { JOINS_STORE_DIR: dir, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'project-revisions'), JOINS_DEFLECTION_FILE: path.join(dir, 'part_deflection.json') });
+  Object.assign(process.env, { JOINS_STORE_DIR: dir, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'project-revisions') });
   fs.rmSync(served, { force: true });
   commitGraph('enclosure', 0, g => g, { op: 'fixture', reason: 'A private graph for the build.', decisions: [] });
 });
@@ -62,9 +62,8 @@ test('a new store goes on from the revision of the guide in place, never from 1'
 test('a build writes the guide at the revision of the graph, over an older one, a placeholder or none', async () => {
   for (const place of [() => { fs.rmSync(served, { force: true }); }, () => { serve(revision()); }, () => { fs.writeFileSync(served, '{"format":"served"}'); }]) {
     place();
-    const first = !fs.existsSync(path.join(storePaths('enclosure').dir, 'authority.json')), answer = await build();
+    const answer = await build();
     assert.deepEqual([guideInPlace(), answer.graphRev], [revision(), revision()]);
-    assert.equal(answer.adopted !== undefined, first, 'only the first build takes the guide over');
     const report = fs.readFileSync(storePaths('enclosure').report, 'utf8');
     assert.deepEqual([answer.guideSha, (JSON.parse(report) as Answer).guideSha, (await ask({ op: 'gate' })).guideSha], [sha(), sha(), sha()], 'one digest for one guide');
     assert.ok(!report.includes(path.basename(root)), 'the report names no folder of this computer');

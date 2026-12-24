@@ -1,10 +1,12 @@
 import type * as THREE from 'three';
 import type { BuildSpec } from './build-resolve.js';
+import type { PartDetails } from './part-details.js';
 import type { BuilderFaceGroupCatalog, BuilderManifest, BuilderRegistryEntry } from './state.js';
 import { stateOwner } from './state.js';
 
 export interface ModelFields {
   MATERIAL_BINDINGS: Record<string, string>;
+  PART_DETAILS?: PartDetails;
   FACE_GROUPS: BuilderFaceGroupCatalog;
   MANIFEST: BuilderManifest | null;
   BUILD: BuildSpec | null;

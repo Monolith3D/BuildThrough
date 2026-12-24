@@ -5,7 +5,7 @@ import { WHITESPACE } from '../server/text.ts';
 import { deepCopy, objectKeys, parse } from '../server/storage_json.ts';
 import { must } from '../server/checked.ts';
 import { privateTerms } from './private_terms.ts';
-import { BUILDER_FILES, PRIVATE_DIR, areaFolderRel, authoringFieldGlobs, bundleGlob } from '../server/project_files.ts';
+import { BUILDER_FILES, PRIVATE_DIR, authoringFieldGlobs, bundleGlob } from '../server/project_files.ts';
 
 export const pathName = (value: string): string => value.split(WINDOWS ? /[\\/]/ : /\//).filter(p => p !== '' && p !== '.').at(-1) ?? '';
 export function pathSuffix(value: string): string {
@@ -67,7 +67,7 @@ export const FORBIDDEN_BUNDLE_EXTS = ['.py', '.bak', '.xlsx', '.md', '.map', '.s
 export const FORBIDDEN_BUNDLE_NAME_SUFFIXES = ['.bak', '.changelog.md', '.test.ts', '.report.json', '_report.json', '-report.json'] as const;
 export const FORBIDDEN_BUNDLE_PATH_PARTS = [
   'pipeline/', 'authoring/', '_design/', '_qa/', 'diagnostics/', '_diagnostics/', 'reports/', '_reports/', 'audit/', '_audit/',
-  BUILDER_FILES.transactions, BUILDER_FILES.history, areaFolderRel('authored'), `${PRIVATE_DIR}/`,
+  BUILDER_FILES.transactions, BUILDER_FILES.history, `${PRIVATE_DIR}/`,
 ] as const;
 export const FORBIDDEN_BUNDLE_NAMES = ['studio.html', BUILDER_FILES.localRegistry] as const;
 export const FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES = new Set([
@@ -181,6 +181,7 @@ function pruneJsonKeys(node: unknown, keys: readonly string[], removed: string[]
 
 function pruneJsonPath(node: unknown, fieldPath: readonly string[], removed: string[], trail: string[]): void {
   const [head, ...rest] = fieldPath;
+  if (head === '*' && Array.isArray(node)) node.forEach((item, i) => pruneJsonPath(item, rest, removed, [...trail, String(i)]));
   if (!isObject(node) || head === undefined) return;
   if (head === '*') {
     for (const k of objectKeys(node)) pruneJsonPath(node[k], rest, removed, [...trail, k]);

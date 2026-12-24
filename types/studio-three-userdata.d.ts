@@ -34,7 +34,6 @@ export interface BuilderDrivenRotationMemo {
 
 /** Everything the builder stores on a mesh's `userData`. */
 export interface BuilderMeshUserData {
-  narrationOwnedGeometry?: boolean;
   /** Registry key of the part this mesh belongs to (`<vi>|<leaf>`). */
   partKey?: string | undefined;
   /** The mesh's REST position; every pose is expressed relative to it. */

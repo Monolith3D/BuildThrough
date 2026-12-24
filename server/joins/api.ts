@@ -3,7 +3,6 @@ import path from 'node:path';
 import { gizmoView } from '../../core/gizmo-views.ts';
 import { must } from '../checked.ts';
 import { affectedCamerasOf, affectedStagesOf, cameraEditedJoins, stageContinuityOf, stageDigest, staleCamerasOf, zoomWithoutFocusLint } from '../frames/camera_contract.ts';
-import { areaFolderRel } from '../project_files.ts';
 import { buildGuide, compileNow, type CompileProgress, forgetCompiled, invariantsOf, storeGuide, verifyGuide } from './build.ts';
 import { cameraData } from './camera_data.ts';
 import { changesBetween } from './changes.ts';
@@ -12,20 +11,18 @@ import { findingCollector, lintFindings, problemKey } from './findings.ts';
 import { proofInputIdentity } from './inputs.ts';
 import { compileGraph } from './compile.ts';
 import { type CopyOffence, assertAuthoredCopy, authoredCopyOffences } from './copy.ts';
-import { EvaluationFailed, listEvaluations, runEvaluation } from './evaluate.ts';
-import { declareDeflection, declareOmission, deflectionRev, listDeflections, listOmissions, removeDeflection, removeOmission } from './declarations.ts';
-import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysicalIssue, cachedAnswers, checkJoins, closeSession, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
+import { declarationsFile, declareDeflection, deflectionRev, listDeflections, removeDeflection } from './declarations.ts';
+import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysicalIssue, cachedAnswers, checkJoins, geometryStatus, keptProofScope, physicalIssues, proofOf, saidOf } from './geometry.ts';
 import { hardwareLint } from './hardware_lint.ts';
 import { type InvariantReport, type Violation, asProblem, checkInvariants, violationKey } from './invariants.ts';
-import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeCovers, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
-import { type Params, type Project, type Sample, BUILDER_ROOT, Unevaluated, covered, familyLabel, guideSamples, hardwareOf, loadProject, modelsAt, paramsKey, pickSamples } from './project.ts';
-import { backgroundProofEnabled, proofIdle, proofQueue, runProof, scheduleProof } from './proof.ts';
+import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
+import { type Project, type Sample, BUILDER_ROOT, familyLabel, hardwareOf, loadProject, modelsAt, pickSamples } from './project.ts';
+import { backgroundProofEnabled, proofQueue, runProof, scheduleProof } from './proof.ts';
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
 import { arrivalsUpTo, differences, instanceKey, windowKey } from './repeat.ts';
-import { type GraphModel, type SampleModel, closeNames, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
-import { occtPython } from './solidcraft.ts';
+import { type GraphModel, type SampleModel, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
 import { StaleRevision, commitGraph, preserveIntent, projectRevisionFloor, readGraphState, seedRevisionMark } from './store.ts';
-import { errMsg, into, isRecord, occName, pushTo, smartDescriptors } from './util.ts';
+import { errMsg, into, isRecord, occName, pushTo } from './util.ts';
 import { localView, referenceProblems, referencesOf } from './vars.ts';
 import { type Vec3, boxSize, round, roundVec } from './vec.ts';
 import { notCoverProblem, notGizmoProblem, storedRuleBreakingViews, writtenCamera } from './views.ts';
@@ -34,11 +31,11 @@ type Json = Record<string, unknown>;
 export interface Request extends Json { op: string; dataset?: string }
 export interface Answer extends Json { ok: boolean; op: string; ms: Record<string, number> }
 
-export const WRITE_OPS = new Set(['add', 'edit', 'delete', 'move', 'set-position', 'set-var', 'set-covers', 'set-acceptance', 'set-text', 'set-camera', 'set-teaching', 'set-label', 'set-narration', 'set-presentation', 'batch']);
+export const WRITE_OPS = new Set(['add', 'edit', 'delete', 'move', 'set-position', 'set-var', 'set-acceptance', 'set-text', 'set-camera', 'set-teaching', 'set-label', 'set-narration', 'set-presentation', 'batch']);
 export const LOOKUP_OPS = new Set(['part', 'catalog', 'uses', 'facts', 'inventory', 'motions']);
 export const OPS = {
-  read: ['graph', 'configuration', 'facts', 'catalog', 'brief', 'camera', 'walk', 'report', 'check', 'geometry-status', 'scene', 'invariants', 'gate', 'uses', 'part', 'inventory', 'motions'],
-  write: [...WRITE_OPS, 'build', 'compile', 'renumber', 'seed', 'evaluate', 'declare-deflection', 'remove-deflection', 'declare-omission', 'remove-omission'],
+  read: ['graph', 'configuration', 'facts', 'catalog', 'brief', 'camera', 'walk', 'report', 'check', 'geometry-status', 'invariants', 'gate', 'uses', 'part', 'inventory', 'motions'],
+  write: [...WRITE_OPS, 'build', 'compile', 'renumber', 'seed', 'declare-deflection', 'remove-deflection'],
 };
 
 const clock = (): number => performance.now();
@@ -81,7 +78,6 @@ function migrationOf(graph: Graph, model: GraphModel, supplied: (j: Join) => str
 }
 function samplesOf(project: Project, wanted: unknown): Sample[] {
   try { return pickSamples(project, wanted); } catch (error) {
-    if (error instanceof Unevaluated) refuse('UNEVALUATED', error.message, { alternatives: [...(project.evaluator ? [`evaluate it first: {"op": "evaluate", "config": ${JSON.stringify(error.params)}} (minutes, once)`] : []), ...error.nearest.map(label => `config: "${label}"`)] });
     refuse('UNKNOWN_CONFIG', errMsg(error), { alternatives: project.samples.slice(0, 8).map(s => `config: "${s.label}"`) });
   }
 }
@@ -362,29 +358,6 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
       next.positions[name] = sel;
       return { graph: next, touched: usedBy() };
     }
-    case 'set-covers': {
-      if (op['covers'] === null) {
-        delete next.covers;
-        return { graph: next, touched: [] };
-      }
-      const covers = withProblems(problems => {
-        const norm = normalizeCovers(op['covers'], problems);
-        if (!norm || !model) return norm;
-        const axes = model.project.space.axes;
-        const stored = model.project.samples.filter(s => s.stored);
-        for (const entry of norm) {
-          for (const [id, value] of Object.entries(entry)) {
-            const axis = axes.find(a => a.id === id);
-            if (!axis) problems.push({ code: 'BAD_SHAPE', message: `covers: ${id} is not a family of ${next.dataset} (families: ${axes.map(a => a.id).join(', ')})` });
-            else if (!axis.values.includes(value)) problems.push({ code: 'BAD_SHAPE', message: `covers: ${id} is one of ${axis.values.join(', ')}, not ${value}` });
-          }
-          if (!problems.length && !stored.some(s => covered([entry], s))) problems.push({ code: 'UNKNOWN_CONFIG', message: `covers: no stored configuration of ${next.dataset} has ${JSON.stringify(entry)}` });
-        }
-        return norm;
-      });
-      if (covers) next.covers = covers;
-      return { graph: next, touched: [] };
-    }
     case 'set-acceptance': {
       const name = typeof op['name'] === 'string' ? op['name'].trim() : '';
       const held = next.acceptances ?? [];
@@ -453,19 +426,19 @@ const takenByJoin = (b: SampleModel, id: string): boolean => {
   return !!owner && !isRest(b.nodes.get(owner.join)?.join);
 };
 function sampleSummary(model: GraphModel, b: SampleModel): Json {
-  let owned = 0, omitted = 0;
+  let owned = 0, background = 0;
   for (const id of b.sample.occIds) {
     if (takenByJoin(b, id)) owned++;
-    else if (model.project.omitted.has(id)) omitted++;
+    else if (model.project.background.has(id)) background++;
   }
-  return { sample: b.sample.label, family: familyLabel(b.sample.family), parts: b.sample.occIds.size, covered: owned + omitted, missing: b.sample.occIds.size - owned - omitted, omitted, joinsPresent: model.walk.filter(id => b.nodes.get(id)?.exists).length };
+  return { sample: b.sample.label, family: familyLabel(b.sample.family), parts: b.sample.occIds.size, covered: owned + background, missing: b.sample.occIds.size - owned - background, background, joinsPresent: model.walk.filter(id => b.nodes.get(id)?.exists).length };
 }
 const familySummaries = (model: GraphModel, extra: (b: SampleModel) => Json = () => ({})): Json[] =>
   [...new Set(model.samples.map(b => b.sample.family))].map(family => ({ family: familyLabel(family), samples: model.samples.filter(b => b.sample.family === family).map(b => ({ ...sampleSummary(model, b), ...extra(b) })) }));
 function missingParts(project: Project, b: SampleModel, limit = 40): Json[] {
   const counts = new Map<string, { n: number; example: string }>();
   for (const id of b.sample.occIds) {
-    if (takenByJoin(b, id) || project.omitted.has(id)) continue;
+    if (takenByJoin(b, id) || project.background.has(id)) continue;
     const occ = project.occ.get(id);
     if (!occ) continue;
     const k = `${occ.name} in ${occScope(occ.path)}`, prior = counts.get(k);
@@ -777,7 +750,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
       const accept = acceptanceLookup(checked.model);
       physical['accepted'] = current.flatMap(issue => {
         const by = acceptedPhysicalIssue(checked.model, issue, accept);
-        return by ? [{ ...issue, ...(by.acceptanceEvidence ? { acceptanceEvidence: by.acceptanceEvidence } : {}), accepted: saidOf(by.acceptance) }] : [];
+        return by ? [{ ...issue, accepted: saidOf(by) }] : [];
       });
       return current;
     }));
@@ -850,52 +823,6 @@ async function handleCamera(project: Project, graph: Graph, op: string, req: Req
   return looked;
 }
 
-async function handleEvaluate(project: Project, dataset: string, req: Request, timings: Record<string, number>): Promise<Json> {
-  if (!project.evaluator) refuse('NO_EVALUATOR', `${dataset} names no parametric model in ${areaFolderRel('joins')}${dataset}/configuration.json`);
-  const raw = req['config'];
-  const order = [...project.space.axes.map(a => a.id), ...project.space.dimensions.map(d => d.id)];
-  const params: Params = {};
-  const bad: string[] = [];
-  if (isRecord(raw)) for (const id of order) {
-    const v = raw[id];
-    const axis = project.space.axes.find(a => a.id === id);
-    const dim = project.space.dimensions.find(d => d.id === id);
-    if (axis) {
-      if (axis.values.includes(String(v))) params[id] = String(v);
-      else bad.push(`${id} is one of ${axis.values.join(', ')}`);
-    }
-    if (dim) {
-      const n = Number(v);
-      if (Number.isFinite(n) && n >= dim.min && n <= dim.max && (n - dim.min) % dim.step === 0) params[id] = n;
-      else bad.push(`${id} is ${dim.min} to ${dim.max} in steps of ${dim.step}`);
-    }
-  } else bad.push(`config is {${order.join(', ')}}`);
-  if (bad.length) refuse('UNKNOWN_CONFIG', `evaluate needs one whole configuration: ${bad.join(', ')}`);
-  const key = paramsKey(params);
-  if (listEvaluations(project.root, dataset).some(e => paramsKey(e.params) === key)) {
-    const sample = project.samples.find(b => b.key === key);
-    return { config: key, cached: true, sample: sample?.label ?? null, stored: sample?.stored ?? false };
-  }
-  await proofIdle(dataset);
-  await closeSession();
-  const te = clock();
-  let run: { dir: string; ms: number; log: string };
-  try {
-    run = await runEvaluation(project.root, dataset, project.evaluator, params, order, { python: occtPython(), minFreeGb: Number(process.env['JOINS_EVALUATE_FREE_GB'] ?? 6), timeoutMs: 1800000 });
-  }
-  catch (error) {
-    if (error instanceof EvaluationFailed) refuse('EVALUATION_FAILED', error.message);
-    throw error;
-  }
-  timings['evaluate'] = ms(te);
-  const sample = (await loadProject(dataset)).samples.find(b => b.key === key);
-  return {
-    config: key, cached: false, dir: run.dir,
-    sample: sample ? { label: sample.label, stored: sample.stored, parts: sample.occIds.size, ...(sample.geometry ? { reference: sample.geometry.reference, unmapped: sample.geometry.unmapped, matchResidualMm: sample.geometry.residualMm, modelDeviations: sample.geometry.deviations, offset: sample.geometry.offset } : {}) } : null,
-    note: sample ? undefined : 'evaluated, and kept: it becomes a sample once its family has a stored configuration the model was also evaluated at',
-  };
-}
-
 export async function handle(req: Request, hooks: { onProgress?: (p: Progress) => void } = {}): Promise<Answer> {
   const onProgress = hooks.onProgress;
   const t0 = clock();
@@ -922,9 +849,8 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
     const pinnedGraphSha = store.sha256;
     timings['read'] = ms(tg);
     if (WRITE_OPS.has(op)) return answer(await handleWrite(project, dataset, graph, op, req, timings));
-    const firstCovered = graph.covers && req['config'] === undefined ? guideSamples(project, graph.covers)[0]?.key : undefined;
     const reads = await import('./reads.ts');
-    if (reads.READ_OPS.has(op)) return answer(await reads.geometryRead(project, () => checkGraph(project, graph).model, firstCovered ? { ...req, config: firstCovered } : req, timings));
+    if (reads.READ_OPS.has(op)) return answer(await reads.geometryRead(project, () => checkGraph(project, graph).model, req, timings));
     switch (op) {
       case 'invariants': {
         const report = invariantsOf(checkGraph(project, graph), graph);
@@ -938,27 +864,13 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         const acceptances = (graph.acceptances ?? []).map(a => ({ ...a, covers: names.filter(n => a.components.some(c => globMatch(c, n))) }));
         return answer({ rev: graph.rev, format: GRAPH_FORMAT, graph, ...(store.missingStore ? { missingStore: true } : {}), ...(store.warning ? { warning: store.warning, existingArtifacts: store.artifacts } : {}), ...(acceptances.length ? { acceptances } : {}), walk: checked.model.walk, chapters: walkChapters(checked.model), problems: checked.problems, summary: familySummaries(checked.model), proof: proofSummary(project, checked) });
       }
-      case 'scene': {
-        const { parametricScene, paramsFromCode } = await import('./scene.ts'), raw = req['config'];
-        const params = typeof raw === 'string' && !raw.includes('=') ? await paramsFromCode(project, raw) : samplesOf(project, raw)[0]?.params;
-        if (!params) refuse('UNKNOWN_CONFIG', 'scene needs one configuration');
-        try {
-          const scene = await parametricScene(project, params);
-          return answer(req['meshes'] === false ? { ...scene, meshes: Object.fromEntries(Object.entries(scene.meshes).map(([k, m]) => [k, { vertices: m.vertices, triangles: m.triangles }])) } : scene);
-        } catch (error) {
-          if (error instanceof Unevaluated) refuse('UNEVALUATED', error.message, { alternatives: project.evaluator ? [`evaluate it first: {"op": "evaluate", "config": ${JSON.stringify(error.params)}} (minutes, once)`] : [] });
-          throw error;
-        }
-      }
       case 'configuration': return answer({
         space: project.space,
-        samples: project.samples.map(b => ({ label: b.label, config: b.key, family: familyLabel(b.family), params: b.params, stored: b.stored, evaluation: b.evaluation, parts: b.occIds.size, ...(b.stored ? { builderCode: b.code } : { reference: b.geometry?.reference, unmapped: b.geometry?.unmapped.length ?? 0, matchResidualMm: b.geometry?.residualMm, modelDeviations: b.geometry?.deviations ?? [] }) })),
+        samples: project.samples.map(b => ({ label: b.label, config: b.key, family: familyLabel(b.family), params: b.params, evaluation: b.evaluation, parts: b.occIds.size, builderCode: b.code })),
         checkedAt: Object.fromEntries([...project.checkSamples].map(([family, sample]) => [familyLabel(family), sample.label])),
-        ...(graph.covers ? { covers: graph.covers, covered: [...project.checkSamples].filter(([, sample]) => covered(graph.covers, sample)).map(([, sample]) => sample.label) } : {}),
-        evaluator: project.evaluator ? { kind: project.evaluator.kind, evaluations: listEvaluations(project.root, dataset).map(e => e.params) } : null,
       });
       case 'catalog': {
-        const b = samplesOf(project, req['config'] ?? firstCovered ?? project.samples[0]?.key)[0] as Sample;
+        const b = samplesOf(project, req['config'] ?? project.samples[0]?.key)[0] as Sample;
         const within = req['in'];
         const sel: Selector = { name: typeof req['name'] === 'string' ? req['name'] : '*' };
         if (within !== undefined) sel.in = Array.isArray(within) ? within as string[] : [String(within)];
@@ -975,7 +887,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         }
         return answer({ sample: b.label, matches: ids.length, narrationSources: [...new Set([...project.occ.values()].flatMap(o => o.narration ? [o.narration.descriptor] : []))], rows: [...rows].map(([k, r]) => ({ part: k, count: r.n, joined: r.joined, example: r.example, size: r.size })) });
       }
-      case 'inventory': return answer({ kinds: inventoryOf(project, req['config'] !== undefined ? samplesOf(project, req['config']) : project.samples.filter(s => s.stored && covered(graph.covers, s)), typeof req['filter'] === 'string' ? req['filter'] : undefined) });
+      case 'inventory': return answer({ kinds: inventoryOf(project, req['config'] !== undefined ? samplesOf(project, req['config']) : project.samples, typeof req['filter'] === 'string' ? req['filter'] : undefined) });
       case 'motions': {
         const model = checkGraph(project, graph).model;
         const ids = joinsNamed(graph, model, req, op);
@@ -1001,7 +913,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         if (!ids.length) refuse('UNKNOWN_PART', `${req['part']} names no part of ${dataset}`, { alternatives: ['joins_read mode:"catalog" lists the CAD names'] });
         const names = new Set(ids.map(id => project.occ.get(id)?.name));
         if (names.size > 1) refuse('AMBIGUOUS_PART', `${req['part']} names ${names.size} CAD names: name one part type or one occurrence`, { alternatives: [...names].slice(0, 8).map(String) });
-        const placed = req['config'] !== undefined ? samplesOf(project, req['config']) : [...project.checkSamples.values()].filter(s => covered(graph.covers, s));
+        const placed = req['config'] !== undefined ? samplesOf(project, req['config']) : [...project.checkSamples.values()];
         return answer({ rev: graph.rev, ...partOf(checkGraph(project, graph).model, graph, ids, typeof req['limit'] === 'number' ? req['limit'] : undefined, placed) });
       }
       case 'walk': {
@@ -1046,7 +958,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       }
       case 'compile': return answer(await storeGuide(project, graph, pinnedGraphSha, req, timings, onProgress));
       case 'facts': {
-        const answers = cachedAnswers(dataset), omissions = listOmissions(project);
+        const answers = cachedAnswers(dataset);
         const deflections = listDeflections(project).map(d => {
           const names = new Set(d.components), examples = new Set<string>();
           let pairs = 0;
@@ -1059,7 +971,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
           }
           return { ...d, excusedPairs: pairs, examples: [...examples] };
         });
-        return answer({ file: project.deflectionFile, rev: deflectionRev(project), deflections, omissionsRev: omissions.rev, omissions: omissions.omissions, fasteners: [...project.occ.values()].filter(o => o.fastener).length, connections: project.connections.length });
+        return answer({ file: declarationsFile(dataset), rev: deflectionRev(project), deflections, fasteners: [...project.occ.values()].filter(o => o.fastener).length, connections: project.connections.length });
       }
       case 'declare-deflection':
       case 'remove-deflection': {
@@ -1069,17 +981,8 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         const reloaded = await loadProject(dataset);
         const checked = checkGraph(reloaded, graph);
         scheduleProof(dataset, checked.model.walk, run => proveLatest(dataset, run.joins ?? undefined, run.families ?? undefined));
-        return answer({ ...result, file: reloaded.deflectionFile, stale: await geometryStatus(reloaded, checked.model, checked.model.walk) });
+        return answer({ ...result, file: declarationsFile(dataset), stale: await geometryStatus(reloaded, checked.model, checked.model.walk) });
       }
-      case 'declare-omission':
-      case 'remove-omission': {
-        const tf = clock(), owners = new Map<string, string>();
-        for (const sm of checkGraph(project, graph).model.samples) for (const [id, owner] of sm.owner) if (!owners.has(id) && !isRest(sm.nodes.get(owner.join)?.join)) owners.set(id, owner.join);
-        const result = op === 'declare-omission' ? declareOmission(project, req, id => owners.get(id) ?? null, pattern => closeNames(project, { name: pattern }), Object.keys(smartDescriptors(project))) : removeOmission(project, req);
-        timings['write'] = ms(tf);
-        return answer({ ...result, summary: familySummaries(checkGraph(await loadProject(dataset), graph).model) });
-      }
-      case 'evaluate': return answer(await handleEvaluate(project, dataset, req, timings));
       case 'renumber': {
         requireRev(req, graph, 'renumber');
         const floor = projectRevisionFloor(dataset);

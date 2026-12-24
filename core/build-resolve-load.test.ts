@@ -76,6 +76,12 @@ const SIZED = {
   version: 1, sections: [], axes: [{ id: 'shape', values: [{ code: 'Y' }, { code: 'N', default: true }] }, { id: 'size', fromDimensions: ['bx'], values: [{ code: '300', default: true }] }], rows: [{ id: 'r300', name: 'R300', occurrences: ['occ_body'], cells: { size: { 300: 'need' } } }],
   dimensions: [{ id: 'bx', min: 150, max: 500, step: 10, default: 300, snap: false, bounds: [{ when: { shape: ['Y'] }, min: 250, max: 350, step: 50, snap: true }] }],
 };
+test('a mark of a row names parts of that row, and only an option can say that it has no guide', () => {
+  const row = { id: 'side', kind: 'subassembly', occurrences: ['sheet', 'tape'], smartObjects: ['belt|x'] }, problems = (more: object) => validateMatrixDocument({ ...SIZED, dimensions: [], rows: [{ ...row, ...more }] }).filter(problem => /background|duplicates|guide|note/.test(problem));
+  assert.deepEqual(problems({ background: ['sheet', 'belt|x'], duplicates: ['tape'], note: 'why' }), []);
+  assert.deepEqual([problems({ background: ['gone'] }).length, problems({ duplicates: 'tape' }).length, problems({ duplicates: ['belt|x'] }).length, problems({ guide: false }).length, problems({ kind: 'option', guide: true }).length, problems({ kind: 'option', guide: false }).length], [1, 1, 1, 1, 1, 0]);
+});
+
 test('the sizes of a matrix and their limits are checked', () => {
   const problems = (change: object) => validateMatrixDocument({ ...SIZED, rows: [], ...change }), [bx] = SIZED.dimensions, says = (found: string[], ...texts: string[]) => { for (const text of texts) assert.ok(found.some(problem => problem.includes(text)), `${text} in ${found.join()}`); };
   assert.deepEqual(problems({ axes: [SIZED.axes[0], { id: 'size', fromDimensions: ['bx', 'by'], values: [{ code: '300X300', default: true }] }], dimensions: [bx, { ...bx, id: 'by', bounds: [] }] }), []);

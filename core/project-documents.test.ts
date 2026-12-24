@@ -8,14 +8,12 @@ globalThis.localStorage = { getItem: () => null, setItem: () => undefined, remov
 const THREE = await import('three');
 const { applyMaterials, loadLook } = await import('./appearance.js');
 const { copyText, loadBuilderCopy } = await import('./builder-copy.js');
-const { builderProjectDocValid, loadBuilderProject } = await import('./builder-project.js');
 const { loadBuilderSettings, normalizeBuilderSettingsDoc } = await import('./builder-settings.js');
 const { cfgDetail, cfgDetailId } = await import('./config-detail.js');
 const { DEFAULT_LIGHT_SETTINGS, normalizeLightSettings } = await import('./environment.js');
 const { activeForm, formDefaultTreeRoute, loadForm } = await import('./form.js');
 const { LIBRARY_PART_NAMES, loadPartNames, partNamesDocument, partOrdering, readPartNames, setLibraryPartNames, setPartNames, tablePartName } = await import('./part-names.js');
 const { LOOK_STATE, setLook, ST } = await import('./state.js');
-const { AUTHORED_STATE } = await import('./state-authored.js');
 const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('./state-builder-docs.js');
 const { datasetRow } = await import('./state-doubles.support.ts');
 const { setMatrix } = await import('./state-matrix.js');
@@ -33,12 +31,10 @@ function serve(answers: Record<string, Answer>): string[] {
 }
 const open = (seq = 'sample') => { setProject('DS', datasetRow({ seq, form: `variants/_forms/${seq}.json` })); };
 
-const part = { version: 1, geometryRoles: { geo_a: { screw: true } }, geometryMeta: { geo_a: { description: 'Fastener' } }, geometryAppearances: {}, phases: { narration: { Assemble: { intro: 'Build it.' } } } };
 /** Each document with its addresses, a way to make one that carries `mark`, and a way to read the mark back. */
 const DOCUMENTS = {
   form: { load: loadForm, api: '/load-form', file: '_forms', make: (mark: number): object => ({ version: 1, _rev: mark, title: '', questions: [] }), read: () => BUILDER_DOCS_STATE.FORM?._rev, clear: () => { setBuilderDocs('FORM', null); } },
   copy: { load: loadBuilderCopy, api: '/load-builder-copy', file: '_builder_copy', make: (mark: number): object => ({ version: 1, _rev: mark, records: {} }), read: () => BUILDER_DOCS_STATE.BUILDER_COPY._rev, clear: () => { setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 0, records: {} }); } },
-  project: { load: loadBuilderProject, api: '/load-builder-project', file: '_builder_project', make: (mark: number): object => ({ ...part, sourceRevision: mark }), read: () => BUILDER_DOCS_STATE.BUILDER_PROJECT.sourceRevision, clear: () => undefined },
 };
 for (const [name, { load, api: server, file, make, read, clear }] of Object.entries(DOCUMENTS)) {
   const live = `${server}?dataset=sample`, published = `variants/${file}/sample.json`;
@@ -64,20 +60,19 @@ for (const [name, { load, api: server, file, make, read, clear }] of Object.entr
       const current = load();
       answers[1]?.(20);
       await current;
-      const authored = AUTHORED_STATE.AUTHORED;
       answers[0]?.(1);
       await old;
-      assert.deepEqual([read(), AUTHORED_STATE.AUTHORED === authored], [20, true], next);
+      assert.deepEqual(read(), 20, next);
     }
     let answer = (): void => undefined;
     globalThis.fetch = (() => new Promise(resolve => { answer = () => { resolve({ ok: true, status: 200, json: () => Promise.resolve(api(make(7)).body) }); }; })) as unknown as typeof fetch;
     open();
     const old = load();
     open('another');
-    const held = read(), authored = AUTHORED_STATE.AUTHORED;
+    const held = read();
     answer();
     await old;
-    assert.deepEqual([read(), AUTHORED_STATE.AUTHORED === authored], [held, true], 'also while the other project has asked for nothing yet');
+    assert.deepEqual(read(), held, 'also while the other project has asked for nothing yet');
   });
 }
 
@@ -119,17 +114,6 @@ test('the settings of a site are cleaned, and without any nothing is switched on
   const warned = t.mock.method(console, 'warn', () => undefined);
   await read({ [SERVER]: { status: 503 }, [FILE]: { status: 503 } });
   assert.deepEqual([SETTINGS_STATE.BUILDER_SETTINGS, warned.mock.calls.map(({ arguments: said }) => said)], [{ version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null }, [['[builder] settings: load-settings HTTP 503']]]);
-});
-
-test('the page gets the public part of a project and nothing else', async () => {
-  const doc = { ...part, geometryRoles: { geo_page: { nut: true } }, sourceRevision: 17 };
-  assert.deepEqual([doc, { ...doc, sourceRevision: -1 }, { ...doc, steps: { private: {} } }].map(builderProjectDocValid), [true, false, false]);
-  open();
-  setBuilderDocs('_builderProjectStaticFallback', false);
-  serve({ '/load-builder-project?dataset=sample': { status: 404 }, 'variants/_builder_project/sample.json': { body: doc } });
-  await loadBuilderProject();
-  const { geometryRoles, steps, groups, deletedKeys, inserts } = AUTHORED_STATE.AUTHORED;
-  assert.deepEqual([BUILDER_DOCS_STATE._builderProjectStaticFallback, geometryRoles, steps, groups, deletedKeys, inserts], [true, doc.geometryRoles, {}, {}, {}, []]);
 });
 
 const NAMES = (project: string) => `variants/projects/${project}/part_names.json`, table = (names: Record<string, unknown>, more: object = {}): Answer => ({ body: { version: 1, names, ...more } });

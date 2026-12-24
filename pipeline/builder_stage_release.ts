@@ -24,7 +24,7 @@ function renumbered(guide: Guide, { list, part, shift }: Numbers): Omit<Guide, '
   });
   const { parts: _parts, lists: _lists, sizes: _sizes, ...rest } = guide;
   return {
-    ...rest, atoms: guide.atoms.map(([of, name]) => [list(of), name]), hidden: guide.hidden.map(own => ({ ...own, of: list(own.of) })), ...(guide.unlisted === undefined ? {} : { unlisted: list(guide.unlisted) }),
+    ...rest, atoms: guide.atoms.map(([of, name]) => [list(of), name]),
     carts: guide.carts.map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [page, list(of), inside]) })), pages: guide.pages.map(pageOf),
     copies: guide.copies.map(copy => ({ ...copy, of: list(copy.of), ...(copy.lay ? { lay: copy.lay.map(lay) } : {}), ...(copy.by ? { by: copy.by.map(([along, across, ...only]) => [...by([along, across]), ...only] as NonNullable<typeof copy.by>[number]) } : {}), ...(copy.standsFor === undefined ? {} : { standsFor: list(copy.standsFor) }) })),
   };
@@ -41,7 +41,6 @@ export function releaseStages(guide: Guide, released: (stageId: string) => boole
   if (on.every(Boolean)) return { guide, stages: [], reach: [] };
   const all = [...guide.lists], idsOf = (list: number | undefined): number[] => list === undefined ? [] : readList(all[list] ?? []), nameOf = (at: number): string => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; };
   const shown = new Set(pages.flatMap(page => [...idsOf(page.shows), ...idsOf(page.opens)]).map(nameOf)), copied = new Map(guide.copies.map(copy => ['tmpdup|' + copy.id, copy] as const));
-  for (const [key, { clip }] of copied) if (clip && shown.has(key)) shown.add(clip);
   const reach = new Set(guide.pages.filter((_, at) => !stays[at]).flatMap(page => [...idsOf(page.acts ?? page.moving), ...idsOf(page.work)]).flatMap(at => { const copy = copied.get(nameOf(at)); return copy ? idsOf(copy.of) : [at]; }));
   const left: Guide = {
     ...guide, atoms: guide.atoms.flatMap(([of, name]): Guide['atoms'] => { const own = idsOf(of).filter(at => shown.has(nameOf(at))); return own.length ? [[all.push(writeList(own)) - 1, name]] : []; }), stages: guide.stages.filter((_, at) => on[at]), pages: pages.map(page => ({ ...page, stage: stageAt(page.stage) })), drawn: guide.drawn.filter(({ key }) => shown.has(key)),

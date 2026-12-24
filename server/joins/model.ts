@@ -1,12 +1,10 @@
 import { GIZMO_FACES, authoredGizmoView, type CameraDirection, type GizmoFace } from '../../core/gizmo-views.ts';
 import { GIZMO_VIEW_SYNTAX, normalizeCameraView } from './views.ts';
 import { isPhaseName, type PhaseName } from '../../core/primitives.js';
-import { contextGenerator, registeredContextGeneratorIds } from '../../core/project-plugins.js';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
 export const GRAPH_FORMAT = 'monolith-join-graph-v2';
-export const GRAPH_FORMAT_V1 = 'monolith-join-graph-v1';
 export const SUPPLIED_TOUCH_MM = 0.1;
 export const STACK_SPREAD_MM = 12;
 export const AXES = ['x', 'y', 'z'] as const;
@@ -110,17 +108,10 @@ interface PrepareOperation {
 interface ContextParticipant {
   id: string;
   source: Ref;
-  offset?: [number, number, number];
-  clip?: boolean
+  offset?: [number, number, number]
 }
 interface InspectionContext {
-  generator?: string;
-  region?: unknown;
-  choices?: Record<string, string>;
-  compare?: Record<string, string>;
-  standoff?: Record<string, number>;
-  subjects?: string[];
-  participants?: ContextParticipant[];
+  participants: ContextParticipant[];
   reason: string
 }
 interface FaceRests { face: GizmoFace | VarRef; reason: string; hand?: undefined }
@@ -217,7 +208,6 @@ interface Presentation {
   chapterOrder?: string[];
   steps?: Record<string, StepPresentation>
 }
-export type Cover = Record<string, string>
 export interface ProjectAcceptance {
   name: string;
   components: string[];
@@ -234,7 +224,6 @@ export interface Graph {
   joins: Join[];
   presentation: Presentation;
   audit?: { since: number };
-  covers?: Cover[];
   acceptances?: ProjectAcceptance[]
 }
 export interface Problem {
@@ -313,7 +302,7 @@ const FIELDS = {
   camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
-  context: ['generator', 'region', 'choices', 'compare', 'standoff', 'subjects', 'participants', 'reason'],
+  context: ['participants', 'reason'],
   motion: { translate: ['kind', 'dir', 'distance', 'through'], turn: ['kind', 'axis', 'pivot', 'angle'], hinge: ['kind', 'axis', 'through', 'angle'] },
 } as const;
 const HEAD_ADDRESS = /^(?:[1-9][0-9]*|class[1-9][0-9]*:(?:0|[1-9][0-9]*))$/;
@@ -387,11 +376,6 @@ function normalizeVarRef(value: unknown, where: string, problems: Problem[], joi
     else shape(problems, join, `${where}.mirror is ${MIRROR_PLANES.join(' or ')}, or {var: name} of a plane`);
   }
   return out;
-}
-export function normalizeCovers(value: unknown, problems: Problem[]): Cover[] | null {
-  const valid = isNonEmptyList(value, (e): e is Record<string, string | number> => isRecord(e) && Object.keys(e).length > 0 && Object.entries(e).every(([k, v]) => /^[\w-]{1,60}$/.test(k) && (isNonEmptyStr(v) || isFiniteNum(v))));
-  return valid ? value.map(e => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, String(v)])))
-    : shape(problems, undefined, 'covers is a list of configurations by their family values, each {axis id: value} with at least one value, such as [{"material": "M", "belt": "9"}]');
 }
 export function normalizeProjectAcceptance(name: string, value: unknown, problems: Problem[]): ProjectAcceptance | null {
   const text = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
@@ -860,65 +844,32 @@ function normalizeAcceptance(value: unknown): Acceptance | null {
 }
 
 function normalizeContext(value: unknown, join: string | undefined, problems: Problem[]): InspectionContext | null {
-  const rec = checkObj(value, FIELDS.context, 'context', 'context is {generator, region, choices?, standoff?, subjects?, reason}', problems, join);
+  const rec = checkObj(value, FIELDS.context, 'context', 'context is {participants, reason}', problems, join);
   if (!rec) return null;
   const before = problems.length;
-  const hasGen = rec['generator'] !== undefined;
   const participants: ContextParticipant[] = [];
   const ids = new Set<string>();
-  const gen = hasGen ? contextGenerator(rec['generator']) : null;
-  let declared: ReturnType<NonNullable<typeof gen>['normalizeDeclared']> | null = null;
-  if (hasGen) {
-    if (!gen) {
-      const known = registeredContextGeneratorIds();
-      shape(problems, join, known.length
-        ? `context.generator names a registered context generator (${known.join(', ')})`
-        : 'context.generator names a registered context generator, none are loaded');
-    } else {
-      declared = gen.normalizeDeclared(rec);
-      for (const m of declared.problems) shape(problems, join, m.startsWith('context.') ? m : 'context.' + m);
+  if (!Array.isArray(rec['participants']) || !rec['participants'].length) shape(problems, join, 'context.participants is a non-empty list of {id, source, offset?}');
+  else for (const raw of rec['participants']) {
+    const p = checkObj(raw, ['id', 'source', 'offset'], 'context participant', 'context participant must be an object', problems, join);
+    if (!p) continue;
+    const pid = p['id'];
+    if (typeof pid !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/.test(pid) || ids.has(pid)) {
+      shape(problems, join, 'context participant id must be unique, 1 to 48 letters, digits, - or _');
+      continue;
     }
-  } else if (['region', 'choices', 'compare', 'standoff', 'subjects'].some(k => rec[k] !== undefined)) shape(problems, join, 'context generator fields need context.generator');
-  if (rec['participants'] !== undefined) {
-    if (!Array.isArray(rec['participants']) || !rec['participants'].length) shape(problems, join, 'context.participants is a non-empty list of {id, source, offset?, clip?}');
-    else for (const raw of rec['participants']) {
-      const p = checkObj(raw, ['id', 'source', 'offset', 'clip'], 'context participant', 'context participant must be an object', problems, join);
-      if (!p) continue;
-      const pid = p['id'];
-      if (typeof pid !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/.test(pid) || ids.has(pid)) {
-        shape(problems, join, 'context participant id must be unique, 1 to 48 letters, digits, - or _');
-        continue;
-      }
-      ids.add(pid);
-      const source = normalizeRef(p['source'], `context.${pid}.source`, problems, join);
-      const offset = p['offset'] !== undefined ? finiteVec3(p['offset']) : undefined;
-      checkRules(problems, join, [
-        [source && 'result' in source && Object.keys(source).some(k => k !== 'result'), 'context result borrows the whole result; use a part selector for a narrower view'],
-        [p['offset'] !== undefined && !offset, `context.${pid}.offset contains three finite CAD mm values`],
-        [p['clip'] !== undefined && typeof p['clip'] !== 'boolean', `context.${pid}.clip is a boolean`],
-        [p['clip'] && !hasGen, `context.${pid}.clip needs the generated context region`],
-      ]);
-      if (source) participants.push({ id: pid, source, ...(offset ? { offset } : {}), ...(typeof p['clip'] === 'boolean' ? { clip: p['clip'] } : {}) });
-    }
+    ids.add(pid);
+    const source = normalizeRef(p['source'], `context.${pid}.source`, problems, join);
+    const offset = p['offset'] !== undefined ? finiteVec3(p['offset']) : undefined;
+    checkRules(problems, join, [
+      [source && 'result' in source && Object.keys(source).some(k => k !== 'result'), 'context result borrows the whole result; use a part selector for a narrower view'],
+      [p['offset'] !== undefined && !offset, `context.${pid}.offset contains three finite CAD mm values`],
+    ]);
+    if (source) participants.push({ id: pid, source, ...(offset ? { offset } : {}) });
   }
-  const choices = rec['choices'];
-  const compare = rec['compare'];
-  const subjects = rec['subjects'];
   const reason = nonEmptyString(rec['reason']);
-  checkRules(problems, join, [
-    [!hasGen && !participants.length, 'context needs a generator or read-only participants'],
-    [choices !== undefined && !isNonEmptyRecord(choices, isNonEmptyStr), 'context.choices is {question id of the generator\'s tree: value code}'],
-    [compare !== undefined && !isNonEmptyRecord(compare, isNonEmptyStr), 'context.compare is {host question id: the value code the compared build has}'],
-    [subjects !== undefined && !isNonEmptyList(subjects, isNonEmptyStr), 'context.subjects is a non-empty list of generated roles'],
-    [!reason, 'context.reason says what the scene shows it for (the source page)'],
-  ]);
-  if (problems.length > before) return null;
-  return {
-    ...(gen ? { generator: gen.id, ...(declared?.region !== undefined ? { region: declared.region } : {}) } : {}),
-    ...(choices !== undefined ? { choices: { ...(choices as Record<string, string>) } } : {}), ...(compare !== undefined ? { compare: { ...(compare as Record<string, string>) } } : {}),
-    ...(declared?.standoff !== undefined ? { standoff: declared.standoff } : {}), ...(subjects !== undefined ? { subjects: [...new Set(subjects as string[])] } : {}),
-    ...(participants.length ? { participants } : {}), reason: reason as string,
-  };
+  checkRules(problems, join, [[!reason, 'context.reason says what the scene shows it for (the source page)']]);
+  return problems.length > before ? null : { participants, reason: reason as string };
 }
 
 function normalizeMotion(motion: unknown, problems: Problem[], id?: string): Motion | undefined {
@@ -1238,10 +1189,10 @@ export function presentationReferences(graph: Pick<Graph, 'presentation'>): { fr
   for (const [name, chapter] of Object.entries(graph.presentation?.chapters ?? {})) for (const choice of coverChoices(chapter.cover)) out.push({ from: `presentation.chapters.${name}.cover`, join: choice.join });
   return out;
 }
-export function physicalOf({ dataset, positions, joins, covers, presentation: { chapterOrder, steps } }: Graph): Graph {
+export function physicalOf({ dataset, positions, joins, presentation: { chapterOrder, steps } }: Graph): Graph {
   const plays = Object.entries(steps ?? {}).flatMap(([id, { teaching, continues, labels }]): [string, StepPresentation][] => teaching || continues || labels ? [[id, { ...(teaching ? { teaching } : {}), ...(continues ? { continues } : {}), ...(labels ? { labels } : {}) }]] : []);
   return {
-    ...emptyGraph(dataset), positions, ...(covers ? { covers } : {}), presentation: { ...(chapterOrder ? { chapterOrder } : {}), ...(plays.length ? { steps: Object.fromEntries(plays) } : {}) },
+    ...emptyGraph(dataset), positions, presentation: { ...(chapterOrder ? { chapterOrder } : {}), ...(plays.length ? { steps: Object.fromEntries(plays) } : {}) },
     joins: joins.map(({ intent: _why, ...join }) => join.rests ? { ...join, rests: heldInHand(join.rests) ? { hand: true, reason: '' } : { face: join.rests.face, reason: '' } } : join),
   };
 }

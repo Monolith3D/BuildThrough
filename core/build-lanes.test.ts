@@ -1,7 +1,7 @@
 // The choices of a decision matrix: which go together, what gives way, how a build is named, and the code in its address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codeHeadLength, codePositions, configCode, fieldInBuild, fieldOnTab, fieldTab, isIncludeField, matrixBuildConfigs, optionExclusions, parseConfigCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, tabIncludeField, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codePositions, configCode, fieldOnTab, fieldTab, hasGuide, matrixBuildConfigs, optionExclusions, parseConfigCode, readCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, type BuildConfig, type BuildMatrix, type MatrixAxis } from './build-lanes.js';
 import { at } from './checked.js';
 import type { MatrixRow } from './matrix-selection-domain.js';
 
@@ -17,6 +17,14 @@ test('a build is allowed when no choice rules out another, and a choice without 
   const config = { shape: 'square', layout: 'compact', joint: 'hinged', cover: 'closed' };
   assert.deepEqual([buildConfigAllowed(dependent, config), matrixBuildConfigs(dependent).length, canonicalBuildConfig(dependent, config)], [true, 9, { ...config, joint: 'fixed', cover: 'open' }]);
   assert.deepEqual([{ ...config, layout: 'wide' }, { ...config, shape: 'round' }].map(own => buildConfigLabel(dependent, own)), ['Square · Wide · Closed', 'Round · Compact · Hinged'], 'nor is it in the name of the build');
+});
+
+test('an option without a guide closes the builds that ask for it, not those where its choice does not count', () => {
+  const tree = { axes: [axis('shape', 'round square'), axis('joint', 'fixed hinged')], rows: [rule('shape=square', { joint: 'fixed hinged' }), rule('joint=fixed', {}, { guide: false })] };
+  assert.deepEqual(matrixBuildConfigs(tree).map(config => [config.shape, config.joint, hasGuide(tree, config)]), [['round', 'fixed', false], ['round', 'hinged', true], ['square', 'fixed', true]]);
+  const some = { ...tree, rows: [rule('joint=fixed', {}, { guide: false, when: { shape: ['square'] } })] };
+  assert.deepEqual(['round', 'square'].map(shape => hasGuide(some, { shape, joint: 'fixed' })), [true, false], 'a row for some builds closes only those');
+  assert.equal(hasGuide(null, {}), true);
 });
 
 test('a choice that is ruled out moves to the next one, unless it was just picked, then the other one moves', () => {
@@ -41,27 +49,12 @@ test('a rule can depend on a third choice, says why it applies, and keeps as muc
   assert.deepEqual([picked.a, picked.b, resolveBuildConfig(rules, { a: 'a3', b: 'b1', c: 'X1_Y1' }).c], ['a3', 'b2', 'X1_Y2']);
 });
 
-const tabbed: BuildMatrix = {
-  tabs: [{ id: 'core', label: 'Core', include: 'with_core' }, { id: 'addon', label: 'Addon' }, { id: 'extra', label: 'Extra' }, { id: 'named', label: 'Named' }],
-  axes: [axis('with_core', 'Y* N', { tab: 'core' }), axis('mode', 'S:Single D:Dual', { tab: 'core', labelsWhen: { with_addon: { Y: { S: 'Single beside it' } } } }), axis('with_addon', 'Y* N', { tab: 'addon' }), axis('addon_style', 'S:Standard H', { tab: 'addon' }), axis('with_extra_part', 'Y* N', { tab: 'extra' }), axis('extra_finish', 'B:Black S:Silver', { tab: 'extra' }), axis('with_named', 'Y N')],
-  rows: [rule('with_addon=Y', { mode: 'S' })],
-};
-test('whether a project is in the build is no choice of Configure, and a pick there never takes one out', () => {
-  assert.deepEqual(['with_core', 'with_addon', 'with_extra_part', 'mode'].map(id => isIncludeField(tabbed, id)), [true, true, true, false]);
-  assert.deepEqual([...(tabbed.tabs ?? []), null].map(tab => tabIncludeField(tabbed, tab)), ['with_core', 'with_addon', 'with_extra_part', 'with_named', undefined]);
-  assert.equal(isIncludeField({ tabs: [{ id: 'base', label: 'Base', include: 'enable_base' }] }, 'enable_base'), true);
-  const all = { with_core: 'Y', mode: 'D', with_addon: 'Y', addon_style: 'H', with_extra_part: 'Y', extra_finish: 'B', with_named: 'Y' }, [style, finish] = [{ id: 'addon_style', tab: 'addon' }, { id: 'extra_finish', tab: 'extra' }];
-  assert.deepEqual([fieldInBuild(tabbed, { id: 'with_addon', tab: 'addon' }, all), fieldInBuild(tabbed, style, all), fieldInBuild(tabbed, style, { ...all, with_addon: 'N' }), fieldInBuild(tabbed, finish, { ...all, with_extra_part: 'N' })], [false, true, false, false]);
-  assert.deepEqual([all, { ...all, with_addon: 'N', with_extra_part: 'N' }].map(config => buildConfigLabel(tabbed, config)), ['Dual · H · Black', 'Dual']);
-  const picked = resolveBuildConfig(tabbed, { ...all, mode: 'S' }, 'mode');
-  assert.deepEqual([picked.with_addon, picked.mode], ['Y', 'D']);
-});
-
 test('a field is on the page of a project that is in the build, and a value can have another name beside another project', () => {
-  const on = (with_core: string, with_addon: string) => fieldTab(tabbed, { tabs: ['core', 'addon'] }, { with_core, with_addon }), mode = tabbed.axes?.[1], named = (code: number | null, config: BuildConfig) => axisValueLabel(mode, code === null ? null : mode?.values[code], config);
-  assert.deepEqual([on('N', 'Y'), on('N', 'N')], ['addon', 'core']);
+  const mode = axis('mode', 'S:Single D', { tab: 'core', labelsWhen: { addon: { Y: { S: 'Single beside it' } } } }), tabbed: BuildMatrix = { tabs: [{ id: 'core', label: 'Core' }, { id: 'addon', label: 'Addon' }], axes: [mode] };
+  const named = (code: number | null, config: BuildConfig) => axisValueLabel(mode, code === null ? null : mode.values[code], config);
+  assert.deepEqual([['gone', 'addon'], ['core', 'addon'], ['gone']].map(tabs => fieldTab(tabbed, { tabs })), ['addon', 'core', 'gone']);
   assert.deepEqual([fieldOnTab({ tab: 'core' }, 'core'), fieldOnTab({ tab: 'core' }, 'addon'), fieldOnTab({}, 'addon')], [true, false, true]);
-  assert.deepEqual([named(0, { with_addon: 'Y' }), named(0, { with_addon: 'N' }), named(null, {}), axisValueLabel(tabbed.axes?.[3], tabbed.axes?.[3]?.values[1], {})], ['Single beside it', 'Single', '', 'H']);
+  assert.deepEqual([named(0, { addon: 'Y' }), named(0, { addon: 'N' }), named(null, {}), named(1, {})], ['Single beside it', 'Single', '', 'D']);
 });
 
 const PROFILE = { id: 'profile', codeFields: ['front', 'rear'], values: ['A1 A1', 'A1 B1', 'B1 B1'].map(parts => ({ code: parts.replace(' ', '_'), codeParts: parts.split(' ') })) };
@@ -70,11 +63,10 @@ test('the code of a build reads back as the same build, in any spelling, and a w
   const config = { material: 'M', profile: 'A1_B1', latch: 'Y' }, one = { axes: [] };
   assert.deepEqual([codeFieldsOf(PROFILE), codeFieldsOf({ id: 'x', values: [], codeFields: ['', 'a'] }), codePositions(coded)], [['front', 'rear'], ['a'], ['rear', 'material', 'front', 'latch']]);
   assert.equal(configCode(coded, config), 'B1-M-A1-Y');
-  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-M', SINGLE_BUILD_CODE].map(code => parseConfigCode(coded, code)), [config, config, null, null]);
+  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-M'].map(code => parseConfigCode(coded, code)), [config, config, null]);
   assert.deepEqual([configCode(one, {}), configCode({}, {}), configCode(null, {})], [SINGLE_BUILD_CODE, SINGLE_BUILD_CODE, ''], 'a project without choices has one build');
   assert.deepEqual([SINGLE_BUILD_CODE, 'all-250', '', 'M'].map(code => parseConfigCode(one, code)), [{}, {}, null, null]);
   assert.equal(parseConfigCode(null, SINGLE_BUILD_CODE), null);
-  assert.deepEqual([one, coded, null].map(codeHeadLength), [1, 4, 0]);
   assert.deepEqual([configCode(coded, { ...config, profile: 'UNKNOWN' }), configCode(coded, { material: 'M', profile: 'A1_B1' }), configCode({ axes: [axis('x', 'a')] }, { x: 'raw' })], ['', '', 'RAW']);
 });
 
@@ -120,4 +112,51 @@ test('a matrix with four thousand million combinations gives its 65,536 builds a
   at(builds, 0).s0 = 'edited';
   assert.equal(at(builds, 1).s0, '0', 'each build is its own');
   assert.deepEqual(matrixBuildConfigs({ axes: [...axes, { id: 'empty-last', values: [] }], rows }), []);
+});
+
+// A project that gets a new option gets it as the last letter of its codes, in front of the sizes.
+const option = (id: string, codes: string, more: object = {}): MatrixAxis => ({ id, values: codes.split(' ').map(code => ({ code: code.replace('*', ''), ...(code.endsWith('*') && { default: true }) })), ...more });
+const size = (id: string, min = 150, max = 500) => ({ id, min, max, step: 50, default: 250 });
+const MATERIAL = option('material', 'M P'), SHAFT = option('shaft', '0 2'), EDITION = option('edition', '2_0 2_1*');
+const GUARD = { id: 'guard', codeFields: ['front', 'rear'], values: [{ code: 'LL', codeParts: ['L', 'L'] }, { code: 'TT', codeParts: ['T', 'T'], default: true }] };
+const project = (axes: MatrixAxis[], dimensions = [size('x'), size('y')], rows: MatrixRow[] = []): BuildMatrix => ({ axes, dimensions, rows });
+const old = project([MATERIAL, SHAFT]), both = project([MATERIAL, SHAFT, EDITION, GUARD]);
+/** The build a code opens, its sizes, and whether it was read without a doubt. */
+const read = (matrix: BuildMatrix, code: string) => { const found = readCode(matrix, code); return found && [Object.values(parseConfigCode(matrix, code) ?? {}).join(' '), Object.entries(found.size).map(([id, mm]) => id + '=' + String(mm)).join(' '), found.exact]; };
+
+test('a code without its last options, its last sizes or both opens with their defaults', () => {
+  for (const [code, build, sizes] of [
+    ['P-2-300-350', 'P 2 2_1 TT', 'x=300 y=350'], ['p-2', 'P 2 2_1 TT', ''], ['P-2-300', 'P 2 2_1 TT', 'x=300'], ['P-2-2_0-300-350', 'P 2 2_0 TT', 'x=300 y=350'],
+    ['P-2-2_0-L-L-300-350', 'P 2 2_0 LL', 'x=300 y=350'], ['P-2-2_0-L-L-300', 'P 2 2_0 LL', 'x=300'], ['ALL-300-350', 'M 0 2_1 TT', 'x=300 y=350'], ['ALL', 'M 0 2_1 TT', ''],
+  ] as const) assert.deepEqual(read(both, code), [build, sizes, true], code);
+  assert.equal(configCode(both, parseConfigCode(both, 'P-2-300-350')), 'P-2-2_1-T-T');
+  for (const code of ['300-350', 'X-9', 'P-X', 'P-2-9_9']) assert.equal(readCode(both, code), null, code);
+});
+
+const out = (optAxis: string, optCode: string, axis: string, code: string): MatrixRow => ({ kind: 'option', optAxis, optCode, cells: { [axis]: { [code]: 'out' } } });
+const plate = option('plate', '250X250.5* 300X300', { fromDimensions: ['x', 'y'] }), supply = option('supply', '0* V'), LIMITED = [size('x', 150, 350), size('y', 150, 350), size('z', 150, 350)];
+test('a code with a doubt says so and is read place by place, each size held at its nearest limit', () => {
+  for (const [why, matrix, code, build, sizes, exact] of [
+    ['nothing after ALL is an option', project([option('width', '250* 300')]), 'ALL-300-400', '250', 'x=300 y=400', true],
+    ['ALL with a part nobody knows', project([option('width', '250* 300')]), 'ALL-N-300', '250', 'y=300', false],
+    ['all options and a size, or the last option missing', project([MATERIAL, supply], [size('riser', 0, 300), size('span')]), 'P-0-300', 'P 0', 'riser=300', false],
+    ['all options and no size, or the last option missing', project([MATERIAL, option('width', '50* 425')], [size('x', 150, 600)]), 'P-425', 'P 425', '', false],
+    ['two readings that are the same build', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }, { ...size('b', 0, 300), default: 0 }]), 'P-0-0', 'P 0', 'a=0', true],
+    ['a default that is ruled out makes both readings one build', project([MATERIAL, option('supply', '0 V*')], [{ ...size('a', 0, 300), default: 0 }], [out('material', 'P', 'supply', 'V')]), 'P-0', 'P 0', '', true],
+    ['or two different ones', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }], [out('supply', '0', 'material', 'P')]), 'P-0', 'P 0', '', false],
+    ['an option value this site does not offer', old, 'P-4-300', 'P', 'x=300', false],
+    ['an option this site does not have, with a number for its code', project([MATERIAL, SHAFT], []), 'P-2-0', 'P 2', '', false],
+    ['the same in front of the sizes', old, 'P-2-0-300-350', 'P 2', 'x=0 y=300', false],
+    ['a size key this project does not have', old, 'P-2-20X20-300', 'P 2', 'y=300', false],
+    ['something after the last size', old, 'P-2-300-350-FOO', 'P 2', 'x=300 y=350', false],
+    ['a size key with a fraction', project([MATERIAL, plate]), 'P-250X250.5', 'P', 'x=250 y=250.5', true],
+    ['a size key that is not listed', project([MATERIAL, plate]), 'P-250X250', 'P', '', false],
+    ['half an option of two letters', project([MATERIAL, GUARD]), 'P-L-300', 'P LL', '', false],
+    ['sizes out of their limits', project([MATERIAL], LIMITED), 'P-500-500-500', 'P', 'x=500 y=500 z=500', false],
+  ] as const) assert.deepEqual(read(matrix, code), [build, sizes, exact], why);
+});
+
+test('when an older choice rules out the default of a new option, the new option gives way, whichever side the rule stands on', () => {
+  const forward = out('shaft', '2', 'edition', '2_1'), backward = out('edition', '2_1', 'shaft', '2');
+  for (const rows of [[forward], [backward], [forward, backward]]) assert.deepEqual(['P-2-300-350', 'P-0-300-350'].map(code => read(project([MATERIAL, SHAFT, EDITION], undefined, rows), code)), [['P 2 2_0', 'x=300 y=350', true], ['P 0 2_1', 'x=300 y=350', true]]);
 });

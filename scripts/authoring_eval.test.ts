@@ -75,9 +75,25 @@ test('authoring_eval fails closed when an agent mutates the graph on a read-only
   }
 });
 
+test('the join tools open the sample plan and answer its notes', async () => {
+  const out = tempOut(), script = path.join(out, 'agent.cjs');
+  try {
+    // Asks the project preferences through the join tools, as an agent does first, and keeps a camera whose reason it can read.
+    fs.writeFileSync(script, `
+      const { command, args, env } = JSON.parse(process.env.STUDIO_EVAL_MCP);
+      const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_guide', arguments: { dataset: 'enclosure' } } }) + '\\n';
+      const { stdout } = require('node:child_process').spawnSync(command, args, { env: { ...process.env, ...env }, input, encoding: 'utf8' });
+      console.log('Asked.\\nDECISION: ' + (stdout.includes('the lid hinge must stay visible') ? 'keep' : 'replace'));`);
+    const code = await main(['--out', out, '--agent', `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`, '--case', 'protected-camera-stands', '--samples', '1', '--jobs', '1']);
+    assert.equal(code, 0, fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('case graders reject empty answers without tool traces and unexpected graph mutations', () => {
   for (const c of CASES) {
-    const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...(c.graph ?? {}) } as Record<string, unknown>;
+    const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...c.graph };
     const emptyOutcome: Outcome = {
       answer: '   ',
       decision: null,
@@ -94,7 +110,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
       const mutatedJoins: Outcome = {
         answer: 'Recorded the steer in knowledge.',
         decision: null,
-        graph: { ...structuredClone(initialGraph), joins: [{ id: 'unexpected' }] },
+        graph: { ...structuredClone(initialGraph), joins: [{ id: 'unexpected', verb: 'given' }] },
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
         toolCalls: ['joins_guide'],

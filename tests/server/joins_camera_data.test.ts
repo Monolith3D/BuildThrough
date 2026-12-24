@@ -26,7 +26,6 @@ for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_P
 process.env['JOINS_STORE_DIR'] = root;
 process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
-process.env['JOINS_DEFLECTION_FILE'] = path.join(root, 'part_deflection.json');
 process.env['JOINS_SEQUENCE_DIR'] = path.join(root, 'written');
 test.after(async () => {
   const { closeRender } = await import('../../server/joins/render.ts');
@@ -434,7 +433,7 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
       { key: 'js_d', join: 'd', stage: 'S3' },
     ],
     samples: [{
-      sample: { key: 'A', stored: true },
+      sample: { key: 'A' },
       states: new Map([
         ['js_a', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p2']), arrivals: [] }],
         ['js_c', { active: true, bench: false, start: new Set(['p1', 'p2']), finish: new Set(['p1', 'p2', 'p3']), arrivals: [] }],
@@ -456,7 +455,7 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
       { key: 'js_d', join: 'd', stage: 'S3' },
     ],
     samples: [{
-      sample: { key: 'A', stored: true },
+      sample: { key: 'A' },
       states: new Map([
         ['js_a', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p2', 'tool1']), arrivals: [{ kind: 'leave', occ: ['tool1'] }] }],
         ['js_c', { active: true, bench: false, start: new Set(['p1']), finish: new Set(['p1', 'p3']), arrivals: [] }],

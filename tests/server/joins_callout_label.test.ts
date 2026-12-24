@@ -24,7 +24,7 @@ test('presentation input labels reach every compiled callout row and keep per-ro
     occ.set(id,{occId:id,key:'occ|'+id,geomId:name,name,path:['Fixture',name],scope:[],world:IDENTITY,box,center:boxCenter(box),fastener:null,deflection:null});
   });
   const sample={...must([...source.checkSamples.values()][0],'a sample'),occIds:new Set(occ.keys()),seat:(id:string)=>occ.get(id)};
-  const project={...source,occ,samples:[sample],checkSamples:new Map([[sample.family,sample]]),connections:[],connectionsOf:new Map(),references:new Map(),omitted:new Set<string>()};
+  const project={...source,occ,samples:[sample],checkSamples:new Map([[sample.family,sample]]),connections:[],connectionsOf:new Map(),background:new Set<string>()};
   const graph=emptyGraph('fixture'),problems:Problem[]=[];
   graph.joins=[must(normalizeJoin({id:'fit',base:{part:{occ:['base']}},chapter:'Fit',inputs:[['pin_a','pin_b'],['clip_a'],['clip_b'],['strip']].map(ids=>({part:{occ:ids},together:true,how:{kind:'place',dir:'+z',distance:10}}))},problems),'fit')];
   // The callout words are presentation: they refer to the join's inputs and are never part of it.

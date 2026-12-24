@@ -4,7 +4,6 @@ export interface MatrixRow {
   name?: string;
   kind?: string;
   source?: string;
-  vkey?: string;
   sourcePath?: string;
   section?: string;
   optAxis?: string;
@@ -15,6 +14,10 @@ export interface MatrixRow {
   cells?: Record<string, Record<string, string>>;
   occurrences?: string[];
   smartObjects?: string[];
+  background?: string[];
+  duplicates?: string[];
+  guide?: false;
+  note?: string;
   sourceOccurrences?: string[];
   files?: { label?: string; url: string }[];
 }
@@ -37,23 +40,18 @@ export const selectedMatrixRows = (matrix: MatrixSelectionSource | null | undefi
   return matrix ? rows.filter(r => r.kind !== 'option' && rowSelected(matrix.axes, r, config)) : [];
 };
 
-const addOccurrences = (rows: readonly MatrixRow[], into: Set<string>, skip?: Set<string>) => {
-  for (const r of rows) for (const o of Array.isArray(r.occurrences) ? r.occurrences : []) {
-    const id = String(o || '').trim();
-    if (id && !skip?.has(id)) into.add(id);
-  }
-};
+const builtParts = ({ occurrences = [], duplicates }: MatrixRow): string[] => duplicates ? occurrences.filter(id => !duplicates.includes(id)) : occurrences;
 
-export function selectedOccurrenceIds(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> {
-  const out = new Set<string>();
-  addOccurrences(selectedMatrixRows(matrix, config), out);
-  return out;
-}
+export const selectedOccurrenceIds = (matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> =>
+  new Set(selectedMatrixRows(matrix, config).flatMap(builtParts).map(id => id.trim()).filter(Boolean));
 
 export function partsLeftOut(matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> {
-  const namesOf = (rows: readonly MatrixRow[]): string[] => rows.flatMap(({ occurrences, smartObjects }) => [...occurrences ?? [], ...smartObjects ?? []]), chosen = new Set(namesOf(selectedMatrixRows(matrix, config)));
-  return new Set(namesOf((matrix?.rows ?? []).filter(row => row.kind !== 'option')).filter(name => name && !chosen.has(name)));
+  const chosen = new Set(selectedMatrixRows(matrix, config).flatMap(row => [...builtParts(row), ...row.smartObjects ?? []]));
+  return new Set((matrix?.rows ?? []).filter(row => row.kind !== 'option').flatMap(({ occurrences, smartObjects }) => [...occurrences ?? [], ...smartObjects ?? []]).filter(name => name && !chosen.has(name)));
 }
+
+export const duplicateParts = (matrix: Pick<MatrixSelectionSource, 'rows'> | null | undefined): Set<string> => new Set(matrix?.rows?.flatMap(row => row.duplicates ?? []));
+export const backgroundParts = (matrix: Pick<MatrixSelectionSource, 'rows'> | null | undefined): Set<string> => new Set(matrix?.rows?.flatMap(row => row.background ?? []));
 
 export function partsInEveryVariant(ids: readonly string[], { axes, rows }: { axes: readonly { id: string; values: readonly { code: string }[] }[]; rows: readonly MatrixRow[] }, partOf: (id: string) => { geomId?: string; m?: number[] | undefined } | undefined): Set<string> {
   const found = new Set(ids), partsIn = (row: MatrixRow) => (row.occurrences ?? []).flatMap(id => { const { geomId, m } = partOf(id) ?? {}; return m ? [{ id, geomId, m }] : []; });

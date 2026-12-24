@@ -168,14 +168,10 @@ test('viewJoinFacts computes bench chains, grounding, reasons, and lonePrintedFa
     ['metal', makeOcc('metal', 'Steel_Rail', rotLeft)],
     ['tilt', makeOcc('tilt', 'Printed_Tilted', tilted)],
   ]);
-  const sampleA = { key: 'A', stored: true, seat: (id: string) => occ.get(id) } as unknown as Sample;
+  const sampleA = { key: 'A', seat: (id: string) => occ.get(id) } as unknown as Sample;
   const sampleB = {
-    key: 'B', stored: true,
+    key: 'B',
     seat: (id: string) => id === 'p1' ? makeOcc('p1', 'Printed_Bracket', ident) : occ.get(id),
-  } as unknown as Sample;
-  const unstored = {
-    key: 'U', stored: false,
-    seat: (id: string) => makeOcc(id, 'Printed_Bracket', ident),
   } as unknown as Sample;
   const project = { dataset: 'synthetic', root: '/nonexistent', occ, connections: [], connectionsOf: new Map() } as unknown as Project;
 
@@ -214,7 +210,6 @@ test('viewJoinFacts computes bench chains, grounding, reasons, and lonePrintedFa
     ['non_bench', nodeOf(['p1'])],
   ]);
   const nodesB = new Map([['disagree', nodeOf(['p1'])]]);
-  const nodesU = new Map([['lone', nodeOf(['p1'])]]);
 
   const model = {
     project,
@@ -223,7 +218,6 @@ test('viewJoinFacts computes bench chains, grounding, reasons, and lonePrintedFa
     samples: [
       { sample: sampleA, nodes: nodesA },
       { sample: sampleB, nodes: nodesB },
-      { sample: unstored, nodes: nodesU },
     ],
   } as unknown as GraphModel;
 
@@ -231,7 +225,7 @@ test('viewJoinFacts computes bench chains, grounding, reasons, and lonePrintedFa
   assert.equal(map.has('ref'), false, 'reference join is omitted');
   assert.equal(map.has('giv'), false, 'given join is omitted');
 
-  assert.deepEqual(map.get('lone'), { face: 'LEFT', hand: false, bench: true, grounds: true, restReason: 'on plate', printFace: 'LEFT' }, 'lone printed part with hardware gets build-plate printFace, ignoring unstored samples');
+  assert.deepEqual(map.get('lone'), { face: 'LEFT', hand: false, bench: true, grounds: true, restReason: 'on plate', printFace: 'LEFT' }, 'lone printed part with hardware gets build-plate printFace');
   assert.deepEqual(map.get('cont_same'), { face: 'LEFT', hand: false, bench: true, grounds: false, restReason: '' }, 'same-chapter continuation inherits face without re-grounding');
   assert.deepEqual(map.get('cont_same_face'), { face: 'LEFT', hand: false, bench: true, grounds: false, restReason: '' }, 're-declaring the same face in-chain does not re-ground');
   assert.deepEqual(map.get('cont_flip'), { face: 'BACK', hand: false, bench: true, grounds: true, restReason: 'flip' }, 'changing face in-chain re-grounds and trims reason');

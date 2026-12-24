@@ -57,7 +57,7 @@ async function loadMatrixDocument(): Promise<MatrixDocument> {
   if (!project.current()) throw new Error('Decision tree load superseded: the project changed');
   const reconciliation = reconcileMatrixWithManifest(fetched as MatrixDocument, await matrixManifest());
   if (reconciliation.changed) throw new Error("Decision tree is out of date with the imported assembly. Ask the guide's author to reconcile it.");
-  const sizes = await readSizes(reconciliation.document, PROJECT_STATE.DS?.base || '');
+  const sizes = PROJECT_STATE.DS ? await readSizes(PROJECT_STATE.DS) : null;
   if (!project.current()) throw new Error('Decision tree load superseded: the project changed');
   const document = combinedMatrix(reconciliation.document);
   setMatrix('SIZES', sizes);

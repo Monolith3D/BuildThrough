@@ -12,15 +12,14 @@ const { setPartners } = await import('./build-projects.js');
 const { at, must } = await import('./checked.js');
 const { materialSigFromName } = await import('./material-identity.js');
 const { dress } = await import('./materials.js');
-const { setAuthored } = await import('./state-authored.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setSettings } = await import('./state-settings.js');
 
 const finish = (name: string, more: import('three').MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ name, color: new THREE.Color(0.5, 0.25, 0.75), metalness: 0.1, roughness: 0.9, ...more });
 /** The library: every entry has a roughness of its own, so a part tells which one it wears. */
 const library = (...ids: string[]) => { setSettings('MATERIAL_REFERENCE_DOC', { version: 2, mats: Object.fromEntries(ids.map((id, i) => [id, { color: [0.1, 0.2, 0.3], metal: 1, rough: (i + 1) / 10 }])) }); };
-const slots = (part: string, chosen: Record<string, string>) => ({ geometryAppearances: { [part]: { slots: chosen } } }) as unknown as Parameters<typeof setAuthored<'AUTHORED'>>[1];
-const start = () => { setModel('MATERIAL_BINDINGS', {}); setAuthored('AUTHORED', slots('none', {})); setSettings('MATERIAL_REFERENCE_DOC', null); setPartners([]); };
+const slots = (part: string, chosen: Record<string, string>) => ({ geometryAppearances: { [part]: { slots: chosen } } });
+const start = () => { setModel('MATERIAL_BINDINGS', {}); setModel('PART_DETAILS', slots('none', {})); setSettings('MATERIAL_REFERENCE_DOC', null); setPartners([]); };
 
 test('every way to write a name gives the same id', () => {
   assert.deepEqual(['Steel_-_Satin', 'Steel - Satin', ' Steel  -Satin ', ''].map(materialSigFromName), ['n:steel-satin', 'n:steel-satin', 'n:steel-satin', '']);
@@ -37,7 +36,7 @@ test('a part wears the entry its own document chose, else the one it was importe
   assert.equal(worn(), 2);
   assert.equal(worn('n:imported'), 3);
   assert.equal(worn('Not an id'), 2);
-  setAuthored('AUTHORED', slots('plate', { 'n:steel-satin': 'n:chosen' }));
+  setModel('PART_DETAILS', slots('plate', { 'n:steel-satin': 'n:chosen' }));
   assert.equal(worn('n:imported'), 4);
   start();
 });
@@ -57,7 +56,7 @@ test('a project beside the open one keeps the finishes it chose itself', () => {
   start();
   library('n:steel-satin', 'n:black-anodized');
   for (const mesh of [a, b]) { mesh.material = finish('Steel Satin'); mesh.userData['partKey'] = 'part'; }
-  setPartners([loadedProject('partner', { registry: new Map([['part', { meshes: [b], name: 'Mount', comp: 'Mount' }]]), cell, ...slots('mount', { 'n:steel-satin': 'n:black-anodized' }) })]);
+  setPartners([loadedProject('partner', { registry: new Map([['part', { meshes: [b], name: 'Mount', comp: 'Mount' }]]), cell, partDetails: slots('mount', { 'n:steel-satin': 'n:black-anodized' }) })]);
   cell.add(b);
   dress([a, b]);
   assert.deepEqual([a, b].map(({ material }) => (material as MeshStandardMaterial).roughness), [0.1, 0.2]);

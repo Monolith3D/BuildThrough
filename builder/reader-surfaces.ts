@@ -8,7 +8,8 @@ import { MATRIX_STATE } from '../core/state-matrix.js';
 import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import type { BuildGuide } from '../core/guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
-import { PROJECT_STATE, projectLease } from '../core/state-project.js';
+import { currentProjectKey, PROJECT_STATE, projectLease } from '../core/state-project.js';
+import { hasOwnGuide } from '../core/build-projects.js';
 import { at } from '../core/checked.js';
 import { aggregateBom, allFileParts, generatedPackageFiles, type BomItem } from '../core/bom.js';
 import { buildSpecFromMatrix, type BuildSpec } from '../core/build-resolve.js';
@@ -22,7 +23,7 @@ import { DS_LABELS } from '../core/constants.js';
 import { DATASETS } from '../core/datasets.js';
 import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
-import { isPhaseSurfaceAvailable, isPhaseSurfaceUnlisted, isPhaseSurfaceWithheldForBuild, phaseNarration, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
+import { isPhaseSurfaceAvailable, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { currentStageReleaseView } from '../core/stage-release.js';
 import { configurableMatrix } from '../core/dimensions.js';
 import { matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
@@ -50,7 +51,7 @@ export interface StageRun {
   steps: number[];
   members: number[]
 }
-export interface LoadDeliverablesOptions { force?: boolean; kind?: 'bom' | 'preflight' }
+export interface LoadDeliverablesOptions { force?: boolean }
 export interface BuilderBomItem extends BomItem { name: string; unit?: string }
 export type BomCategory = [string, BuilderBomItem[]];
 
@@ -108,7 +109,6 @@ interface ReaderSurfaceOptions {
   runCommand?: (command: string, detail?: unknown) => unknown;
   guidedSetupEnabled?: () => boolean;
   deliverablesEnabled?: () => boolean;
-  pathWithheld?: () => boolean;
   packageWithheld?: () => boolean;
 }
 type ExitToBuilderFlag = 'aboutOn' | 'primerOn' | 'guideOn' | 'introOn' | 'delivOn';
@@ -145,7 +145,6 @@ export interface ReaderContext {
   hasResolvedBuild: () => boolean;
   hasProjectConfig: () => boolean;
   currentProjectSurfaceIds: () => Set<string>;
-  phaseIntro: (phase: string, fallback: string) => string;
   projectCrumb: () => CrumbSegment;
   onlyWayOn: () => 'config' | 'deliv' | null;
   openProject: () => void;
@@ -161,7 +160,7 @@ export interface ReaderContext {
   enterGuide: () => void;
   primerAvailable: () => boolean;
   introductionGuides: () => boolean;
-  introductionListed: () => boolean;
+  introductionAvailable: () => boolean;
   enterIntroduction: () => void;
   enterBuilder: () => void;
   exitBuilder: () => void;
@@ -189,10 +188,8 @@ interface GuideAnswerState {
 
 const ROUTED_VIEWS: ReadonlySet<string> = new Set<RoutedView>(['builder', 'guide', 'intro', 'config', 'deliv', 'about', 'primer', 'preview']);
 const PRIMER_PHASE: PhaseName = 'Plan', noop = () => {};
-const hasPreflightEntries = (v: unknown): v is { preflight: unknown[] } => Boolean(v && typeof v === 'object' && 'preflight' in v && Array.isArray(v.preflight));
 const hasResolvedBuild = (): boolean => !!MODEL_STATE.BUILD?.rows.length;
 const hasProjectConfig = (): boolean => !!PROJECT_STATE.DS?.matrix && (MATRIX_STATE.MAT ? configurableMatrix(MATRIX_STATE.MAT) : true);
-const phaseIntro = (phase: string, fallback: string): string => phaseNarration(phase).intro || fallback;
 const escapeKey = (fn: () => void): ((e: KeyboardEvent) => ModeKeyResult) => e => e.key === 'Escape' ? (fn(), true) : 'handled';
 const curView = (): RoutedView => (['preview', 'config', 'guide', 'intro', 'deliv', 'about', 'primer'] as const).find(c => document.body.classList.contains(c)) || 'builder';
 const curDepth = (): number => {
@@ -361,12 +358,12 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const onDeliverablesEscape = options.onDeliverablesEscape || backEscape;
   const onAboutEscape = options.onAboutEscape || backEscape;
   const onPrimerEscape = options.onPrimerEscape || backEscape;
-  const packageWithheld = options.packageWithheld || (() => isPhaseSurfaceWithheldForBuild('builder.download', String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg));
+  const packageWithheld = options.packageWithheld || (() => false);
   const offeredFileParts = () => packageWithheld() ? [] : allFileParts();
   const offeredWholeBuild = () => !packageWithheld() && stepDownloadOffered();
   const guidedSetup = options.guidedSetupEnabled || deployGuidedSetupEnabled;
   const deliverables = options.deliverablesEnabled || deployDeliverablesEnabled;
-  const pathWithheld = options.pathWithheld || (() => isPhaseSurfaceWithheldForBuild('builder.stage-preview', String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg));
+  const pathWithheld = () => !hasOwnGuide(currentProjectKey());
   const labels: ReaderSurfaceLabels = {
     configureStart: 'Configure', deliverablesOpen: 'Open', play: 'Play', resume: 'Resume', replay: 'Replay', done: 'Done',
     jumpTitle: 'Jump ahead?', jumpMessage: (g: string) => 'Earlier stages are not finished yet. Open "' + g + '" anyway?', jumpConfirm: 'Open anyway', ...options.labels,
@@ -416,8 +413,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   let primerWired = false;
   const primerOpened = new Set<string>();
   const introductionAvailable = (): boolean => !!(hasProjectConfig() && BUILDER_DOCS_STATE.INTRO && introductionDocValid(BUILDER_DOCS_STATE.INTRO) && $('introPanel') && options.enterIntroductionScene && isPhaseSurfaceAvailable('builder.introduction', PROJECT_STATE.projKey || ''));
-  const introductionListed = (): boolean => introductionAvailable() && !isPhaseSurfaceUnlisted('builder.introduction', PROJECT_STATE.projKey || '');
-  const introductionGuides = (): boolean => introductionListed() && introductionConcludes(BUILDER_DOCS_STATE.INTRO);
+  const introductionGuides = (): boolean => introductionAvailable() && introductionConcludes(BUILDER_DOCS_STATE.INTRO);
   const leaveIntroductionScene = (): void => {
     if (!introSceneOn) return;
     introSceneOn = false;
@@ -426,20 +422,16 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const primerAvailable = (): boolean => !!(BUILDER_DOCS_STATE.PRIMER && $('primerPanel'));
 
   function currentProjectSurfaceIds(): Set<string> {
-    let hasDownload = false, hasPrepare = false;
+    let hasDownload = false;
     if (deliverables()) {
       try {
         hasDownload = aggregateBom().some(([, items]) => items?.length) || offeredFileParts().length > 0 || offeredWholeBuild() || (!packageWithheld() && generatedPackageFiles().length > 0);
       } catch (_) {}
-      try {
-        const docs = BUILDER_DOCS_STATE._deliv?.preflight;
-        hasPrepare = !!(docs && Object.values(docs).some(e => hasPreflightEntries(e) && e.preflight.length));
-      } catch (_) {}
     }
     return new Set<string>([...phaseSurfaceAvailability({
-      introduction: introductionListed(), guide: !!(guidedSetup() && hasProjectConfig() && MATRIX_STATE.MAT && hasQuestionnaire() && !introductionGuides()),
-      configure: hasProjectConfig(), download: hasDownload, prepare: hasPrepare,
-      stages: !!GUIDE_STATE.GUIDE?.pages.length, verify: false,
+      introduction: introductionAvailable(), guide: !!(guidedSetup() && hasProjectConfig() && MATRIX_STATE.MAT && hasQuestionnaire() && !introductionGuides()),
+      configure: hasProjectConfig(), download: hasDownload,
+      stages: !!GUIDE_STATE.GUIDE?.pages.length,
     })].filter((id): id is string => typeof id === 'string'));
   }
 
@@ -545,7 +537,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       const guidePhase = projectSurfacePhase('builder.guide');
       R.setJourney(guidePhase);
       renderGuideSurface({
-        $, setCrumbs, setPageIntro: (id: string, _p: string, intro: string) => setPageIntro(id, guidePhase || 'Plan', phaseIntro(guidePhase, intro)), setJourney: () => { R.setJourney(guidePhase); }, projectLabel, gotoProjects, goBuilder: () => {
+        $, setCrumbs, setPageIntro: (id: string, _p: string, intro: string) => setPageIntro(id, guidePhase, intro), setJourney: () => { R.setJourney(guidePhase); }, projectLabel, gotoProjects, goBuilder: () => {
           applyView('builder');
           histPush(curView());
         }, goConfig: () => {
@@ -778,8 +770,8 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
     captureBuildThumb, setDocTitle, syncBuildUrl, buildName, projectLabel, onFilesSection, onBuilderEscape, onDeliverablesEscape,
     packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild,
-    hasProjectConfig, currentProjectSurfaceIds, phaseIntro, projectCrumb, stageRuns, histPush, histReplace, curView, takeOnlyBuild, gotoProjects, applyView,
-    guideTileState, enterGuide, primerAvailable, introductionGuides, introductionListed, enterIntroduction,
+    hasProjectConfig, currentProjectSurfaceIds, projectCrumb, stageRuns, histPush, histReplace, curView, takeOnlyBuild, gotoProjects, applyView,
+    guideTileState, enterGuide, primerAvailable, introductionGuides, introductionAvailable, enterIntroduction,
   } as ReaderContext;
   const api = {
     ...createStagesScreen(R), ...createDeliverablesScreen(R),

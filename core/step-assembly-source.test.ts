@@ -49,6 +49,14 @@ test('a STEP file is read as the parts it holds: their names, where they are, an
   assert.ok(near(multiply(quarter(10), invertRigid(quarter(10))), moved()));
 });
 
+test('a STEP file reads the same with a spaced or named DATA section, with comments, and with its parts in several sections', () => {
+  const text = stepText(), plain = readStepStructure(text), first = text.indexOf('\n#'), middle = text.indexOf('\n#', text.length / 2);
+  for (const [why, other] of [
+    ['a space', text.replace('DATA;', 'DATA ;')], ['a name', text.replace('DATA;', "DATA('one');")], ['a comment', text.slice(0, first) + '\n/* #1=X(;) */' + text.slice(first)],
+    ['two sections', text.slice(0, middle) + '\nENDSEC;\nDATA;' + text.slice(middle)], ['a comment between them', text.slice(0, middle) + '\nENDSEC; /* the second */\n/* part */ DATA;' + text.slice(middle)],
+  ] as const) assert.deepEqual(readStepStructure(other), plain, why);
+});
+
 test('a file lands on the build it was drawn for, however it was exported, and each part on its own', () => {
   assert.deepEqual(['F695 flanged bearing__geo_cc0c45e9', '_M3x8 SHCS (1):4', 'GT2 20T 9mm pulley de-hubbed '].map(partKey), ['f695 flanged bearing', '_m3x8 shcs', 'gt2 20t 9mm pulley de-hubbed']);
   assert.equal(treeName('_Sheet_metal_FL_9mm_front_left_motor_mount:1'), 'Sheet metal FL 9mm front left motor mount');

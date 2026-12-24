@@ -23,17 +23,16 @@ export interface PlayedStep {
   samples: PlayedSample[]
 }
 
-export async function readerConfigurations(base: string, project: string): Promise<ReaderConfiguration[]> {
+export async function readerConfigurations(base: string): Promise<ReaderConfiguration[]> {
   const lanes = await import(base + 'core/build-lanes.js') as typeof import('../../core/build-lanes.ts');
   const { MATRIX_STATE } = await import(base + 'core/state-matrix.js') as typeof import('../../core/state-matrix.ts');
-  const { isPhaseSurfaceWithheldForBuild } = await import(base + 'core/phase-surfaces.js') as typeof import('../../core/phase-surfaces.ts');
   const matrix = MATRIX_STATE.MAT, configs = lanes.matrixBuildConfigs(matrix);
-  if (!configs.length) return [{ code: lanes.configCode(matrix, {}), options: {}, released: !isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, {}) }];
+  if (!configs.length) return [{ code: lanes.configCode(matrix, {}), options: {}, released: lanes.hasGuide(matrix, {}) }];
   return configs.map(config => {
     const { inactiveAxes } = lanes.buildConfigState(matrix, config);
     const options: Record<string, string> = {};
     for (const [axis, value] of Object.entries(config)) if (!inactiveAxes.has(axis)) options[axis] = String(value);
-    return { code: lanes.configCode(matrix, config), options, released: !isPhaseSurfaceWithheldForBuild('builder.stage-preview', project, config) };
+    return { code: lanes.configCode(matrix, config), options, released: lanes.hasGuide(matrix, config) };
   });
 }
 

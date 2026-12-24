@@ -6,7 +6,7 @@ globalThis.location = { search: '', pathname: '/builder.html', origin: 'http://l
 const { buildSpecFromMatrix } = await import('./build-resolve.js');
 const { at, must } = await import('./checked.js');
 const { buildHas } = await import('./in-build.js');
-const { cellSelected, cellsSelected, partsLeftOut, rowSelected, selectedMatrixRows, selectedOccurrenceIds } = await import('./matrix-selection-domain.js');
+const { backgroundParts, cellSelected, cellsSelected, duplicateParts, partsLeftOut, rowSelected, selectedMatrixRows, selectedOccurrenceIds } = await import('./matrix-selection-domain.js');
 const page = await import('./matrix-selection.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
@@ -32,6 +32,11 @@ test('a build has the parts of its rows, and leaves out what only other rows nam
   assert.deepEqual(matrix, before);
   assert.deepEqual([selectedMatrixRows(null, {}), [...selectedOccurrenceIds(undefined, {})], [...partsLeftOut(null, {})], selectedMatrixRows({ axes: [], rows: [{ id: 'plain' }] }, {})], [[], [], [], [{ id: 'plain' }]]);
   assert.throws(() => selectedMatrixRows({ axes: null, rows: [{}] } as unknown as Parameters<typeof selectedMatrixRows>[0], {}), TypeError);
+});
+
+test('a body drawn twice is in no build, and a background part is in its builds', () => {
+  const own = { axes: [{ id: 'size' }], rows: [{ id: 'side', occurrences: ['sheet', 'tape', 'tape again'], duplicates: ['tape again'], background: ['tape'] }] };
+  assert.deepEqual([[...selectedOccurrenceIds(own, { size: 'S' })], [...partsLeftOut(own, { size: 'S' })], [...duplicateParts(own)], [...backgroundParts(own)]], [['sheet', 'tape'], ['tape again'], ['tape again'], ['tape']]);
 });
 
 test('the open page gives the same answer for its own matrix, and the answer for another one does not need the page', () => {
