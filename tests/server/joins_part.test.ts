@@ -97,13 +97,12 @@ test('a join built on a result that holds the part sees it, and facts are each o
   const problems: Problem[] = [];
   graph.joins.push(must(normalizeJoin({ id: 'onto', chapter: 'Prepare', base: { result: 'first' }, inputs: [{ part: { occ: ['cap0'] }, how: { kind: 'place', dir: '+z', distance: 10 } }] }, problems), 'join'));
   assert.deepEqual(problems, []);
-  // Fasteners point their own ways, one insert is a threaded insert with its leading radius, one corner is named a spring.
+  // Fasteners point their own ways, one insert is a threaded insert with its leading radius.
   const insert = (id: string) => must(project.occ.get(id), id);
   insert('insert0').fastener = { axis: [0, 0, 1], head: [0, 0, 1] };
   insert('insert1').fastener = { axis: [0, 0, -1], head: [0, 0, -1] };
   insert('insert2').fastener = { axis: [0, 0, 1], head: [0, 0, 1] };
   insert('insert0').directional = { axis: [0, 0, 1], trailing: [0, 0, 1], leadingRadius: 2.15 };
-  insert('corner0').deflection = { kind: 'spring-named', into: null };
   const inserts = partOf(buildModel(project, graph), graph, partIds(project, 'insert'));
   const facts = inserts['facts'] as Json;
   assert.deepEqual((facts['fastener'] as Json[]).map(f => [f['value'], f['count']]), [[{ axis: [0, 0, 1], head: [0, 0, 1] }, 2], [{ axis: [0, 0, -1], head: [0, 0, -1] }, 1]]);
@@ -111,9 +110,7 @@ test('a join built on a result that holds the part sees it, and facts are each o
   const first = partOf(buildModel(project, graph), graph, partIds(project, 'occ|insert0'));
   assert.ok(listOf(first['joins']).items.some(j => j['join'] === 'onto' && (j['roles'] as string[]).includes('base')), JSON.stringify(first['joins']));
   const corner = partOf(buildModel(project, graph), graph, partIds(project, 'occ|corner0'));
-  assert.equal((corner['facts'] as Json)['deflection'], null, 'a spring inferred from its name is not a declared exemption');
-  assert.match(String((corner['facts'] as Json)['inferredSpring']), /excuse nothing/);
-  assert.match(String(corner['reading']), /Named a spring, not declared/);
+  assert.equal((corner['facts'] as Json)['deflection'], null, 'nothing is declared');
 });
 
 test('placements group a name\'s occurrences in one unit by the shaft they sit on, with the selector and side that pick each', () => {

@@ -49,7 +49,7 @@ function sourceCompare(a: unknown, b: unknown) {
 function partPath(part: ManifestPart) {
   const rel = Array.isArray(part.rel) ? part.rel.map(matrixSourceSegment).filter(Boolean) : [];
   if (rel.length) return rel;
-  const segs = String(part && (part.sourcePath || part.path) || '').split('+').map(matrixSourceSegment).filter(Boolean);
+  const segs = String(part.path || '').split('+').map(matrixSourceSegment).filter(Boolean);
   return segs.length > 1 ? segs.slice(1) : segs;
 }
 

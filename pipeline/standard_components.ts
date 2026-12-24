@@ -15,6 +15,7 @@ const BUILDER_ROOT = path.resolve(import.meta.dirname, '..');
 type Rows = number[][];
 export interface CataloguePart {
   name?: string;
+  kind?: string;
   step?: string;
   glb?: string;
   boundsMm?: number[];
@@ -24,6 +25,7 @@ export interface CataloguePart {
   sourceComponentId?: string;
   source?: { lineage?: string; name?: string };
   partNumber?: string;
+  appearances?: string[];
   datum?: { sourceToPartMm?: Rows };
   terms?: { licence?: string; credit?: string }
 }

@@ -57,7 +57,7 @@ export JOINS_CAD_SOURCE_ROOT=<folder-for-imported-step-files>
 ```
 
 1. Export the assembled project as STEP, one file or one per configuration.
-2. Run `node scripts/import_project.ts <project> --project-dir <project-folder>`. The first run names the folder to put the STEP export in. With the export there, it shows what the import would make, and `--promote` writes the project.
+2. Run `node scripts/import_project.ts <project> --project-dir <project-folder>`. The first run names the folder to put the STEP export in. With the export there, it shows what the import would make, and `--promote` writes the project. It then lists round parts that may be fasteners.
 3. Connect your agent to the join tools, an MCP server started with `node scripts/joins_mcp.ts --projects <project-folder>`, and ask it to author the guide. It follows [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Contributing

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import * as builderImport from '../server/studio_import.ts';
 import { affectedJoins, importChanges, reachingParts, type AffectedJoin, type ImportChanges } from '../server/import_report.ts';
+import { partFactsLines } from '../server/part_facts.ts';
 import * as dsreg from '../pipeline/dataset_registry.ts';
 import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
@@ -90,7 +91,7 @@ function lines(dataset: string, job: Dict, changes: ImportChanges | null, joins:
   }
   if (joins === null) out.push('joins reached: the project has no join graph');
   else out.push(`joins reached by moved, changed or removed parts: ${joins.length}`, ...joins.map(j => `  ${j.join}${j.title ? ` "${j.title}"` : ''} (${j.verb}, ${j.roles.join('/')}): ${partsCount(j.parts.length)}`));
-  if (promoted) out.push(`promoted: ${String(promoted.record_id)}`);
+  if (promoted) out.push(`promoted: ${String(promoted.record_id)}`, ...partFactsLines(dataset, promoted.partFacts as Parameters<typeof partFactsLines>[1]));
   else if (job.gates_green) out.push('not promoted: rerun with --promote to install it');
   return out;
 }
