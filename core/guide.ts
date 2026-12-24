@@ -279,7 +279,7 @@ export class BuildGuide {
       if (list === undefined || !parts.length) return [];
       listOf.set(id, list);
       return [{ cart: { id, name: name ?? id, unit: unit === true, parts }, into: past.map(([, , inside]) => inside) }];
-    }), holds = (id: string, parts: readonly string[]): boolean => { const list = listOf.get(id); return list !== undefined && parts.every(part => this.within(list).has(part)); };
-    return carts.map(({ cart, into }) => ({ ...cart, inside: into.filter(id => id !== null && holds(id, cart.parts)).at(-1) ?? null }));
+    }), holds = (id: string, parts: readonly string[]): boolean => { const list = listOf.get(id); return list !== undefined && parts.every(part => this.within(list).has(part)); }, sizeOf = (id: string | null): number => this.parts(listOf.get(id ?? '') ?? -1).length;
+    return carts.map(({ cart, into }) => ({ ...cart, inside: into.filter(id => id !== null && holds(id, cart.parts)).sort((a, b) => sizeOf(a) - sizeOf(b))[0] ?? null }));
   }
 }

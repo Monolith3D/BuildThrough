@@ -1,7 +1,7 @@
 // The units a guide names and the moves of their parts: where each is worked on, the cart that lists its parts, and where a move starts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BuildGuide, BuildPage } from '../../core/guide.ts';
+import { type BuildGuide, BuildPage } from '../../core/guide.ts';
 import { placeAt } from '../../core/motion.ts';
 import { placed } from '../../server/joins/camera_check.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
@@ -56,14 +56,36 @@ test('a unit is inside the next one from the page it goes in on, not from the fi
   assert.deepEqual(guide.pages.filter(page => page.id.startsWith('js_fit')).map(page => [bare(page.moving), cartsOn(guide, page.id).find(([name]) => name === 'Hinge C')?.[2]]), [[['knob'], null], [['hinge', 'pin'], 'Left door']]);
 });
 
+const leaves = ['l', 'r'].flatMap((side, i) => [box('leaf_' + side, 'leaf', i * 100 - 50, 20, [10, 10, 4]), box('pin_' + side, 'pin', i * 100 - 50, 24, [4, 4, 4])]);
+const hinges: Json = { id: 'hinge', name: 'Hinge', chapter: 'Build', base: { part: { name: 'leaf' } }, inputs: [{ part: { name: 'pin' }, how: place('+z', 10) }] };
+const hinge = (side: string): Json => ({ result: 'hinge', origin: { occ: ['leaf_' + side] }, how: place('+z', 30) }), loose = (id: string): Json => ({ part: { occ: [id] }, how: place('+z', 20) });
+const onto = (id: string, base: Json, ...inputs: Json[]): Json => ({ id, name: 'Frame', chapter: 'Build', base, inputs });
+/** The pages of a guide, also those this build does not play, after which the hinge of this side is in another cart. */
+const hingeIn = (model: GraphModel, label: string, side: string): string[] => { const guide = openAt(compileGraph(model).guide, model, label); return guide.guide.pages.filter(page => guide.carts(new BuildPage(guide, page, -1)).find(cart => bare(cart.parts).join() === `leaf_${side},pin_${side}`)?.inside).map(page => page.id); };
+const sided = (parts: Part[], joins: Json[], steps: Json = {}): GraphModel => { const ids = parts.map(({ id }) => id); return modelOf(design(parts, [{ params: { sides: 'both' }, parts: ids }, { params: { sides: 'right' }, parts: ids.filter(id => !id.endsWith('_l')) }]), joins, steps); };
+
 test('a unit is inside the next one only from the page it goes in on in its own build', () => {
-  const parts = [box('rail', 'rail', 0, 0, [300, 20, 10]), box('cap', 'cap', 140, 10, [6, 6, 6]), box('knob', 'knob', 0, 10, [6, 6, 6]), ...['l', 'r'].flatMap((side, i) => [box('leaf_' + side, 'leaf', i * 100 - 50, 20, [10, 10, 4]), box('pin_' + side, 'pin', i * 100 - 50, 24, [4, 4, 4])])];
-  const fit = (id: string, base: string, leaf: string): Json => ({ id, name: 'Frame', chapter: 'Build', base: { result: base }, inputs: [{ result: 'hinge', origin: { occ: [leaf] }, how: place('+z', 30) }] }), add = (id: string, base: Json, part: string): Json => ({ id, name: 'Frame', chapter: 'Build', base, inputs: [{ part: { occ: [part] }, how: place('+z', 20) }] });
-  const joins: Json[] = [{ id: 'hinge', name: 'Hinge', chapter: 'Build', base: { part: { name: 'leaf' } }, inputs: [{ part: { name: 'pin' }, how: place('+z', 10) }] }, add('frame', { part: { occ: ['rail'] } }, 'cap'), fit('left', 'frame', 'leaf_l'), add('knob', { result: 'left' }, 'knob'), fit('right', 'knob', 'leaf_r')];
-  const both = parts.map(({ id }) => id), model = modelOf(design(parts, [{ params: { sides: 'both' }, parts: both }, { params: { sides: 'right' }, parts: both.filter(id => !id.endsWith('_l')) }]), joins);
-  const rightOn = (label: string): unknown => { const guide = played(model, label); return Object.fromEntries(guide.pages.map(page => [page.id, cartsOn(guide, page.id).find(([, own]) => own.join() === 'leaf_r,pin_r')?.[2] ?? null])); };
-  assert.deepEqual(rightOn('right'), { js_hinge: null, js_frame: null, js_knob: null, js_right: 'Frame' });
-  assert.equal((rightOn('both') as Record<string, unknown>)['js_right'], 'Frame');
+  const parts = [box('rail', 'rail', 0, 0, [300, 20, 10]), box('cap', 'cap', 140, 10, [6, 6, 6]), box('knob', 'knob', 0, 10, [6, 6, 6]), box('stop', 'stop', -140, 10, [6, 6, 6]), ...leaves], batches = { teaching: { batches: [[0], [1]] } };
+  const frame = onto('frame', { part: { occ: ['rail'] } }, loose('cap'));
+  const apart = sided(parts, [hinges, frame, onto('left', { result: 'frame' }, hinge('l')), onto('knob', { result: 'left' }, loose('knob')), onto('right', { result: 'knob' }, loose('stop'), hinge('r'))], { right: { title: 'Right', ...batches } });
+  assert.deepEqual([hingeIn(apart, 'both', 'l'), hingeIn(apart, 'right', 'r')], [['js_left', 'js_knob', 'js_right', 'js_right_b2'], ['js_right_b2']], 'the other build fits a hinge of this number before');
+  const once = sided(parts, [hinges, frame, onto('fit', { result: 'frame' }, hinge('l'), hinge('r'), loose('stop')), onto('knob', { result: 'fit' }, loose('knob'))], { fit: { title: 'Fit', teaching: { batches: [[0], [2], [1]] } } });
+  assert.deepEqual([hingeIn(once, 'both', 'l'), hingeIn(once, 'both', 'r'), hingeIn(once, 'right', 'r')], [['js_fit', 'js_fit_b2', 'js_fit_b3', 'js_knob'], ['js_fit_b2', 'js_fit_b3', 'js_knob'], ['js_fit_b2', 'js_fit_b3', 'js_knob']]);
+});
+
+test('a unit goes into another one in each build, and is inside the one it has there', () => {
+  const parts = [...['l', 'r'].flatMap((side, i) => [box('rail_' + side, 'rail', i * 100 - 50, 0, [40, 20, 10]), box('cap_' + side, 'cap', i * 100 - 40, 8, [6, 6, 6])]), ...leaves], own = (side: string): string[] => parts.map(({ id }) => id).filter(id => id.includes('rail') || id.includes('cap') || id.endsWith(side));
+  const model = modelOf(design(parts, ['l', 'r'].map(side => ({ params: { side }, parts: own('_' + side) }))), [hinges, { id: 'frame', name: 'Frame', chapter: 'Build', base: { part: { name: 'rail' } }, inputs: [{ part: { name: 'cap' }, how: place('+z', 10) }] }, { id: 'fit', name: 'Frame', chapter: 'Build', base: { result: 'frame' }, inputs: [{ result: 'hinge', how: place('+z', 30) }] }]);
+  assert.deepEqual(['l', 'r'].map(side => hingeIn(model, side, side)), [['js_fit', 'js_fit_2'], ['js_fit_2']]);
+});
+
+test('a unit that goes in over several pages is inside the next one from the last of them', () => {
+  const quarter = (part: string): Json => ({ axis: '+z', angle: 90, pivot: { part: { occ: [part] }, at: [0.5, 0.5, 0.5] } });
+  const guide = played(modelOf(design([box('carrier', 'carrier', 0, 0, [200, 200, 20]), box('hub', 'hub', 0, 0, [20, 20, 10]), box('pin', 'pin', 80, 0, [4, 4, 12])]), [
+    { id: 'prep', name: 'Hub', chapter: 'Bench', base: { part: { occ: ['hub'] } }, workingFrame: { offset: [15, 0, 0], ...quarter('hub') }, inputs: [{ part: { occ: ['pin'] }, how: place('+z', 15) }] },
+    { id: 'install', name: 'Carrier', chapter: 'Bench', base: { part: { occ: ['carrier'] } }, workingFrame: quarter('carrier'), inputs: [{ result: 'prep', how: { ...place('+z', 40), open: { axis: '+z', angle: 45, through: { occ: ['pin'] } } } }] },
+  ]));
+  assert.deepEqual(guide.pages.map(page => [page.id, cartsOn(guide, page.id)[0]?.[2]]), [['js_prep', null], ['js_install', null], ['js_install_b2', null], ['js_install_b3', null], ['js_install_b4', 'Carrier']]);
 });
 
 test('looking at the parts first leaves the units built from them their names', () => {
