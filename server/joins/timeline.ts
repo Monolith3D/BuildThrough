@@ -1,8 +1,8 @@
 const readOnly = (): never => { throw new Error('a snapshot is read only'); };
 
 export class Timeline<V> {
-  #size = 0; #view: { version: number; map: ReadonlyMap<string, V> } | null = null;
-  readonly #last = new Map<string, number>(); readonly #values: (V | undefined)[] = [undefined]; readonly #before: number[] = [0]; readonly #entries: { key: string; at: number }[] = [];
+  #size = 0; readonly #views = new Map<number, ReadonlyMap<string, V>>();
+  readonly #last = new Map<string, number>(); readonly #values: (V | undefined)[] = [undefined]; readonly #before: number[] = [0]; readonly #keys: string[] = ['']; readonly #entries: { key: string; at: number }[] = [];
   get version(): number { return this.#values.length - 1; }
   get size(): number { return this.#size; }
   #atOrBefore(key: string, version: number): number {
@@ -12,6 +12,7 @@ export class Timeline<V> {
   }
   #put(key: string, value: V | undefined): void {
     this.#before.push(this.#last.get(key) ?? 0);
+    this.#keys.push(key);
     this.#last.set(key, this.#values.push(value) - 1);
   }
   valueAt(key: string, version: number): V | undefined { return this.#values[this.#atOrBefore(key, version)]; }
@@ -45,13 +46,14 @@ export class Timeline<V> {
     }
     return keys;
   }
+  *written(from: number, to: number): Generator<[string, V | undefined]> { for (let at = from + 1; at <= to; at++) yield [this.#keys[at] as string, this.#values[at]]; }
   *[Symbol.iterator](): Generator<[string, V]> {
     for (const key of this.keysAt(this.version)) yield [key, this.get(key) as V];
   }
-  view(): ReadonlyMap<string, V> {
-    const { version } = this;
-    if (this.#view?.version !== version) this.#view = { version, map: new Snapshot(key => this.valueAt(key, version), () => this.keysAt(version), this.#size) };
-    return this.#view.map;
+  view(version = this.version): ReadonlyMap<string, V> {
+    let view = this.#views.get(version);
+    if (!view) this.#views.set(version, view = new Snapshot(key => this.valueAt(key, version), () => this.keysAt(version)));
+    return view;
   }
 }
 

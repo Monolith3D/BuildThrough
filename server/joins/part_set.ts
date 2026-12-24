@@ -1,3 +1,4 @@
+import { memoWeak, sha256 } from './util.ts';
 const EMPTY_U32 = new Uint32Array(0);
 export interface BitSpan { readonly base: number; readonly words: ArrayLike<number>; readonly len: number }
 export const EMPTY_SPAN: BitSpan = { base: 0, words: EMPTY_U32, len: 0 };
@@ -45,7 +46,8 @@ export class PartTable {
   readonly ids = new Map<string, number>();
   scratch: Uint32Array = new Uint32Array(16);
   scratchBusy = false;
-  constructor(seed?: Iterable<string>) { if (seed) for (const name of seed) this.idOf(name); }
+  readonly fixed: number;
+  constructor(seed?: Iterable<string>) { if (seed) for (const name of seed) this.idOf(name); this.fixed = this.names.length; }
   get size(): number { return this.names.length; }
   ensureScratch(words: number): Uint32Array {
     if (words > this.scratch.length) this.scratch = growU32(this.scratch, words);
@@ -184,16 +186,19 @@ const orWords = (table: PartTable, a: BitSpan, b: BitSpan): PartSet => {
   }
 };
 
-function* iterWords(names: readonly string[], words: Uint32Array, base: number, len: number): SetIterator<string> {
+function* iterWords({ names, fixed }: PartTable, words: Uint32Array, base: number, len: number): SetIterator<string> {
+  const added: string[] = [], known = fixed || Infinity;
   for (let i = 0; i < len; i++) {
     let w = words[i] as number;
     if (w === 0) continue;
     for (const baseBit = (base + i) << 5; w !== 0;) {
       const low = w & -w;
-      yield names[baseBit + 31 - Math.clz32(low)] as string;
+      const id = baseBit + 31 - Math.clz32(low), name = names[id] as string;
+      if (id < known) yield name; else added.push(name);
       w ^= low;
     }
   }
+  if (added.length) yield* added.sort();
 }
 
 export class PartSet implements ReadonlySet<string>, BitSpan {
@@ -303,7 +308,7 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
     if (own) scratch.fill(0, lo, hi);
     return made;
   }
-  values(): SetIterator<string> { return iterWords(this.#table.names, this.#bits, this.#base, this.#bits.length); }
+  values(): SetIterator<string> { return iterWords(this.#table, this.#bits, this.#base, this.#bits.length); }
   keys(): SetIterator<string> { return this.values(); }
   [Symbol.iterator](): SetIterator<string> { return this.values(); }
   sorted(): string[] {
@@ -311,11 +316,19 @@ export class PartSet implements ReadonlySet<string>, BitSpan {
     return parts.every((part, i) => !i || (parts[i - 1] as string) < part) ? parts : parts.sort();
   }
   toJSON(): Record<string, never> { return {}; }
+  get text(): string {
+    const { fixed } = this.#table;
+    return (this.#base + this.#bits.length) * 32 > fixed && [...this].some(name => this.#table.tryId(name) >= fixed) ? [...this].sort().join() : `${this.#base}:${this.#bits.join()}`;
+  }
   *entries(): SetIterator<[string, string]> { for (const part of this.values()) yield [part, part]; }
   forEach(each: (value: string, key: string, set: ReadonlySet<string>) => void, self?: unknown): void {
     for (const part of this.values()) each.call(self, part, part, this);
   }
 }
+
+const setTexts = new WeakMap<object, string>();
+export const setText = (set: Iterable<string>): string => memoWeak(setTexts, set, () => sha256(set instanceof PartSet ? set.text : [...set].sort().join()));
+export const covers = (part: ReadonlySet<string>, by: ReadonlySet<string>, more: ReadonlySet<string> | undefined): boolean => part instanceof PartSet && by instanceof PartSet && part.table === by.table && (!more || (more instanceof PartSet && more.table === part.table)) && !spanOutside(part, by, more);
 
 export class BitBuilder implements BitSpan {
   readonly table: PartTable; #words: Uint32Array; #hi = 0; #size = 0;
@@ -469,7 +482,7 @@ export class BitBuilder implements BitSpan {
     if (other.table === table) return orWords(table, this, other);
     return fromIterable(table, other, true, this);
   }
-  [Symbol.iterator](): SetIterator<string> { return iterWords(this.table.names, this.#words, 0, this.#hi); }
+  [Symbol.iterator](): SetIterator<string> { return iterWords(this.table, this.#words, 0, this.#hi); }
 }
 
 const listed = new WeakMap<readonly string[], PartSet>();

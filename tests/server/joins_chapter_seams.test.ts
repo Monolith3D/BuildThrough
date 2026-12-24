@@ -65,8 +65,8 @@ function model(): GraphModel {
 }
 /** Where a step finds an occurrence that is already shown: moved, as a scene the guide and its checks disagree on. */
 function displaced(m: GraphModel, join: string, part: string): GraphModel {
-  const poses=at(m.samples,0).posesBefore;
-  poses.set(join,new Map(got(poses,join)).set(part,[0,0,50]));
+  const sm=at(m.samples,0);
+  sm.posesBefore=new Map(sm.posesBefore).set(join,new Map(got(sm.posesBefore,join)).set(part,[0,0,50]));
   return m;
 }
 const jumps = (m: GraphModel): Problem[] => compileGraph(m).errors.filter(e => e.code === 'SCENE_JUMP');

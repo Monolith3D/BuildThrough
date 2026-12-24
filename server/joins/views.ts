@@ -149,7 +149,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
       if (!view) continue;
       const q = gizmoView(view);
       if (!q || !isGizmoView(view)) {
-        problems.push(q ? notGizmoProblem(where, view, id) : { code: 'VIEW_NOT_GIZMO', join: id, message: `${where} of ${id} is not a view the gizmo makes`, alternatives: viewAlternatives(faces.get(id)) });
+        problems.push(notGizmoProblem(where, view, id));
         if (!q) continue;
       }
       else if (cover && !coverViewName(view)) problems.push(notCoverProblem(where, view, id));
@@ -158,7 +158,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
     }
   }
   for (const [chapter, { camera: c }] of chapters) {
-    if (c?.view !== undefined && typeof c.view === 'object' && !isVar(c.view) && !isGizmoView(c.view as CameraDirection)) problems.push(notGizmoProblem(`chapter ${chapter} camera.view`, c.view));
+    if (c?.view !== undefined && !isVar(c.view) && !isGizmoView(c.view as CameraDirection)) problems.push(notGizmoProblem(`chapter ${chapter} camera.view`, c.view));
     if (c && (c.view !== undefined || c.zoom !== undefined) && !c.reason && !c.protected) problems.push(cameraReasonMissing(`chapter ${chapter}`, `set-presentation chapters.${chapter}.camera`));
   }
   for (const join of graph.joins) if (linkProblem(graph, join)) problems.push({ code: 'CAMERA_LINK_INVALID', join: join.id, warning: true, message: 'a linked camera needs another join with an explicit view and owns no literal view or zoom: the step takes its camera without the link' });
@@ -166,11 +166,15 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
   const chapterCovers = new Set(chapters.flatMap(([, pref]) => coverChoices(pref.cover).map(c => c.join)));
   for (const [id, step] of steps) {
     if (!step.continues) continue;
-    const target = byId.get(step.continues);
-    if (!target || step.continues === id || target.verb === 'given' || target.verb === 'reference') problems.push({ code: 'NARRATION_CONTINUATION_INVALID', join: id, message: `${id} continues ${step.continues}, which is not another join with steps of its own` });
+    if (continuesNothing(graph, id, step.continues)) problems.push({ code: 'NARRATION_CONTINUATION_INVALID', join: id, message: `${id} continues ${step.continues}, which is not another join with steps of its own` });
     if (chapterCovers.has(id) || step.camera?.cover) problems.push({ code: 'NARRATION_CONTINUATION_INVALID', join: id, message: `${id} continues the step before it and is also a cover (its chapter's, or by camera.cover): a continued step has its cover on its head` });
   }
   return problems;
+}
+
+export function continuesNothing(graph: Graph, id: string, page: string): boolean {
+  const target = graph.joins.find(j => j.id === page);
+  return !target || page === id || target.verb === 'given' || target.verb === 'reference';
 }
 
 export function linkProblem(graph: Graph, join: Join): boolean {
@@ -215,7 +219,7 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
   };
   let stage: string | null = null, current: { q: readonly number[]; projection?: string | undefined } | null = null;
   rows.forEach((row, i) => {
-    const look = looks[i] as RowLook, before = rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined, face = row.face;
+    const look = looks[i] as RowLook, before = rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined;
     const write = (r: readonly number[], z: number, projection?: string): void => { look.view = viewOf(r, z, projection); look.own = true; }, last = rows[i - 1]?.stage === row.stage ? looks[i - 1]?.from : undefined, carried = (source: CameraSource | undefined): CameraSource => source ? { from: 'carried', step: source.from === 'linked' ? rows[i - 1]?.id ?? null : source.step } : { from: 'home', step: row.id }, own: CameraSource = { from: 'written', step: row.id };
     look.from = { direction: carried(last?.direction), zoom: camera0(row)?.zoom === undefined ? carried(last?.zoom) : own };
     if (row.follower) { if (before) look.view = before; return; }
@@ -236,7 +240,6 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
     if (camera?.view) {
       const q = gizmoView(camera.view);
       if (!q) {
-        problems.push({ code: 'VIEW_NOT_GIZMO', join: row.join.id, message: `${row.join.id}'s camera.view ${JSON.stringify(camera.view)} is not a view the gizmo makes`, alternatives: viewAlternatives(face) });
         if (before) look.view = before;
         return;
       }

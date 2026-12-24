@@ -325,13 +325,13 @@ def cast_solids(sa, ra, ta, sb, rb, tb, w, eps=1e-4):
     in_reg = lambda pts: np.all(pts.max(axis=1) >= lo, axis=1) & np.all(pts.min(axis=1) <= hi, axis=1)
     best_tri = lambda cand: int(cand[np.argmin(nb_vecs[cand] @ d)])
 
-    def take(s, kind, detail, earlier=0.0):
+    def take(s, kind, detail):
         nonlocal best
-        if len(s) and (best is None or s[k := int(np.argmin(s))] < best[0] - earlier):
+        if len(s) and (best is None or s[k := int(np.argmin(s))] < best[0]):
             k = int(np.argmin(s))
             best = (max(float(s[k]), 0.0), kind, *detail(k))
 
-    def _vf_pass(Vp, Pp, hp, in_p, vdefl, sol_t, Vt, Pt, ht, n_t, topo_t, sign, kind, own=None):
+    def _vf_pass(Vp, Pp, hp, in_p, topo_p, sol_t, Vt, Pt, ht, n_t, topo_t, sign, kind):
         ti = np.nonzero((n_t @ d) * sign < -1e-9)[0]
         T, Th = Pt[topo_t['tw'][ti]], ht[topo_t['tw'][ti]]
         ti = ti[in_reg(T) & (Th.max(axis=1) >= hp.min() - (0.0 if sign > 0 else L) - 1e-6) & (Th.min(axis=1) <= hp.max() + (L if sign > 0 else 0.0) + 1e-6)]
@@ -339,21 +339,15 @@ def cast_solids(sa, ra, ta, sb, rb, tb, w, eps=1e-4):
         s, i, j, _ = vertex_face(Pp[vi], hp[vi], Pt[topo_t['tw'][ti]], ht[topo_t['tw'][ti]], L, sign, region)
         if not len(s):
             return
-        band, hit3 = vdefl[vi[i]] + sol_t.mesh.defl[ti[j]], Vp[vi[i]] + (sign * s)[:, None] * d
+        band, hit3 = topo_p['vdefl'][vi[i]] + sol_t.mesh.defl[ti[j]], Vp[vi[i]] + (sign * s)[:, None] * d
         keep = off_border(hit3, Pp[vi[i]], band, sol_t.face_of[ti[j]], (Vt[topo_t['border']], Pt[topo_t['border']], topo_t['borderFace']), region)
         s, i, j, band, hit3 = s[keep], i[keep], j[keep], band[keep], hit3[keep]
         detail = ((lambda k: (hit3[k], int(ti[j[k]]), float(band[k]))) if sign > 0 else
-                  (lambda k: (Vp[vi[i[k]]], best_tri(np.nonzero(np.any(B['tw'] == vi[i[k]], axis=1))[0]) if own is None else int(own[vi[i[k]]]), float(band[k]))))
-        take(s, kind, detail, 0.0 if own is None else 1e-6)
+                  (lambda k: (Vp[vi[i[k]]], best_tri(np.nonzero(np.any(B['tw'] == vi[i[k]], axis=1))[0]), float(band[k]))))
+        take(s, kind, detail)
 
-    def _middle_pass(V, topo, sol, facing, clear_h, sol_t, Vt, Pt, ht, n_t, topo_t, sign):
-        own = np.nonzero(facing > 1e-9)[0]
-        M = V[topo['tw'][own]].mean(axis=1)
-        P, h = M @ uv, M @ d
-        _vf_pass(M, P, h, np.all((P >= lo) & (P <= hi), axis=1) & ((h - clear_h) * sign <= 1e-6), sol.mesh.defl[own], sol_t, Vt, Pt, ht, n_t, topo_t, sign, 'face-face', own)
-
-    _vf_pass(VA, PA, hA, np.all((PA >= lo) & (PA <= hi), axis=1) & (hA <= hB.max() + 1e-6), A['vdefl'], sb, VB, PB, hB, nb_vecs, B, 1.0, 'vertex-face')
-    _vf_pass(VB, PB, hB, np.all((PB >= lo) & (PB <= hi), axis=1) & (hB >= hA.min() - 1e-6), B['vdefl'], sa, VA, PA, hA, na_vecs, A, -1.0, 'face-vertex')
+    _vf_pass(VA, PA, hA, np.all((PA >= lo) & (PA <= hi), axis=1) & (hA <= hB.max() + 1e-6), A, sb, VB, PB, hB, nb_vecs, B, 1.0, 'vertex-face')
+    _vf_pass(VB, PB, hB, np.all((PB >= lo) & (PB <= hi), axis=1) & (hB >= hA.min() - 1e-6), B, sa, VA, PA, hA, na_vecs, A, -1.0, 'face-vertex')
     ea, eb = A['edges'], B['edges']
     EA, EB = PA[ea], PB[eb]
     ai = np.nonzero(A['convex'] & in_reg(EA) & (hA[ea].min(axis=1) <= hB.max() + 1e-6))[0]
@@ -373,8 +367,6 @@ def cast_solids(sa, ra, ta, sb, rb, tb, w, eps=1e-4):
                 ga1, gb1 = int(ai[i[k]]), int(bi[j[k]])
                 q = VB[eb[gb1, 0]] + ww[k] * (VB[eb[gb1, 1]] - VB[eb[gb1, 0]])
                 take(np.array([s[k]]), 'edge-edge', lambda _k: (q, best_tri(B['adj'][gb1]), float(A['edefl'][ga1] + B['edefl'][gb1])))
-    _middle_pass(VA, A, sa, na_vecs @ d, hB.max(), sb, VB, PB, hB, nb_vecs, B, 1.0)
-    _middle_pass(VB, B, sb, -(nb_vecs @ d), hA.min(), sa, VA, PA, hA, na_vecs, A, -1.0)
     if best is None:
         return None
     s, kind, point, tri, band = best

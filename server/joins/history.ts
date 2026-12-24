@@ -10,7 +10,7 @@ const objList = (value: unknown): Json[] => Array.isArray(value) ? value.filter(
 const recordOf = (value: unknown): Json => isRecord(value) ? value : {};
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item: unknown) => typeof item === 'string');
 
-export const COMPILE_SUMMARY_FORMAT = 'monolith-join-compile-summary-v1';
+export const COMPILE_SUMMARY_FORMAT = 'monolith-join-compile-summary-v2';
 export const GATE_SUMMARY_FORMAT = 'monolith-join-gate-summary-v1';
 export const REPORT_RECEIPT_FORMAT = 'monolith-join-report-receipt-v1';
 
@@ -26,8 +26,6 @@ function examplesByCode(items: readonly Json[], perCode = 3, limit = EXAMPLE_LIM
 }
 
 const LINT_EXAMPLES = 5;
-const SCOPE_KEYS = ['mode', 'reason', 'impactedJoins', 'totalJoins', 'impactedBuilds', 'totalBuilds'];
-const scopeOf = (value: unknown): Json | null => isRecord(value) && typeof value['mode'] === 'string' ? Object.fromEntries(SCOPE_KEYS.filter(k => value[k] !== undefined).map(k => [k, value[k]])) : null;
 export function compileSummary(meta: Json): Json {
   const physical = recordOf(meta['physical']);
   const standing = objList(meta['standing']);
@@ -37,11 +35,10 @@ export function compileSummary(meta: Json): Json {
   const found = objList(meta['findings']);
   const examples = examplesByCode([...standing, ...found.filter(f => f['kind'] !== 'graph'), ...findings.filter(f => !accepted.some(a => a['identity'] === f['identity']))]);
   const warned = examplesByCode(warnings);
-  const scope = scopeOf(meta['scope']);
   const clean = !standing.length && !found.length && physical['status'] !== 'incomplete';
   const out: Json = {
-    format: COMPILE_SUMMARY_FORMAT, dataset: meta['dataset'], graphRev: meta['graphRev'], ...(scope ? { scope } : {}),
-    verdict: !clean ? 'fail' : physical['status'] === 'scoped' ? 'scoped' : 'pass',
+    format: COMPILE_SUMMARY_FORMAT, dataset: meta['dataset'], graphRev: meta['graphRev'],
+    verdict: clean ? 'pass' : 'fail',
     steps: Array.isArray(meta['steps']) ? meta['steps'].length : meta['steps'], stats: meta['stats'] ?? null,
     ...(Array.isArray(meta['steps']) ? { checks: byCode(meta['steps'].map(step => ({ code: recordOf(step)['check'] }))) } : {}),
     physical: { status: physical['status'] ?? null, findings: findings.length, accepted: accepted.length, ...(accepted.some(a => a['projectWide']) ? { acceptedProjectWide: accepted.filter(a => a['projectWide']).length } : {}), byCode: byCode(findings) },
@@ -53,7 +50,7 @@ export function compileSummary(meta: Json): Json {
     const score = (f: Json): number => typeof f['score'] === 'number' ? f['score'] : 0;
     const worst = [...new Set(lint.map(f => String(f['code'])))].sort().flatMap(code => lint.filter(f => f['code'] === code).sort((a, b) => score(b) - score(a)).slice(0, LINT_EXAMPLES))
       .map(f => ({ code: f['code'], join: f['join'], steps: objList(f['steps']).slice(0, 3), sample: f['sample'], message: f['message'], measured: f['measured'], expected: f['expected'], ...(recordOf(f['detail'])['paste'] ? { paste: recordOf(f['detail'])['paste'] } : {}) }));
-    out['lint'] = { count: lint.length, byCode: byCode(lint), worst, ...(meta['lintScope'] !== undefined ? { scope: meta['lintScope'] } : {}) };
+    out['lint'] = { count: lint.length, byCode: byCode(lint), worst, ...(meta['measured'] !== undefined ? { measured: meta['measured'] } : {}) };
   }
   if (examples.more) out['moreExamples'] = examples.more;
   if (warned.more) out['moreWarnings'] = warned.more;
@@ -61,9 +58,9 @@ export function compileSummary(meta: Json): Json {
   return out;
 }
 
-export function gateSummary({ rev, scope, admitted, guideSha, steps, invariants, findings, physical }: Json): Json {
-  const without = (value: unknown, ...keys: string[]): Json => Object.fromEntries(Object.entries(recordOf(value)).filter(([key]) => !keys.includes(key))), within = scopeOf(scope);
-  return { format: GATE_SUMMARY_FORMAT, rev, ...(within ? { scope: within } : {}), admitted, guideSha, steps, invariants: without(invariants, 'invariants', 'first', 'information'), findings: without(findings, 'first'), physical: without(physical, 'first') };
+export function gateSummary({ rev, admitted, guideSha, steps, invariants, findings, physical }: Json): Json {
+  const without = (value: unknown, ...keys: string[]): Json => Object.fromEntries(Object.entries(recordOf(value)).filter(([key]) => !keys.includes(key)));
+  return { format: GATE_SUMMARY_FORMAT, rev, admitted, guideSha, steps, invariants: without(invariants, 'invariants', 'first', 'information'), findings: without(findings, 'first'), physical: without(physical, 'first') };
 }
 
 export const reportsFile = (history: string): string => history.replace(/\.history\.jsonl$/, '.reports.jsonl');
@@ -91,8 +88,8 @@ function receiptsOf(file: string): ReportReceipt[] {
 export const reportReceipt = (history: string, kind: 'compile' | 'gate', rev: number, graphSha256: string | null): Json | null =>
   receiptsOf(reportsFile(history)).filter(r => r.kind === kind && r.rev === rev && r.graphSha256 === graphSha256).at(-1)?.summary ?? null;
 
-export const fullReportReceipt = (history: string, kind: 'compile' | 'gate', rev: number, graphSha256: string | null): Json | null =>
-  ((summary: Json | null) => summary && isRecord(summary['scope']) && summary['scope']['mode'] === 'full' ? summary : null)(reportReceipt(history, kind, rev, graphSha256));
+export const compileReceipt = (history: string, rev: number, graphSha256: string | null): Json | null =>
+  ((summary: Json | null) => summary?.['format'] === COMPILE_SUMMARY_FORMAT ? summary : null)(reportReceipt(history, 'compile', rev, graphSha256));
 
 export function appendReportReceipt(history: string, kind: 'compile' | 'gate', rev: number, graphSha256: string | null, summary: Json): boolean {
   const file = reportsFile(history);
