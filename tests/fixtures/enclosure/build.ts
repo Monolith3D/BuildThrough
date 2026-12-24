@@ -401,7 +401,7 @@ for (const c of components.values()) {
 const facts = {
   format: 'monolith-assembly-facts-v1', dataset: DATASET,
   connections: { format: 'monolith-connections-v1', dataset: DATASET, rules: { 'screw-stack': 'screw-stack-v2' }, connections },
-  parts: { seats: null, smartObjects: null, fasteners: { format: 'monolith-fastener-facts-v1', roundSeat: [], geometries: fastenerGeometries } },
+  parts: { seats: null, smartObjects: null, fasteners: { format: 'monolith-fastener-facts-v1', geometries: fastenerGeometries } },
 };
 const directionalFacts = { format: 'monolith-directional-facts-v1', ratio: 1.05, minimumMm: 0.15, geometries: directional };
 const deflections = {

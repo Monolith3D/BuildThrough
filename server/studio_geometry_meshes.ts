@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { geomHash } from '../pipeline/asset_identity.ts';
-import { componentObjects, objectPathFor } from '../pipeline/project_manifest.ts';
+import { componentObjects } from '../pipeline/project_manifest.ts';
 import { readGlb, type GlbScene } from './glb.ts';
-import { compareCodePoints, filledText, isObject, jsonEquals, show, storedText } from './json_value.ts';
+import { compareCodePoints, filledText, jsonEquals, manifestParts, show, storedText } from './json_value.ts';
 import { foldCase } from './text.ts';
 import { roundHalfEven } from './rounding.ts';
 import { FileSystemError, InputError } from './errors.ts';
@@ -102,12 +102,11 @@ export function indexedSourceName(file: string, root: string = BUILDER_ROOT): st
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : path.basename(file);
 }
 
-const FASTENER_COMPONENT_RE = /SHCS|BHCS|FHCS|ULP|set[\t\n\x0b\x0c\r _-]*screw|grub[\t\n\x0b\x0c\r _-]*screw|threaded[\t\n\x0b\x0c\r _-]*(?:heat[\t\n\x0b\x0c\r _-]*set[\t\n\x0b\x0c\r _-]*)?insert|heat[\t\n\x0b\x0c\r _-]*set[\t\n\x0b\x0c\r _-]*insert/iu;
-const T_NUT_COMPONENT_RE = /(?<![a-z0-9])t[\t\n\x0b\x0c\r _-]?nut(?![a-z])/iu;
-const BORE_SEATED_COMPONENT_RE = /spacer|standoff|smooth[\t\n\x0b\x0c\r _-]*pin|idler[\t\n\x0b\x0c\r _-]*pin|dowel|(?<![a-z0-9])D[0-9]+(?:\.[0-9]+)?x[0-9]+(?:\.[0-9]+)?(?:mm)?[\t\n\x0b\x0c\r _-]*pin(?![a-z])/iu;
-const DIRECTIONAL_COMPONENT_RE = /threaded[\t\n\x0b\x0c\r _-]*(?:heat[\t\n\x0b\x0c\r _-]*set[\t\n\x0b\x0c\r _-]*)?insert|heat[\t\n\x0b\x0c\r _-]*set[\t\n\x0b\x0c\r _-]*insert|bearing|bushing|(?<![a-z0-9])F[0-9]{3,4}(?![0-9])/iu;
 export const SCREW_AXIS_MIN_SCORE = 0.9;
-export const T_NUT_THICKNESS_RATIO = 0.8;
+const HEXAGON_MIN_SCORE = 0.8;
+const FLAT_END_MM = 0.02;
+const FLAT_END_SHARE = 0.02;
+const T_NUT_THICKNESS_RATIO = 0.8;
 export const DIRECTIONAL_RADIUS_RATIO = 1.05;
 export const DIRECTIONAL_MINIMUM_MM = 0.15;
 export const HEAD_END_FRACTION = 0.25;
@@ -132,22 +131,6 @@ const getOrSet = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   if (v === undefined) map.set(key, v = make());
   return v;
 };
-const manifestContainer = (doc: unknown): Dict | null => {
-  if (isObject(doc) && Array.isArray(doc.parts)) return doc;
-  for (const v of isObject(doc) ? Object.values(doc) : []) if (isObject(v) && Array.isArray(v.parts)) return v;
-  return null;
-};
-
-export function manifestParts(document: unknown): Dict[] {
-  const f = manifestContainer(document);
-  if (!f) throw new InputError('manifest has no parts list');
-  return f.parts as Dict[];
-}
-export const manifestObjects = (document: unknown): Map<string, string> => {
-  const f = manifestContainer(document);
-  return f ? componentObjects(f) : new Map<string, string>();
-};
-
 export function meshNodesForObject(scene: GlbScene, objectPath: string): { node: string; geometry: string; matrix: Mat }[] {
   const stem = normalizedMeshName(posixStem(objectPath));
   const matches = scene.nodes.filter(node => node.geometry !== null && normalizedMeshName(node.geometry) === stem).map(node => ({ node: node.name, geometry: node.geometry as string, matrix: node.matrix }));
@@ -208,10 +191,7 @@ export function geometrySanity(entries: Map<string, LocalMesh>): Dict[] {
   return [{ shape: 'mesh-integrity', geometryCount: entries.size, passed: true }];
 }
 
-export const isBoreSeatedComponent = (name: unknown): boolean => BORE_SEATED_COMPONENT_RE.test(filledText(name));
-export const isTNutComponent = (name: unknown): boolean => T_NUT_COMPONENT_RE.test(filledText(name));
-export const isFastenerComponent = (name: unknown): boolean => FASTENER_COMPONENT_RE.test(filledText(name)) || isTNutComponent(name) || isBoreSeatedComponent(name);
-export const isDirectionalComponent = (name: unknown): boolean => DIRECTIONAL_COMPONENT_RE.test(filledText(name));
+const rangeOf = (values: readonly number[]): [number, number] => values.reduce<[number, number]>(([low, high], v) => [Math.min(low, v), Math.max(high, v)], [Infinity, -Infinity]);
 
 function vertexPoints(vertices: Float64Array): Point3[] {
   const rows: Point3[] = [];
@@ -227,8 +207,7 @@ function endReaches(vertices: Float64Array, axis: Vec): { low: number; high: num
     along.push(t);
     across.push(point.map((v, k) => v - t * numAt(axis, k)));
   }
-  const low = Math.min(...along);
-  const high = Math.max(...along);
+  const [low, high] = rangeOf(along);
   const length = high - low;
   if (!(length > EPS)) return null;
   const box = boundsOf(Float64Array.from(across.flat()));
@@ -288,7 +267,7 @@ const centered = (rows: readonly Vec[]): Vec[] => {
   return rows.map(row => sub(row, mean));
 };
 const roundnessScore = (plane: readonly Vec[]): number => {
-  const r = Math.max(...plane.map(row => norm(row)));
+  const r = plane.reduce((most, row) => Math.max(most, norm(row)), 0);
   return r <= EPS ? 0 : hullArea(plane) / (Math.PI * r * r);
 };
 
@@ -328,7 +307,7 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
     }
   }
   if (score <= 0) return null;
-  const high = Math.max(...along), low = Math.min(...along);
+  const [low, high] = rangeOf(along);
   if (high - low <= EPS) return null;
   const middle = (high + low) / 2, radii = plane.map(row => norm(row));
   const lowRadii = radii.filter((_, i) => numAt(along, i) < middle);
@@ -343,22 +322,39 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
   };
 }
 
-export function tNutAxisCandidate(vertices: Float64Array): Dict | null {
-  if (vertices.length < 12 || !vertices.every(Number.isFinite)) return null;
-  const extents = extentsOf(boundsOf(vertices));
-  const order = [0, 1, 2].sort((a, b) => numAt(extents, a) - numAt(extents, b));
-  const thin = numAt(extents, at(order, 0)), next = numAt(extents, at(order, 1));
-  if (!(thin > EPS) || thin > T_NUT_THICKNESS_RATIO * next) return null;
-  return { local: [0, 1, 2].map(axis => pf(axis === at(order, 0) ? 1 : 0)), score: pf(roundHalfEven(1 - thin / next, 6)) };
+const CARDINAL_PLANES: [number, number][] = [[1, 2], [0, 2], [0, 1]];
+const cardinal = (axis: number): Vec => [0, 1, 2].map(k => k === axis ? 1 : 0);
+function facesAcross(rows: readonly Vec[], axis: number): boolean {
+  const plane = projectPlane(rows, at(CARDINAL_PLANES, axis)), along = rows.map(row => numAt(row, axis)), least = FLAT_END_SHARE * hullArea(plane);
+  return rangeOf(along).every(end => hullArea(plane.filter((_, i) => Math.abs(numAt(along, i) - end) <= FLAT_END_MM)) > least);
 }
 
-export function screwAxisEntry(names: Iterable<unknown>, vertices: Float64Array): Dict | null {
-  const listed = [...names];
-  if (listed.some(name => FASTENER_COMPONENT_RE.test(filledText(name)) || isBoreSeatedComponent(name))) {
-    const candidate = screwAxisCandidate(vertices);
-    return candidate !== null && n(candidate.score as StoredNumber) >= SCREW_AXIS_MIN_SCORE ? candidate : null;
-  }
-  return listed.some(isTNutComponent) ? tNutAxisCandidate(vertices) : null;
+function ownDirections(rows: readonly Vec[], axis: number): [Vec, Vec] {
+  const [a, b] = at(CARDINAL_PLANES, axis), plane = centered(projectPlane(rows, [a, b])), sum = (i: number, j: number): number => plane.reduce((total, row) => total + numAt(row, i) * numAt(row, j), 0);
+  const angle = Math.atan2(2 * sum(0, 1), sum(0, 0) - sum(1, 1)) / 2, turned = (c: number, d: number): Vec => [0, 1, 2].map(k => k === a ? c : k === b ? d : 0);
+  return [turned(Math.cos(angle), Math.sin(angle)), turned(-Math.sin(angle), Math.cos(angle))];
+}
+
+function nutAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
+  const extents = extentsOf(boundsOf(vertices)), [axis, next] = [0, 1, 2].sort((a, b) => numAt(extents, a) - numAt(extents, b)) as [number, number, number];
+  const thin = numAt(extents, axis), ratio = thin / numAt(extents, next);
+  if (!(thin > EPS) || ratio > T_NUT_THICKNESS_RATIO || !facesAcross(rows, axis)) return null;
+  const across = ownDirections(rows, axis), widths = across.map(direction => rangeOf(rows.map(row => dot(row, direction)))).map(([low, high]) => high - low);
+  if (widths.some(width => thin > T_NUT_THICKNESS_RATIO * width) || headDirection(vertices, at(across, numAt(widths, 0) >= numAt(widths, 1) ? 0 : 1))) return null;
+  return { local: cardinal(axis).map(pf), score: pf(roundHalfEven(1 - ratio, 6)) };
+}
+
+function hexAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
+  const [low, high] = boundsOf(vertices), middle = low.map((v, k) => (v + numAt(high, k)) / 2), moved = rows.map(point => sub(point, middle));
+  const scores = CARDINAL_PLANES.map(keep => roundnessScore(projectPlane(moved, keep))), score = Math.max(...scores), axis = scores.indexOf(score);
+  return score < HEXAGON_MIN_SCORE || !facesAcross(rows, axis) ? null : { local: cardinal(axis).map(pf), score: pf(roundHalfEven(score, 6)) };
+}
+
+export function partAxis(vertices: Float64Array): Dict | null {
+  const round = screwAxisCandidate(vertices);
+  const score = round === null ? 0 : n(round.score as StoredNumber), rows = vertexPoints(vertices);
+  if (round === null || score >= SCREW_AXIS_MIN_SCORE) return round;
+  return nutAxis(rows, vertices) ?? hexAxis(rows, vertices) ?? (score >= HEXAGON_MIN_SCORE ? round : null);
 }
 
 export const componentBaseName = (name: unknown): string => filledText(name).split('__geo_')[0] ?? '';
@@ -371,24 +367,12 @@ export interface GeometryCatalog {
   sanity: Dict[]
 }
 
-function withoutLegacyScrewAxes(document: unknown): unknown {
-  if (!isObject(document) || !isObject(document.geometries)) return document;
-  return {
-    ...document, geometries: Object.fromEntries(Object.entries(document.geometries).map(([id, entry]) => {
-      if (!isObject(entry) || !Object.hasOwn(entry, 'screwAxis')) return [id, entry];
-      const { screwAxis: _, ...rest } = entry;
-      return [id, rest];
-    }))
-  };
-}
-
 export function loadGeometryCatalog(manifestPath: string, glbPath: string, cachePath: string, membersPath: string | null = 'beside', inputs: InputSnapshot | null = null, installedGlbPath = glbPath): GeometryCatalog {
   const members = membersPath === 'beside' ? memberCachePath(path.join(path.dirname(glbPath), 'derived')) : membersPath;
   const optional = members !== null ? [members] : [];
   const captured = inputs ?? captureInputs([glbPath, manifestPath, ...optional], optional);
   const manifest = parseBytes(captured.bytes(manifestPath) as Buffer);
-  const parts = manifestParts(manifest);
-  const objects = manifestObjects(manifest);
+  const parts = manifestParts(manifest), objects = componentObjects(manifest);
   const sourceHash = must(captured.hashes.get(glbPath), 'the GLB hash');
   const scene = readGlb(captured.bytes(glbPath) as Buffer);
   const memberBytes = members !== null ? captured.bytes(members) : null;
@@ -399,10 +383,8 @@ export function loadGeometryCatalog(manifestPath: string, glbPath: string, cache
     objectMesh(memberScene !== null && memberStems.has(normalizedMeshName(posixStem(objectPath))) ? memberScene : scene, objectPath);
   const objectsByGeom = new Map<string, Set<string>>();
   for (const part of parts) {
-    const fields: Dict = isObject(part) ? part : {};
-    const geomId = filledText(fields.geomId);
-    const objectPath = objectPathFor(part, objects);
-    if (!geomId || !objectPath) throw new InputError(`manifest part lacks geomId/obj: ${storedText(fields.occId)}`);
+    const geomId = filledText(part.geomId), objectPath = objects.get(filledText(part.comp));
+    if (!geomId || !objectPath) throw new InputError(`manifest part lacks geomId/obj: ${storedText(part.occId)}`);
     getOrSet(objectsByGeom, geomId, () => new Set()).add(objectPath);
   }
   const objectCache = new Map<string, [Float64Array, Int32Array, string[]]>();
@@ -437,7 +419,7 @@ export function loadGeometryCatalog(manifestPath: string, glbPath: string, cache
       if (!(error instanceof FileSystemError) && !(error instanceof InputError)) throw error;
     }
   }
-  if (!jsonEquals(withoutLegacyScrewAxes(current), cacheDocument)) {
+  if (!jsonEquals(current, cacheDocument)) {
     const directory = path.dirname(cachePath);
     makeFolders(directory);
     let temporary: string | null = null;

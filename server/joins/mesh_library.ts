@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import { readGlb } from '../glb.ts';
-import { manifestObjects, manifestParts, objectMesh } from '../studio_geometry_meshes.ts';
+import { componentObjects } from '../../pipeline/project_manifest.ts';
+import { manifestParts } from '../json_value.ts';
+import { objectMesh } from '../studio_geometry_meshes.ts';
 import type { Guide } from '../../core/guide.ts';
 import type { CameraRig } from '../frames/camera_path.ts';
 import type { Project } from './project.ts';
@@ -37,7 +39,7 @@ export function geometryMeshes(project: Pick<Project, 'root'>, manifestFile: str
   if (known?.stamp === stamp && reused) return reused;
   const manifest: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const scene = readGlb(new Uint8Array(fs.readFileSync(glbPath)));
-  const objects = manifestObjects(manifest);
+  const objects = componentObjects(manifest);
   const meshes = new Map<string, Mesh | null>();
   const compOfGeometry = new Map<string, string>();
   const meshFor = (comp: string): Mesh | null => into(meshes, comp, () => {
