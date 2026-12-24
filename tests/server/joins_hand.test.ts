@@ -113,7 +113,7 @@ test('rests {hand: true, reason} is read as written, needs its reason and names 
   assert.deepEqual(problems, []);
   assert.deepEqual(join?.rests, { hand: true, reason: 'held level' });
   // The physical graph keeps that it is held, never the reason.
-  assert.deepEqual((physicalOf({ ...emptyGraph('x'), joins: [got(join, 'join')] }) as { joins: Json[] }).joins[0]?.['rests'], { hand: true });
+  assert.deepEqual(physicalOf({ ...emptyGraph('x'), joins: [got(join, 'join')] }).joins[0]?.rests, { hand: true, reason: '' });
   for (const rests of [{ hand: true }, { hand: true, reason: ' ' }, { hand: 'yes', reason: 'held' }, { hand: true, face: 'TOP', reason: 'held' }]) {
     const refused: Problem[] = [];
     normalizeJoin({ id: 'a', base: { part: { occ: ['pin'] } }, inputs: [{ part: { occ: ['pulley'] }, how: { kind: 'place', dir: '+z', distance: 20 } }], rests }, refused);

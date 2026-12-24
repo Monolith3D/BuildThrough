@@ -42,6 +42,24 @@ for (const changed of ['adapter', 'adapter#path'] as const) test(`proof input id
   }
 });
 
+test('a build with a file that is missing does not hide the files of the parts it shares with other builds', async () => {
+  const project = { ...await loadProject('enclosure') }, [one, two] = [...project.checkSamples.values()], file = path.join(root, 'shared-part.step');
+  assert.ok(one && two);
+  // Both builds have the same parts. The first one cannot say which files they come from.
+  const engine = memoryEngine({key:'gap',solids:new Map(),missing:new Map()});
+  engine.buildSources = (_project, sample) => { if (sample.key === 'one') throw new Error('a CAD file is missing'); return {files:[file],source:new Map()}; };
+  const identity = () => withGeometryEngine(engine, () => proofInputIdentity(project));
+  // Also when the build that can say it comes first and the other one names a file of its own.
+  for (const builds of [['one', 'two'], ['two', 'one']]) {
+    project.checkSamples = new Map(builds.map(key => [key, { ...one, key }]));
+    if (builds[0] === 'two') engine.buildSources = (_project, sample) => ({files:[sample.key === 'one' ? file : `${file}.other`],source:new Map()});
+    fs.writeFileSync(file, `first source ${builds.join()}\n`);
+    const was = identity();
+    fs.writeFileSync(file, `second source ${builds.join()}\n`);
+    assert.notEqual(identity(), was, builds.join());
+  }
+});
+
 test('proof input identity pins files reported by the selected engine', async () => {
   const project = await loadProject('enclosure'), file = path.join(root, 'engine-source.step');
   const engine = memoryEngine({key:'sources',solids:new Map(),missing:new Map()});

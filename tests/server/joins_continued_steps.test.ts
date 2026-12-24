@@ -167,7 +167,7 @@ test('a unit that comes into sight whole is named there by what it is at that mo
 });
 
 test('a step a build plays nothing in is no page of it, and its kept scene is judged by no reader', () => {
-  const model = (): GraphModel => modelOf(project, [fan, bracket, { id: 'frame', verb: 'reference', parts: [{ occ: ['frame'] }] }, { id: 'mount', chapter: 'Mount', base: { result: 'frame' }, inputs: [{ result: 'bracket', how: place('+z', 40) }] }]);
+  const model = (): GraphModel => modelOf({ ...project }, [fan, bracket, { id: 'frame', verb: 'reference', parts: [{ occ: ['frame'] }] }, { id: 'mount', chapter: 'Mount', base: { result: 'frame' }, inputs: [{ result: 'bracket', how: place('+z', 40) }] }]);
   const good = model();
   assert.deepEqual(blocking(good), []);
   for (const sm of good.samples) assert.deepEqual([sm.frames.get('fan#0')?.kind, sm.frames.get('fan#0')?.offset], ['bench', [0, 0, 40]], 'built where its mounting begins');
