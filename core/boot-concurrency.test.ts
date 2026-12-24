@@ -56,12 +56,15 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     registerSceneGenerator:(g:{id:string;phase:string;applies:(d:Record<string,unknown>)=>boolean;load:()=>Promise<void>;sync:()=>{registryChanged:boolean};dispose:()=>void})=>{registeredScenes.set(g.id,g);},
     sceneGenerators:(phase?:string)=>[...registeredScenes.values()].filter(g=>!phase||g.phase===phase),
     stepAdapterFor:()=>null,
-    runtimeResourceURL:(path:string)=>'immutable/'+path,bundleLacksData:()=>false,
-    readResponseBytes:async(response:Response)=>new Uint8Array(await response.arrayBuffer()),
+    bundleLacksData:()=>false,
     async fetchData(path:string){events.push('fetch:'+path);await docs.promise;return {ok:true,json:async()=>values[path]};},
     MANIFEST_DOCUMENT_LABEL:'manifest',
     manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],
     documentRefusal:(_label:string,_path:string,problems:string[])=>new Error(problems.join(',')),
+    fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async()=>{},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
+    openModel:async(loader:{loadAsync:(path:string)=>unknown},_id:string,[index]:[string],parts:unknown)=>(await Promise.all([loader.loadAsync(index),parts]))[0],
+    loadShapes:async(_files:unknown,_show:unknown,_others:unknown,beside:()=>Promise<unknown>)=>{events.push('shapes');await beside();},
+    readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},PROJECTS:{},
     buildMeshLib:()=>{events.push('mesh-library');return new Map();},
     MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},sourceProjectOf:(row:{project?:string}|null)=>row?.project,buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
@@ -79,7 +82,7 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
 for(const first of ['documents','mesh']) test('independent project reads overlap, '+first+' finishes first',async()=>{
   const f=fixture(),pending=f.boot.loadDataset(f.loader,f.hooks);
   try{
-    assert.ok(f.events.includes('asset:immutable/p/shared.glb'),'mesh request must start before JSON completes');
+    assert.ok(f.events.includes('asset:p/shared.glb'),'mesh request must start before JSON completes');
     assert.equal(f.events.filter(event=>event.startsWith('fetch:')).length,4);
     if(first==='documents') f.docs.resolve(); else f.mesh.resolve({scene:f.scene});
     await flush();
@@ -89,19 +92,18 @@ for(const first of ['documents','mesh']) test('independent project reads overlap
   assert.equal(f.ST.MANIFEST,f.manifest);
   assert.equal(f.events.filter(event=>event.startsWith('asset:')).length,1);
   assert.deepEqual(f.events.filter(event=>!event.startsWith('fetch:')&&!event.startsWith('asset:')),
-    ['mesh-library','build','sections','hardware','gantry','names','project','copy','center','faces','look','materials','fit','light','guide']);
+    ['mesh-library','build','names','project','copy','center','look','materials','fit','light','guide','shapes','sections','hardware','gantry','faces']);
 });
 
-test('generated assets overlap but all settle before anything reads them',async()=>{
+test('generated assets overlap and come with the shapes of the build, and all settle before the picture is made',async()=>{
   const f=fixture(),pending=f.boot.loadDataset(f.loader,f.hooks);
   try{
     f.docs.resolve();f.mesh.resolve({scene:f.scene});await flush();
     for(const event of ['sections','hardware','gantry']) assert.ok(f.events.includes(event),event+' starts without waiting for another asset');
     f.hardware.resolve();f.gantry.resolve();await flush();
-    assert.ok(!f.events.includes('names'));
-    assert.ok(!f.events.includes('guide'));
+    assert.ok(!f.events.includes('faces'));
   }finally{f.settle();await pending;}
-  assert.equal(f.events.at(-1),'guide');
+  assert.equal(f.events.at(-1),'faces');
 });
 
 test('scene assets settle before shared scene construction and downstream consumers',async()=>{
@@ -114,7 +116,7 @@ test('scene assets settle before shared scene construction and downstream consum
     assert.deepEqual(JSON.parse(JSON.stringify(f.ST.builtParts)),[part]);
     assert.deepEqual(f.manifest,{one:{parts:[]}},'source views do not mutate the physical manifest');
   }finally{f.settle();await pending;}
-  assert.equal(f.events.at(-1),'guide');
+  assert.equal(f.events.at(-1),'faces');
 });
 
 for(const failed of ['documents','mesh','narration','sections','gantry'] as const) test(failed+' failure prevents downstream boot',async()=>{
@@ -125,9 +127,8 @@ for(const failed of ['documents','mesh','narration','sections','gantry'] as cons
   else if(failed==='mesh') f.mesh.reject(error);
   else{f.docs.resolve();f.mesh.resolve({scene:f.scene});await flush();f[failed].reject(error);}
   f.settle();await rejected;await flush();
-  assert.ok(!f.events.includes('names'));
-  assert.ok(!f.events.includes('guide'));
-  if(failed==='documents'||failed==='mesh'||failed==='narration') assert.ok(!f.events.includes('build'));
+  assert.ok(!f.events.includes('faces'));
+  if(failed!=='sections'&&failed!=='gantry') for(const event of ['build','names','guide']) assert.ok(!f.events.includes(event));
 });
 
 test('empty projects request no resources',async()=>{
@@ -161,7 +162,7 @@ for(const stage of ['documents','assets','narration'] as const) test('a project 
   if(stage==='documents') replace();
   f.docs.resolve();await flush();
   f.mesh.resolve({scene:f.scene});await flush();
-  if(stage==='assets') replace();
+  if(stage==='assets'){assert.ok(f.events.includes('shapes'));replace();}
   if(stage==='narration'){replace();f.narration.resolve([]);}
   f.sections.resolve();f.hardware.resolve();f.gantry.resolve();
   assert.match(String(await outcome),/Project load superseded/);
@@ -171,5 +172,6 @@ for(const stage of ['documents','assets','narration'] as const) test('a project 
     assert.deepEqual(after,[],'nothing is built for the stale load');
   }
   if(stage==='narration') assert.ok(!after.includes('build'),'no shared scene of the stale load is built');
-  assert.ok(!after.includes('names')&&!after.includes('guide'),'no consumer runs for the stale load');
+  if(stage!=='assets') assert.ok(!after.includes('names')&&!after.includes('guide'),'no consumer runs for the stale load');
+  assert.ok(!after.includes('faces'),'no picture is made for the stale load');
 });

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import * as deploy from '../../pipeline/deploy_builder.ts';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
+import { smallModel } from '../small_model.ts';
 import * as dataAssets from '../../pipeline/builder_data_assets.ts';
 import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
@@ -338,13 +339,15 @@ for (const moved of [false, true]) {
 
 // ---------------------------------------------------------------- retained geometry, data and runtime
 
+/** The files of a small model: its index and its triangles. */
+const MODEL_FILES = 2;
 function geometryArtifact(root: string, mesh: string, project = 'sample', document: string | null = null): string {
   fs.mkdirSync(root, { recursive: true });
   for (const name of ['builder.html', 'index.html']) fs.writeFileSync(path.join(root, name), '<html><head></head><body>Builder</body></html>');
   packager.writeJson(path.join(root, 'builder-version.json'), { version: '2026.09.27', commit: 'same-head' });
   const relative = `variants/projects/${project}/shared.glb`;
   fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
-  fs.writeFileSync(path.join(root, relative), mesh);
+  fs.writeFileSync(path.join(root, relative), smallModel([mesh]));
   const registry = { datasets: { [project]: { lib: relative } } } as unknown as Parameters<typeof packager.addressGeometry>[1];
   packager.addressGeometry(root, registry);
   if (document !== null) {
@@ -379,6 +382,7 @@ test('an old tab can fetch an unvisited mesh after two releases', temporary(asyn
   fs.writeFileSync(path.join(staging, '.git/index'), 'git state');
   deploy.deployHooks.verifyBundle = verifyGeometryArtifact;
   // The old tab has only read the registry.
+  const heldBytes = fs.readFileSync(path.join(staging, oldUrl));
   const heldUrl = (JSON.parse(fs.readFileSync(dataAssets.resource(staging, 'variants/_registry/datasets.json'), 'utf8')) as { datasets: { sample: { lib: string } } }).datasets.sample.lib;
   assert.equal(heldUrl, oldUrl);
   let out = '';
@@ -388,18 +392,18 @@ test('an old tab can fetch an unvisited mesh after two releases', temporary(asyn
     const before = deploy.stagingInventory(out);
     const dry = await deploy.copyBundleToStaging(out, staging, { dryRun: true });
     const result = await deploy.copyBundleToStaging(out, staging, { dryRun: false });
-    assert.equal(result.retainedGeometry.length, number);
+    assert.equal(result.retainedGeometry.length, number * MODEL_FILES);
     assert.deepEqual(dry.retainedGeometry, result.retainedGeometry);
     assert.deepEqual(deploy.stagingInventory(out), before);
     assert.ok((await verifyGeometryArtifact(staging)).ok);
   }
-  assert.equal(fs.readFileSync(path.join(staging, heldUrl), 'utf8'), 'old mesh');
-  assert.equal(rglobSuffix(staging, '.glb').length, 3);
+  assert.deepEqual(fs.readFileSync(path.join(staging, heldUrl)), heldBytes);
+  assert.equal(rglobSuffix(staging, '.glb').length, 3 * MODEL_FILES);
   assert.equal(fs.readFileSync(path.join(staging, '.git/index'), 'utf8'), 'git state');
   // Re-staging the same release neither duplicates nor drops history.
   const repeat = await deploy.copyBundleToStaging(out, staging, { dryRun: false });
-  assert.equal(repeat.retainedGeometry.length, 2);
-  assert.equal(rglobSuffix(staging, '.glb').length, 3);
+  assert.equal(repeat.retainedGeometry.length, 2 * MODEL_FILES);
+  assert.equal(rglobSuffix(staging, '.glb').length, 3 * MODEL_FILES);
   // An explicit withdrawal drops that project's current and old geometry.
   const withdrawn = path.join(root, 'withdrawn');
   geometryArtifact(withdrawn, 'other project', 'other');
@@ -428,7 +432,7 @@ for (const changedMesh of [false, true]) {
       // The project list names the mesh, so a changed mesh also keeps each earlier list for the tabs that read it.
       assert.equal(result.retainedData.filter(row => row.logical === logical).length, number);
       assert.equal(result.retainedData.filter(row => row.logical === REGISTRY).length, changedMesh ? number : 0);
-      assert.equal(result.retainedGeometry.length, changedMesh ? number : 0);
+      assert.equal(result.retainedGeometry.length, changedMesh ? number * MODEL_FILES : 0);
       assert.deepEqual(result.retainedData, dry.retainedData);
       assert.deepEqual(deploy.stagingInventory(current), expected);
       assert.ok((await verifyGeometryArtifact(staging)).ok);
@@ -560,7 +564,7 @@ test('an old page first lazy runtime reads survive two staged releases', tempora
   for (const [logical, expected] of [['builder/lazy.js', 'export default 0;'], ['core/worker.js', 'postMessage(0);'], ['core/site.css', 'body{--release:0}']]) {
     assert.equal(fs.readFileSync(path.join(staging, runtimeAssets.prefix(held) + logical), 'utf8'), expected);
   }
-  assert.equal(rglobSuffix(staging, '.glb').length, 1, 'runtime history must not duplicate shared geometry');
+  assert.equal(rglobSuffix(staging, '.glb').length, MODEL_FILES, 'runtime history must not duplicate shared geometry');
   assert.equal(fs.readFileSync(path.join(staging, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('/')).length, 4, 'geometry, the sequence, the project list and the runtime');
   const repeat = await deploy.copyBundleToStaging(out, staging, { dryRun: false });
   assert.equal(repeat.retainedRuntime.length, 2);
@@ -590,9 +594,9 @@ for (const failure of ['copy', 'verify', 'readback']) {
 
 test('the first sealed release accepts the predecessor exact cache rules', temporary(async root => {
   const old = path.join(root, 'old'), current = path.join(root, 'current');
-  const library = geometryArtifact(old, 'old mesh', 'sample', '{"value":0}');
+  geometryArtifact(old, 'old mesh', 'sample', '{"value":0}');
   fs.mkdirSync(path.join(old, '.git'));
-  const paths = [library, ...dataAssets.paths(old)].sort();
+  const paths = [...rglobSuffix(old, '.glb').map(file => path.relative(old, file).split(path.sep).join('/')), ...dataAssets.paths(old)].sort();
   fs.writeFileSync(path.join(old, '_headers'), paths.map(item => `/${item}\n  Cache-Control: public, max-age=31536000, immutable\n\n`).join(''));
   packager.stampStaticBundle(old);
   const document = JSON.parse(fs.readFileSync(path.join(old, packager.MANIFEST_NAME), 'utf8')) as Dict;
@@ -601,7 +605,7 @@ test('the first sealed release accepts the predecessor exact cache rules', tempo
   runtimeArtifact(current, 1);
   deploy.deployHooks.verifyBundle = verifyRuntimeArtifact;
   const result = await deploy.copyBundleToStaging(current, old, { dryRun: false });
-  assert.equal(result.retainedGeometry.length, 1);
+  assert.equal(result.retainedGeometry.length, MODEL_FILES);
   assert.equal(result.retainedData.length, 2, 'the earlier sequence and the earlier project list naming the old mesh');
   assert.deepEqual(result.retainedRuntime, [], 'unversioned code cannot be assigned an old-page URL retroactively');
   assert.ok((await verifyRuntimeArtifact(old)).ok);

@@ -129,9 +129,9 @@ export function chosenParts(build: Build, project: BuildProject): string[] {
   const out = leftOut(build, project);
   return [...selectedOccurrenceIds(project.matrix, project.config)].filter(part => !out.has(occurrenceRegistryKey(part)));
 }
-export function drawnParts(choice: BuildConfig, assets: readonly { id: string; asset: Pick<SceneAsset, 'project' | 'library' | 'parts'> }[] = []): Map<string, Set<string>> {
+export function drawnParts(choice: BuildConfig, assets: readonly { id: string; asset: Pick<SceneAsset, 'project' | 'library' | 'parts'> }[] = [], surroundings = true): Map<string, Set<string>> {
   const drawn = new Map<string, Set<string>>(), add = (from: string, part: string) => { drawn.set(from, (drawn.get(from) ?? new Set<string>()).add(part)); };
-  for (const build of partners.some(({ fixed }) => fixed) ? [currentBuild(choice), stageBuild(choice)] : [currentBuild(choice)]) for (const project of build.projects) {
+  for (const build of surroundings && partners.some(({ fixed }) => fixed) ? [currentBuild(choice), stageBuild(choice)] : [currentBuild(choice)]) for (const project of build.projects) {
     const { id, role, manifest, guide, config } = project, out = leftOut(build, project);
     for (const { occId } of manifestParts(manifest)) if (occId && !out.has(occurrenceRegistryKey(occId))) add(id, occId);
     const open = role === 'guide' && guide && assets.length ? new BuildGuide(guide, { config, has: key => !isLeftOut(out, key) }) : null;

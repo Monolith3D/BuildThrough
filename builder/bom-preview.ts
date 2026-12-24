@@ -156,6 +156,7 @@ function buildBodies(occurrenceIds: readonly string[]): Bodies | null {
     const entry = MODEL_STATE.registry.get(id) || MODEL_STATE.registry.get(occurrenceRegistryKey(id.replace(/^occ\|/, '')));
     const first = entry && !entry.narrationOnly ? entry.meshes[0] : undefined;
     if (!entry || !first) continue;
+    if (entry.meshes.some(({ geometry }) => geometry.index?.count === 0)) return null;
     assembledPose(entry, first, pose);
     for (const source of entry.meshes) {
       const mesh = new THREE.Mesh(source.geometry, rest(source.material));

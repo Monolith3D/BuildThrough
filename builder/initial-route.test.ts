@@ -22,7 +22,7 @@ function deferred(){let resolve=(_value?:unknown):void=>{},reject=(_reason?:unkn
 function fixture(hash:string,{project='example',matrixReady=false,target,ds={},matrixDoc}: {project?:string; matrixReady?:boolean; target?:string; ds?:Record<string,unknown>; matrixDoc?:Parameters<typeof configurableMatrix>[0]}={}){
   const location=new URL('https://builder.invalid/builder.html'+hash);
   const ST:{projKey:string;MAT:object|null;configured:boolean;treeCfg:Record<string,string>;_navTok:number;_baseView?:string;DS:Record<string,unknown>}={projKey:project,MAT:matrixReady?(matrixDoc||{}):null,configured:false,treeCfg:{},_navTok:0,DS:ds};
-  const calls:string[]=[],order:string[]=[],matrix=deferred(),intro=deferred();
+  const calls:string[]=[],matrix=deferred(),intro=deferred();
   // The route and project leases read the fixture record, like the owners they stand for.
   const routeLease=()=>{const token=ST._navTok;return {current:()=>token===ST._navTok};};
   const projectLease=()=>{const ds=ST.DS;return {current:()=>ds===ST.DS};};
@@ -30,7 +30,7 @@ function fixture(hash:string,{project='example',matrixReady=false,target,ds={},m
   const setConfiguration=(key:'configured'|'treeCfg',value:boolean|Record<string,string>)=>{ if(key==='configured') ST.configured=value as boolean; else ST.treeCfg=value as Record<string,string>; };
   // As the reader surfaces do: a project with nothing to choose takes its only build, once.
   let built=false;
-  const applyMatrixBuild=()=>{built=true;calls.push('resolve-build');order.push('resolve-build');};
+  const applyMatrixBuild=()=>{built=true;calls.push('resolve-build');};
   const hasProjectConfig=()=>!!ST.DS.matrix&&(!ST.MAT||configurableMatrix(ST.MAT));
   const takeOnlyBuild=()=>{if(!ST.MAT||hasProjectConfig()||built)return;ST.configured=true;applyMatrixBuild();};
   const run=runInNewContext('('+bootstrap+')',{
@@ -40,12 +40,11 @@ function fixture(hash:string,{project='example',matrixReady=false,target,ds={},m
     applyMatrixBuild,
     initialRouteView(_query:unknown,fallback:string,route:{view?:string}){return target||route.view||fallback;},
     introduction:{load(){calls.push('introduction');return intro.promise;}},
-    finishBootDownload(){order.push('boot-done');},
     readerSurfaces:{hasProjectConfig,takeOnlyBuild,openProject(){takeOnlyBuild();calls.push('open-project');}},
     enterConfig(){calls.push('configure');},
     finishInitialRoute(view:string){calls.push('finish:'+view);}
   }) as ()=>Promise<unknown>;
-  return {run,ST,calls,order,matrix,intro,location};
+  return {run,ST,calls,matrix,intro,location};
 }
 
 for(const [suffix,view] of [['/deliverables','deliv'],['/front-idlers/3','preview'],['/about','about'],['/guide','guide'],['','builder']] as const){
@@ -144,15 +143,6 @@ test('zero-axis projects auto-configure on entry and skip empty Configure routes
   sized.matrix.resolve(dimensional);await pendingSized;
   assert.deepEqual(sized.calls,['matrix','open-project','finish:builder']);
   assert.equal(sized.ST.configured,false);
-});
-test('boot download tracking ends before the build resolves so contributor downloads are not swallowed',async()=>{
-  const single={axes:[],rows:[]};
-  for(const f of [fixture('#example/'+code),fixture('#example/'+code+'/deliverables'),fixture('#example',{ds:{matrix:'variants/projects/example/decision_matrix.json'},matrixDoc:single})]){
-    const pending=f.run();
-    f.matrix.resolve(single);await pending;
-    assert.ok(f.order.includes('resolve-build'),f.location.hash+': the build resolves');
-    assert.ok(f.order.indexOf('boot-done')>-1&&f.order.indexOf('boot-done')<f.order.indexOf('resolve-build'),f.location.hash+': boot tracking ends first');
-  }
 });
 test('a failed matrix on a plain project link falls through to the picker instead of failing boot',async()=>{
   const f=fixture('#example',{ds:{matrix:'variants/projects/example/decision_matrix.json'}});

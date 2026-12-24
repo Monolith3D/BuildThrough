@@ -49,7 +49,7 @@ function draw(scene: SizedScene, registry: BuildProject['registry']): Drawing {
   const moved = scene.named.flatMap(id => {
     const meshes = registry.get(occurrenceRegistryKey(id))?.meshes ?? [], part = scene.part(id) as SizedPart;
     const rows: Row[] = meshes.map(mesh => { const from = (mesh.userData.seat as THREE.Vector3).clone(), { geometry } = mesh; return { mesh, from, to: from.clone().add(new THREE.Vector3(...part.shift)), geometry, shape: geometry }; });
-    if (part.stretch.some(Boolean) && rows.every(({ geometry }) => geometry.getAttribute('position')?.count)) stretch(rows, part);
+    if (part.stretch.some(Boolean) && rows.every(({ geometry }) => geometry.getAttribute('position')?.count && geometry.index?.count !== 0)) stretch(rows, part);
     return rows;
   });
   return {
