@@ -42,10 +42,11 @@ test('a flanged part threaded onto a shaft has no wide end, in a housing it has'
 });
 
 test('the wide end of a part is no geometry: findings keep their identity, and a checked model is read afresh when it changes', () => {
-  const project = plated(), graph = graphOf([insert(place('-z', 10))]);
+  let project = plated();
+  const graph = graphOf([insert(place('-z', 10))]);
   const catalog = { key: 'test', missing: new Map<string, string>(), solids: new Map([...project.occ.values()].map(o => [o.occId, [{ hash: o.geomId, world: o.world, box: o.box }]])) };
   const identities = (): string[] => { const model = modelOf(project, [insert(place('-z', 10))]), sm = sampleOf(model); return [physicalIdentity(model, sm, 'press', catalog), operationIdentity(project, sm, catalog, must(sm.operations.get('press')?.[0], 'the press'))]; };
-  const warned = (hash: string): number => { project.directionalHash = hash; return checkGraph(project, graph).warnings.filter(p => p.code === 'ARRIVAL_FROM_LEADING_SIDE').length; };
+  const warned = (hash: string): number => { project = { ...project, directionalHash: hash }; return checkGraph(project, graph).warnings.filter(p => p.code === 'ARRIVAL_FROM_LEADING_SIDE').length; };
   const before = identities(), sided = warned('sided'), fresh = checkCounters.fresh;
   must(project.occ.get('insert'), 'insert').directional = null;
   assert.deepEqual([identities(), sided, warned('symmetric'), checkCounters.fresh], [before, 1, 0, fresh + 1]);

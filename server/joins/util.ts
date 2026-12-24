@@ -161,3 +161,7 @@ export function smartExists(project: Pick<Project, 'dataset' | 'root'>, { id, de
   const own = smartDescriptor(project, descriptor);
   return !!own && !sample.without?.has(smartTarget(String(own.kind ?? 'smart'), id));
 }
+
+const STATES_KEPT = 3;
+export const tooOld = (one: { state: number }, state: number): boolean => one.state <= state - STATES_KEPT;
+export const keepNew = <T extends { state: number }>(list: T[], one: T, state: number): void => { list.splice(0, list.length, ...list.filter(was => !tooOld(was, state)), one); };

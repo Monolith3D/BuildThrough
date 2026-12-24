@@ -9,7 +9,7 @@ import {emptyGraph,normalizeJoin} from '../../server/joins/model.ts';
 import type {Problem} from '../../server/joins/model.ts';
 import type {Occurrence,Project,Sample} from '../../server/joins/project.ts';
 import {buildModel} from '../../server/joins/resolve.ts';
-import {differences} from '../../server/joins/repeat.ts';
+import {arrivalsUpTo,differences} from '../../server/joins/repeat.ts';
 import {transformPoint} from '../../server/joins/vec.ts';
 import type {Vec3} from '../../server/joins/vec.ts';
 
@@ -52,7 +52,7 @@ function fixture(holeOffset=0,shift=0,meshPresent=true){
 
 test('full mesh symmetry proves one repeated unit despite distinct imported origins and cap diagonals',()=>{
   const f=fixture();try{
-    const witness=differences(f.model,f.sm,'fit',['bodyA','tubeA'],['bodyB','tubeB'],'bodyA','bodyB');
+    const witness=differences(f.model,part=>f.sm.sample.seat(part),['bodyA','tubeA'],['bodyB','tubeB'],'bodyA','bodyB',arrivalsUpTo(f.sm,'fit'));
     assert.deepEqual(witness.differs,[]);assert.equal(witness.mapping.get('tubeA'),'tubeB');
     assert.equal(f.sm.copies.classes.get('fit')?.length,1);
   }finally{fs.rmSync(f.root,{recursive:true,force:true});}
