@@ -285,7 +285,7 @@ async function loadPartner(loader: BootLoader, id: string, code?: string): Promi
   if (asset) await overlayProjectMembers(library, ds.project, ds.base);
   await loadBelts(smartObjects, ds);
   const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizes(matrix, ds.base), alone = code ? readBuildCode(matrix, code) : undefined;
-  if (code && !alone) throw new Error(id + ' has no build ' + code);
+  if (code && !alone?.exact) throw new Error(id + ' has no build ' + code);
   if (sizes?.failure) throw sizes.failure;
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = asset || ds.generated ? buildShared(manifestParts(manifest), library, registry) : undefined;

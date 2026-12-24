@@ -70,7 +70,7 @@ test('the code of a build reads back as the same build, in any spelling, and a w
   const config = { material: 'M', profile: 'A1_B1', latch: 'Y' }, one = { axes: [] };
   assert.deepEqual([codeFieldsOf(PROFILE), codeFieldsOf({ id: 'x', values: [], codeFields: ['', 'a'] }), codePositions(coded)], [['front', 'rear'], ['a'], ['rear', 'material', 'front', 'latch']]);
   assert.equal(configCode(coded, config), 'B1-M-A1-Y');
-  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-X'].map(code => parseConfigCode(coded, code)), [config, config, null]);
+  assert.deepEqual(['B1-M-A1-Y', 'b1-m-a1-y', 'B1-M'].map(code => parseConfigCode(coded, code)), [config, config, null]);
   assert.deepEqual([configCode(one, {}), configCode({}, {}), configCode(null, {})], [SINGLE_BUILD_CODE, SINGLE_BUILD_CODE, ''], 'a project without choices has one build');
   assert.deepEqual([SINGLE_BUILD_CODE, 'all-250', '', 'M'].map(code => parseConfigCode(one, code)), [{}, {}, null, null]);
   assert.equal(parseConfigCode(null, SINGLE_BUILD_CODE), null);
@@ -122,30 +122,53 @@ test('a matrix with four thousand million combinations gives its 65,536 builds a
 });
 
 // A project that gets a new option gets it as the last letter of its codes, in front of the sizes.
-const grown = (...options: object[]): BuildMatrix => ({
-  axes: [axis('material', 'M P'), axis('shaft', '0 2'), ...options] as MatrixAxis[],
-  dimensions: ['x','y'].map(id => ({id,min:150,max:500,step:50,default:250})),
-});
-const EDITION = axis('edition', '2_0 2_1*'), GUARD = {id:'guard',codeFields:['front','rear'],values:[{code:'LL',codeParts:['L','L']},{code:'TL',codeParts:['T','L'],default:true}]};
+const option = (id: string, codes: string, more: object = {}): MatrixAxis => ({ id, values: codes.split(' ').map(code => ({ code: code.replace('*', ''), ...(code.endsWith('*') && { default: true }) })), ...more });
+const size = (id: string, min = 150, max = 500) => ({ id, min, max, step: 50, default: 250 });
+const MATERIAL = option('material', 'M P'), SHAFT = option('shaft', '0 2'), EDITION = option('edition', '2_0 2_1*');
+const GUARD = { id: 'guard', codeFields: ['front', 'rear'], values: [{ code: 'LL', codeParts: ['L', 'L'] }, { code: 'TT', codeParts: ['T', 'T'], default: true }] };
+const project = (axes: MatrixAxis[], dimensions = [size('x'), size('y')], rows: MatrixRow[] = []): BuildMatrix => ({ axes, dimensions, rows });
+const old = project([MATERIAL, SHAFT]), both = project([MATERIAL, SHAFT, EDITION, GUARD]);
+/** The build a code opens, its sizes, and whether it was read without a doubt. */
+const read = (matrix: BuildMatrix, code: string) => { const found = readCode(matrix, code); return found && [Object.values(parseConfigCode(matrix, code) ?? {}).join(' '), found.sizes.join(' '), found.exact]; };
 
-test('a code from before an option opens with the default of that option, and its sizes stay sizes', () => {
-  const both = grown(EDITION,GUARD), now = {material:'P',shaft:'2',edition:'2_1',guard:'TL'};
-  for (const [code,expected,sizes] of [
-    ['P-2-300-350',now,['300','350']], ['P-2',now,[]], ['p-2-300',now,['300']], ['P-2-2_0-300-350',{...now,edition:'2_0'},['300','350']],
-    ['P-2-2_0-L-L-300-350',{...now,edition:'2_0',guard:'LL'},['300','350']], ['P-2-2_1-T-L',now,[]],
-    ['ALL-300-350',{material:'M',shaft:'0',edition:'2_1',guard:'TL'},['300','350']], ['ALL',{material:'M',shaft:'0',edition:'2_1',guard:'TL'},[]],
-  ] as const) assert.deepEqual([parseConfigCode(both,code),readCode(both,code)?.sizes],[expected,sizes],code);
-  assert.deepEqual(parseConfigCode(both,'X-2-300-350'),{shaft:'2',edition:'2_1',guard:'TL'},'a letter nothing has names nothing');
-  assert.equal(configCode(both,parseConfigCode(both,'P-2-300-350')),'P-2-2_1-T-L');
-  for (const code of ['300-350','X-9','P-X','P-2-9_9']) assert.equal(parseConfigCode(both,code),null,code);
-});
-
-test('a new option whose default an older choice rules out takes the one that is left, and the older choices stay', () => {
-  const ruled = {...grown(EDITION),rows:[rule('shaft=2', { edition: '2_1' })]};
-  assert.deepEqual(['P-2-300-350','P-0-300-350'].map(code => parseConfigCode(ruled,code)),[{material:'P',shaft:'2',edition:'2_0'},{material:'P',shaft:'0',edition:'2_1'}]);
+test('a code without its last options, its last sizes or both opens with their defaults', () => {
+  for (const [code, build, sizes] of [
+    ['P-2-300-350', 'P 2 2_1 TT', '300 350'], ['p-2', 'P 2 2_1 TT', ''], ['P-2-300', 'P 2 2_1 TT', '300'], ['P-2-2_0-300-350', 'P 2 2_0 TT', '300 350'],
+    ['P-2-2_0-L-L-300-350', 'P 2 2_0 LL', '300 350'], ['P-2-2_0-L-L-300', 'P 2 2_0 LL', '300'], ['ALL-300-350', 'M 0 2_1 TT', '300 350'], ['ALL', 'M 0 2_1 TT', ''],
+  ] as const) assert.deepEqual(read(both, code), [build, sizes, true], code);
+  assert.equal(configCode(both, parseConfigCode(both, 'P-2-300-350')), 'P-2-2_1-T-T');
+  for (const code of ['300-350', 'X-9', 'P-X', 'P-2-9_9']) assert.equal(readCode(both, code), null, code);
 });
 
-test('a code with an option this project does not have keeps its sizes at their place', () => {
-  assert.deepEqual(readCode(grown(),'P-2-2_1-300-350'),{letters:['P','2'],written:2,unknown:['2_1'],sizes:['300','350']});
-  assert.deepEqual(parseConfigCode(grown(EDITION),'P-2-2_9-300-350'),{material:'P',shaft:'2'},'an option value that is gone names nothing');
+test('nothing after ALL is an option, also when the first option has numbers for codes', () => {
+  const numbered = project([option('width', '250* 300')]);
+  assert.deepEqual(['ALL-300-400', 'ALL-300', 'ALL-N-300-400'].map(code => read(numbered, code)), [['250', '300 400', true], ['250', '300', true], ['250', '300 400', false]]);
+});
+
+test('a code that can be read as two builds says so, and a full one is always itself', () => {
+  const tight = project([MATERIAL, option('supply', '0* V')], [size('riser', 0, 300), size('span')]);
+  assert.deepEqual(['P-0-300', 'P-0-50-300', 'P-50-300', 'P-V-50-300'].map(code => read(tight, code)?.at(-1)), [false, true, true, true]);
+});
+
+test('a part nobody knows leaves the sizes at their places and is never silent', () => {
+  for (const [code, build, sizes] of [
+    ['P-4-300-350', 'P', '300 350'], ['P-2-2_1-300', 'P 2', '300'], ['P-2-0-300-350', 'P 2', '300 350'], ['P-2-0-B-300-350', 'P 2', '300 350'], ['P-2-20X20-300-350', 'P 2', '300 350'], ['P-2-2_1-300-350', 'P 2', '300 350'],
+    ['P-2-300-350-FOO', 'P 2', '300 350'], ['P-2-300-350-400', 'P 2', '300 350'], ['P-2--FOO', 'P 2', ''], ['P-2-9000-350', 'P 2', '9000 350'],
+  ] as const) assert.deepEqual(read(old, code), [build, sizes, false], code);
+  assert.deepEqual([read(project([MATERIAL, SHAFT], []), 'P-2-0'), read(old, 'P-4-300'), read(project([MATERIAL, SHAFT, EDITION]), 'P-2-9000-350')], [['P 2', '', false], ['P', '', false], ['P 2', '', false]], 'when it can not be told which size the number is, none is taken');
+});
+
+test('a size that stands for several counts as one part, in the form the project lists', () => {
+  const keyed = project([MATERIAL, option('plate', '250X250.5* 300X300', { fromDimensions: ['x', 'y'] })]);
+  assert.deepEqual(['P-250X250.5', 'P-250X250', 'P-300X300-FOO'].map(code => read(keyed, code)), [['P', '250 250.5', true], ['P', '', false], ['P', '300 300', false]]);
+});
+
+test('an option of two letters is written whole or not at all', () => {
+  assert.deepEqual(read(project([MATERIAL, GUARD]), 'P-L-300'), ['P TT', '300', false]);
+});
+
+test('when an older choice rules out the default of a new option, the new option gives way, whichever side the rule stands on', () => {
+  const out = (optAxis: string, optCode: string, axis: string, code: string): MatrixRow => ({ kind: 'option', optAxis, optCode, cells: { [axis]: { [code]: 'out' } } });
+  const forward = out('shaft', '2', 'edition', '2_1'), backward = out('edition', '2_1', 'shaft', '2');
+  for (const rows of [[forward], [backward], [forward, backward]]) assert.deepEqual(['P-2-300-350', 'P-0-300-350'].map(code => read(project([MATERIAL, SHAFT, EDITION], undefined, rows), code)), [['P 2 2_0', '300 350', true], ['P 0 2_1', '300 350', true]]);
 });

@@ -1,7 +1,7 @@
 import { MEMBER_LIMIT } from './member-ids.js';
 import { cellsSelected, cellSelected, type MatrixRow } from './matrix-selection-domain.js';
-import { configCode, parseConfigCode, readCode, type BuildConfig, type MatrixDimension } from './build-lanes.js';
-import { dimensionCode, dimensionTail } from './dimensions.js';
+import { configCode, readCode, withDefaults, type BuildConfig, type MatrixDimension } from './build-lanes.js';
+import { dimensionCode } from './dimensions.js';
 import type { MatrixDocument } from './matrix-document.js';
 
 type When = Record<string, string[]>;
@@ -184,18 +184,20 @@ export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<stri
   }).join('+');
 }
 export function readBuildCode(matrix: MatrixDocument, code: string) {
-  const config = parseConfigCode(matrix,code), dims = matrix.dimensions ?? [], tail = dimensionTail(matrix,code,dims);
-  if (!config || readCode(matrix,code)?.unknown.length || matrix.axes.some(a => !a.fromDimensions && !config[a.id])) return null;
-  const size: Record<string,number> = Object.fromEntries(dims.flatMap((d,i) => tail[i] === undefined ? [] : [[d.id,Number(tail[i])]]));
-  return Object.values(size).every(Number.isFinite) ? {config,size} : null;
-}
-export function readCombinedCode(c: Combination, code: string) {
-  const codes = code.split('+'), config: BuildConfig = {}, size: Record<string,number> = {};
-  if (codes.length !== c.members.length) return null;
-  for (const [i,m] of c.members.entries()) {
-    const own = readBuildCode(m.matrix,codes[i] ?? '');
-    if (!own || Object.entries(own.size).some(([dim,mm]) => (size[dim] ??= mm) !== mm)) return null;
-    Object.assign(config,remap(own.config,k => c.field(m.id + '.' + k)));
+  const c = matrix.combination, members = c?.members ?? [{id:'',matrix}], codes = c ? code.split('+') : [code];
+  const config: BuildConfig = {}, size: Record<string,number> = {}, missing: string[] = [];
+  let exact = codes.length === members.length;
+  if (!exact) return null;
+  for (const [i,m] of members.entries()) {
+    const own = readCode(m.matrix,codes[i]), key = (axis: string) => c ? c.field(m.id + '.' + axis) : axis;
+    if (!own) return null;
+    exact &&= own.exact;
+    missing.push(...own.missing.map(key));
+    Object.assign(config,remap(own.config,key));
+    for (const [n,{id}] of (m.matrix.dimensions ?? []).entries()) {
+      const mm = own.sizes[n] ? Number(own.sizes[n]) : NaN;
+      if (Number.isFinite(mm) && (size[id] ??= mm) !== mm) return null;
+    }
   }
-  return {config,size};
+  return {config:withDefaults(matrix,config,missing),size,exact};
 }

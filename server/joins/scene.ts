@@ -49,11 +49,7 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
   const family = project.samples.find(s => s.stored && Object.entries(config).every(([k, v]) => String(s.params[k]) === String(v)));
   if (!family) refuse('UNKNOWN_CONFIG', `${code} names no family of ${project.dataset}`);
   const declared = Array.isArray(matrix['dimensions']) ? matrix['dimensions'] as Json[] : [];
-  const { unknown, sizes } = (lanes['readCode'] as (m: unknown, c: unknown) => { unknown: string[]; sizes: string[] })(matrix, code), rawTail = [...unknown, ...sizes];
-  const keyedTail = declared.length && !unknown.length ? (dims['dimensionTail'] as (m: unknown, c: unknown, d?: unknown) => string[])(matrix, code, declared) : [];
-  const tail = keyedTail.length ? keyedTail : rawTail;
-  const expanded = rawTail.length === 1 && keyedTail.length > 0 && (keyedTail.length !== 1 || keyedTail[0] !== rawTail[0]);
-  if (tail.length > declared.length) refuse('BAD_SIZE', `${code} has ${tail.length} size numbers, ${project.dataset} declares ${declared.length}`);
+  const { sizes: tail, exact } = (lanes['readCode'] as (m: unknown, c: unknown) => { sizes: string[]; exact: boolean })(matrix, code);
   const applies = dims['dimensionApplies'] as (d: unknown, c: unknown) => boolean;
   const effective = dims['effectiveDimension'] as (d: unknown, c: unknown) => { min: number; max: number; step: number; default: number; snap?: boolean };
   const clamp = dims['clampDimension'] as (d: unknown, v: unknown, c: unknown) => number;
@@ -73,7 +69,7 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
     const max = Number(eff.max);
     const step = Number(eff.step ?? 1);
     const byDefault = clamp(d, eff.default, config);
-    if (text === '' && expanded) return;
+    if (text === '' && exact) return;
     const v = Number(text);
     if (text === '' || !Number.isFinite(v)) refuse('BAD_SIZE', `${id} "${text}" in ${code} is not a number`);
     if (!applies(d, config)) {
@@ -85,6 +81,7 @@ export async function paramsFromCode(project: Project, code: string): Promise<Pa
     sizeValues[id] = v;
     if (project.space.dimensions.some(s => s.id === id)) params[id] = v;
   });
+  if (!exact) refuse('BAD_SIZE', `${code} has a part that is neither an option nor a size of ${project.dataset}`);
   const keyed: Record<string, string> = { ...config };
   (dims['applySizeKeys'] as (m: unknown, c: Record<string, string>, s: Record<string, number>, d?: unknown) => boolean)(matrix, keyed, sizeValues, declared);
   for (const a of (Array.isArray(matrix['axes']) ? matrix['axes'] as Json[] : []).filter(isSizeKeyed)) {

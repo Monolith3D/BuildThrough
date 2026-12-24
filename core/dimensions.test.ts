@@ -113,8 +113,16 @@ test('a link from before an option opens the same build without a notice, alone 
   assert.deepEqual(open(grown, 'A-Y-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
   assert.deepEqual(open(grown, 'A-Y-B-400-350-300-0'), [true, true, 'A-Y-B-400-350-300-0']);
   assert.deepEqual(open(sized, 'A-Y-B-400-350-300-0'), [true, false, 'A-Y-400-350-300-0'], 'an option this site does not offer says so');
-  const combined=combineMatrices([{id:'carrier',label:'Carrier',matrix:grown},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:[]}],'carrier');
+  const beside=(carrier: typeof plain, rows: object[] = []) => combineMatrices([{id:'carrier',label:'Carrier',matrix:carrier},{id:'module',label:'Module',matrix:{...plain,axes:[{id:'opt',values:[{code:'O'}]}]}}],[{projects:['carrier','module'],rows:rows as never}],'carrier');
+  const combined=beside(grown);
   assert.deepEqual(open(combined, 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-B-400-350-300-0+O']);
   assert.deepEqual(open(combined, 'A-Y-400-350-300-1+O').slice(1), [true, 'A-Y-B-400-350-300-1+O']);
   assert.deepEqual(open(combined, 'A-Y-9000-350-300-0+O').slice(1), [false, 'A-Y-B-1000-350-300-0+O'], 'a size out of range says so');
+  assert.deepEqual(open(beside(grown, [{cells:{'carrier.finish':{B:'out'}}}]), 'A-Y-400-350-300-0+O'), [true, true, 'A-Y-N-400-350-300-0+O'], 'the other project rules the default out, so the new option gives way');
+  assert.deepEqual(open(beside(sized), 'A-Y-B-400-350-300-0+O'), [true, false, 'A-Y-400-350-300-0+O'], 'an option this site does not offer opens the nearest build and says so');
+  setDimensionSurfaceGate({available:() => false, offered:() => false});
+  try {
+    const fixed=beside({...grown, dimensions:SIZES.map(d => ({...d, surface:'builder.size'}))}), own='A-Y-B-350-350-250-0+O';
+    assert.deepEqual([own, 'A-Y-350-350-250-0+O', 'A-Y-B-400-350-250-0+O'].map(code => open(fixed, code)), [[true, true, own], [true, true, own], [true, false, own]], 'sizes a site does not offer stay at their default');
+  } finally { setDimensionSurfaceGate(null); }
 });

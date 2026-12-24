@@ -100,17 +100,7 @@ export function parseDimensionCode(matrix: BuildMatrix | null | undefined, parts
   return Object.fromEntries(matrixDimensions(matrix).map((d, i) => [d.id, clampDimension(d, list[i], config)]));
 }
 
-export function dimensionTail(matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): string[] {
-  if (!dimensions.length) return [];
-  const tail = readCode(matrix, code)?.sizes ?? [];
-  const keyed = tail.length === 1 ? matrixAxes(matrix).find(a => sizeKeyed(a) && a.values.some(v => v.code.toUpperCase() === String(tail[0]).toUpperCase())) : null;
-  if (!keyed) return tail;
-  const numbers = String(tail[0]).toUpperCase().split('X');
-  return dimensions.map(d => {
-    const idx = (keyed.fromDimensions || []).indexOf(d.id);
-    return idx < 0 ? '' : String(numbers[idx] ?? '');
-  });
-}
+export const dimensionTail = (matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): string[] => dimensions.length ? readCode(matrix, code)?.sizes ?? [] : [];
 
 export function applySizeKeys(matrix: BuildMatrix | null | undefined, config: BuildConfig, size: Record<string, number> | null | undefined, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): boolean {
   const values = effectiveDimensionValues(matrix, size, config, dimensions);
