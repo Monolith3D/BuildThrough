@@ -183,8 +183,8 @@ export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<stri
     return [configCode(m.matrix,local),dimensionCode(m.matrix,size,local,m.matrix.dimensions)].filter(Boolean).join('-');
   }).join('+');
 }
-export function readBuildCode(matrix: MatrixDocument, code: string) {
-  const c = matrix.combination, members = c?.members ?? [{id:'',matrix}], codes = c ? code.split('+') : [code];
+export function readBuildCode(matrix: MatrixDocument, code: string, dimensions: readonly MatrixDimension[] = matrix.dimensions ?? []) {
+  const c = matrix.combination, members = c?.members ?? [{id:'',matrix:{...matrix,dimensions:[...dimensions]}}], codes = c ? code.split('+') : [code];
   const config: BuildConfig = {}, size: Record<string,number> = {}, missing: string[] = [];
   let exact = codes.length === members.length;
   if (!exact) return null;

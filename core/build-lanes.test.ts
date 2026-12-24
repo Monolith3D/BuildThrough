@@ -140,6 +140,7 @@ test('a code without its last options, its last sizes or both opens with their d
   for (const code of ['300-350', 'X-9', 'P-X', 'P-2-9_9']) assert.equal(readCode(both, code), null, code);
 });
 
+const out = (optAxis: string, optCode: string, axis: string, code: string): MatrixRow => ({ kind: 'option', optAxis, optCode, cells: { [axis]: { [code]: 'out' } } });
 const plate = option('plate', '250X250.5* 300X300', { fromDimensions: ['x', 'y'] }), supply = option('supply', '0* V'), LIMITED = [size('x', 150, 350), size('y', 150, 350), size('z', 150, 350)];
 test('a code with a doubt says so and is read place by place, each size held at its nearest limit', () => {
   for (const [why, matrix, code, build, sizes, exact] of [
@@ -148,6 +149,8 @@ test('a code with a doubt says so and is read place by place, each size held at 
     ['all options and a size, or the last option missing', project([MATERIAL, supply], [size('riser', 0, 300), size('span')]), 'P-0-300', 'P 0', '300', false],
     ['all options and no size, or the last option missing', project([MATERIAL, option('width', '50* 425')], [size('x', 150, 600)]), 'P-425', 'P 425', '', false],
     ['two readings that are the same build', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }, { ...size('b', 0, 300), default: 0 }]), 'P-0-0', 'P 0', '0', true],
+    ['a default that is ruled out makes both readings one build', project([MATERIAL, option('supply', '0 V*')], [{ ...size('a', 0, 300), default: 0 }], [out('material', 'P', 'supply', 'V')]), 'P-0', 'P 0', '', true],
+    ['or two different ones', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }], [out('supply', '0', 'material', 'P')]), 'P-0', 'P 0', '', false],
     ['an option value this site does not offer', old, 'P-4-300', 'P', '300', false],
     ['an option this site does not have, with a number for its code', project([MATERIAL, SHAFT], []), 'P-2-0', 'P 2', '', false],
     ['the same in front of the sizes', old, 'P-2-0-300-350', 'P 2', '0 300', false],
@@ -161,7 +164,6 @@ test('a code with a doubt says so and is read place by place, each size held at 
 });
 
 test('when an older choice rules out the default of a new option, the new option gives way, whichever side the rule stands on', () => {
-  const out = (optAxis: string, optCode: string, axis: string, code: string): MatrixRow => ({ kind: 'option', optAxis, optCode, cells: { [axis]: { [code]: 'out' } } });
   const forward = out('shaft', '2', 'edition', '2_1'), backward = out('edition', '2_1', 'shaft', '2');
   for (const rows of [[forward], [backward], [forward, backward]]) assert.deepEqual(['P-2-300-350', 'P-0-300-350'].map(code => read(project([MATERIAL, SHAFT, EDITION], undefined, rows), code)), [['P 2 2_0', '300 350', true], ['P 0 2_1', '300 350', true]]);
 });

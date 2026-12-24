@@ -126,5 +126,7 @@ test('a link from before an option opens the same build without a notice, alone 
     const fixed=beside({...grown, dimensions:SIZES.map(d => ({...d, surface:'builder.size'}))} as typeof grown, [], [{dim:'x', min:400, max:1000}]), own='A-Y-B-350-350-250-0+O';
     for (const code of [own, own.toLowerCase(), 'A-Y-350-350-250-0+O']) assert.deepEqual([...open(fixed, code), CONFIGURATION_STATE.cfgSize], [true, true, own, null], 'a size this site does not offer is not set, whatever the pair asks for');
     assert.deepEqual(open(fixed, 'A-Y-B-400-350-250-0+O'), [true, false, own]);
+    const mixed={...plain, dimensions:SIZES.map((d, i) => i ? d : {...d, surface:'builder.size'})};
+    assert.deepEqual(['A-Y-400-300-0', 'A-Y-400-450-300-0'].map(code => [open(mixed, code), CONFIGURATION_STATE.cfgSize]), [[[true, true, 'A-Y-400-300-0'], {y:400,z:300,riser:0}], [[true, true, 'A-Y-450-300-0'], {y:450,z:300,riser:0}]], 'a page reads its own sizes, and those of a site that offers more of them');
   } finally { setDimensionSurfaceGate(null); }
 });

@@ -299,9 +299,9 @@ export function configCode(matrix: BuildMatrix | null | undefined, config: Build
 const NUMBER = /^\d+(\.\d+)?$/;
 export interface BuildCode { config: BuildConfig; missing: string[]; sizes: string[]; exact: boolean }
 
-export function readCode(matrix: BuildMatrix | null | undefined, code: unknown): BuildCode | null {
+export function readCode(matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrix?.dimensions ?? []): BuildCode | null {
   if (!matrix || !code) return null;
-  const parts = codeCase(code).split('-'), order = codePositions(matrix), dimensions = matrix.dimensions ?? [], alone = parts[0] === SINGLE_BUILD_CODE;
+  const parts = codeCase(code).split('-'), order = codePositions(matrix), alone = parts[0] === SINGLE_BUILD_CODE;
   if (alone) parts.shift();
   const options = matrixAxes(matrix).filter(axis => !sizeKeyed(axis)).map(axis => {
     const places = codePositionsOf(axis).map(position => order.indexOf(position)), written = places.map(index => parts[index]).join('-');
@@ -315,8 +315,12 @@ export function readCode(matrix: BuildMatrix | null | undefined, code: unknown):
   };
   const readings = (alone ? [0] : [...order.keys()].map(index => order.length - index)).flatMap(count => {
     const { clean, sizes } = sizesFrom(count), known = options.every(({ places, value }) => places.every(place => place >= count) || (value && places.every(place => place < count)));
-    if (count > parts.length || !clean || !known) return [];
-    return [{ count, build: [...options.map(({ axis, places, value }) => (at(places, 0) < count ? value : defaultValue(axis))?.code), ...dimensions.map((dimension, index) => Number(sizes[index] || dimension.default))].join() }];
+    return count <= parts.length && clean && known ? [{ count, sizes }] : [];
+  });
+  const missingAt = (count: number) => options.filter(({ places }) => at(places, 0) >= count).map(({ axis }) => axis.id);
+  const builds = readings.length < 2 ? [] : readings.map(({ count, sizes }) => {
+    const missing = missingAt(count), build = withDefaults(matrix, Object.fromEntries(options.flatMap(({ axis, value }) => value && !missing.includes(axis.id) ? [[axis.id, value.code]] : [])), missing);
+    return [...options.map(({ axis }) => build[axis.id]), ...dimensions.map((dimension, index) => Number(sizes[index] || dimension.default))].join();
   });
   const found = readings[0], count = found?.count ?? (alone ? 0 : order.length);
   if (!found && !alone && (!count || parts.length < count)) return null;
@@ -325,7 +329,7 @@ export function readCode(matrix: BuildMatrix | null | undefined, code: unknown):
     const nearest = value?.code ?? (places.length > 1 ? resolveAxisValue(matrix, config, axis, Object.fromEntries(codePositionsOf(axis).map((field, index) => [field, at(parts, at(places, index))]))) : null);
     if (nearest != null) config[axis.id] = nearest;
   }
-  return { config, missing: options.filter(option => !written.includes(option)).map(({ axis }) => axis.id), sizes: sizesFrom(count).sizes, exact: !!found && readings.every(({ build }) => build === found.build) };
+  return { config, missing: missingAt(count), sizes: sizesFrom(count).sizes, exact: !!found && new Set(builds).size < 2 };
 }
 
 export function withDefaults(matrix: BuildMatrix, config: BuildConfig, missing: readonly string[]): BuildConfig {

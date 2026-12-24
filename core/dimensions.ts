@@ -100,7 +100,7 @@ export function parseDimensionCode(matrix: BuildMatrix | null | undefined, parts
   return Object.fromEntries(matrixDimensions(matrix).map((d, i) => [d.id, clampDimension(d, list[i], config)]));
 }
 
-export const dimensionTail = (matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): string[] => dimensions.length ? readCode(matrix, code)?.sizes ?? [] : [];
+export const dimensionTail = (matrix: BuildMatrix | null | undefined, code: unknown, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): string[] => dimensions.length ? readCode(matrix, code, dimensions)?.sizes ?? [] : [];
 
 export function applySizeKeys(matrix: BuildMatrix | null | undefined, config: BuildConfig, size: Record<string, number> | null | undefined, dimensions: readonly MatrixDimension[] = matrixDimensions(matrix)): boolean {
   const values = effectiveDimensionValues(matrix, size, config, dimensions);

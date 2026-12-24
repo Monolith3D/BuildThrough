@@ -57,7 +57,9 @@ export const buildLabel = () => MATRIX_STATE.MAT ? buildConfigLabel(MATRIX_STATE
 export const buildLabelShort = () => buildLabel();
 const readInput = (code: unknown) => {
   const matrix = MATRIX_STATE.MAT;
-  return matrix && code ? readBuildCode(matrix, String(code)) : null;
+  if (!matrix || !code) return null;
+  const text = String(code), offered = readBuildCode(matrix, text, matrixDimensions(matrix)), all = offered?.exact ? null : readBuildCode(matrix, text);
+  return all?.exact ? all : offered;
 };
 export const configOfCode = (code: unknown): BuildConfig | null => readInput(code)?.config ?? null;
 export const codeOfConfig = (config: BuildConfig): string => {
@@ -76,8 +78,7 @@ export function applyCfgCode(code: unknown) {
 }
 export function cfgCodeHonoured(code: unknown) {
   if (code === cfgCode()) return true;
-  const matrix = MATRIX_STATE.MAT, read = readInput(code), { treeCfg, cfgSize } = CONFIGURATION_STATE, offered = matrixDimensions(matrix), own = readInput(cfgCode())?.size;
-  return !!read?.exact && Object.entries(read.config).every(([axis, value]) => treeCfg[axis] === value)
-    && (matrix?.dimensions ?? []).every(dim => !(dim.id in read.size) || Math.round(read.size[dim.id] ?? NaN) === (offered.includes(dim) ? cfgSize?.[dim.id] : own?.[dim.id] ?? dim.default));
+  const matrix = MATRIX_STATE.MAT, read = readInput(code), { treeCfg, cfgSize } = CONFIGURATION_STATE, shown = { ...(matrix?.combination ? readInput(cfgCode())?.size : null), ...cfgSize };
+  return !!read?.exact && Object.entries(read.config).every(([axis, value]) => treeCfg[axis] === value) && Object.entries(read.size).every(([id, mm]) => (shown[id] ?? Math.round(mm)) === Math.round(mm));
 }
 export const currentBuildId = () => (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.dsKey || '';
