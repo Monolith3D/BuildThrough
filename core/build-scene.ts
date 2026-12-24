@@ -207,7 +207,7 @@ function arrange(build: Build, view: View): void {
 export function arrangeConfigure(sized: boolean): void {
   arranged = null;
   for (const { fixed, cell } of allPartners()) if (fixed) cell?.removeFromParent();
-  arrange(currentBuild(), sized ? 'configure' : 'picture');
+  arrange(currentBuild(MODEL_STATE.BUILD?.config), sized ? 'configure' : 'picture');
 }
 export function arrangePages(): void {
   const build = stageBuild(), inputs = [build, MODEL_STATE.BUILD, GUIDE_STATE.OPEN, MODEL_STATE.arrivals], together = build.projects.length > 1;

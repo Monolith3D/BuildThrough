@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
+import { smallModel } from '../small_model.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as deployPolicy from '../../pipeline/builder_deploy_policy.ts';
 import * as deployScope from '../../pipeline/builder_deploy_scope.ts';
@@ -20,6 +21,7 @@ import * as dataAssets from '../../pipeline/builder_data_assets.ts';
 import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
+import { readGlbBytes } from '../../pipeline/quantize_glb.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
 import { BUILDER_FILES, PROJECTS_ENV, PROJECT_DOCUMENT, builderFile, configureProjects, foldProject, projectsRegistry } from '../../server/project_files.ts';
@@ -69,7 +71,7 @@ test('shared runtime assets follow included projects and all owners', () => {
 });
 
 test('the project selector ships while a shipped project turns it on, or the site has no projects home to leave for', () => {
-  const modules = ['builder/project-picker.js'];
+  const modules = ['builder/project-picker.js', 'builder/card-film.js', 'core/card-films.js'];
   assert.deepEqual(deployScope.SURFACE_RUNTIME_FILES['builder.project-selector'], modules);
   assert.deepEqual(deployScope.surfaceRuntimeModules(), [...modules, 'builder/downloads-entry.js'], 'the only runtime modules a surface owns');
   const shipped = (settings: Dict): string[] => Object.entries(deployScope.runtimeAssetState(['alpha', 'beta'], settings))
@@ -118,7 +120,7 @@ test('the runtime asset scope verifier uses the artifact settings', temporary(di
   let violations: string[] = [];
   const report = packager.verifyScope(root, violations);
   assert.deepEqual(violations, []);
-  assert.deepEqual(report.runtimeAssets, { 'builder/downloads-entry.js': false, 'builder/project-picker.js': false });
+  assert.deepEqual(report.runtimeAssets, { 'builder/card-film.js': false, 'builder/downloads-entry.js': false, 'builder/project-picker.js': false, 'core/card-films.js': false });
   // A shipped project selector module is withheld data shipped, like the downloads-only module.
   fs.writeFileSync(path.join(root, 'builder/project-picker.js'), 'export {};');
   violations = [];
@@ -502,22 +504,23 @@ test('publication protects the checkout and a newly created output', temporary(a
 
 test('geometry addresses reuse only identical bytes and never duplicate', temporary(directory => {
   const urls: string[] = [];
-  for (const [label, mesh] of [['one', 'mesh one'], ['unrelated-release', 'mesh one'], ['geometry-update', 'mesh two']] as const) {
+  for (const [label, mesh] of [['one', 'one'], ['unrelated-release', 'one'], ['geometry-update', 'two']] as const) {
     const root = path.join(directory, label);
     const lib = 'variants/projects/sample/shared.glb';
     const source = path.join(root, lib);
     fs.mkdirSync(path.dirname(source), { recursive: true });
-    fs.writeFileSync(source, mesh);
+    fs.writeFileSync(source, smallModel([mesh]));
     // Two rows referencing one library still ship one file.
     const current = { datasets: { sample: { lib }, alias: { lib } } } as unknown as dsreg.Registry;
     const renamed = packager.addressGeometry(root, current);
     assert.ok(renamed.size === 1 && !fs.existsSync(source));
     const url = datasetRow(current, 'sample').lib;
-    assert.equal(datasetRow(current, 'alias').lib, url);
-    assert.equal(fs.readFileSync(path.join(root, url), 'utf8'), mesh);
-    assert.equal(rglobSuffix(root, '.glb').length, 1);
+    const files = packager.libraryFiles(datasetRow(current, 'sample'));
+    assert.deepEqual(packager.libraryFiles(datasetRow(current, 'alias') as unknown as Record<string, unknown>), files);
+    assert.equal(files.length, 2, 'an index and one file');
+    assert.equal(rglobSuffix(root, '.glb').length, 2);
     const issues: string[] = [];
-    assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, [url]);
+    assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, [...files].sort());
     assert.deepEqual(issues, []);
     urls.push(url);
   }
@@ -528,7 +531,7 @@ test('the geometry cache verifier refuses wrong bytes or broad cache rules', tem
   const root = path.join(directory, 'bundle');
   const source = path.join(root, 'variants/projects/sample/shared.glb');
   fs.mkdirSync(path.dirname(source), { recursive: true });
-  fs.writeFileSync(source, 'mesh');
+  fs.writeFileSync(source, smallModel(['part']));
   const registry = { datasets: { sample: { lib: 'variants/projects/sample/shared.glb' } } } as unknown as dsreg.Registry;
   packager.addressGeometry(root, registry);
   const library = path.join(root, datasetRow(registry, 'sample').lib);
@@ -544,88 +547,41 @@ test('the geometry cache verifier refuses wrong bytes or broad cache rules', tem
   assert.ok(issues.some(issue => issue.includes('cache rules differ')));
 }));
 
-test('a mesh library past the host limit ships as addressed chunks that join back byte for byte', temporary(directory => {
-  const root = path.join(directory, 'bundle');
-  const source = path.join(root, 'variants/projects/sample/shared.glb');
-  fs.mkdirSync(path.dirname(source), { recursive: true });
-  const bytes = crypto.randomBytes(packager.GEOMETRY_CHUNK_BYTES + 1000);
-  fs.writeFileSync(source, bytes);
-  const registry = { datasets: { sample: { lib: 'variants/projects/sample/shared.glb' } } } as unknown as dsreg.Registry;
-  packager.addressGeometry(root, registry);
-  const row = datasetRow(registry, 'sample') as unknown as Record<string, unknown>;
-  const files = packager.libraryFiles(row);
-  assert.equal(files.length, 2, 'two chunks');
-  assert.ok(!fs.existsSync(source), 'the unsplit library is not shipped');
-  for (const file of files) {
-    const chunk = fs.readFileSync(path.join(root, file));
-    assert.ok(chunk.length <= packager.GEOMETRY_CHUNK_BYTES, file + ' is within the host limit');
-    assert.equal(crypto.createHash('sha256').update(chunk).digest('hex'), /\.([a-f0-9]{64})\.glb$/.exec(file)![1], file + ' is named by its own bytes');
-  }
-  assert.ok(Buffer.concat(files.map(file => fs.readFileSync(path.join(root, file)))).equals(bytes), 'joined, the chunks are the library');
-  assert.ok(packager.withWholeLibrary(root, row, whole => fs.readFileSync(whole).equals(bytes)), 'the verifier reads the whole library');
-  const issues: string[] = [];
-  packager.verifyGeometryCache(root, issues);
-  assert.deepEqual(issues, []);
-}));
-
-test('a mesh library within the host limit ships whole, with no chunk list', temporary(directory => {
-  const root = path.join(directory, 'bundle');
-  const source = path.join(root, 'variants/projects/sample/shared.glb');
-  fs.mkdirSync(path.dirname(source), { recursive: true });
-  fs.writeFileSync(source, 'mesh');
-  const registry = { datasets: { sample: { lib: 'variants/projects/sample/shared.glb', libParts: ['stale'] } } } as unknown as dsreg.Registry;
-  packager.addressGeometry(root, registry);
-  const row = datasetRow(registry, 'sample') as unknown as Record<string, unknown>;
-  assert.equal(packager.libraryFiles(row).length, 1);
-  assert.ok(!('libParts' in row));
-}));
-
-test('every other model ships under addressed names listed by the path the Builder asks for, in chunks past the host limit', temporary(directory => {
-  const root = path.join(directory, 'bundle');
-  const base = 'variants/projects/sample/';
-  const write = (relative: string, bytes: Buffer): void => {
+test('a model ships as an index and a file for each group of choices, and reads back whole', temporary(directory => {
+  const root = path.join(directory, 'bundle'), base = 'variants/projects/sample/', jig = `variants/library/jig/shared.${'0'.repeat(64)}.glb`;
+  const write = (relative: string, content: string | Buffer): void => {
     fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
-    fs.writeFileSync(path.join(root, relative), bytes);
+    fs.writeFileSync(path.join(root, relative), content);
   };
-  const preview = crypto.randomBytes(2 * packager.GEOMETRY_CHUNK_BYTES + 1000);
-  const hardware = Buffer.from('small model');
-  write(`${base}shared.glb`, Buffer.from('mesh'));
-  write(`${base}gantry-preview.glb`, preview);
-  write(`${base}hardware.glb`, hardware);
-  const registry = { datasets: { sample: { lib: `${base}shared.glb`, base, modelChunks: { stale: [] } } } } as unknown as dsreg.Registry;
+  const library = smallModel(['frame--0', 'motor--0', 'belt--0', 'spare--0']);
+  write(`${base}shared.glb`, library);
+  write(`${base}hardware.glb`, smallModel(['screw']));
+  write(jig, smallModel(['jig']));
+  write(`${base}manifest.json`, JSON.stringify({ all: { parts: [{ occId: 'a', comp: 'frame' }, { occId: 'b', comp: 'motor' }, { occId: 'c', componentId: 'belt' }] } }));
+  write(`${base}decision_matrix.json`, JSON.stringify({ axes: [{ id: 'drive', values: [{ code: 'A' }, { code: '2' }] }], rows: [{ occurrences: ['b', 'c'], cells: { drive: { A: 'need' } } }] }));
+  write('variants/projects/hollow/shared.glb', smallModel([]));
+  const registry = { datasets: { sample: { lib: `${base}shared.glb`, base, manifest: `${base}manifest.json`, matrix: `${base}decision_matrix.json`, libParts: ['stale'], modelChunks: { stale: [] }, sceneLibraries: [jig] }, hollow: { lib: 'variants/projects/hollow/shared.glb' } } } as unknown as dsreg.Registry;
   const renamed = packager.addressGeometry(root, registry);
-  const row = datasetRow(registry, 'sample') as unknown as Record<string, unknown>;
-  // The library is untouched by the models beside it: one addressed file, no chunk list.
-  assert.deepEqual(packager.libraryFiles(row), [renamed.get(`${base}shared.glb`)]);
-  assert.ok(!('libParts' in row));
-  const chunks = must((row.modelChunks as Record<string, string[]>)[`${base}gantry-preview.glb`], 'the preview chunk list');
-  const whole = must((row.modelChunks as Record<string, string[]>)[`${base}hardware.glb`], 'the small model list');
-  assert.deepEqual(Object.keys(row.modelChunks as Dict).sort(), [`${base}gantry-preview.glb`, `${base}hardware.glb`], 'every model beside the library is listed');
-  assert.equal(chunks.length, 3);
-  assert.equal(renamed.get(`${base}gantry-preview.glb`), chunks[0]);
-  assert.ok(!fs.existsSync(path.join(root, base, 'gantry-preview.glb')), 'the unsplit model is not shipped');
-  for (const file of chunks) {
-    assert.ok(file.startsWith(`${base}gantry-preview.`), file);
-    const chunk = fs.readFileSync(path.join(root, file));
-    assert.ok(chunk.length <= packager.GEOMETRY_CHUNK_BYTES, file + ' is within the host limit');
-    assert.equal(crypto.createHash('sha256').update(chunk).digest('hex'), at(must(/\.([a-f0-9]{64})\.glb$/.exec(file), file + ' is an addressed name'), 1), file + ' is named by its own bytes');
-  }
-  assert.ok(Buffer.concat(chunks.map(file => fs.readFileSync(path.join(root, file)))).equals(preview), 'joined, the chunks are the model');
-  assert.equal(whole.length, 1, 'a model within the limit ships whole');
-  assert.match(must(whole[0], 'the small model'), /^variants\/projects\/sample\/hardware\.[a-f0-9]{64}\.glb$/, 'under its content address');
-  assert.ok(fs.readFileSync(path.join(root, must(whole[0], 'the small model'))).equals(hardware));
-  assert.ok(!fs.existsSync(path.join(root, base, 'hardware.glb')), 'never under its plain name, so it stays out of the engine folder');
-  assert.deepEqual(packager.geometryFiles(row).slice().sort(), [...packager.libraryFiles(row), ...chunks, ...whole].sort());
-  const headers = fs.readFileSync(path.join(root, '_headers'), 'utf8');
-  assert.ok(headers.includes('/variants/projects/:project/:name.:hash.glb\n'), 'the chunks are immutable like library chunks');
-  assert.ok(!headers.includes('hardware'), 'a model within the limit shares that one rule');
+  const row = datasetRow(registry, 'sample') as unknown as Record<string, unknown>, chunks = row.modelChunks as Record<string, string[]>;
+  const [index, ...files] = packager.libraryFiles(row);
+  assert.equal(index, renamed.get(`${base}shared.glb`));
+  assert.equal(files.length, 3, 'one file for every build, one for the drive, one for a mesh no part names');
+  assert.deepEqual(Object.keys(chunks).sort(), [jig, `${base}hardware.glb`].sort(), 'every other model is listed by the path the Builder asks for');
+  assert.equal(chunks[`${base}hardware.glb`]?.length, 1, 'a model that is drawn whole is one file');
+  assert.equal(chunks[jig]?.length, 2, 'a borrowed model has an index too');
+  assert.ok(chunks[jig]?.every(file => file.startsWith('variants/library/jig/shared.')));
+  assert.ok(!('sceneLibraries' in row));
+  const hollow = datasetRow(registry, 'hollow') as unknown as Record<string, unknown>, shipped = [row, hollow].flatMap(packager.geometryFiles).sort();
+  assert.deepEqual(packager.withWholeLibrary(root, hollow, file => readGlbBytes(fs.readFileSync(file), file))[0].meshes, [], 'a model without parts opens too');
+  assert.deepEqual(rglobSuffix(root, '.glb').map(file => path.relative(root, file).split(path.sep).join('/')).sort(), shipped, 'nothing else ships');
+  for (const file of packager.geometryFiles(row)) assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex'), at(must(/\.([a-f0-9]{64})\.glb$/.exec(file), file + ' is an addressed name'), 1));
+  const [whole] = packager.withWholeLibrary(root, row, file => readGlbBytes(fs.readFileSync(file), file)), [source] = readGlbBytes(library, 'source');
+  const triangles = (document: Record<string, unknown>) => (document.meshes as { name: string; primitives: { indices: number }[] }[]).map(mesh => [mesh.name, mesh.primitives.map(({ indices }) => (document.accessors as { count: number }[])[indices]?.count)]).sort();
+  assert.deepEqual(triangles(whole), triangles(source), 'the package checks see every triangle');
   let issues: string[] = [];
-  assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, [...packager.geometryFiles(row)].sort());
+  assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, shipped);
   assert.deepEqual(issues, []);
-  assert.deepEqual(packager.verifyHostFileSizes(root, issues).oversized, []);
-  // The verifier holds the chunks to their addresses like a library's.
-  const first = path.join(root, must(chunks[0], 'the first chunk'));
-  fs.writeFileSync(first, 'different bytes');
+  fs.writeFileSync(path.join(root, at(chunks[`${base}hardware.glb`] ?? [], 0)), 'different bytes');
   issues = [];
   packager.verifyGeometryCache(root, issues);
   assert.ok(issues.some(issue => issue.includes('model chunk content address mismatch')), issues.join('\n'));
@@ -760,22 +716,22 @@ test('retained geometry cannot escape scope or hide changed bytes', temporary(di
   const root = dataIdentityFixture(path.join(directory, 'bundle'));
   const mesh = path.join(root, 'variants/projects/sample/shared.glb');
   fs.mkdirSync(path.dirname(mesh), { recursive: true });
-  fs.writeFileSync(mesh, 'current');
+  fs.writeFileSync(mesh, smallModel(['current']));
   const registry = { datasets: { sample: { lib: 'variants/projects/sample/shared.glb' } } } as unknown as dsreg.Registry;
   packager.addressGeometry(root, registry);
-  const active = datasetRow(registry, 'sample').lib;
+  const active = packager.libraryFiles(datasetRow(registry, 'sample'));
   const digest = crypto.createHash('sha256').update('old').digest('hex');
   const relative = `variants/projects/sample/shared.${digest}.glb`;
   fs.writeFileSync(path.join(root, relative), 'old');
   const row = { path: relative, sha256: digest, sourceBundle: 'a'.repeat(64) };
   const receipt = path.join(root, packager.RETAINED_GEOMETRY_NAME);
-  fs.writeFileSync(path.join(root, '_headers'), packager.geometryCacheHeaders([active, relative]));
+  fs.writeFileSync(path.join(root, '_headers'), packager.geometryCacheHeaders([...active, relative]));
   packager.writeJson(receipt, { schemaVersion: 1, libraries: [row] });
   let issues: string[] = [];
   packager.verifyGeometryCache(root, issues);
   assert.deepEqual(issues, []);
   for (const bad of [{ ...row, path: relative.replace('sample/', 'withheld/') }, { ...row, path: relative.replace('shared.', 'private.') },
-    { ...row, path: '../' + relative }, { ...row, path: active }, { ...row, sha256: 'b'.repeat(64) }, { ...row, sourceBundle: 'unknown' },
+    { ...row, path: '../' + relative }, { ...row, path: active[0] }, { ...row, sha256: 'b'.repeat(64) }, { ...row, sourceBundle: 'unknown' },
     { ...row, path: null }, { ...row, extra: 'not allowed' }]) {
     packager.writeJson(receipt, { schemaVersion: 1, libraries: [bad] });
     issues = [];
@@ -789,7 +745,7 @@ test('retained geometry cannot escape scope or hide changed bytes', temporary(di
   assert.ok(issues.some(issue => issue.includes('retained mesh content address mismatch')));
   fs.writeFileSync(path.join(root, relative), 'old');
   fs.unlinkSync(receipt);
-  fs.writeFileSync(path.join(root, '_headers'), packager.geometryCacheHeaders([active]));
+  fs.writeFileSync(path.join(root, '_headers'), packager.geometryCacheHeaders(active));
   issues = [];
   packager.verifyGeometryCache(root, issues);
   assert.ok(issues.some(issue => issue.includes('retention receipt')), 'old geometry cannot be unaccounted residue');

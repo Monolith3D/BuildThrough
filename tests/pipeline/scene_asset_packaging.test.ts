@@ -43,7 +43,7 @@ test('the immutable rule count does not grow with the number of projects',()=>{
   const site=(count:number)=>Array.from({length:count},(_,i)=>{
     const hash=crypto.createHash('sha256').update(`p${i}`).digest('hex'),id=`project-${i}`;
     return [...['_builder_copy','_builder_project','_look','_sequence'].map(area=>`variants/${area}/${id}.${hash}.json`),
-      `variants/projects/${id}/manifest.${hash}.json`,`variants/projects/${id}/derived/bom.${hash}.json`,`variants/projects/${id}/shared.${hash}.glb`,`variants/projects/${id}/thumbnail.${hash}.jpg`];
+      `variants/projects/${id}/manifest.${hash}.json`,`variants/projects/${id}/derived/bom.${hash}.json`,`variants/projects/${id}/shared.${hash}.glb`,`variants/projects/${id}/thumbnail.${hash}.jpg`,`variants/_films/${id}.${hash}.mp4`];
   }).flat();
   const rules=(count:number)=>geometryCacheHeaders(site(count)).split('\n').filter(line=>line.startsWith('/'));
   assert.deepEqual(rules(30),rules(2),'thirty projects need the same rules as two');

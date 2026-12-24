@@ -10,8 +10,10 @@ import * as dsreg from './dataset_registry.ts';
 import * as builderProjectProjection from './builder_project_projection.ts';
 import type { ReleasedGuide } from './builder_stage_release.ts';
 import * as quantizeGlb from './quantize_glb.ts';
+import { geometryGroups, isPacked, joinGeometry, packModel, splitGeometry } from './geometry_files.ts';
 import * as deployPolicy from './builder_deploy_policy.ts';
 import * as deployScope from './builder_deploy_scope.ts';
+import { CARD_FILMS_DIR, CARD_FILMS_INDEX, cardFilmPath, cardFilmsProblem, type CardFilm } from '../core/card-films.ts';
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
@@ -27,8 +29,9 @@ import { HTML_PAGES, SHA256_RE, isLink, posixRelative, readLatin1, readRetention
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { FileSystemError, InputError, MissingKeyError, NotAnObjectError, OperationError, WrongTypeError, errorText } from '../server/errors.ts';
 import { WINDOWS, copyWithTimes as copyFile2, isFile as isRegularFile, isInside, pathKey, resolvePath, samePath, slashRelative, which } from '../server/files.ts';
-import { compareCodePoints, isFilled, isObject, jsonEquals, show } from '../server/json_value.ts';
+import { compareCodePoints, isFilled, isObject, jsonEquals, manifestParts, show } from '../server/json_value.ts';
 import { toFixedHalfEven } from '../server/rounding.ts';
+import { sani } from '../server/text.ts';
 import { siteGlobalLook } from '../server/global_look.ts';
 import { JsonFloat, deepCopy, dumps, objectFrom, objectKeys, parse, parseBytes, setKey } from '../server/storage_json.ts';
 import { lockedTargets } from '../server/studio_file_transaction.ts';
@@ -66,7 +69,7 @@ export const SHARED_UI_ASSETS: Record<string, string> = {
   'assets/monolith-ui-primitives.css': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.css'),
   'assets/monolith-ui-primitives.js': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.js'),
 };
-const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], 'core/datasets.js': ['NODE_REGISTRY'] };
+const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], 'core/datasets.js': ['NODE_REGISTRY'], [`${THREE_URL_PREFIX}addons/libs/meshopt_decoder.module.js`]: ['new Worker(url)'] };
 const RUNTIME_RESOURCE_SCRIPTS: Record<string, string[]> = { 'builder/reader-deliverables.js': ['assets/package/checklist.js'] };
 export const LOADING_BUDGETS: Record<string, number> = { metadataModules: 256 * 1024, stylesheets: 384 * 1024, projectMetadata: 128 * 1024 };
 const METADATA_FORBIDDEN_MODULES = new Set(['builder/app.js', THREE_URL_PREFIX + 'three.module.js', 'core/boot.js', 'core/guide.js', 'core/guide-load.js']);
@@ -725,6 +728,20 @@ export function copyDownloadPages(outDir: string, pagesDir: string): string[] {
   return written;
 }
 
+export function selectCardFilms(folder: string, projects: readonly string[]): Record<string, CardFilm> {
+  const index = path.join(folder, CARD_FILMS_INDEX), films = isRegularFile(index) ? readJsonText(index) : null, problem = cardFilmsProblem(films);
+  if (problem) throw new OperationError(`card films ${index}: ${problem}`);
+  return Object.fromEntries(Object.entries(films as Record<string, CardFilm>).filter(([project]) => projects.includes(project)));
+}
+export function copyCardFilms(outDir: string, folder: string, films: Record<string, CardFilm>): string[] {
+  return objectKeys(films).map(project => {
+    const relative = cardFilmPath(project), from = path.join(folder, path.basename(relative));
+    if (!isRegularFile(from) || isLink(from)) throw new OperationError(`card film ${project}: ${from} is missing`);
+    copyTo(from, path.join(outDir, relative));
+    return relative;
+  });
+}
+
 export function downloadPageFileProblem(outDir: string, relative: string, pages: readonly string[]): string | null {
   const project = at(relative.slice(DOWNLOAD_PAGES_DIR.length).split('/'), 0).replace(/\.json$/, '');
   if (!pages.includes(project)) return `withheld surface data shipped: ${relative}`;
@@ -760,11 +777,10 @@ function bundledPayloadRows(outDir: string, datasetId: string, registry: Registr
     if (!spec(kind).payload) continue;
     const file = spec(kind).place.in === 'area' ? path.join(packagerConfig.ROOT, bundlePath(datasetId, row, kind)) : dsreg.datasetFile(paths, kind);
     if (file !== null) candidates.push(file);
-    if (kind === 'meshLibrary') candidates.push(...libraryFiles(row).slice(1).map(item => path.join(packagerConfig.ROOT, item)));
+    if (kind === 'meshLibrary') candidates.push(...geometryFiles(row).map(item => path.join(packagerConfig.ROOT, item)));
     if (kind === 'smartObjects' && file !== null) {
       const bundled = path.join(outDir, rel(file));
-      candidates.push(...[...sceneDescriptorAssets(fs.existsSync(bundled) ? readJsonText(bundled) : {}).values()].map(asset => path.join(packagerConfig.ROOT, asset)),
-        ...(row.sceneLibraries as string[] ?? []).map(item => path.join(packagerConfig.ROOT, item)));
+      candidates.push(...[...sceneDescriptorAssets(fs.existsSync(bundled) ? readJsonText(bundled) : {}).values()].map(asset => path.join(packagerConfig.ROOT, asset)));
     }
   }
   const rows: PayloadRow[] = [], seen = new Set<string>();
@@ -861,7 +877,6 @@ export function rebuildPayloadSidecars(outDir: string, registry: Registry): stri
   const rebuilt: string[] = [];
   for (const id of objectKeys(registry.datasets)) {
     const relative = rel(path.join(packagerHooks.datasetPaths(id, registry).root, PAYLOAD_NAME));
-    if (!isRegularFile(path.join(outDir, relative))) continue;
     writeJson(path.join(outDir, relative), bundledPayloadDocument(outDir, id, registry));
     rebuilt.push(relative);
   }
@@ -934,12 +949,12 @@ const modelChunkFiles = (row: Dict): string[] => isObject(row.modelChunks) ? Obj
 export const geometryFiles = (row: Dict): string[] => [...libraryFiles(row), ...modelChunkFiles(row), ...(Array.isArray(row.sceneLibraries) ? row.sceneLibraries as string[] : [])];
 
 export function withWholeLibrary<T>(outDir: string, row: Dict, use: (glb: string) => T): T {
-  const files = libraryFiles(row).map(item => path.join(outDir, item));
-  if (files.length === 1) return use(at(files, 0));
+  const [first, ...files] = libraryFiles(row).map(item => path.join(outDir, item)), index = must(first, 'mesh library');
+  if (!files.length && !(isRegularFile(index) && isPacked(fs.readFileSync(index)))) return use(index);
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-library-'));
-  const whole = path.join(scratch, path.basename(at(files, 0)));
+  const whole = path.join(scratch, path.basename(index));
   try {
-    fs.writeFileSync(whole, Buffer.concat(files.map(item => fs.readFileSync(item))));
+    fs.writeFileSync(whole, joinGeometry(fs.readFileSync(index), files.map(item => fs.readFileSync(item)), String(row.lib)));
     return use(whole);
   }
   finally { fs.rmSync(scratch, { recursive: true, force: true }); }
@@ -1060,7 +1075,7 @@ const LIBRARY_ASSET = new RegExp(`^${BUILDER_FILES.library.replace(/[.*+?^${}()|
 const PROJECT_FOLDER = new RegExp(`^${PROJECTS_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^/]+/`);
 const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)].sort(compareCodePoints).map(item => `/${item}\n  Cache-Control: public, max-age=31536000, immutable\n\n`).join('');
 
-const ADDRESSED_NAME = /^[^/]+\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?)$/i;
+const ADDRESSED_NAME = /^[^/]+\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/i;
 const CONTENT_ADDRESS = /(?:^|[/.])[a-f0-9]{64}(?=[/.])/i;
 
 export function geometryCacheHeaders(paths: string[]): string {
@@ -1081,61 +1096,60 @@ function unaddressedImmutable(headers: string, files: string[]): string | undefi
   return files.find(item => !CONTENT_ADDRESS.test(item) && rules.some(rule => rule.test(`/${item}`)));
 }
 
-function writeAddressedChunks(source: string, root: string): string[] {
-  const bytes = fs.readFileSync(source);
-  const count = Math.max(1, Math.ceil(bytes.length / GEOMETRY_CHUNK_BYTES));
-  const size = Math.ceil(bytes.length / count);
-  const written: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const chunk = bytes.subarray(i * size, Math.min(bytes.length, (i + 1) * size));
-    const destination = path.join(path.dirname(source), `${deployPolicy.pathStem(source)}.${sha256Bytes(chunk)}.glb`);
+function writeAddressed(source: string, root: string, contents: readonly Buffer[]): string[] {
+  const stem = path.basename(source).replace(/(?:\.[a-f0-9]{64})?\.glb$/, '');
+  const written = contents.map(content => {
+    const destination = path.join(path.dirname(source), `${stem}.${sha256Bytes(content)}.glb`);
     if (fs.existsSync(destination)) throw new InputError(`packaged geometry destination already exists: ${path.basename(destination)}`);
-    fs.writeFileSync(destination, chunk);
-    written.push(slashRelative(destination, root));
-  }
+    fs.writeFileSync(destination, content);
+    return slashRelative(destination, root);
+  });
   fs.unlinkSync(source);
   return written;
 }
 
+const everyPart = (): string => 'every part';
 export function addressGeometry(outDir: string, registry: Registry): Map<string, string> {
-  const renamed = new Map<string, string>();
-  const chunks = new Map<string, string[]>();
-  const root = resolvePath(outDir);
-  const rows = Object.values(registry.datasets) as Dict[];
-  const models = new Map<string, Record<string, string[]>>();
+  const root = resolvePath(outDir), rows = Object.values(registry.datasets) as Dict[], written = new Map<string, string[]>();
+  const shipped = (relative: string): string => {
+    const file = resolvePath(path.join(outDir, relative));
+    if (!isInside(file, root)) throw new InputError(`unsafe packaged geometry path: ${relative}`);
+    return file;
+  };
+  const document = (relative: unknown): unknown => typeof relative === 'string' && fs.existsSync(shipped(relative)) ? readJsonText(shipped(relative)) : null;
+  const write = (relative: string, contents: (data: Buffer) => Buffer[]): string[] => {
+    const known = written.get(relative);
+    if (known) return known;
+    const source = shipped(relative);
+    if (deployPolicy.pathSuffix(source) !== '.glb') throw new InputError(`unsafe packaged geometry path: ${relative}`);
+    const files = writeAddressed(source, root, contents(fs.readFileSync(source)));
+    written.set(relative, files);
+    return files;
+  };
+  const split = (relative: string, groupOf: (mesh: string) => string): string[] => write(relative, data => {
+    const { index, files } = splitGeometry(data, relative, groupOf, GEOMETRY_CHUNK_BYTES);
+    return [index, ...files];
+  });
   for (const row of rows) {
-    const original = row.lib as string;
-    if (!renamed.has(original)) {
-      const source = resolvePath(path.join(outDir, original));
-      if (!isInside(source, root) || deployPolicy.pathSuffix(source) !== '.glb') throw new InputError(`unsafe packaged geometry path: ${original}`);
-      const written = writeAddressedChunks(source, root);
-      renamed.set(original, at(written, 0));
-      chunks.set(original, written.slice(1));
+    const library = row.lib as string, base = String(row.base ?? path.posix.dirname(library)).replace(/\/*$/, '/');
+    const parts = manifestParts(document(row.manifest)).map(part => ({ occurrence: String(part.occId ?? ''), mesh: sani(part.comp || part.componentId || part.geomId) }));
+    const [index, ...files] = split(library, geometryGroups(parts, document(row.matrix) as Parameters<typeof geometryGroups>[1]));
+    row.lib = index;
+    if (files.length) row.libParts = files; else delete row.libParts;
+    const directory = shipped(base), models = [...written.keys()].filter(model => model !== library && model.startsWith(base));
+    for (const item of fs.existsSync(directory) ? sortedPaths(rglobSuffix(directory, '.glb')) : []) {
+      if (!ADDRESSED_GLB.test(path.basename(item)) && !isLink(item) && isRegularFile(item)) models.push(slashRelative(resolvePath(item), root));
     }
-    row.lib = renamed.get(original);
-    const parts = chunks.get(original) || [];
-    if (parts.length) row.libParts = parts; else delete row.libParts;
-    const base = String(row.base ?? path.posix.dirname(row.lib as string)).replace(/\/*$/, '/');
-    if (!models.has(base)) {
-      const split: Record<string, string[]> = {};
-      const directory = resolvePath(path.join(outDir, base));
-      if (!isInside(directory, root)) throw new InputError(`unsafe packaged project path: ${base}`);
-      for (const item of fs.existsSync(directory) ? sortedPaths(rglobSuffix(directory, '.glb')) : []) {
-        if (ADDRESSED_GLB.test(path.basename(item)) || isLink(item) || !isRegularFile(item)) continue;
-        const source = resolvePath(item);
-        const written = writeAddressedChunks(source, root);
-        const relSource = slashRelative(source, root);
-        split[relSource] = written;
-        renamed.set(relSource, at(written, 0));
-      }
-      models.set(base, split);
-    }
-    const split = got(models, base);
-    if (objectKeys(split).length) row.modelChunks = split; else delete row.modelChunks;
+    const chunks = Object.fromEntries([
+      ...models.map(model => [model, write(model, data => [packModel(data, model)])] as const),
+      ...(row.sceneLibraries as string[] ?? []).map(model => [model, split(model, everyPart)] as const),
+    ]);
+    delete row.sceneLibraries;
+    if (objectKeys(chunks).length) row.modelChunks = chunks; else delete row.modelChunks;
   }
   writeJson(registryFile(outDir), registry);
   fs.writeFileSync(path.join(outDir, '_headers'), geometryCacheHeaders(rows.flatMap(geometryFiles)), 'utf8');
-  return renamed;
+  return new Map([...written].map(([relative, files]) => [relative, at(files, 0)]));
 }
 
 interface GeometryCacheReport { libraries: string[]; retainedLibraries: string[] }
@@ -1710,6 +1724,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const FORMS_AREA = dataArea(areaFolderRel('form'));
   const BY_SEQUENCE = shippedAreas('seq');
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
+  const films = Object.keys(isObject(bundleSettings.cardFilms) ? bundleSettings.cardFilms : {}).filter(id => projects.has(id) || pages.includes(id)).map(cardFilmPath);
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
     if (!isRegularFile(item)) continue;
     const relative = posixRelative(item, outDir);
@@ -1723,6 +1738,9 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (relative.startsWith(DOWNLOAD_PAGES_DIR)) {
       const problem = downloadPageFileProblem(outDir, relative, pages);
       if (problem) violations.push(problem);
+    }
+    else if (relative.startsWith(CARD_FILMS_DIR)) {
+      if (!films.includes(relative)) violations.push(`card film shipped for a project that does not play it: ${relative}`);
     }
     else if (area === PROJECTS_AREA && parts.length > 2 && !projects.has(at(parts, 2))) violations.push(`withheld project data shipped: ${relative}`);
     else if (surfaceFiles.has(relative) || (derivedPossible.has(relative) && !derivedDeclared.has(relative)) || (area === FORMS_AREA && !forms.has(relative))) violations.push(`withheld surface data shipped: ${relative}`);
@@ -1743,7 +1761,6 @@ function verifyPayloadSidecars(outDir: string, violations: string[]): Dict {
       continue;
     }
     const sidecar = path.join(outDir, relative);
-    if (!isRegularFile(sidecar)) continue;
     const expected = bundledPayloadDocument(outDir, id, registry);
     let actual: unknown;
     try {
@@ -1839,6 +1856,7 @@ export interface BuildOptions {
   theme?: string | null;
   pages?: string | null;
   cards?: string | null;
+  cardFilms?: string | null;
   plugins?: readonly string[] | null
 }
 
@@ -1917,6 +1935,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       const kept = [...new Set(order.filter((id): id is string => typeof id === 'string' && listed.has(id)))];
       if (kept.length) bundleSettings.projectOrder = kept; else delete bundleSettings.projectOrder;
     }
+    if (options.cardFilms) bundleSettings.cardFilms = selectCardFilms(options.cardFilms, [...projects, ...pages]);
     projectLinkIndex([...Object.values(registry.datasets), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
@@ -1952,15 +1971,15 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, everyStage: includeDisabled });
     data.push(...copyPairs(outDir, projects, await buildsOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
+    if (options.cardFilms) data.push(...copyCardFilms(outDir, options.cardFilms, bundleSettings.cardFilms as Record<string, CardFilm>));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
     const stamp = builderVersion.builderVersion();
     writeJson(path.join(outDir, builderVersion.FILE_NAME), stamp);
     say(`  builder version: ${String(stamp.version)} ${String(stamp.commit)}`);
     const renamedGeometry = addressGeometry(outDir, registry);
-    const datasetRows = Object.values(registry.datasets) as Dict[];
+    const datasetRows = Object.values(registry.datasets) as Dict[], addressed = new Set(renamedGeometry.values());
     data = data.map(item => renamedGeometry.get(item) ?? item).concat(
-      datasetRows.flatMap(row => libraryFiles(row).slice(1)),
-      datasetRows.flatMap(row => isObject(row.modelChunks) ? Object.values(row.modelChunks).flatMap(files => (files as string[]).slice(1)) : []),
+      datasetRows.flatMap(row => geometryFiles(row).filter(item => !addressed.has(item))),
     );
     rebuildDerivedProvenance(outDir, registry);
     const cards = placeCards(outDir, registry, bundleSettings, options.cards ? resolvePath(options.cards) : null);
@@ -2218,7 +2237,8 @@ export async function main(argv: string[]): Promise<number> {
     .option('--deploy-flags', { help: 'a JSON object of deploy flags set in place of their defaults' })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears (server/theme.ts); without it the site is neutral' })
     .option('--pages', { help: 'a pages folder: the projects this site offers with no 3D model (core/download-page.ts)' })
-    .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' });
+    .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' })
+    .option('--card-films', { help: 'a folder of <project>.mp4 films the project cards play, listed in its films.json (core/card-films.ts)' });
   if (hasLegacyBrandOption(argv)) return usageError(parser, LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
@@ -2234,7 +2254,7 @@ export async function main(argv: string[]): Promise<number> {
     [Boolean(verifyOnly && datasets.length), '--dataset is only valid with --out'],
     [Boolean(verifyOnly && args.include_disabled), '--include-disabled is only valid with --out'],
     [Boolean(verifyOnly && (settingsPath || args.deploy_flags)), '--settings and --deploy-flags are only valid with --out'],
-    [Boolean(verifyOnly && (args.theme || args.pages || args.cards)), '--theme, --pages and --cards are only valid with --out'],
+    [Boolean(verifyOnly && (args.theme || args.pages || args.cards || args.card_films)), '--theme, --pages, --cards and --card-films are only valid with --out'],
     [Boolean(reportPath && outDir && isInside(resolvePath(reportPath), outDir)), '--report must be outside the bundle so it cannot alter verified bytes'],
   ] as [boolean, string][]).find(([failed]) => failed);
   if (bad) return usageError(parser, bad[1]);
@@ -2245,7 +2265,7 @@ export async function main(argv: string[]): Promise<number> {
     const flags = args.deploy_flags ? { ...deployScope.deployFlagDefaults(), ...deployFlagsOf(JSON.parse(String(args.deploy_flags))) } : null;
     result = verifyOnly ? await verify(verifyOnly) : await packageBundle(out as string, datasets.length ? datasets : null, {
       includeDisabled: Boolean(args.include_disabled), settings: parsedSettings as Dict | null, flags,
-      theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null,
+      theme: args.theme as string | null, pages: args.pages as string | null, cards: args.cards as string | null, cardFilms: args.card_films as string | null,
       plugins: (args.plugins as string[] | null)?.length ? args.plugins as string[] : null,
     });
     receipt = reportPath ? artifactReceipt(outDir, result) : null;

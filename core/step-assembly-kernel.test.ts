@@ -300,6 +300,18 @@ if(!missing.length){
     assert.deepEqual(screws.sort(),['10,10','30,10','300,0'],'the station file\'s two screws once each, and the one it does not hold');
   });
 
+  test('a part of another file that fills the box of a seated part is that part, whatever its name',async()=>{
+    const source=await makeSource(),{oc}=await instantiateKernel(compiled);
+    const run=async(at0:Matrix)=>{
+      const {stats}=await assembleStep(oc,{name:'Twice',
+        sources:[{url:'mem://station.step',folder:'Stations',label:'Station',seats:[[...T(0,0,0)]],seatAt:[...T(0,0,0)]}],
+        parts:[part('M3 test screw',at0,[at0])],extrusions:[],rails:[],belts:[],groups:{frame:'Frames',belts:'Belt paths'}},{fetchFile:async()=>source});
+      return stats.placedReused;
+    };
+    assert.equal(await run(T(30,10,5)),0,'the station file has a screw there, so it is not drawn again');
+    assert.equal(await run(T(30,10.5,5)),1,'half a millimetre beside it is another screw');
+  });
+
   // ── a part library: one unnamed part per file, placed whole at every occurrence, in its CAD assembly ──
   // A part STEP of a part library (core/step-assembly/adapters/part-library.ts) holds one solid whose
   // product carries no name. Each reading names its part and its assembly path: the shape is written once

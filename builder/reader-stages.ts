@@ -263,21 +263,20 @@ export function createStagesScreen(R: ReaderContext) {
     return treeFailure ? treeFailure.reason : '';
   };
 
+  let tileWaits = false;
   function ensureDeliverablesTileData(): void {
-    if (BUILDER_DOCS_STATE._deliv || ST._delivTileLoadPending || ST._delivTileLoadFailed) return;
-    ST._delivTileLoadPending = true;
-    const settle = (failed: boolean) => {
-      ST._delivTileLoadPending = false;
-      ST._delivTileLoadFailed = failed;
+    if (BUILDER_DOCS_STATE._deliv || tileWaits) return;
+    tileWaits = true;
+    void R.loadDeliverables().then(() => {
+      tileWaits = false;
       if (SURFACES_STATE.builderOn) buildBuildTiles();
-    };
-    R.loadDeliverables().then(() => settle(false)).catch(() => settle(true));
+    });
   }
 
   function deliverablesTileState(): { title: string; meta: string; facts: string | null; pv: string } | null {
     const tile = (meta: string, facts: string | null = null) => ({ title: tcopy('prepare', 'title', 'Download'), meta, facts, pv: labels.deliverablesOpen });
     if (packageWithheld()) return tile('');
-    if (!BUILDER_DOCS_STATE._deliv) return ST._delivTileLoadPending ? tile('Loading the files and the bill of materials…') : ST._delivTileLoadFailed ? tile('The download did not load. Open to try again') : null;
+    if (!BUILDER_DOCS_STATE._deliv) return tileWaits ? tile('Loading the files and the bill of materials…') : null;
     if (BUILDER_DOCS_STATE._deliv.sourceFailed) return tile(Object.keys(BUILDER_DOCS_STATE._deliv.failures || {}).includes('bom') ? 'The bill of materials did not load. Open to try again' : 'Part of the download did not load. Open to try again');
     const cats = configuredBom() as BomCategory[];
     if (bomNativeIssue()) return tile('The bill of materials has a problem. Open to see it');
@@ -289,6 +288,7 @@ export function createStagesScreen(R: ReaderContext) {
 
   function enterBuilder(): void {
     R.bindResilienceActions();
+    R.forgetFailedLoad();
     setSurfaces('builderOn', true);
     setSurfaces('guideOn', false);
     buildBuildTiles();

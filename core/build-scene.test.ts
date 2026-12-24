@@ -239,7 +239,7 @@ test('what another project draws has its materials, turns its parts back when it
   syncSmartObjectRegistry();
   setSettings('MATERIAL_REFERENCE_DOC', null);
   assert.equal((must(partner.registry.get('belt|shade')?.meshes[0], 'ring').material as import('three').MeshStandardMaterial).roughness, 0.4);
-  const turned = (glow: string) => { setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, glow }); configure(); return Math.round(2e6 * Math.asin(bulb.quaternion.z)) / 1e6; };
+  const turned = (glow: string) => { setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, glow }); setModel('BUILD', buildSpecFromMatrix({ ...CONFIGURATION_STATE.treeCfg })); configure(); return Math.round(2e6 * Math.asin(bulb.quaternion.z)) / 1e6; };
   assert.deepEqual([turned('G'), turned('R'), turned('G')], [1, 0, 1]);
   arrangePages();
   assert.equal(bulb.quaternion.z, 0, 'and on the pages of the guide it lies as it was made');
