@@ -7,7 +7,7 @@ import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
-import { stepStates } from '../../server/joins/guide.ts';
+import { stepPlanOf, stepStates } from '../../server/joins/guide.ts';
 import type { Graph } from '../../server/joins/model.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import type { Box } from '../../server/joins/vec.ts';
@@ -89,7 +89,7 @@ test('a copies step with no source or represented copy is absent in that configu
     copies:{classes:new Map([['fit',[['fit#0']]]]),windows:new Map(),instances:new Map()},frames:new Map(),present:new Map()};
   const steps=[{key:'js_fit',join:'fit',kind:'taught',cls:0,stage:'Build'},
     {key:'js_fit_copies',join:'fit',kind:'copies',cls:0,stage:'Build'}];
-  const states=stepStates({graph,walk:['fit']},sm as never,steps as never);
+  const states=stepStates(stepPlanOf(graph,['fit'],steps as never),sm as never);
   assert.equal(states.get('js_fit')?.active,false);
   assert.equal(states.get('js_fit_copies')?.represented?.length,0);
   assert.equal(states.get('js_fit_copies')?.active,false);

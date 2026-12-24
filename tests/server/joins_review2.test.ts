@@ -213,7 +213,7 @@ test('M4: the check after a write serves the next write, and a text edit expands
   assert.equal(checkCounters.fresh, before, 'no expansion for text edits');
 });
 
-test('a write lets go of the guide and the model kept from the revision it replaces, a refused write keeps them', async () => {
+test('two states of a guide are kept and no more, a refused write keeps them, and changed project files let go of both', async () => {
   scenario('kept-release');
   // The write path itself, not the fixture's: it is the write that lets them go.
   const { handle: api } = await import('../../server/joins/api.ts');
@@ -234,12 +234,14 @@ test('a write lets go of the guide and the model kept from the revision it repla
   assert.ok(!('compile' in (again['ms'] as Record<string, unknown>)), 'the guide of an unchanged revision is kept');
   // The configurations the compile's model expanded: the kept guide and the kept check share them.
   const expanded = new WeakRef(checkGraph(await loadProject('enclosure'), readGraph('enclosure')).model.samples);
-  const edited = await api({ op: 'edit', id: 'unit', set: { inputs: inputs(30) }, dataset: 'enclosure', expectedRev: rev, draft: true, reason: 'kept release' });
-  assert.equal(edited.ok, true, why(edited));
-  rev = edited['rev'] as number;
+  for (const distance of [30, 40]) {
+    const edited = await api({ op: 'edit', id: 'unit', set: { inputs: inputs(distance) }, dataset: 'enclosure', expectedRev: rev, draft: true, reason: 'kept release' });
+    assert.equal(edited.ok, true, why(edited));
+    rev = edited['rev'] as number;
+  }
   await new Promise(resolve => setImmediate(resolve));
   gc();
-  assert.equal(expanded.deref(), undefined, 'nothing holds the model of the replaced revision');
+  assert.equal(expanded.deref(), undefined, 'nothing holds the model of the state before the last two');
   // A compile of changed project inputs lets go of the guide it replaces before it builds its own.
   assert.equal((await api({ op: 'compile', dataset: 'enclosure', write: false })).ok, true);
   const replaced = new WeakRef(checkGraph(await loadProject('enclosure'), readGraph('enclosure')).model.samples);

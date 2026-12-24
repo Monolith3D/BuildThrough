@@ -1,15 +1,16 @@
 import { type GizmoFace, groundUp } from '../../core/gizmo-views.ts';
 import { narrationDuplicateTarget, narrationPatternId } from '../../core/narration-identity.js';
-import { numAt } from '../checked.ts';
+import { must, numAt } from '../checked.ts';
 import { singularName } from './copy.ts';
 import { fitExtent, screenShift, translatedFitDistance, viewBasis } from './framing.ts';
 import { groundFacesOf } from './ground.ts';
-import { type Graph, type Join, type Teaching, literalOf, movesInUnit, presentationOf, resultUses, statesUnit, teachingOf } from './model.ts';
-import { type Beat, type BeatPlanner, type Operation, type SegmentOf, createBeatPlanner } from './operations.ts';
-import { BitBuilder, occTable, partsListed, PartSet, sharingParts } from './part_set.ts';
-import { sampleHasOccurrence } from './project.ts';
-import { instanceKey, windowKey } from './repeat.ts';
-import type { Arrival, ContextAt, GraphModel, Instance, NodeModel, SampleModel } from './resolve.ts';
+import { type Graph, type Join, literalOf, movesInUnit, presentationOf, resultUses, statesUnit } from './model.ts';
+import type { Beat, BeatPlanner, Operation, Play, Played, Written } from './operations.ts';
+import { BitBuilder, partsListed, PartSet } from './part_set.ts';
+import { type Sample, sampleHasOccurrence } from './project.ts';
+import { type Copies, instanceKey, windowKey } from './repeat.ts';
+import type { Arrival, ContextAt, GraphModel, Instance, NodeModel, ResultFrame, SampleModel } from './resolve.ts';
+import type { ShapedArrival, ShapedInstance, ShapedNode } from './shape.ts';
 import { addTo, into, isStandIn, memoWeak, occurrenceTarget, pushTo, realOf, smartDescriptor, smartTarget } from './util.ts';
 import { type Box, type Vec3, boxCorners, cross, dot, hull2, transformBox } from './vec.ts';
 import { transformedBox } from './working.ts';
@@ -42,11 +43,42 @@ export interface StepState {
   start: ReadonlySet<string>;
   finish: ReadonlySet<string>;
   plan: Beat[];
-  authoredPlan?: Beat[];
+  authoredPlan?: Beat[] | undefined;
   beats: ReadonlySet<string>[];
   bench: boolean
 }
-type DraftState = Omit<StepState, 'active' | 'start' | 'finish' | 'away' | 'hiddenInstalled'> & { start: PartSet; finish: PartSet; away?: PartSet; hiddenInstalled?: PartSet };
+interface Planned { plan: readonly Beat[]; authored: readonly Beat[] | undefined; played: Played; read?: { plan: Beat[]; beats: ReadonlySet<string>[]; authored: Beat[] | undefined } }
+const NOT_PLANNED = { plan: [], beats: [], authored: undefined };
+type Facts = Omit<StepState, 'plan' | 'beats' | 'authoredPlan'>;
+export class GuideState implements StepState {
+  declare active: boolean; declare played: Instance | null; declare arrivals: Arrival[]; declare finished: Instance[]; declare start: ReadonlySet<string>; declare finish: ReadonlySet<string>; declare bench: boolean;
+  declare smart?: Record<string, string>; declare context?: ContextAt; declare represented?: Represented[]; declare away?: ReadonlySet<string>; declare hiddenInstalled?: ReadonlySet<string>;
+  planned: Planned | null = null;
+  constructor(facts: Facts) { Object.assign(this, facts); }
+  with(change: Partial<Facts>): GuideState {
+    const { planned: _own, ...facts } = this;
+    return new GuideState({ ...facts, ...change });
+  }
+  #read(): NonNullable<Planned['read']> { return this.planned ? this.planned.read ??= playedPlan(this.planned, this.start) : NOT_PLANNED; }
+  get plan(): Beat[] { return this.#read().plan; }
+  get beats(): ReadonlySet<string>[] { return this.#read().beats; }
+  get authoredPlan(): Beat[] | undefined { return this.#read().authored; }
+}
+function playedPlan({ plan: drafted, authored, played: { play, ops } }: Planned, start: ReadonlySet<string>): NonNullable<Planned['read']> {
+  const bound = ops(), own = new Map(play.list.map((op, i) => [op, bound[i] as Operation])), of = (beats: readonly Beat[]): Beat[] => beats.map(beat => ({ ...beat, moves: beat.moves.map(move => ({ ...move, ops: move.ops.map(op => own.get(op) ?? op) })) }));
+  const plan = of(drafted), shown = new BitBuilder(start);
+  let last: PartSet | null = null;
+  const beats = plan.map(beat => {
+    if (!beat.continues) {
+      const before = shown.size;
+      for (const part of beat.workingSet) shown.add(part);
+      if (shown.size !== before) last = null;
+    }
+    return last ??= shown.freeze();
+  });
+  return { plan, beats, authored: authored && of(authored) };
+}
+type DraftState = Omit<Facts, 'active' | 'start' | 'finish' | 'away' | 'hiddenInstalled'> & { start: PartSet; finish: PartSet; away?: PartSet; hiddenInstalled?: PartSet };
 
 const axisIndex = (axis: Vec3): number => axis.findIndex(v => Math.abs(v) > 0.5);
 export const stepJoin = (model: Pick<GraphModel, 'graph'>, id: string): boolean => {
@@ -100,24 +132,24 @@ export function guideSteps(model: Pick<GraphModel, 'graph' | 'walk' | 'chapterOf
   return out;
 }
 
-export const playedArrivals = (sm: SampleModel, join: string, inst: Instance): Arrival[] =>
+export const playedArrivals = <A extends ShapedArrival>(sm: { copies: Copies }, join: string, inst: { id: string; arrivals: readonly A[] }): A[] =>
   inst.arrivals.filter(a => !sm.copies.windows.has(windowKey(join, inst.id, a.order)));
 
-export function stepStates(model: Pick<GraphModel, 'graph' | 'walk'> & { project?: { occ: ReadonlyMap<string, unknown> } }, sm: SampleModel, steps: readonly GuideStep[]): Map<string, StepState> {
-  if (model.project && !sm.present.size) return sharingParts(() => stepStatesInner(model, sm, steps), occTable(model.project));
-  return stepStatesInner(model, sm, steps);
-}
+export interface StepsPlan { walk: readonly string[]; steps: readonly GuideStep[]; verbs: [string, Join['verb']][]; continues: [string, string][] }
+export const stepPlanOf = ({ joins, presentation }: Pick<Graph, 'joins' | 'presentation'>, walk: readonly string[], steps: readonly GuideStep[]): StepsPlan => ({ walk, steps, verbs: joins.map(({ id, verb }) => [id, verb]), continues: Object.entries(presentation.steps ?? {}).flatMap(([id, step]) => step.continues ? [[id, step.continues]] : []) });
+interface Shown<I extends ShapedInstance> { nodes: ReadonlyMap<string, ShapedNode<I>>; copies: Copies; frames: ReadonlyMap<string, Pick<ResultFrame, 'kind'>>; present: ReadonlyMap<string, ReadonlySet<string>>; sample: Pick<Sample, 'occIds'> }
 
-function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleModel, steps: readonly GuideStep[]): Map<string, StepState> {
-  const out = new Map<string, StepState>(), walkAt = new Map(model.walk.map((id, i) => [id, i]));
+export function stepStates({ walk, steps, verbs: verbOf, continues }: StepsPlan, sm: Shown<Instance>): Map<string, GuideState> {
+  const goesOn = new Map(continues);
+  const out = new Map<string, GuideState>(), walkAt = new Map(walk.map((id, i) => [id, i]));
   const installed = new BitBuilder();
   const table = installed.table;
   const startBuf = new BitBuilder(undefined, table);
-  const verbs = new Map<string, Join['verb']>([...model.graph.joins].reverse().map(join => [join.id, join.verb]));
+  const verbs = new Map([...verbOf].reverse());
   const fixtureAcc = new BitBuilder(undefined, table);
   const emptyParts = fixtureAcc.freeze();
   let lastFixture = emptyParts;
-  const fixtureAt: PartSet[] = model.walk.map(id => {
+  const fixtureAt: PartSet[] = walk.map(id => {
     const verb = verbs.get(id);
     if (!verb || verb === 'given' || verb === 'reference' || verb === 'smart') {
       const before = fixtureAcc.size;
@@ -192,8 +224,7 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
     }
     const introduces = previous ? !state.start.isSubsetOf(previous.finish) : state.start.size > 0;
     const active = !!state.played || !!state.smart || (step.kind === 'copies' ? !!state.represented?.length : state.finished.length > 0 && (introduces || !!state.represented?.length));
-    const kept: StepState = { ...state, active };
-    out.set(step.key, kept);
+    out.set(step.key, new GuideState({ ...state, active }));
     previous = { stage: step.stage, finish: gone ? state.finish.without(gone) : state.finish, bench: state.bench, join: step.join, context: state.context };
   });
   return out;
@@ -209,7 +240,7 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
     const idle = (): DraftState => {
       const base = prior ? prior.finish : inPlaceOf();
       const kept = awaySet ? base.without(awaySet) : base;
-      return { played: null, arrivals: [], finished: [], start: kept, finish: kept, plan: [], beats: [], bench: prior ? prior.bench : false };
+      return { played: null, arrivals: [], finished: [], start: kept, finish: kept, bench: prior ? prior.bench : false };
     };
     if (node?.join.verb === 'state' && !node.join.base) return { ...idle(), ...smartOf(null) };
     let state: DraftState;
@@ -237,10 +268,10 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
         for (const a of arrivals) startBuf.addAll(partsListed(a.occ, table));
         if (startBuf.size > startSize && awaySet) startBuf.deleteAll(awaySet);
         const finish = startBuf.size === startSize ? start : startBuf.freeze();
-        state = { played, arrivals, finished: [], start, finish, plan: [], beats: [], bench };
+        state = { played, arrivals, finished: [], start, finish, bench };
         const context = (prepared || node?.join.verb === 'inspect' || movesInUnit(node?.join.verb)) && step.cls === 0 ? node?.context : undefined;
         if (context) state.context = context;
-        else if (prior && presentationOf(model.graph, step.join).continues === prior.join && prior.context) state.context = prior.context;
+        else if (prior && goesOn.get(step.join) === prior.join && prior.context) state.context = prior.context;
       }
     } else {
       const all = node?.exists ? [...node.instances] : [], bench = all.length > 0 && all.every(isBench);
@@ -251,13 +282,13 @@ function stepStatesInner(model: Pick<GraphModel, 'graph' | 'walk'>, sm: SampleMo
       for (const r of represented) for (const copy of r.copies) for (const p of copy) startBuf.delete(p);
       if (awaySet) startBuf.deleteAll(awaySet);
       const start = startBuf.freeze();
-      state = { played: null, arrivals: [], finished: all, represented, start, finish: start, plan: [], beats: [], bench };
+      state = { played: null, arrivals: [], finished: all, represented, start, finish: start, bench };
     }
     return { ...state, ...smartOf(state.played) };
   }
 }
 
-export function representedCopies(sm: SampleModel, join: string, instances: readonly Instance[], takenLater: ReadonlySet<string> = new Set()): Represented[] {
+export function representedCopies(sm: { copies: Copies }, join: string, instances: readonly ShapedInstance[], takenLater: ReadonlySet<string> = new Set()): Represented[] {
   const out: Represented[] = [], byId = new Map(instances.map(i => [i.id, i]));
   for (const cls of sm.copies.classes.get(join) ?? []) {
     const rep = byId.get(cls[0] ?? '');
@@ -284,37 +315,30 @@ export function representedCopies(sm: SampleModel, join: string, instances: read
   return out;
 }
 
-export function planBeats(graph: Graph, models: readonly SampleModel[], steps: readonly GuideStep[], segmentOf?: SegmentOf, planner: BeatPlanner = createBeatPlanner(segmentOf), teachingByJoin?: ReadonlyMap<string, Teaching | undefined>): void {
-  const teaching = new Map<string, Teaching | undefined>(teachingByJoin);
-  let visible: BitBuilder | null = null;
-  for (const step of steps) {
-    const playing: { state: StepState; ops: Operation[] }[] = [];
+export interface StepPlan { state: number; by: Written; text: string; drafts: readonly (readonly Operation[])[]; plans: Beat[][]; authored: Beat[][] | null }
+const taughtDrafts = new WeakMap<Play, Map<string, Operation[]>>();
+export function planBeats(graph: Graph, models: readonly SampleModel[], steps: readonly GuideStep[], planner: BeatPlanner, writtenBy: ReadonlyMap<string, Written>, { state: now, plans: known }: { state: number; plans: Map<string, StepPlan> }): void {
+  for (const step of steps) if (step.kind === 'taught') {
+    const playing: { m: SampleModel; state: GuideState; played: Played; at: number }[] = [], drafts: Operation[][] = [];
     for (const m of models) {
-      const state = m.states.get(step.key);
-      if (!state) continue;
-      delete state.authoredPlan;
-      if (step.kind !== 'copies' && state.played) playing.push({ state, ops: playedOperations(m, step.join, step.cls) });
-      else if (state.plan.length || state.beats.length) { state.plan = []; state.beats = []; }
+      const state = m.states.get(step.key) as GuideState | undefined, played = state?.played ? m.playback?.plays.get(step.join) : undefined;
+      if (!state || !played) continue;
+      const id = m.copies.classes.get(step.join)?.[step.cls]?.[0] ?? '', own = into(memoWeak(taughtDrafts, played.play, () => new Map<string, Operation[]>()), id, () => played.play.list.filter(op => !op.copy && op.instance === id)), at = drafts.indexOf(own);
+      playing.push({ m, state, played, at: at < 0 ? drafts.push(own) - 1 : at });
     }
     if (!playing.length) continue;
-    const ops = playing.map(p => p.ops), effective = into(teaching, step.join, () => teachingOf(graph, step.join));
-    const plans = planner.planStep(ops, effective);
-    playing.forEach((p, i) => {
-      p.state.plan = plans[i] ?? [];
-      if (!p.state.plan.length) { p.state.beats = []; return; }
-      const shown = visible ? visible.clear().addAll(p.state.start) : (visible = new BitBuilder(p.state.start));
-      let last: PartSet | null = null;
-      p.state.beats = p.state.plan.map(beat => {
-        if (!beat.continues) {
-          const before = shown.size;
-          for (const part of beat.workingSet) shown.add(part);
-          if (shown.size !== before) last = null;
-        }
-        return last ??= shown.freeze();
-      });
-    });
-    const authoredPlans = planner.planAuthoredIfChanged(ops, plans, presentationOf(graph, step.join).teaching, effective);
-    if (authoredPlans) playing.forEach((p, i) => { p.state.authoredPlan = authoredPlans[i] ?? []; });
+    const by = must(writtenBy.get(step.join), 'what is written of a join'), { teaching: effective } = by, written = presentationOf(graph, step.join).teaching, text = JSON.stringify(written ?? null), was = known.get(step.key);
+    const same = was?.by === by && was.text === text && was.drafts.length === drafts.length && was.drafts.every((own, i) => own === drafts[i]) ? was : null;
+    const plan = same ?? (() => { const plans = planner.planStep(drafts, effective); return { state: now, by, text, drafts, plans, authored: planner.planAuthoredIfChanged(drafts, plans, written, effective) }; })();
+    plan.state = now;
+    if (!same) known.set(step.key, plan);
+    for (const { m, state, played, at } of playing) {
+      const own = plan.plans[at] ?? [], authored = plan.authored?.[at];
+      if (state.planned?.plan === own && state.planned.authored === authored && state.planned.played === played) continue;
+      const mine = state.planned ? state.with({}) : state;
+      mine.planned = { plan: own, authored, played };
+      if (mine !== state) m.states.set(step.key, mine);
+    }
   }
 }
 
