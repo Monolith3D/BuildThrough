@@ -522,7 +522,7 @@ function diffMap(was: ReadonlyMap<string, unknown>, now: ReadonlyMap<string, unk
   return [...new Set([...was.keys(), ...now.keys()])].filter(k => differ(was.get(k), now.get(k))).map(k => ({ [field]: k, before: was.get(k) ?? null, after: now.get(k) ?? null }));
 }
 const presentationEntries = (g: Graph): Map<string, unknown> => new Map<string, unknown>([
-  ['title', g.presentation?.title], ['home', g.presentation?.home], ['openUnits', g.presentation?.openUnits],
+  ['title', g.presentation?.title], ['home', g.presentation?.home],
   ...Object.entries(g.presentation?.chapters ?? {}).map(([k, v]) => [`chapters/${k}`, v] as [string, unknown]),
   ...Object.entries(g.presentation?.steps ?? {}).map(([k, v]) => [`steps/${k}`, v] as [string, unknown]),
 ]);

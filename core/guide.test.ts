@@ -12,7 +12,7 @@ const guide: Guide = {
   parts: ['frame', ['motor', { drive: { front: 'need' } }], ['motor', { drive: { all: 'need' } }], 'long', 'short', 'tmpdup|more'],
   lists: [[0], [0, 1, 2], [1], [2], [0, -4], [3, 4], [5], [], [3]],
   atoms: [], hidden: [], drawn: [], stages: [{ id: 's', label: 'Motors' }],
-  carts: [{ id: 'mount', name: 'Mount', unit: true, at: [[0, 0, null], [2, 1, null], [3, 4, 'machine']] }, { id: 'machine', name: 'Machine', at: [[3, 8, null]] }],
+  carts: [{ id: 'mount', name: 'Mount', unit: true, at: [[0, 0, null], [2, 1, null], [3, 1, 'machine']] }, { id: 'machine', name: 'Machine', at: [[3, 4, null]] }],
   copies: [{ id: 'more', of: 5, page: 3, copies: 1, offset: [0, 0, 9] }],
   pages: [
     { id: 'look', stage: 0, title: 'The frame', ms: 500, lead: 0, shows: 0, moving: 7, work: 0 },
@@ -73,10 +73,14 @@ test('a page names nothing the build does not have, copies included', () => {
 test('a prepared unit is what it is once the page is done', () => {
   const build = open('all', ['frame', 'motor', 'long']);
   assert.deepEqual(build.carts(build.find('look')).map(({ parts, inside }) => ({ parts, inside })), [{ parts: ['frame'], inside: null }]);
-  assert.deepEqual(build.carts(build.find('screw')).map(({ parts, inside }) => ({ parts, inside })), [{ parts: ['frame', 'motor', 'long'], inside: 'machine' }, { parts: ['long'], inside: null }]);
-  const short = open('all', ['frame', 'motor', 'short']);
-  assert.deepEqual(short.carts(short.find('screw')).map(({ id, inside }) => [id, inside]), [['mount', null]], 'a unit with no part in this build is not there, and nothing is inside it');
+  assert.deepEqual(build.carts(build.find('screw')).map(({ parts, inside }) => ({ parts, inside })), [{ parts: ['frame', 'motor'], inside: 'machine' }, { parts: ['frame', 'motor', 'long'], inside: null }]);
   assert.deepEqual(build.carts(null), []);
+});
+
+test('a unit is inside the last one it went into that holds it in this build', () => {
+  const own = { ...guide, carts: [{ id: 'motor', name: 'Motor', at: [[0, 9, null], [1, 9, 'front'], [2, 9, 'all']] }, { id: 'front', at: [[0, 10, null]] }, { id: 'all', at: [[0, 11, null]] }] as Guide['carts'], lists: [...guide.lists, [1, 2], [0, 1], [0, 2]] };
+  const inside = (drive: string): unknown => { const build = new BuildGuide(own, { config: { drive }, has: () => true }); return build.pages.map(page => [page.id, build.carts(page).find(cart => cart.id === 'motor')?.inside]); };
+  assert.deepEqual([inside('front'), inside('all')], [[['look', null], ['front', 'front'], ['screw', 'front']], [['look', null], ['all', 'all'], ['screw', 'all']]]);
 });
 
 test('a chosen size moves the spots that follow it, also between two offered sizes', () => {
