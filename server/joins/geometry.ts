@@ -239,7 +239,7 @@ function situationText(sm: SampleModel, catalog: Catalog, { op, movers, phases, 
     const solids = catalog.solids.get(realOf(id)), turn = op.rotations?.get(id);
     return `${id}:${solids?.length ? numberOf(solids) : `${JSON.stringify(seat(id)?.box)}${catalog.missing.get(id) ?? ''}`}:${turn ? numberOf(turn.matrix) : ''}:${spec.displaced.get(id)?.join() ?? ''}`;
   };
-  return `${movers.map(part).join('|')}\n${presentOf(op).map(part).join('|')}\n${JSON.stringify([phases, relative, spec.hinge, spec.end, sub(op.start.offset, op.frame), op.start.angle, op.kind, !!op.copy, op.stack?.screw, op.screw, looseFastener(op.fastenerState), op.threadedOnto, op.threadDriver, op.threadAxis ?? seat(op.movers[0])?.fastener?.axis, op.rotations?.get(op.movers[0] ?? '')?.matrix, seat(movers[0])?.fastener?.axis])}`;
+  return `${movers.map(part).join('|')}\n${presentOf(op).map(part).join('|')}\n${JSON.stringify([phases, relative, spec.hinge, spec.end, sub(op.start.offset, op.frame), op.start.angle, op.kind, !!op.copy, op.stack?.screw, op.screw, looseFastener(op.fastenerState), op.threadedOnto, op.threadDriver, op.threadAxis ?? (op.screw ? seat(op.movers[0])?.fastener?.axis : undefined), op.rotations?.get(op.movers[0] ?? '')?.matrix, seat(movers[0])?.fastener?.axis])}`;
 }
 function situationOf(project: Project, sm: SampleModel, catalog: Catalog, asked: Piece): Situation {
   const scope = scopeNow();

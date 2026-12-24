@@ -194,13 +194,15 @@ function afterBlanks(text: string, from: number): number {
 export function scanStepEntities(text: string, visit: (entity: StepEntityHeader) => void): { header: string } {
   const data = /(^|[;\s])DATA\s*(\([^)]*\))?\s*;/m.exec(text);
   if (!data) throw new Error('not a STEP file (no DATA section)');
-  const endOf = entityEnds(text), nextSection = /ENDSEC\s*;\s*DATA\s*(\([^)]*\))?\s*;/y;
+  const endOf = entityEnds(text), closing = /ENDSEC\s*;/y, opening = /DATA\s*(\([^)]*\))?\s*;/y;
   let from = afterBlanks(text, data.index + data[0].length), rank = 0;
   for (; ;) {
     if (text[from] !== '#') {
-      nextSection.lastIndex = from;
-      if (!nextSection.test(text)) break;
-      from = afterBlanks(text, nextSection.lastIndex);
+      closing.lastIndex = from;
+      if (!closing.test(text)) break;
+      opening.lastIndex = afterBlanks(text, closing.lastIndex);
+      if (!opening.test(text)) break;
+      from = afterBlanks(text, opening.lastIndex);
       continue;
     }
     const equals = text.indexOf('=', from), id = Number(text.slice(from + 1, equals)), begin = afterBlanks(text, equals + 1), start = text.indexOf('(', begin);
