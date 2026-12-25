@@ -115,7 +115,6 @@ const downloadOpened = (): boolean => {
     return false;
   }
 };
-const markDownloadOpened = (): void => { try { localStorage.setItem(downloadKey(), '1'); } catch (_) {} };
 const soonTileEl = (withNote = true): HTMLElement => wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true);
 
 export function projectChoiceRows(project = ''): BuildChoiceRow[] {
@@ -270,7 +269,7 @@ export function createStagesScreen(R: ReaderContext) {
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + n + ' step' + (n === 1 ? '' : 's'),
-      meta: esc(at(shown, i).title), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
+      meta: (n > 1 && at(shown, i).title ? 'First step: ' : '') + esc(at(shown, i).title), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
     wireTile(tile, () => {
       void (async () => {
@@ -294,10 +293,15 @@ export function createStagesScreen(R: ReaderContext) {
     });
   }
   function downloadState(): 'open' | 'failed' | 'locked' | '' {
-    const listed = !!PROJECT_STATE.DS?.derived?.bom, docs = BUILDER_DOCS_STATE._deliv;
+    const listed = !!PROJECT_STATE.DS?.derived?.bom, { _deliv: docs, _delivFailures: before } = BUILDER_DOCS_STATE, failed = docs ? docs.sourceFailed : !!before?.bom;
     if (!deliverables()) return hasProjectConfig() || listed ? 'locked' : '';
-    if (currentProjectSurfaceIds().has('builder.download') || (listed && !docs)) return 'open';
-    return docs && (docs.sourceFailed || bomNativeIssue()) ? 'failed' : '';
+    if (failed) return 'failed';
+    const offered = currentProjectSurfaceIds().has('builder.download');
+    if (docs && bomNativeIssue()) return 'failed';
+    return offered || (listed && !docs) ? 'open' : '';
+  }
+  function markDownloadOpened(): void {
+    if (BUILDER_DOCS_STATE._deliv && downloadState() !== 'failed') try { localStorage.setItem(downloadKey(), '1'); } catch (_) {}
   }
   function onlyWayOn(): 'config' | 'deliv' | null {
     const choices = hasProjectConfig();
@@ -311,7 +315,26 @@ export function createStagesScreen(R: ReaderContext) {
     const guided = guideSections().some(({ state, runs, part, partner }) => state === 'open' && (runs.length > 0 || (part?.guide === false && !partner)));
     return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : guided);
   }
-  const setJourney = (active: string): void => { showJourney(active, journeyPhases()); };
+  function standsAt(): { phase: string; page: string; passed: PhaseName[] } {
+    const download = downloadState(), opened = download === 'open' && downloadOpened(), done: PhaseName[] = [], at = (phase: string, page: string) => ({ phase, page, passed: done });
+    if (hasProjectConfig() && !CONFIGURATION_STATE.configured) return at(projectSurfacePhase('builder.configure'), 'configure');
+    done.push('Plan', 'Configure');
+    if (opened) done.push('Download');
+    const tiles = projectSurfacePhase('builder.stage-tiles');
+    if ((hasProjectConfig() && !hasResolvedBuild()) || (!GUIDE_STATE.GUIDE && !buildParts())) return at(tiles, 'assemble');
+    const sections = guideSections().filter(({ state }) => state !== 'unwritten'), all = sections.every(({ state, soon }) => state === 'open' && !soon);
+    const stages = sections.filter(({ state }) => state === 'open').flatMap(({ project, partner, runs }) => {
+      const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
+      return runs.map(run => ({ phase: pagePhase((partner?.open.pages ?? pages())[run.start] as BuildPage), left: run.steps.length - 1 - (groups[run.g]?.r ?? -1), played: !!groups[run.g] }));
+    });
+    for (const phase of PHASES) if ((all || phase !== tiles) && stages.some(stage => stage.phase === phase) && stages.every(stage => stage.phase !== phase || stage.left <= 0)) done.push(phase);
+    const last = stages.map(({ played }) => played).lastIndexOf(true), current = stages.slice(Math.max(0, last)).find(({ left }) => left > 0) ?? stages.find(({ left }) => left > 0);
+    if (last < 0 && !opened && (download === 'open' || (download === 'failed' && !stages.length))) return at(projectSurfacePhase('builder.download'), download === 'failed' ? 'assemble' : packageWithheld() ? 'bom-first' : 'download-first');
+    if (stages.length && !current && all) return at('Verify', 'verify');
+    const phase = current?.phase ?? tiles;
+    return at(phase, phase === 'Prepare' ? 'prepare' : 'assemble');
+  }
+  const setJourney = (active: string): void => { showJourney(active, journeyPhases(), standsAt().passed); };
   function openProject(): void {
     R.takeOnlyBuild();
     const way = onlyWayOn();
@@ -388,9 +411,10 @@ export function createStagesScreen(R: ReaderContext) {
     const hasGuide = questionsListed(), download = downloadState();
     const unconfig = hasConfig && !CONFIGURATION_STATE.configured;
     document.body.classList.toggle('preconfig', unconfig);
-    let activePhase = unconfig ? (projectSurfacePhase('builder.configure') || projectSurfacePhase('builder.guide')) : projectSurfacePhase('builder.stage-tiles');
-    const buildIntro = unconfig ? copyText('builder.page.configure', 'intro', hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : 'Start by configuring your build. Your choices generate the stages, the files and the BOM.') : copyText('builder.page.assemble', 'intro', 'Pick a stage to preview. Each tile plays that part of the build.');
-    setPageIntro('buildHd', activePhase || '', buildIntro);
+    const mustDownload = download === 'open' && !downloadOpened(), { phase, page } = standsAt();
+    const says = (of: string, fallback = ''): void => { setPageIntro('buildHd', phase, copyText('builder.page.' + of, 'intro', fallback)); };
+    says(page, unconfig && hasGuide ? 'Use guided setup to choose the options that fit your project, or open Configure to choose directly.' : '');
+    setJourney(phase);
     const { GUIDE: guide } = GUIDE_STATE;
     const unwritten = !!guide && !guide.pages.length;
     const parts = buildParts();
@@ -445,27 +469,17 @@ export function createStagesScreen(R: ReaderContext) {
     if (withheld) {
       const downloadShown = download === 'open' || download === 'failed';
       if ((!hasConfig || hasResolvedBuild()) && downloadShown) appendDeliverablesTile();
-      if (download === 'open' && !downloadOpened()) activePhase = projectSurfacePhase('builder.download') || activePhase;
-      const [introId, introFallback] = !downloadShown ? ['builder.page.withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO]
-        : packageWithheld() ? ['builder.page.withheld-path-bom', WITHHELD_PATH_BOM_INTRO] : ['builder.page.withheld-path', WITHHELD_PATH_INTRO];
-      setPageIntro('buildHd', activePhase || '', copyText(introId, 'intro', introFallback));
+      if (!downloadShown) says('withheld-path-no-download', WITHHELD_PATH_NO_DOWNLOAD_INTRO);
+      else if (packageWithheld()) says('withheld-path-bom', WITHHELD_PATH_BOM_INTRO);
+      else says('withheld-path', WITHHELD_PATH_INTRO);
       host.appendChild(soonTileEl(!unwritten));
-      setJourney(activePhase);
       return;
     }
-    if (!staged) {
-      setJourney(activePhase);
-      return;
-    }
+    if (!staged) return;
     if (download) appendDeliverablesTile();
     const thumbs = !pages().length || pathWithheld() ? {} : getThumbs((stage, cover) => { showCover(host, stage, cover); });
     persistReconcile();
-    const mustDownload = download === 'open' && !downloadOpened();
     collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
-    let firstOpenPhase: string | null = null;
-    let progressPhase: string | null = null;
-    let anyStage = false;
-    let allDone = true;
     const sections = guideSections();
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
     for (const { part, project, partner, runs, state, soon } of [...sections.filter(section => section.state !== 'unwritten'), ...sections.filter(section => section.state === 'unwritten')]) {
@@ -476,36 +490,20 @@ export function createStagesScreen(R: ReaderContext) {
         continue;
       }
       if (state === 'withheld') {
-        allDone = false;
         body.appendChild(soonTileEl());
         continue;
       }
-      const groups = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN }).groups, shown = partner?.open.pages ?? pages();
+      const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
       const covers = partner ? storedCovers(project, partner.open) : thumbs, picture = partner?.own.ds.base ? thumbnailUrl(partner.own.ds.base, 0) : '';
       let reachable = !mustDownload;
       runs.forEach((run, index) => {
-        const phase = pagePhase(at(shown, run.start)), node = groups[run.g];
         const built = stageTileEl(run, { thumbs: partner && !covers[run.g] && picture ? { [run.g]: picture } : covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
-        anyStage = true;
-        if (!built.isDone) {
-          allDone = false;
-          firstOpenPhase ??= phase;
-          reachable = false;
-        }
-        if (built.isDone || (node && node.r >= 0)) progressPhase = phase;
+        reachable &&= built.isDone;
         body.appendChild(built.tile);
       });
-      if (soon) {
-        allDone = false;
-        body.appendChild(soonTileEl());
-      }
+      if (soon) body.appendChild(soonTileEl());
       if (part && !runs.length && !soon) body.appendChild(noteEl('No assembly guide for these options yet. Its parts and files are in Download.'));
     }
-    if (anyStage) activePhase = allDone ? 'Verify' : (progressPhase || firstOpenPhase || projectSurfacePhase('builder.stage-tiles'));
-    if (mustDownload && !progressPhase) activePhase = projectSurfacePhase('builder.download') || activePhase;
-    setJourney(activePhase);
-    const downloadFirstIntro = packageWithheld() ? copyText('builder.page.bom-first', 'intro', 'Review your parts list in Download first. The stages open after it.') : copyText('builder.page.download-first', 'intro', 'Download your package first: the files, the BOM and your configuration. The stages open after it.');
-    setPageIntro('buildHd', activePhase || '', mustDownload && !progressPhase ? downloadFirstIntro : buildIntro);
   }
 
   const pub = { enterBuilder, openProject, redrawProject, exitBuilder, stageMembersBefore, stageRuns, buildMembers, currentStageNumber, nextStageTile, buildBuildTiles };

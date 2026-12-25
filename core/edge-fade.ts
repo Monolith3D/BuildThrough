@@ -6,7 +6,7 @@ export const edgeFadeBottom = (scrollTop: number, clientHeight: number, scrollHe
   scrollHeight - clientHeight > EDGE_FADE_TOLERANCE_PX && scrollTop < scrollHeight - clientHeight - EDGE_FADE_TOLERANCE_PX;
 
 const FADE_HOST_SELECTOR = '.island, #cfgBar, .timeline-view-as-panel, #buildPanel';
-const SCROLLER_SELECTOR = '.cfg-selector, .island-body, .island-drawer';
+const SCROLLER_SELECTOR = '.cfg-selector, .island-body, .island-drawer, .pvtrack';
 const hookedHosts = new WeakSet<Element>(), hookedScrollers = new WeakSet<Element>();
 const measuredChildren = new WeakMap<Element, Set<Element>>();
 const pendingHosts = new Set<Element>();
