@@ -135,7 +135,7 @@ export function revealTrackerRows(names: readonly string[], duration: number): v
   revealIslandSpan(list, top, bottom - top, duration);
 }
 const STAGE_END_LIST_PX = 84;
-const stageEndSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { showStageEnd(false); }) : null;
+const stageEndSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { showStageEnd(false, true); }) : null;
 const heightWith = (el: HTMLElement | null, inner = el?.scrollHeight ?? 0): number => {
   if (!el) return 0;
   const { marginTop, marginBottom, borderTopWidth, borderBottomWidth } = getComputedStyle(el);
@@ -145,16 +145,17 @@ function giveListRoom(island: HTMLElement, fits: boolean, gap: string): void {
   island.classList.toggle('nextroom', fits);
   island.style.setProperty('--stage-end-gap', gap);
 }
-function showStageEnd(animate: boolean): void {
+function showStageEnd(animate: boolean, resized = false): void {
   const island = $('pvIsland'), body = islandBodyEl(), host = $('pvNext'), list = $('pvTracker'), drawer = $('pvDrawer');
   if (!island || !body || !host || !stageEndShown) return;
   for (const el of [body, trackerListEl()]) if (el) stageEndSizes?.observe(el);
   if (!island.classList.contains('nextopen')) islandStageEndAt = body.scrollTop;
+  const had = island.classList.contains('nextroom'), below = body.scrollHeight - body.clientHeight - body.scrollTop;
   island.classList.add('nextopen');
   giveListRoom(island, false, '0px');
   const more = playMoreOpen(), room = body.clientHeight - heightWith(host) - (more ? heightWith(drawer) : 0), fits = room - heightWith(list, 0) >= Math.min(STAGE_END_LIST_PX, list?.scrollHeight ?? 0);
   giveListRoom(island, fits, fits ? '' : Math.max(0, room) + 'px');
-  revealDrawerBlock(more && drawer ? drawer : host, animate);
+  if (!resized || (had && !fits) || below < 2) revealDrawerBlock(more && drawer ? drawer : host, animate);
 }
 function closeIslandStageEnd(animate: boolean): boolean {
   const island = $('pvIsland'), body = islandBodyEl();

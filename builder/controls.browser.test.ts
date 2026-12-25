@@ -308,6 +308,8 @@ test('at the end of a stage no line of the parts list is cut, in any height and 
     panel.setPlayMore?.(true, false); el('pvIsland').style.height = '560px'; await frame(); await frame(); panel.setPlayMore?.(false, false);
     const closed = box(el('pvNext')), held = box(el('pvBody'));
     if (closed.top > held.bottom - 60 || closed.bottom < held.top + 60) shown.push('closing the drawer hides the next stage');
+    el('pvBody').scrollTop = 0; await frame(); fill(33); await frame(); await frame();
+    if (el('pvBody').scrollTop > 1) shown.push('a list that opens further while it is read is pulled away');
     cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); await frame(); await frame(); fill(30); el('pvBody').scrollTop = 120;
     cursor.setCursor?.('t', 1); panel.syncTransportEnd?.(); await frame(); await frame(); cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); await frame(); await frame();
     if (Math.abs(el('pvBody').scrollTop - 120) > 1) shown.push(`the list comes back at ${el('pvBody').scrollTop} and not where it was`);

@@ -74,7 +74,7 @@ const seen = (w: InPage) => {
   const tiles = [...document.querySelectorAll<HTMLElement>('#buildTiles .btile')];
   return {
     tiles: tiles.map(({ classList }) => [KINDS.find(kind => classList.contains(kind)), ...['locked', 'seqlocked', 'ready'].filter(name => classList.contains(name))].join(' ')),
-    says: tiles.map(tile => text(tile, '.meta')), facts: tiles.map(tile => text(tile, '.facts')), lead: text(document, '#buildHd .lead'), view: String(w.api.curView?.()), log: [...w.log],
+    says: tiles.map(tile => text(tile, '.meta')), facts: tiles.map(tile => text(tile, '.facts')), lead: text(document, '#buildHd .lead'), over: text(document, '#buildHd .k'), view: String(w.api.curView?.()), log: [...w.log],
     steps: [...document.querySelectorAll('.surface:not([hidden]) .journey .jlbl, #buildTop .journey .jlbl')].map(el => el.textContent),
     bar: [...document.querySelectorAll('#buildTop .journey .jstep')].map(el => [text(el, '.jlbl'), ...['done', 'active'].filter(name => el.classList.contains(name))].join(' ')),
   };
@@ -127,17 +127,22 @@ test('the page says where the build stands, and the bar keeps the check of what 
   assert.deepEqual([start.lead.split('.')[0], ...start.bar], ['Download your package first: the files, the BOM and your configuration', 'Plan done', 'Configure done', 'Download active', 'Prepare', 'Assemble', 'Verify']);
   assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Download', 'Prepare', 'Assemble', 'Verify']);
   assert.deepEqual(await stands(['applyView', 'builder'], ['applyView', 'deliv'], ['applyView', 'builder']), ['Get the parts ready first', 'Plan done', 'Configure done', 'Download done', 'Prepare active', 'Assemble', 'Verify']);
-  assert.deepEqual((await plays(0)).slice(0, 1), ['Get the parts ready first']);
+  assert.deepEqual(await plays(0), ['Pick a stage to preview', 'Plan done', 'Configure done', 'Download done', 'Prepare done', 'Assemble active', 'Verify'], 'what is prepared is behind the reader');
   assert.deepEqual(await plays(1), ['You have played every stage', 'Plan done', 'Configure done', 'Download done', 'Prepare done', 'Assemble done', 'Verify active']);
   assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Download done', 'Prepare done', 'Assemble done', 'Verify']);
 });
 test('the page says nothing about a build it does not know yet, and checks nothing off that was not done', async () => {
   const bar = async (given: Given, ...calls: [string, ...unknown[]][]): Promise<string[]> => { const start = await open(given), { lead, bar: steps } = calls.length ? await does(null, ...calls) : start; return [lead.split('.')[0] ?? '', ...steps]; }, pick = 'Pick a stage to preview';
-  assert.deepEqual(await bar({ rows: ROWS, guide: ONE, ...CHOSEN, waits: true }), [pick, 'Configure done', 'Prepare done', 'Assemble active', 'Verify'], 'a build that is still worked out is at no stage of its own');
+  assert.deepEqual(await bar({ rows: ROWS, guide: ONE, ...CHOSEN, waits: true }), [pick, 'Configure done', 'Prepare', 'Assemble active', 'Verify'], 'a build that is still worked out is at no stage of its own');
   assert.deepEqual(await bar({ rows: ROWS, ...CHOSEN, bom: ['a'] }), [pick, 'Configure done', 'Download'], 'nor is one whose guide is not there yet');
   const unwritten = guideOf([]);
-  for (const given of [{ bom: 'failed' as const }, { flags: { deliverables: false } }]) assert.deepEqual((await bar({ rows: ROWS, guide: unwritten, ...CHOSEN, ...given })).slice(1), ['Configure done', 'Download active'], 'a download nobody could open is not done');
+  for (const [given, over, stands] of [[{ bom: 'failed' }, 'Download', 'Download active'], [{ flags: { deliverables: false } }, 'Assemble', 'Download']] as const) { const { over: head, bar: steps } = await open({ rows: ROWS, guide: unwritten, ...CHOSEN, ...given }); assert.deepEqual([head, ...steps], [over, 'Configure done', stands], 'a download nobody could open is not done, and one that is not offered is no place to stand'); }
+  for (const given of [{ bom: 'failed' as const }, { flags: { deliverables: false } }]) {
+    await open({ rows: ROWS, guide: ONE, ...CHOSEN, primer: true, ...given });
+    for (const [call, own] of [[['redrawProject'], ['Plan done', 'Configure done', 'Download', 'Prepare', 'Assemble active', 'Verify']], [['applyView', 'primer'], ['Plan active', 'Configure done', 'Download', 'Prepare', 'Assemble', 'Verify']]] as [[string, ...unknown[]], string[]][]) assert.deepEqual((await does(null, call)).bar, own, 'nor with a guide, on any page');
+  }
   assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'], ['applyView', 'deliv'])).slice(1), ['Plan done', 'Configure done', 'Download active', 'Prepare', 'Assemble', 'Verify'], 'a guide without a part to prepare has not prepared any');
+  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'])).slice(1), ['Plan done', 'Configure done', 'Download done', 'Prepare', 'Assemble active', 'Verify'], 'and says the same on the page of the build');
   const untitled = guideOf([{ stage: 'Frame', id: 's1', shows: ['occ|a'] }, { stage: 'Frame', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }]);
   assert.equal((await open({ rows: ROWS, guide: untitled, ...CHOSEN })).says.at(-1), '', 'no words around a title that is not there');
 });
