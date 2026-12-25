@@ -40,7 +40,7 @@ export const selectedMatrixRows = (matrix: MatrixSelectionSource | null | undefi
   return matrix ? rows.filter(r => r.kind !== 'option' && rowSelected(matrix.axes, r, config)) : [];
 };
 
-export const builtParts = ({ occurrences = [], duplicates }: MatrixRow): string[] => duplicates ? occurrences.filter(id => !duplicates.includes(id)) : occurrences;
+const builtParts = ({ occurrences = [], duplicates }: MatrixRow): string[] => duplicates ? occurrences.filter(id => !duplicates.includes(id)) : occurrences;
 
 export const selectedOccurrenceIds = (matrix: MatrixSelectionSource | null | undefined, config: MatrixConfig): Set<string> =>
   new Set(selectedMatrixRows(matrix, config).flatMap(builtParts).map(id => id.trim()).filter(Boolean));

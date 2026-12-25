@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { BuildGuide } from '../../core/guide.ts';
 import { applyToBundleSettings, releaseStages, stageReleased } from '../../pipeline/builder_stage_release.ts';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import type { Cells, Guide, GuideCart, GuidePage } from '../../core/guide.ts';
+import type { Guide, GuideCart, GuidePage } from '../../core/guide.ts';
 import { guideOf as named } from '../../core/guide.support.ts';
 import { projectSceneAssets } from '../../server/scene_assets.ts';
 import { parse } from '../../server/storage_json.ts';
@@ -82,35 +82,27 @@ test('no list names a part of a stage left out, and a copy keeps the parts it is
   guide.copies = [{ id: 'pair', of: list('occ|source'), standsFor: list('occ|stood'), page: 0, copies: 1, offset: [0, 0, 0] }];
   guide.atoms = [[unit, 'Bolt'], [hidden, 'Cover']];
   guide.carts = [{ id: 'unit', at: [[0, a1.shows, null], [1, unit, null]] }, { id: 'secret', at: [[1, hidden, null], [3, list('occ|hidden', 'occ|three'), null]] }, { id: 'inner', at: [[1, hidden, 'unit']] }];
-  Object.assign(c1, { acts: hidden, work: hidden, focus: unit, cover: { focus: hidden }, sets: [{ id: 'set', of: unit }], marks: [{ of: unit, faces: ['occ|one', 'occ|hidden'].map(target => ({ target })) }] });
-  Object.assign(c2, { acts: unit });
+  Object.assign(c1, { focus: unit, cover: { focus: hidden }, sets: [{ id: 'set', of: unit }], marks: [{ of: unit, faces: ['occ|one', 'occ|hidden'].map(target => ({ target })) }] });
+  Object.assign(c2, { acts: list('occ|one') });
   const released = releaseStages(guide, id => id !== 'b').guide, whole = new BuildGuide(released, { has: () => true, config: {} });
   assert.ok(!JSON.stringify(released).includes('occ|hidden'));
-  assert.deepEqual(whole.pages.map(page => [page.id, page.about]), [['a1', ['occ|one', 'tmpdup|pair']], ['c1', []], ['c2', ['occ|one']]]);
+  assert.deepEqual(whole.pages.map(page => [page.id, page.about]), [['a1', ['occ|one', 'tmpdup|pair']], ['c1', ['occ|one', 'occ|three']], ['c2', ['occ|one']]]);
   assert.deepEqual(whole.pages.map(page => whole.carts(page).map(({ id, parts }) => [id, parts])), [[['unit', ['occ|one', 'tmpdup|pair']]], [['unit', ['occ|one']]], [['unit', ['occ|one']], ['secret', ['occ|three']]]]);
   assert.deepEqual([whole.pages[1]?.marks, [...whole.pages[1]?.focus() ?? []]], [[{ id: '', parts: ['occ|one'], faces: [{ target: 'occ|one' }] }], ['occ|one']]);
   assert.deepEqual([released.atoms.map(([, name]) => name), released.copies.map(copy => [whole.parts(copy.of), whole.parts(copy.standsFor as number)])], [['Bolt'], [[['occ|source'], ['occ|stood']]]]);
 });
 
 /** The guide without the pages of stage `b`, and a list of the parts named. */
-const without = (guide: Guide, matrix?: Parameters<typeof releaseStages>[2]): Guide => releaseStages(guide, id => id !== 'b', matrix).guide;
+const without = (guide: Guide): Guide => releaseStages(guide, id => id !== 'b').guide;
 const listing = (guide: Guide) => (...keys: string[]): number => guide.lists.push(keys.map(key => { const at = guide.parts.findIndex(part => (typeof part === 'string' ? part : part[0]) === key); return at < 0 ? guide.parts.push(key) - 1 : at; })) - 1;
 
-test('a released page plays in the builds it plays in in the whole guide, also when only parts of a stage left out decide it', () => {
-  const only = (mode: string): Cells => ({ mode: { [mode]: 'need' } }), guide = guideOf({ a: { mixed: ['occ|base'], hers: ['occ|base'], still: ['occ|base'], chosen: ['occ|base'], both: ['occ|base'] }, b: { b1: ['occ|hidden', 'occ|picked'] } }), list = listing(guide);
-  const [mixed, hers, still, chosen, both] = guide.pages as [GuidePage, GuidePage, GuidePage, GuidePage, GuidePage], hidden = list('occ|hidden'), none = list(), own = guide.parts.push(['occ|base', only('B')]) - 1;
-  guide.parts = guide.parts.map(part => part === 'occ|hidden' ? [part, only('A')] : part);
-  mixed.acts = guide.lists.push([...guide.lists[hidden] ?? [], own].sort((one, two) => one - two)) - 1;
-  hers.acts = hidden;
-  Object.assign(still, { moving: none, acts: none, work: hidden });
-  chosen.acts = list('occ|picked');
-  both.acts = list('occ|base', 'occ|hidden');
-  const matrix = { axes: [{ id: 'mode', values: ['A', 'B', 'C'].map(code => ({ code })) }], rows: [{ id: 'picked', occurrences: ['picked'], cells: { mode: { A: 'out', B: 'out' } } }] };
-  const released = without(guide, matrix), plays = (of: Guide, mode: string): string[] => new BuildGuide(of, { config: { mode }, has: key => key !== 'occ|picked' || mode === 'C' }).pages.filter(page => page.stage.id === 'a').map(page => page.id);
-  assert.deepEqual(['A', 'B', 'C'].map(mode => plays(guide, mode)), [['mixed', 'hers', 'still', 'both'], ['mixed', 'both'], ['chosen', 'both']]);
-  assert.deepEqual(['A', 'B', 'C'].map(mode => plays(released, mode)), ['A', 'B', 'C'].map(mode => plays(guide, mode)));
-  assert.doesNotMatch(JSON.stringify(released), /hidden|picked/);
-  assert.equal(released.pages[4]?.work, undefined, 'nothing is told where a part of the page plays in every build');
+test('a stage is not left out while a released page may play only with its parts, and the page and the stage are named', () => {
+  for (const fields of [{ acts: ['occ|hidden'] }, { acts: ['occ|base', 'occ|hidden'] }, { acts: [], work: ['occ|hidden'] }, { acts: ['tmpdup|away'] }, { moving: ['occ|hidden'] }]) {
+    const guide = guideOf({ a: { a1: ['occ|base'] }, b: { b1: ['occ|other'], b2: ['occ|hidden', 'tmpdup|away'] } }), list = listing(guide);
+    Object.assign(guide.pages[0] as GuidePage, Object.fromEntries(Object.entries(fields).map(([name, keys]) => [name, list(...keys)])));
+    assert.throws(() => without(guide), /the stage "Stage b" cannot be left out: in some builds the page "Step a1" \(a1\) of a released stage may play only with its parts/, JSON.stringify(fields));
+    assert.equal(releaseStages(guide, id => id === 'b').guide.pages.length, 2, 'the other stage can');
+  }
 });
 
 test('a unit ships when a released stage makes it or shows the whole of it, and one it goes into is only told to be there', () => {
@@ -118,28 +110,42 @@ test('a unit ships when a released stage makes it or shows the whole of it, and 
   guide.carts = [{ id: 'inner', name: 'Inner', unit: true, at: [[0, inner, null], [2, inner, 'larger'], [3, nothing, null]] }, { id: 'larger', name: 'Larger', unit: true, at: [[2, list('occ|one', 'occ|two', 'occ|hidden'), null]] }, { id: 'later', name: 'Later', unit: true, at: [[3, list('occ|five'), null]] }, { id: 'gone', name: 'Gone', unit: true, at: [[2, nothing, 'larger']] }, { id: 'ended', name: 'Ended', unit: true, at: [[0, inner, null], [1, list(), null]] }];
   const released = without(guide), open = new BuildGuide(released, { has: () => true, config: {} });
   assert.doesNotMatch(JSON.stringify(released), /[Ll]arger|[Gg]one|hidden/);
-  assert.deepEqual(open.pages.map(page => open.carts(page).map(({ name, unit, parts, inside }) => [name, unit, parts.length, inside])), [[['Inner', true, 2, null], ['Ended', true, 2, null]], [['Inner', true, 2, null]], [['Inner', true, 2, 'unit 1'], ['unit 1', false, 2, null], ['Later', true, 1, null]]]);
-  assert.deepEqual(released.carts.map(({ id, at }) => [id, at.map(([, of]) => released.lists[of]?.length === 0)]), [['inner', [false, false]], ['unit 1', [false]], ['later', [false]], ['ended', [false, true]]], 'an entry the guide wrote empty ends its unit, one that lost its parts does not');
+  assert.deepEqual(open.pages.map(page => open.carts(page).map(({ name, unit, parts, inside }) => [name, unit, parts.length, inside])), [[['Inner', true, 2, null], ['Ended', true, 2, null]], [['Inner', true, 2, null]], [['Inner', true, 2, 'unit 1'], ['Later', true, 1, null], ['unit 1', false, 2, null]]]);
+  assert.deepEqual(released.carts.map(({ id, at }) => [id, at.map(([, of]) => released.lists[of]?.length === 0)]), [['inner', [false, false]], ['later', [false]], ['ended', [false, true]], ['unit 1', [false]]], 'an entry the guide wrote empty ends its unit, one that lost its parts does not');
 });
 
 test('what a released page says of a part of a stage left out goes, with the name it gave it', () => {
   const guide = guideOf({ a: { a1: ['occ|one', 'tmpdup|pair'] }, b: { b1: ['occ|hidden'] } }), list = listing(guide), own = list('occ|one'), hidden = list('occ|hidden'), at = guide.parts.indexOf('occ|hidden'), about = { at: [1, 2, 3] as [number, number, number], on: at, point: [4, 5, 6] as [number, number, number] }, turn = [0, 0, 1, 0] as [number, number, number, number];
   Object.assign(guide.pages[0] as GuidePage, {
-    lay: [{ of: hidden, at: [9, 9, 9] }, { of: own, turn, about }], moves: [{ of: hidden, start: 0, ms: 1, from: [1, 1, 1], to: [0, 0, 0], cart: 'secret', name: 'Secret' }, { of: own, start: 0, ms: 1, turn: [turn, turn], about }],
+    focus: list('occ|one', 'occ|seat', 'occ|off'), lay: [{ of: hidden, at: [9, 9, 9] }, { of: own, turn, about }], moves: [{ of: hidden, start: 0, ms: 1, from: [1, 1, 1], to: [0, 0, 0], cart: 'secret', name: 'Secret' }, { of: own, start: 0, ms: 1, turn: [turn, turn], about }],
     sets: [{ id: 'secret', of: hidden, name: 'Secret' }, { id: 'open', of: own }], marks: [{ id: 'secret', of: hidden }], drawn: [[at, 'secret', 'secret']],
   });
-  guide.copies = [{ id: 'pair', of: own, page: 0, copies: 1, offset: [0, 0, 0], lay: [{ of: hidden }, { of: own, turn, about }], destinations: [{ source: 'occ|one', target: 'occ|seat' }, { source: 'occ|hidden', target: 'occ|seat' }] }];
+  guide.copies = [{ id: 'pair', of: own, page: 0, copies: 1, offset: [0, 0, 0], lay: [{ of: hidden }, { of: own, turn, about }], destinations: [{ source: 'occ|one', target: 'occ|seat' }, { source: 'occ|hidden', target: 'occ|off' }] }];
   guide.drawn = [{ key: 'occ|one', id: 'one', kind: 'belt', descriptor: 'belt', initialState: 'loose', represents: ['occ|one', 'occ|hidden'] }];
   const released = without(guide), page = new BuildGuide(released, { has: () => true, config: {}, spot: () => [7, 7, 7] }).pages[0];
-  assert.doesNotMatch(JSON.stringify(released), /[Ss]ecret|hidden/);
+  assert.doesNotMatch(JSON.stringify(released), /[Ss]ecret|hidden|occ\|off/);
+  assert.deepEqual(released.lists[released.pages[0]?.focus ?? -1]?.map(own => released.parts[own]), ['occ|one'], 'the seat of a copy is no part of the page');
   assert.deepEqual([page?.moves.map(move => move.about), page?.start('occ|one').about, page?.sets.map(({ id }) => id), page?.marks, page?.drawn], [[[1, 2, 3]], [1, 2, 3], ['open'], [], []]);
   assert.deepEqual([released.copies[0]?.destinations, released.drawn[0]?.represents], [[{ source: 'occ|one', target: 'occ|seat' }], ['occ|one']]);
+});
+
+test('a unit whose parts differ by build ships when the released pages together show all of them', () => {
+  const guide = guideOf({ b: { b1: ['occ|common', 'occ|left', 'occ|right'] }, a: { a1: ['occ|common', 'occ|left', 'occ|frame'], a2: ['occ|common', 'occ|right', 'occ|frame'] } }), list = listing(guide), all = list('occ|common', 'occ|left', 'occ|right');
+  guide.carts = [{ id: 'carriage', name: 'Carriage', unit: true, at: [[0, all, null]] }, { id: 'larger', name: 'Larger', unit: true, at: [[0, list('occ|common'), null], [0, list('occ|common', 'occ|hidden'), null]] }];
+  const open = new BuildGuide(without(guide), { config: {}, has: key => key !== 'occ|right' });
+  assert.deepEqual(open.pages.map(page => open.carts(page).map(({ name, parts }) => [name, parts])), [[['Carriage', ['occ|common', 'occ|left']]], [['Carriage', ['occ|common', 'occ|left']]]]);
+});
+
+test('a unit that ships goes into a larger one only while a released page follows', () => {
+  const guide = guideOf({ x: { x1: ['occ|one', 'occ|hidden'] }, a: { a1: ['occ|one'] }, b: { b1: ['occ|one', 'occ|hidden'] } }), list = listing(guide), one = list('occ|one'), both = list('occ|one', 'occ|hidden');
+  guide.carts = [{ id: 'larger', name: 'Larger', unit: true, at: [[0, both, null]] }, { id: 'inner', name: 'Inner', unit: true, at: [[1, one, null], [2, one, 'larger']] }];
+  assert.deepEqual(releaseStages(guide, id => id === 'a').guide.carts.map(({ id, at }) => [id, at.map(([page, , inside]) => [page, inside])]), [['inner', [[0, null]]]]);
 });
 
 test('a part that only a copy stands for keeps no name and no unit of a stage left out', () => {
   const guide = guideOf({ a: { a1: ['occ|one', 'tmpdup|pair'] }, b: { b1: ['occ|stood', 'occ|hidden'] } }), list = listing(guide), stood = list('occ|stood'), all = list('occ|stood', 'occ|hidden');
   guide.copies = [{ id: 'pair', of: list('occ|one'), standsFor: stood, page: 0, copies: 1, offset: [0, 0, 0] }];
-  Object.assign(guide, { atoms: [[all, 'Secret'], [list('occ|one', 'occ|stood'), 'Bolt']], carts: [{ id: 'secret', name: 'Secret', unit: true, at: [[1, all, null]] }] });
+  Object.assign(guide, { atoms: [[all, 'Secret'], [list('occ|one', 'occ|stood'), 'Bolt']], carts: [{ id: 'secret', name: 'Secret', unit: true, at: [[0, stood, null], [1, all, null]] }] });
   const released = without(guide), open = new BuildGuide(released, { has: () => true, config: {} });
   assert.doesNotMatch(JSON.stringify(released), /[Ss]ecret|hidden/);
   assert.deepEqual([open.parts(released.copies[0]?.standsFor as number), released.atoms.map(([of, name]) => [name, open.parts(of)])], [['occ|stood'], [['Bolt', ['occ|one', 'occ|stood']]]]);

@@ -1,7 +1,6 @@
-import { builtParts, cellSelected, type MatrixRow } from '../core/matrix-selection-domain.ts';
-import type { MatrixDocument } from '../core/matrix-document.ts';
-import type { About, Cells, Guide, GuideCart, GuidePage, PageLay } from '../core/guide.ts';
+import type { About, Guide, GuideCart, GuidePage, PageLay } from '../core/guide.ts';
 import { readList, writeList } from '../core/guide-lists.ts';
+import { OperationError } from '../server/errors.ts';
 import { isObject } from '../server/json_value.ts';
 
 type Dict = Record<string, unknown>;
@@ -38,54 +37,31 @@ const counted = (kept: readonly boolean[]): ((at: number) => number) => {
   return at => now[at] ?? next;
 };
 
-type Rows = Pick<MatrixDocument, 'axes' | 'rows'>;
-const BUILD = 'build';
-function buildsOfParts({ axes, rows }: Rows): (part: Guide['parts'][number]) => string[] {
-  const rowsOf = new Map<string, MatrixRow[]>();
-  for (const row of rows) if (row.kind !== 'option') for (const id of [...builtParts(row).map(own => 'occ|' + own), ...row.smartObjects ?? []]) rowsOf.set(id, [...rowsOf.get(id) ?? [], row]);
-  return part => {
-    const [key, cells = {}] = typeof part === 'string' ? [part] : part;
-    const builds = rowsOf.get(key)?.map(row => Object.fromEntries(axes.flatMap(({ id, values }) => { const open = values.filter(({ code }) => cellSelected(cells[id], code) && cellSelected(row.cells?.[id], code)); return open.length === values.length ? [] : [[id, Object.fromEntries(open.map(({ code }) => [code, 'need']))]]; }))) ?? [cells];
-    return builds.filter(marks => Object.values(marks).every(codes => Object.keys(codes).length)).map(marks => JSON.stringify(marks));
-  };
-}
-
-const into = <K, V>(map: Map<K, V>, key: K, make: () => V): V => { const own = map.get(key) ?? make(); map.set(key, own); return own; };
-
-export function releaseStages(guide: Guide, released: (stageId: string) => boolean, matrix: Rows = { axes: [], rows: [] }): ReleasedGuide {
+export function releaseStages(guide: Guide, released: (stageId: string) => boolean): ReleasedGuide {
   const on = guide.stages.map(({ id }) => released(id)), stays = guide.pages.map(({ stage }) => on[stage] === true), stageAt = counted(on), pageAt = counted(stays), pages = guide.pages.filter((_, at) => stays[at]);
   if (on.every(Boolean)) return { guide, stages: [], reach: [] };
-  const allParts = [...guide.parts], allLists = [...guide.lists], partOf = (at: number): Guide['parts'][number] => allParts[at] as Guide['parts'][number], nameOf = (at: number): string => { const part = partOf(at); return typeof part === 'string' ? part : part[0]; };
-  const idsOf = (list: number | undefined): number[] => list === undefined ? [] : readList(allLists[list] ?? []), namesOf = (list: number | undefined): string[] => idsOf(list).map(nameOf);
+  const partOf = (at: number): Guide['parts'][number] => guide.parts[at] as Guide['parts'][number], nameOf = (at: number): string => { const part = partOf(at); return typeof part === 'string' ? part : part[0]; };
+  const idsOf = (list: number | undefined): number[] => list === undefined ? [] : readList(guide.lists[list] ?? []), namesOf = (list: number | undefined): string[] => idsOf(list).map(nameOf), decides = (page: GuidePage): number[] => [...idsOf(page.acts ?? page.moving), ...idsOf(page.work)];
   const shown = new Set(pages.flatMap(page => [...namesOf(page.shows), ...namesOf(page.opens)])), copied = new Map(guide.copies.map(copy => ['tmpdup|' + copy.id, copy] as const));
-  const ours = new Set([...shown, BUILD, ...[...copied].flatMap(([key, copy]) => shown.has(key) ? [...namesOf(copy.of), ...namesOf(copy.standsFor), ...(copy.destinations ?? []).map(({ target }) => target)] : [])]);
-  const cut = new Map<number, number[]>(), oursIn = (list: number | undefined): number[] => list === undefined ? [] : into(cut, list, () => idsOf(list).filter(at => ours.has(nameOf(at)))), left = <T extends { of: number; about?: About }>(rows: readonly T[]): T[] =>
-    rows.flatMap(row => !oursIn(row.of).length ? [] : row.about?.on === undefined || ours.has(nameOf(row.about.on)) ? [row] : [{ ...row, about: { at: row.about.at } }]);
-  const reach = new Set(guide.pages.filter((_, at) => !stays[at]).flatMap(page => [...idsOf(page.acts ?? page.moving), ...idsOf(page.work)]).flatMap(at => { const copy = copied.get(nameOf(at)); return copy ? idsOf(copy.of) : [at]; }));
-  const known = new Map<number, string[]>(), markers = new Map<string, number>();
-  const tell = buildsOfParts(matrix), buildsOf = (at: number): string[] => into(known, at, () => tell(partOf(at)));
-  const workOf = (page: GuidePage): number | undefined => {
-    const decide = [...idsOf(page.acts ?? page.moving), ...idsOf(page.work)], told = new Set(decide.filter(at => ours.has(nameOf(at))).flatMap(buildsOf)), gone = told.has('{}') ? [] : [...new Set(decide.filter(at => !ours.has(nameOf(at))).flatMap(buildsOf))].filter(cells => !told.has(cells));
-    return gone.length ? allLists.push(writeList([...oursIn(page.work), ...gone.map(cells => into(markers, cells, () => allParts.push([BUILD, JSON.parse(cells) as Cells]) - 1))].sort((a, b) => a - b))) - 1 : page.work;
-  };
+  const ours = new Set([...shown, ...[...copied].flatMap(([key, copy]) => shown.has(key) ? [...namesOf(copy.of), ...namesOf(copy.standsFor)] : [])]), oursIn = (list: number): number[] => idsOf(list).filter(at => ours.has(nameOf(at)));
+  for (const page of pages) for (const at of decides(page)) if (!ours.has(nameOf(at))) {
+    const from = guide.pages.find((other, i) => !stays[i] && namesOf(other.shows).includes(nameOf(at)))?.stage ?? on.indexOf(false);
+    throw new OperationError(`the stage "${guide.stages[from]?.label ?? ''}" cannot be left out: in some builds the page "${page.title}" (${page.id}) of a released stage may play only with its parts`);
+  }
+  const reach = new Set(guide.pages.filter((_, at) => !stays[at]).flatMap(decides).flatMap(at => { const copy = copied.get(nameOf(at)); return copy ? idsOf(copy.of) : [at]; }));
+  const left = <T extends { of: number; about?: About }>(rows: readonly T[]): T[] => rows.flatMap(row => !oursIn(row.of).length ? [] : row.about?.on === undefined || ours.has(nameOf(row.about.on)) ? [row] : [{ ...row, about: { at: row.about.at } }]);
   const pageOf = (page: GuidePage): GuidePage => {
-    const { lay, moves, sets, marks, drawn } = page, work = workOf(page);
-    return { ...page, stage: stageAt(page.stage), ...(work === undefined ? {} : { work }), ...(lay ? { lay: left(lay) } : {}), ...(moves ? { moves: left(moves) } : {}), ...(sets ? { sets: left(sets) } : {}), ...(drawn ? { drawn: drawn.filter(([at]) => ours.has(nameOf(at))) } : {}),
+    const { lay, moves, sets, marks, drawn } = page;
+    return { ...page, stage: stageAt(page.stage), ...(lay ? { lay: left(lay) } : {}), ...(moves ? { moves: left(moves) } : {}), ...(sets ? { sets: left(sets) } : {}), ...(drawn ? { drawn: drawn.filter(([at]) => ours.has(nameOf(at))) } : {}),
       ...(marks ? { marks: left(marks).map(mark => mark.faces ? { ...mark, faces: mark.faces.filter(face => isObject(face) && ours.has(String(face.target))) } : mark) } : {}) };
   };
-  const seen = new Map<number, Set<string>>(), onPage = ({ shows }: GuidePage): Set<string> => into(seen, shows, () => new Set(namesOf(shows)));
-  const units = new Set(guide.carts.flatMap(({ id, at }) => at.some(([from, of], i) => {
-    if (stays[from] || !oursIn(of).length) return oursIn(of).length > 0;
-    const names = namesOf(of);
-    return guide.pages.slice(from, at[i + 1]?.[0]).some((page, n) => stays[from + n] && names.every(name => onPage(page).has(name)));
-  }) ? [id] : []));
-  const holders = [...new Set(guide.carts.flatMap(({ id, at }) => units.has(id) ? at.flatMap(([, , inside]) => inside === null || units.has(inside) ? [] : [inside]) : []))], idOf = (id: string): string | null => units.has(id) ? id : holders.includes(id) ? `unit ${holders.indexOf(id) + 1}` : null;
-  const carts = guide.carts.flatMap((cart): GuideCart[] => {
-    const id = idOf(cart.id), at = cart.at.flatMap(([page, of, inside]): GuideCart['at'] => pageAt(page) < pages.length && (oursIn(of).length || !idsOf(of).length) ? [[pageAt(page), of, inside && idOf(inside)]] : []).filter(([page, , inside], i, all) => all[i + 1]?.[0] !== page || inside !== null);
-    return id === null || !at.some(([, of]) => idsOf(of).length) ? [] : [units.has(cart.id) ? { ...cart, at } : { id, at }];
-  });
+  const entries = (cart: GuideCart): GuideCart => ({ ...cart, at: cart.at.flatMap(([page, of, inside]): GuideCart['at'] => pageAt(page) < pages.length && (oursIn(of).length || !idsOf(of).length) ? [[pageAt(page), of, inside]] : []).filter(([page, , inside], i, all) => all[i + 1]?.[0] !== page || inside !== null) });
+  const ships = ({ at }: GuideCart): boolean => at.some(([page, of]) => stays[page] && namesOf(of).some(name => shown.has(name))) || at.every(([, of]) => namesOf(of).every(name => shown.has(name)));
+  const filled = ({ at }: GuideCart): boolean => at.some(([, of]) => idsOf(of).length), units = guide.carts.filter(ships).map(entries).filter(filled), named = new Set(units.map(({ id }) => id));
+  const into = new Set(units.flatMap(({ at }) => at.map(([, , inside]) => inside))), holders = guide.carts.filter(({ id }) => into.has(id) && !named.has(id)).map(entries).filter(filled), idOf = new Map([...[...named].map(id => [id, id] as const), ...holders.map(({ id }, i) => [id, `unit ${i + 1}`] as const)]);
   const kept: Guide = {
-    ...guide, atoms: guide.atoms.filter(([of]) => namesOf(of).some(name => shown.has(name))), stages: guide.stages.filter((_, at) => on[at]), pages: pages.map(pageOf), carts,
+    ...guide, atoms: guide.atoms.filter(([of]) => namesOf(of).some(name => shown.has(name))), stages: guide.stages.filter((_, at) => on[at]), pages: pages.map(pageOf),
+    carts: [...units, ...holders.map(({ id, at }) => ({ id: idOf.get(id) as string, at }))].map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [page, of, idOf.get(inside ?? '') ?? null]) })),
     drawn: guide.drawn.flatMap(thing => ours.has(thing.key) ? [thing.represents ? { ...thing, represents: thing.represents.filter(name => ours.has(name)) } : thing] : []),
     copies: [...copied].flatMap(([key, copy]) => shown.has(key) ? [{ ...copy, page: stays[copy.page] ? pageAt(copy.page) : -1, ...(copy.lay ? { lay: left(copy.lay) } : {}), ...(copy.destinations ? { destinations: copy.destinations.filter(({ source }) => ours.has(source)) } : {}) }] : []),
   };
