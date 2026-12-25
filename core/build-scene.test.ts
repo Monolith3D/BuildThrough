@@ -45,6 +45,19 @@ test('a build looks the same whichever of its guides is open, at every size', ()
   }
 });
 
+test('a place that is only assumed counts until a project of the build knows better, whichever name comes first', () => {
+  const world = everyAlignment(200), at = (z: number, fallback?: boolean) => ({ project: 'foot', points: [{ at: [0, 0, z] as [number, number, number] }], ...(fallback ? { fallback } : {}) });
+  const high = (...known: [string, ReturnType<typeof at>][]): number => {
+    openBuild('chassis', { ...only(world, 'chassis', 'foot', ...known.map(([id]) => id).filter(id => id !== 'chassis')), pairs: [...world.pairs.filter(({ projects }) => !projects.includes('foot')), ...known.map(([id, align]) => ({ projects: [id, 'foot'].sort() as [string, string], rows: [], align: [align] }))] });
+    configure();
+    assert.deepEqual(unplaced(), []);
+    return middleOf(must(parts().find(({ userData }) => userData.partKey === 'occ|pad'), 'pad'))[2] as number - 15;
+  };
+  assert.equal(high(['chassis', at(100, true)]), 100, 'nothing else says where it stands');
+  assert.equal(high(['chassis', at(100, true)], ['shell', at(300)]), 320, 'on the shell, which stands 20 up itself');
+  assert.equal(high(['chassis', at(100)], ['shell', at(300, true)]), 100);
+});
+
 test('a guide has the same pages whether it is the open one or the one of another project', () => {
   const guide = guideOf([{ stage: 'Foot', id: 'pad', shows: ['occ|pad'] }, { stage: 'Foot', id: 'stand', shows: ['occ|stand'] }, { stage: 'Foot', id: 'tool', shows: ['occ|occ_narr_key_1'] }, { stage: 'Foot', id: 'jig', shows: ['occ|occ_narr_jig_1'] }]), world = everyAlignment(200), own = tree({ mount: ['M', 'N'] }, ['pad', 'stand']);
   world.sides.foot = { ...must(world.sides.foot, 'foot'), matrix: { ...own, rows: [...own.rows, { id: 'jig', name: 'Jig', section: 'all', cells: { mount: { N: 'need' } }, occurrences: ['asset|jig'] }] } };
