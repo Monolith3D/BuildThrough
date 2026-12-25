@@ -313,6 +313,14 @@ test('at the end of a stage no line of the parts list is cut, in any height and 
     cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); await frame(); await frame(); fill(30); el('pvBody').scrollTop = 120;
     cursor.setCursor?.('t', 1); panel.syncTransportEnd?.(); await frame(); await frame(); cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); await frame(); await frame();
     if (Math.abs(el('pvBody').scrollTop - 120) > 1) shown.push(`the list comes back at ${el('pvBody').scrollTop} and not where it was`);
+    const list = el('pvTracker'), tall = async (height: number) => { el('pvIsland').style.height = height + 'px'; await frame(); await frame(); }, goes = async (t: number) => { cursor.setCursor?.('t', t); panel.syncTransportEnd?.(); await frame(); await frame(); };
+    for (const between of [800, 480]) {
+      await tall(800); await goes(1); list.scrollTop = 300;
+      for (const [what, change] of [['a resize', () => tall(840)], ['an opened row', () => { fill(33); return tall(840); }], ['the drawer', async () => { for (const open of [true, false]) { panel.setPlayMore?.(open, false); await frame(); await frame(); } }]] as const) { await change(); if (list.scrollTop !== 300) shown.push(`${what} moves the list to ${list.scrollTop}`); }
+      await tall(between); await goes(0); await goes(1); await tall(800);
+      if (list.scrollTop !== 0 || box(el('pvTrackKicker')).top < box(list).top) shown.push(`after ${between} the next stage end opens with its list at ${list.scrollTop}`);
+      await goes(0);
+    }
     return shown;
   }, at.base);
   assert.deepEqual([...new Set(seen)].sort(), ['away', 'there'], seen.join(', '));

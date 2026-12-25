@@ -115,7 +115,6 @@ const downloadOpened = (): boolean => {
     return false;
   }
 };
-const markDownloadOpened = (): void => { try { localStorage.setItem(downloadKey(), '1'); } catch (_) {} };
 const soonTileEl = (withNote = true): HTMLElement => wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true);
 
 export function projectChoiceRows(project = ''): BuildChoiceRow[] {
@@ -296,8 +295,13 @@ export function createStagesScreen(R: ReaderContext) {
   function downloadState(): 'open' | 'failed' | 'locked' | '' {
     const listed = !!PROJECT_STATE.DS?.derived?.bom, { _deliv: docs, _delivFailures: before } = BUILDER_DOCS_STATE, failed = docs ? docs.sourceFailed : !!before?.bom;
     if (!deliverables()) return hasProjectConfig() || listed ? 'locked' : '';
-    if (!failed && (currentProjectSurfaceIds().has('builder.download') || (listed && !docs))) return 'open';
-    return failed || (docs && bomNativeIssue()) ? 'failed' : '';
+    if (failed) return 'failed';
+    const offered = currentProjectSurfaceIds().has('builder.download');
+    if (docs && bomNativeIssue()) return 'failed';
+    return offered || (listed && !docs) ? 'open' : '';
+  }
+  function markDownloadOpened(): void {
+    if (BUILDER_DOCS_STATE._deliv && downloadState() !== 'failed') try { localStorage.setItem(downloadKey(), '1'); } catch (_) {}
   }
   function onlyWayOn(): 'config' | 'deliv' | null {
     const choices = hasProjectConfig();

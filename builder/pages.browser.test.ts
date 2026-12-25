@@ -16,7 +16,7 @@ interface Given {
 const BOOT = `
   const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve, store, player] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
     'core/state-project.js', 'core/state-model.js', 'core/state-guide.js', 'core/state-settings.js', 'core/part-names.js', 'core/guide.js', 'core/build-resolve.js', 'core/store.js', 'core/state-player.js'].map(url => import(url)));
-  const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
+  const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', primer: 'primer', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
   Object.assign(window, { log: [], leave: state.supersedeRoute });
   window.openProject = given => {
     const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, folders = {}, later } = given;
@@ -46,7 +46,7 @@ const BOOT = `
       $: id => document.getElementById(id), historyEnabled: false, ...(flags ? {} : { deliverablesEnabled: () => download }), guidedSetupEnabled: () => !!form, setBuild() {}, syncBuildUrl() {}, setDocTitle() {}, buildName: () => String(conf.CONFIGURATION_STATE.treeCfg?.size ?? ''), projectLabel: () => 'Demo', showError: error => { console.error(error); }, getThumbs: () => ({}), leaveForProjects: () => { window.log.push('projects'); },
       playGroup: (group, start, end, from, steps) => { Object.entries({ builderPlayGroup: group, builderPlayStart: start, builderPlayEnd: end, builderPlaySteps: steps }).forEach(([key, value]) => player.setPlayer(key, value)); steps.forEach(store.recordReach); },
       loadMatrix: () => waits ? new Promise(done => { window.matrixArrives = () => { matrix.setMatrix('MAT', tree); done(tree); }; }) : Promise.resolve(matrix.MATRIX_STATE.MAT),
-      enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { const on = { deliverables: 'delivOn', primer: 'primerOn' }[id]; if (on) state.setSurfaces(on, false); document.body.classList.remove(CLASS[id]); },
+      enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { const on = { builder: 'builderOn', deliverables: 'delivOn', primer: 'primerOn' }[id]; if (on) state.setSurfaces(on, false); document.body.classList.remove(CLASS[id]); },
       enterConfig: () => { state.setSurfaces('builderOn', false); state.setSurfaces('configOn', true); document.body.classList.remove('builder'); document.body.classList.add('config'); window.api.setJourney('Configure'); }, exitConfig: () => { state.setSurfaces('configOn', false); document.body.classList.remove('config'); },
     });
   };
@@ -169,10 +169,11 @@ test('a parts list that did not load is asked for again when the page opens agai
   await own.waitForFunction(() => !/did not load|Loading/.test(document.querySelector('.delivtile')?.textContent ?? 'Loading'));
   assert.deepEqual(asks, [503, 503, 200]);
 });
-test('a download that failed was not opened, on every page and while it is asked for again', async () => {
+test('a download that failed or cannot be used was not opened, on every page and while it is asked for again, and is once the retry on its own page brings it', async () => {
   const own = await page(), bar = async (view: string): Promise<string | undefined> => (await does(null, ['applyView', view])).bar.find(step => step.startsWith('Download')), held: Route[] = [];
-  let holds = false;
-  await own.route('**/projects/demo/bom.json', route => { if (holds) held.push(route); else return route.fulfill({ status: 503 }); return undefined; });
+  const kept = () => own.evaluate(() => Object.keys(localStorage).filter(key => key.includes('download-opened')).length), list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', geomId: '', quantity: 1, category: 'Parts' }], occurrences: { a: { item: 'bracket' } } };
+  let holds = false, answers = false;
+  await own.route('**/projects/demo/bom.json', route => { if (holds) held.push(route); else return answers ? route.fulfill({ json: list }) : route.fulfill({ status: 503 }); return undefined; });
   for (const given of [{}, { rows: [{ ...ROWS[0], files: [{ url: 'files/bracket.step' }] }] }] as Given[]) {
     holds = false;
     await open({ rows: ROWS, guide: ONE, ...CHOSEN, bom: 'failed', primer: true, ...given });
@@ -185,6 +186,20 @@ test('a download that failed was not opened, on every page and while it is asked
     await does(null, ['applyView', 'builder']);
     await own.locator('.delivtile .meta', { hasText: /did not load/ }).waitFor({ state: 'attached' });
     assert.deepEqual([...asked, await bar('builder'), await bar('primer')].filter(step => step?.includes('done')), []);
+    await does(null, ['applyView', 'deliv']);
+    await own.waitForFunction(() => !!document.querySelector('#bomTable .deliv-failure'));
+    answers = true;
+    await own.locator('#bomTable [data-deliv-retry]').dispatchEvent('click');
+    await own.locator('#bomTable details.bomcat').first().waitFor({ state: 'attached' });
+    answers = false;
+    assert.deepEqual([await kept(), await bar('deliv'), await bar('builder'), await bar('primer')], [1, 'Download active', 'Download done', 'Download done'], 'the retry opened it');
+    for (const [bom, step] of [['other', 'Download'], ['a', 'Download done']] as const) {
+      await open({ rows: ROWS, guide: ONE, ...CHOSEN, primer: true, ...given, bom: [bom] });
+      if (bom === 'other') assert.deepEqual((await does(null)).tiles, ['primertile', 'cfgtile', 'delivtile', 'stagetile ready'], 'a list with a problem keeps no stage locked');
+      await does(null, ['applyView', 'deliv']);
+      await own.waitForFunction(ok => ok === !document.querySelector('#bomTable .deliv-failure') && !/Loading/.test(document.querySelector('#bomTable')?.textContent ?? ''), bom === 'a');
+      assert.deepEqual([await bar('builder'), await bar('primer'), await kept()], [step, step, bom === 'a' ? 1 : 0], `a parts list of ${bom}`);
+    }
   }
 });
 test('a stage that is not ready to be shown keeps its part of the build open', async () => {
