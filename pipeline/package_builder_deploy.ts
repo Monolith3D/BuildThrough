@@ -536,7 +536,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const project = projectOf(datasetId, row);
     const sequenceRelative = bundlePath(datasetId, row, 'sequence');
     const shipped = await shippedGuide(datasetId, registry, options.everyStage ? null : stageId => stageReleased(settings, project, stageId));
-    writeBytesTo(path.join(outDir, sequenceRelative), JSON.stringify(shipped.guide) + '\n');
+    writeBytesTo(path.join(outDir, sequenceRelative), JSON.stringify({ ...shipped.guide, pages: shipped.guide.pages.map(({ approved: _approved, ...page }) => page) }) + '\n');
     reach[project] = [...reach[project] ?? [], ...shipped.reach];
     for (const id of shipped.stages) say(`  stage left out: ${seq}: ${id} not released`);
     const state = deployScope.surfaceState(project, settings, flags);
