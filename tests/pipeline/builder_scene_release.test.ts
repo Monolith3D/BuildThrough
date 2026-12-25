@@ -104,13 +104,14 @@ test('a real copy carries the scene its pages play and the sizes the project nam
     fs.writeFileSync(files.glb, 'model');
     write(files.appearances, {});
     const guide = guideOf({ a: { a1: ['occ|one', occurrence('fixture')] } }, { dataset: 'sample', rev: 7 });
-    write(path.join(root, 'variants/_sequence/sample.json'), guide);
+    for (const page of guide.pages) page.order = [page.moving];
+    write(path.join(root, 'variants/_sequence/sample.json'), { ...guide, pages: guide.pages.map(page => ({ ...page, approved: { said: 'Checked by hand', on: '2026-01-02' } })) });
     const registry = { datasets: { sample: { seq: 'sample' } } };
     await packager.copyProjectData(bundle, registry, { settings: {}, flags: {}, bundleSettings: {}, everyStage: true });
     write(path.join(bundle, 'variants/_registry/datasets.json'), registry);
     const bundled = path.join(bundle, 'variants/projects/sample/smart_objects.json'), shipped = path.join(bundle, 'variants/_sequence/sample.json');
     const check = (): string[] => { const violations: string[] = []; packager.verifyPlayedScenes(bundle, violations); return violations; };
-    assert.deepEqual(JSON.parse(fs.readFileSync(shipped, 'utf8')), guide, 'a site ships the guide');
+    assert.deepEqual(JSON.parse(fs.readFileSync(shipped, 'utf8')), guide, 'a site ships the guide, and who approved a page stays with its authors');
     assert.deepEqual(Object.keys((JSON.parse(fs.readFileSync(bundled, 'utf8')) as typeof smart).descriptors).sort(), ['belt', 'fixture'], 'the played scene is carried, the unplayed one is left out');
     assert.ok(fs.existsSync(path.join(bundle, 'variants/library/fixture/asset.json')) && !fs.existsSync(path.join(bundle, 'variants/library/draft')));
     assert.deepEqual(check(), []);
