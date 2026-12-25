@@ -1,9 +1,9 @@
-import { bodiesOf, bolted, boltsOf, fromAside, GAP_MM, goesAcross, holesOf, inTheWay, isNeeded, mustGoFirst, oneByOne, onOneLine, patternOrder, patternsOf, platesOf, standsClear, stillAt, type Body, type Hole } from '../../core/arrivals.ts';
+import { bodiesOf, bolted, boltsOf, fromAside, GAP_MM, goesAcross, holesOf, inTheWay, isNeeded, mustGoFirst, oneByOne, onOneLine, patternOrder, patternsOf, platesOf, standsClear, stillAt, touches, type Body, type Hole } from '../../core/arrivals.ts';
 import { SEATED, type BuildGuide, type BuildPage, type Guide, type PartState, type Vec } from '../../core/guide.ts';
 import { markList, readList } from '../../core/guide-lists.ts';
 import { beforePage } from '../../core/guide-past.ts';
 import { courseOf, planPage, standsAt, type PagePlan, type PartPlan } from '../../core/motion.ts';
-import { cornersOf, dot, middle, outlineAt, reach, roundsApart, touch, type Outline } from '../../core/outlines.ts';
+import { cornersOf, dot, middle, outlineAt, reach, touch, type Outline } from '../../core/outlines.ts';
 import { copyOutline, openBuild } from './camera_check.ts';
 import type { Problem } from './model.ts';
 import { cadOf, outlineOf, type Project, type Sample } from './project.ts';
@@ -23,20 +23,21 @@ const motor = (pattern: readonly Hole[]): boolean => pattern.some((a, i) => patt
 const sizeOf = (box: Outline): string => [0, 1, 2].map(i => ((box[1][i] ?? 0) - (box[0][i] ?? 0)).toFixed(1)).sort().join();
 const builtBefore = ({ guide, page }: BuildPage, a: string, b: string): boolean => { const at = guide.guide.pages.indexOf(page); return guide.guide.carts.some(cart => cart.at.some(([from, list]) => { if (from >= at) return false; const parts = guide.parts(list); return parts.includes(a) && parts.includes(b); })); };
 type Note = (code: ArrivalCode, message: string, alternatives: string[]) => void;
-interface Going { body: Body; begin: number; end: number; out: (ms: number) => number }
+interface Going { body: Body; begin: number; end: number; at: (ms: number) => Vec }
 
 function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, cad: (parts: readonly string[], screw: boolean) => Pick<Body, 'holds' | 'needs' | 'stud'>, name: (parts: readonly string[]) => string, note: Note): void {
+  const { went, units } = beforePage(page), loose = (part: string): boolean => !went.has(part) && !units.has(part);
   const said = approvedOf(page), alone = (body: Body, part: string): Body => { const seat = boxOf(part, page.end(part)); return { ...body, parts: [part], screw: heads(part), seat, head: seat, starts: boxOf(part, page.start(part)) }; };
   const going: Going[] = bodiesOf(page, boxOf).flatMap(own => {
-    const all = own.parts.map(part => alone(own, part)), [head, more] = all.filter(({ screw }) => screw), bolts = own.arrives ? [] : boltsOf(all);
-    return bolts.length ? bolts.map(bolt => ({ ...bolt[0] as Body, parts: bolt.flatMap(({ parts }) => parts) })) : [{ ...own, screw: own.screw || (!!head && !more && all.every(piece => piece === head || onOneLine(piece, head))) }];
+    const all = own.parts.map(part => alone(own, part)), groups = boltsOf(all), whole = units.get(own.parts[0] ?? '')?.some(unit => own.parts.every(part => units.get(part)?.includes(unit)));
+    return whole || groups.filter(([first]) => first?.screw).length < 2 ? [{ ...own, screw: own.screw || (groups.length === 1 && all.filter(({ screw }) => screw).length === 1) }]
+      : groups.map(group => ({ ...group[0] as Body, parts: group.flatMap(({ parts }) => parts), arrives: own.arrives || !!own.nearer }));
   }).flatMap(body => {
     const [first] = body.parts, own = first === undefined ? undefined : plan.parts.get(first), { way, screw } = body;
-    if (!first || !own || !way || !body.seat || body.parts.some(part => said.has(part)) || !(body.arrives || (screw && body.home))) return [];
+    if (!first || !own || !way || !body.seat || body.parts.some(part => said.has(part)) || !(body.arrives || (screw && body.nearer))) return [];
     const course = courseOf(page, first, own), seat = page.end(first).at;
-    return [{ body: { ...body, ...cad(body.parts, screw) }, begin: own.begin, end: own.end, out: ms => { const { at } = standsAt(page, first, course, ms); return way.reduce((sum, v, i) => sum + v * ((seat[i] ?? 0) - (at[i] ?? 0)), 0); } }];
+    return [{ body: { ...body, ...cad(body.parts, screw) }, begin: own.begin, end: own.end, at: ms => { const { at } = standsAt(page, first, course, ms); return at.map((v, i) => v - (seat[i] ?? 0)) as Vec; } }];
   });
-  const { went, units } = beforePage(page), loose = (part: string): boolean => !went.has(part) && !units.has(part);
   for (const { body } of going) for (const screw of body.parts.length > 1 ? body.parts.filter(part => loose(part) && heads(part)) : []) {
     const under = body.parts.find(part => part !== screw && loose(part) && !heads(part) && onOneLine(alone(body, part), alone(body, screw)) && mustGoFirst(alone(body, part), alone(body, screw)));
     if (under && !builtBefore(page, under, screw)) note('GOES_IN_TOGETHER', `${name([under])} goes in as one thing with ${name([screw])}, which goes through it`, ['give each a move of its own, then they load one after the other']);
@@ -44,20 +45,21 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: Par
   if (going.length < 2) return;
   const bodies = going.map(({ body }) => body), told: string[] = [], order = (): string => told[0] ??= `or give the page this order: ${oneByOne([...bodies].sort((a, b) => a.listed - b.listed)).map(({ parts }) => name(parts)).join(' | ')}`;
   const unmarked = ({ screw, parts }: Body): boolean => screw && !parts.some(part => page.movesOf(part).some(({ how }) => how.screw)), advice = (own: readonly Body[]): string => own.some(unmarked) ? MARK : WAY;
-  const during = (a: Going, b: Going): boolean => Math.min(a.end, b.end) - Math.max(a.begin, b.begin) > 1, back = ({ body: { seat, way } }: Going): number => seat && way ? reach(seat, way)[0] : 0, front = ({ body: { seat, way } }: Going): number => seat && way ? reach(seat, way)[1] : 0;
+  const during = (a: Going, b: Going): boolean => Math.min(a.end, b.end) - Math.max(a.begin, b.begin) > 1, back = ({ body: { seat } }: Going, way: Vec): number => seat ? reach(seat, way)[0] : 0, front = ({ body: { seat } }: Going, way: Vec): number => seat ? reach(seat, way)[1] : 0;
+  const before = (one: Going, other: Going, at: number, way: Vec | null | undefined): number => way ? back(one, way) + dot(one.at(at), way) - front(other, way) - dot(other.at(at), way) : 0;
   const moments = [...new Set(going.flatMap(({ begin, end }) => [0, 0.25, 0.5, 0.75, 1].map(part => begin + (end - begin) * part)))];
   going.forEach((a, i) => { for (const b of going.slice(i + 1)) {
     if (!a.body.seat || !b.body.seat) continue;
     const aside = !touch(a.body.seat, b.body.seat) ? null : fromAside(a.body, b.body) ? [a, b] : fromAside(b.body, a.body) ? [b, a] : null;
     if (aside) note('COMES_FROM_ASIDE', `${name(aside[1]?.body.parts ?? [])} comes from another side than ${name(aside[0]?.body.parts ?? [])}, which goes through it`, ['let it wait on the axis of its screw, in front of it']);
-    const lined = onOneLine(a.body, b.body), inWay = inTheWay(a.body, b.body), clear = (one: Going, other: Going): boolean => (!lined || back(one) - front(other) >= GAP_MM) && moments.every(at => standsClear(back(one) - one.out(at) - front(other) + other.out(at)));
+    const lined = onOneLine(a.body, b.body), inWay = inTheWay(a.body, b.body), clear = (one: Going, other: Going): boolean => (!lined || before(one, other, plan.span, one.body.way) >= GAP_MM) && moments.every(at => standsClear(before(one, other, at, one.body.way)));
     const beside = !touch(a.body.seat, b.body.seat) && sizeOf(a.body.seat) === sizeOf(b.body.seat) && (!inWay || clear(a, b) || clear(b, a));
     const [ahead, behind] = a.begin <= b.begin ? [a, b] : [b, a], together = during(a, b) && !beside, screw = isNeeded(a.body, b.body) ? b : isNeeded(b.body, a.body) ? a : null, holder = screw === a ? b : a;
     if (screw && screw.begin < holder.end - 1) note('GOES_IN_TOO_EARLY', `${name(screw.body.parts)} starts to go in before ${name(holder.body.parts)} is in place, which it goes into`, [advice([a.body, b.body]), order()]);
     else if (lined && together) { const [inner, outer] = mustGoFirst(b.body, a.body) ? [b, a] : [a, b]; note('GOES_IN_TOGETHER', `${name(outer.body.parts)} goes in while ${name(inner.body.parts)} on the same axis is still on its way`, [advice([a.body, b.body])]); }
     else if (inWay && together) note('GOES_IN_TOGETHER', `${name(behind.body.parts)} and ${name(ahead.body.parts)} go in at the same moment on the same way, one into the other`, [advice([a.body, b.body])]);
     else if (!during(a, b) && mustGoFirst(behind.body, ahead.body)) note('GOES_IN_TOO_EARLY', `${name(ahead.body.parts)} goes in before ${name(behind.body.parts)}, which ${lined ? 'sits under it on the same axis' : 'lies under it or lets it through'}`, [advice([a.body, b.body]), order()]);
-    if (inWay && !during(a, b) && moments.some(at => at < ahead.end && !standsClear(back(ahead) - ahead.out(at) - (front(behind) - behind.out(at))))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [advice([a.body, b.body])]);
+    if (inWay && !during(a, b) && moments.some(at => at < ahead.end && ![ahead.body.way, ahead.body.aim].some(way => standsClear(before(ahead, behind, at, way))))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [advice([a.body, b.body])]);
   } });
   for (const { begin, body: { way } } of going) {
     const same = going.filter(own => own.begin <= begin + 1 && own.end > begin + 1 && way && own.body.way && dot(own.body.way, way) > 0.98).map(({ body }) => body);
@@ -80,17 +82,17 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: Par
   }
 }
 
-function joinedApart(page: BuildPage, plan: PagePlan, stood: (part: string) => string | null, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, name: (parts: readonly string[]) => string, note: Note): void {
-  const groups = new Map<string, string[]>(), { went } = beforePage(page), said = approvedOf(page), screw = (part: string): boolean => heads(part) || page.movesOf(part).some(({ how }) => how.screw);
+function joinedApart(page: BuildPage, plan: PagePlan, stood: (part: string) => string | null, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, known: (part: string) => boolean, name: (parts: readonly string[]) => string, note: Note): void {
+  const groups = new Map<string, string[]>(), { went } = beforePage(page), said = approvedOf(page), screw = (part: string): boolean => heads(part) || (!known(part) && page.movesOf(part).some(({ how }) => how.screw));
   for (const part of page.moving) { const last = said.has(part) ? null : stood(part); if (last !== null && plan.parts.has(part)) into(groups, `${last}>${upright(page.end(part))}`, () => []).push(part); }
   for (const parts of groups.values()) {
     const tracks = new Map<string, string[]>();
-    for (const part of parts) { const { begin, end, offset } = plan.parts.get(part) as PartPlan; into(tracks, JSON.stringify([page.start(part).at, begin, end, offset, page.movesOf(part).map(({ from, to, turn, start }) => [from, to, turn, start])]), () => []).push(part); }
+    for (const part of parts) { const { begin, end, offset } = plan.parts.get(part) as PartPlan; into(tracks, JSON.stringify([page.start(part).at, begin, end, offset, page.movesOf(part).map(({ from, to, turn, about, start }) => [from, to, turn, about, start])]), () => []).push(part); }
     if (tracks.size < 2) continue;
-    const ways = [...tracks.values()].map(own => { const [part] = own as [string], course = courseOf(page, part, plan.parts.get(part) as PartPlan), { p0, p1, far } = course; return { way: far > 1e-3 ? p1.map((v, i) => (v - (p0[i] ?? 0)) / far) as Vec : null, own: own.flatMap(one => { const box = boxOf(one, page.start(one)); return box ? [{ one, box }] : []; }), mid: boxOf(part, SEATED), at: Array.from({ length: STEPS + 1 }, (_, i) => standsAt(page, part, course, plan.span * i / STEPS)) }; });
+    const ways = [...tracks.values()].map(own => { const [part] = own as [string], course = courseOf(page, part, plan.parts.get(part) as PartPlan), { p0, p1, far } = course, way = far > 1e-3 ? p1.map((v, i) => (v - (p0[i] ?? 0)) / far) as Vec : null; return { own: own.flatMap((one): Body[] => { const seat = boxOf(one, page.start(one)); return seat ? [{ parts: [one], arrives: true, screw: screw(one), listed: 0, way, seat, starts: null, gap: null }] : []; }), mid: boxOf(part, SEATED), at: Array.from({ length: STEPS + 1 }, (_, i) => standsAt(page, part, course, plan.span * i / STEPS)) }; }), bolts = boltsOf(ways.flatMap(({ own }) => own));
     for (const [i, a] of ways.entries()) for (const b of ways.slice(i + 1)) {
-      const far = Math.max(...[a, b].flatMap(({ mid }) => mid ? cornersOf(mid).flatMap(corner => a.at.map((state, k) => { const [one, two] = [state, b.at[k] as PartState].map(at => middle(outlineAt([corner, corner], at))) as [Vec, Vec]; return Math.hypot(...one.map((v, i) => v - (two[i] ?? 0))); })) : [])), pair = far > APART_MM ? a.own.flatMap(({ one, box }) => { const other = b.own.find(own => (went.has(one) || went.has(own.one)) && !(screw(one) && screw(own.one)) && touch(box, own.box) && !(a.way && roundsApart(box, own.box, a.way))); return other ? [[one, other.one]] : []; })[0] : undefined;
-      if (pair) { note('UNIT_APART', `${name(pair.slice(0, 1))} and ${name(pair.slice(1))} were joined on an earlier page and move ${far.toFixed(0)} mm apart here`, ['move them as one thing: one move, the same way']); return; }
+      const far = Math.max(...[a, b].flatMap(({ mid }) => mid ? cornersOf(mid).flatMap(corner => a.at.map((state, k) => { const [one, two] = [state, b.at[k] as PartState].map(at => middle(outlineAt([corner, corner], at))) as [Vec, Vec]; return Math.hypot(...one.map((v, i) => v - (two[i] ?? 0))); })) : [])), pair = far > APART_MM ? a.own.flatMap(one => { const other = b.own.find(own => [...one.parts, ...own.parts].some(part => went.has(part)) && !(one.screw && own.screw) && touches(one, own) && bolts.some(bolt => bolt.includes(one) && bolt.includes(own))); return other ? [[one, other]] : []; })[0] : undefined;
+      if (pair) { note('UNIT_APART', `${pair.map(({ parts }) => name(parts)).join(' and ')} were joined on an earlier page and move ${far.toFixed(0)} mm apart here`, ['move them as one thing: one move, the same way']); return; }
     }
   }
 }
@@ -111,7 +113,7 @@ export function arrivalFaults(guide: Guide, project: Project, samples: readonly 
       if (page.moving.length > 1) {
         const { last, there, went, units } = beforePage(page), stood = (part: string): string | null => { const at = last.get(part), own = at === undefined ? undefined : pages[at]; return own ? `${at} ${upright(own.end(part))}` : null; };
         const look = JSON.stringify([page.id, page.order, stillAt(page), page.moves.map(({ parts, from, to, turn, about, start, cart, how }) => [parts, from, to, turn, about, start, cart, how]), page.moving.map(part => { const box = outline(part); return [part, box ? into(spots, box, () => spots.size) : '', page.start(part), there.has(part), went.has(part), stood(part), units.get(part)]; })]);
-        faults.push(...into(looked, look, () => { const own: Found[] = [], plan = planPage(page, boxOf), note: Note = (code, message, alternatives) => { if (!own.some(fault => fault.code === code)) own.push({ code, message, alternatives }); }; arrivals(page, plan, boxOf, heads, (parts, screw) => cadOf(project, parts, screw), name, note); joinedApart(page, plan, stood, boxOf, heads, name, note); return own; }));
+        faults.push(...into(looked, look, () => { const own: Found[] = [], plan = planPage(page, boxOf), note: Note = (code, message, alternatives) => { if (!own.some(fault => fault.code === code)) own.push({ code, message, alternatives }); }; arrivals(page, plan, boxOf, heads, (parts, screw) => cadOf(project, parts, screw), name, note); joinedApart(page, plan, stood, boxOf, heads, part => cadOf(project, [part], false).stud === true, name, note); return own; }));
       }
       if (before?.stage === page.stage && !page.page.approved) {
         const gone = leaves(before, page).flatMap(at => open.part(at) ?? []), own = gone.length ? new Set(page.shows) : null;

@@ -1,5 +1,5 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
-import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
+import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat, registrationOf } from './project.ts';
 import { boltsOf, GAP_MM, longest, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
 import { joined } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
@@ -1262,14 +1262,22 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         else fail(ctx, join, 'NOT_SHORT', `${join.id} pushes ${occName(ctx.project, id)} home, which did not go in short of its seat`, { alternatives: ['give its input short: <mm>', 'give its given the approach it waits at: how', 'remove it from parts'] });
       }
       if (!sets.size) continue;
-      const now = standingOf(ctx.project, ctx.look(read.past(inst.id))), pushed = [...sets].map(([a, occ]): Arrival => {
-        if (!a.short) return { ...a, input: 0, kind: 'push', occ, order: 0, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, occ) };
+      const now = standingOf(ctx.project, ctx.look(read.past(inst.id))), pushed = [...sets].flatMap(([a, occ]): Arrival[] => {
+        const screws = occ.some(id => headSide(ctx.seat(id))) && !registrationOf(ctx.sample, occ[0] ?? '');
+        if (!a.short) return (screws ? occ.map(id => [id]) : [occ]).map(own => ({ ...a, input: 0, kind: 'push', occ: own, order: 0, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, own) }));
         const dir = rawInsertionDir(a) as Vec3;
         const left = now.short.has(occ[0] ?? '') && now.positions.get(occ[0] ?? '');
         const distance = left ? len(left) : a.short ?? 0;
-        return arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) });
-      }), pieces = piecesOf(ctx, pushed), all = [...pieces.keys()], bolts = boltsOf(all), turns = oneByOne(bolts.flatMap(([screw = []]) => screw)).map(screw => bolts.find(([own]) => own === screw) ?? []);
-      for (const together of [all.filter(piece => !bolts.flat().includes(piece)), ...turns]) if (together.length) { const order = bump(inst, 1); inst.arrivals.push(...together.map(piece => Object.assign(pieces.get(piece) as Arrival, { order }))); }
+        return [arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) })];
+      });
+      const pieces = piecesOf(ctx, pushed), alike = new Map<number | undefined, Piece[]>(), named = (group: readonly Piece[]): number => Math.min(...group.map(({ listed }) => listed));
+      for (const [piece, { approach, distance }] of pieces) pushTo(alike, approach ? undefined : distance, piece);
+      const groups = [...alike].flatMap(([short, all]) => !all.some(({ screw }) => screw) ? [all] : short === undefined ? all.map(piece => [piece]) : boltsOf(all)).sort((a, b) => named(a) - named(b));
+      const turns = new Map(groups.map(group => {
+        const own = group.map(piece => pieces.get(piece) as Arrival), [first] = own as [Arrival];
+        return [own.length > 1 ? { ...first, occ: own.flatMap(({ occ }) => occ), screw: group.filter(({ screw }) => screw).length === 1 } : first, own];
+      }));
+      for (const turn of piecesInTurn(ctx, [...turns.keys()])) { const order = bump(inst, 1); for (const one of turns.get(turn) ?? []) inst.arrivals.push(Object.assign(one, { order })); }
     }
     pushOut(ctx, instances);
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
@@ -2084,7 +2092,7 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
 
 function piecesOf(ctx: Ctx, list: readonly Arrival[]): Map<Piece, Arrival> {
   return new Map(list.map((a, listed): [Piece, Arrival] => {
-    const out = insertionDir(a), way = out && scale(out, -1), seats = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf), parts = a.occ.map(id => `occ|${id}`), screw = a.screw || a.occ.some(id => headSide(ctx.seat(id)));
+    const out = insertionDir(a), way = out && scale(out, -1), seats = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf), parts = a.occ.map(id => `occ|${id}`), screw = a.screw || a.occ.filter(id => headSide(ctx.seat(id))).length === 1;
     return [{ parts, arrives: true, screw, listed, way, seat: seats.reduce(joined, null), head: longest(seats, way), starts: null, gap: null, ...cadOf(ctx.project, parts, a.screw || (screw && parts.length === 1)) }, a];
   }));
 }

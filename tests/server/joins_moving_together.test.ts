@@ -92,5 +92,5 @@ test('parts pushed home together are swept against what stands still, not agains
   const together = await pushed(5), blocked = await pushed(5, true), apart = await pushed(10);
   assert.ok(together.found.every(status => status === 'clear') && together.ops.every(op => presentOf(op).includes('carrier')));
   assert.ok(blocked.found.includes('collision'));
-  assert.ok(apart.ops.some(op => op.concurrent?.length), 'at different speeds they are');
+  assert.deepEqual([apart.ops.length, apart.ops.filter(op => op.concurrent?.length).length], [2, 0], 'from different heights they go one after the other');
 });

@@ -10,38 +10,27 @@ const LINE_MM = 1, SLIP_MM = 5, ALONG = 0.98, PLANE_MM = 6, WIDE_MM = 0.2, WIDER
 export type BoxOf = (part: string, at: PartState) => Outline | null;
 type Point = readonly [number, number];
 export interface Body {
-  parts: string[];
-  arrives: boolean;
-  home?: boolean;
-  screw: boolean;
-  listed: number;
-  way: Vec | null;
-  seat: Outline | null;
-  starts: Outline | null;
-  head?: Outline | null;
-  gap: number | null;
-  holds?: readonly string[];
-  needs?: readonly string[];
-  stud?: boolean;
+  parts: string[]; arrives: boolean; nearer?: boolean; screw: boolean; listed: number;
+  way: Vec | null; aim?: Vec | null; seat: Outline | null; starts: Outline | null; head?: Outline | null; gap: number | null;
+  holds?: readonly string[]; needs?: readonly string[]; stud?: boolean;
 }
 
 const AXES = [0, 1, 2] as const;
 const swings = (turn: readonly (Quat | null)[] | undefined): boolean => !!turn && turn.some(at => JSON.stringify(at) !== JSON.stringify(turn[0]));
 function comesHome(own: readonly { home: boolean; nearer: boolean; screw: boolean; went: boolean; go: Vec; seat: Outline | null }[]): boolean {
   const seat = own.reduce<Outline | null>((box, row) => joined(box, row.seat), null), far = Math.hypot(...own[0]?.go ?? [0]);
-  return own.every(({ went, nearer }) => !went && nearer) || (own.every(({ home }) => home) && (own.some(({ screw }) => screw) || (!!seat && AXES.every(i => far > (seat[1][i] ?? 0) - (seat[0][i] ?? 0)))));
+  return own.every(({ nearer }) => nearer) && (own.every(({ went }) => !went) || own.some(({ screw }) => screw) || (own.every(({ home }) => home) && !!seat && AXES.every(i => far > (seat[1][i] ?? 0) - (seat[0][i] ?? 0))));
 }
 const sameWay = (a: Body, b: Body): a is Body & { way: Vec } => !!a.way && !!b.way && dot(a.way, b.way) > ALONG;
 const inside = (a: Outline, b: Outline, way: Vec, through: boolean): boolean => {
   const [[backA, frontA], [backB, frontB]] = [reach(a, way), reach(b, way)], pierced = (frontA - frontB > TOUCH_MM && backB - backA > TOUCH_MM) || (frontB - frontA > TOUCH_MM && backA - backB > TOUCH_MM);
   return Math.min(frontA, frontB) - Math.max(backA, backB) > Math.min(frontA - backA, frontB - backB) / 2 && (through || !pierced);
 };
+const flatOn = (seat: Outline, way: Vec): boolean => { const [back, front] = reach(seat, way); return front - back < widthOf(seat, way) / 2; };
 export const onOneLine = (a: Body, b: Body): boolean => sameWay(a, b) && !!a.seat && !!b.seat && onAxis(a.seat, b.seat, a.way);
 export const fromAside = (screw: Body, flat: Body): boolean => {
   const { way, seat } = screw, { seat: own } = flat;
-  if (!screw.screw || flat.screw || !way || !flat.way || !seat || !own || Math.abs(dot(way, flat.way)) > ALONG || !onAxis(seat, own, way)) return false;
-  const [back, front] = reach(own, way);
-  return front - back < widthOf(own, way) / 2;
+  return screw.screw && !flat.screw && !!way && !!flat.way && !!seat && !!own && Math.abs(dot(way, flat.way)) <= ALONG && onAxis(seat, own, way) && flatOn(own, way);
 };
 export const inTheWay = (a: Body, b: Body): boolean => sameWay(a, b) && !!a.seat && !!b.seat && inOneChannel(a.seat, b.seat, a.way);
 export const isNeeded = (part: Body, screw: Body): boolean => !!screw.needs?.some(id => part.parts.includes(id));
@@ -52,10 +41,10 @@ export function mustGoFirst(a: Body, b: Body): boolean {
   if (b.screw) return through ? under > -TOUCH_MM : under > TOUCH_MM && !a.screw;
   return through && under > TOUCH_MM && under < widthOf(b.seat, a.way) && front - back < widthOf(a.seat, a.way) / THIN && onAxis(a.seat, b.seat, a.way);
 }
-function inTurn(bodies: readonly Body[], first: (a: Body, b: Body) => unknown): Body[] {
-  const left = [...bodies], out: Body[] = [], behind = new Map(bodies.map(body => [body, new Set(bodies.filter(other => other !== body && first(other, body)))]));
+function inTurn<T extends object>(all: readonly T[], first: (a: T, b: T) => unknown): T[] {
+  const left = [...all], out: T[] = [], behind = new Map(all.map(one => [one, new Set(all.filter(other => other !== one && first(other, one)))]));
   for (let next = left[0]; next; next = left[0]) {
-    next = left.find(body => !behind.get(body)?.size) ?? next;
+    next = left.find(one => !behind.get(one)?.size) ?? next;
     out.push(next);
     left.splice(left.indexOf(next), 1);
     for (const ahead of behind.values()) ahead.delete(next);
@@ -69,43 +58,35 @@ export function stillAt(page: BuildPage): Vec[] {
   return [SEATED.at, ...(page.page.lay ?? []).flatMap(({ of }) => { const still = page.guide.parts(of).find(part => !goes.has(part)); return still === undefined ? [] : [page.start(still).at]; })];
 }
 const offHome = (stands: readonly Vec[], { at }: PartState): number => Math.min(...stands.map(still => Math.hypot(...still.map((v, i) => v - (at[i] ?? 0)))));
+const along = (from: Vec, to: Vec): Vec | null => { const way = to.map((v, i) => v - (from[i] ?? 0)) as Vec, far = Math.hypot(...way); return far > 1e-3 ? way.map(v => v / far) as Vec : null; };
 export function bodiesOf(page: BuildPage, boxOf: BoxOf): Body[] {
   const { last, there, went, units } = beforePage(page), named = new Map(page.order.flatMap((parts, slot) => parts.map(part => [part, slot] as const))), listed = new Map<string, number>();
   page.moves.forEach((move, i) => { for (const part of move.parts) if (!listed.has(part)) listed.set(part, i); });
-  const stands = stillAt(page), rows = [...new Set(page.moving)].map(part => {
-    const moves = page.movesOf(part), start = page.start(part), end = page.end(part), way = end.at.map((v, i) => v - (start.at[i] ?? 0)) as Vec, far = Math.hypot(...way), off = offHome(stands, end);
+  const stands = stillAt(page), rows = [...new Set(page.moving)].map((part, at) => {
+    const moves = page.movesOf(part), lines = moves.filter(({ turn }) => !turn), start = page.start(part), end = page.end(part), way = along(lines.at(-1)?.from ?? start.at, end.at), off = offHome(stands, end);
     return {
-      part, moves, go: way, around: moves.find(({ turn, about }) => !turn && about)?.about?.join(), screw: moves.some(({ how }) => how.screw), slot: named.get(part), seen: last.has(part), went: went.has(part), units: units.get(part) ?? [], there: there.has(part), home: off < 0.01 && moves.filter(({ turn }) => !turn).length === 1, nearer: off < offHome(stands, start) - 0.01, cart: moves.find(move => move.cart)?.cart ?? listed.get(part), seat: boxOf(part, end), starts: boxOf(part, start), way: far > 1e-3 ? way.map(v => v / far) as Vec : null,
+      part, at, moves, legs: lines.length, go: end.at.map((v, i) => v - (start.at[i] ?? 0)) as Vec, around: moves.find(({ turn, about }) => !turn && about)?.about?.join(), screw: moves.some(({ how }) => how.screw), slot: named.get(part), seen: last.has(part), went: went.has(part), units: units.get(part) ?? [], there: there.has(part), home: off < 0.01, nearer: off < offHome(stands, start) - 0.01, cart: moves.find(move => move.cart)?.cart ?? listed.get(part), seat: boxOf(part, end), starts: boxOf(part, start), way, aim: along(start.at, lines[0]?.to ?? end.at),
       path: JSON.stringify(moves.filter(move => move.from ?? swings(move.turn)).map(({ start: from, ms, turn, about }) => [from, ms, turn, turn && about])),
     };
   });
   type Row = typeof rows[number];
-  const root = rows.map((_, i) => i), find = (i: number): number => { let at = i; while (root[at] !== at) at = root[at] as number; return at; }, meet = (i: number, j: number): void => { root[find(j)] = find(i); };
+  for (const row of rows) if (row.legs > 1 && rows.some(({ went, screw, path, seat }) => went && !screw && path !== row.path && !!seat && !!row.seat && touch(seat, row.seat))) row.nearer = false;
   const slip = (a: Row, b: Row): number => Math.hypot(...a.go.map((v, i) => v - (b.go[i] ?? 0))), oneCart = (a: Row, b: Row): boolean => a.slot === b.slot && a.cart === b.cart && a.path === b.path && slip(a, b) < 0.05;
   const oneThing = (a: Row, b: Row): boolean => {
     if (a.slot !== b.slot || a.there !== b.there) return false;
     const along = oneCart(a, b);
     if (along && a.around !== undefined && a.around === b.around) return true;
-    if (a.screw && b.screw && !(a.seat && b.seat && a.way && onAxis(a.seat, b.seat, a.way))) return false;
+    if (a.screw && b.screw && !(a.seat && b.seat && a.way && inOneChannel(a.seat, b.seat, a.way))) return false;
     if (a.units.some(unit => b.units.includes(unit))) return slip(a, b) < SLIP_MM;
     if (!a.seat || !b.seat || !touch(a.seat, b.seat) || (a.way && roundsApart(a.seat, b.seat, a.way))) return !a.seat && !b.seat && a.cart === b.cart;
     if (a.seen && b.seen && (a.went || b.went)) return slip(a, b) < SLIP_MM;
     if (!along || a.screw || b.screw) return false;
     return !a.way || !onAxis(a.seat, b.seat, a.way) || inside(a.seat, b.seat, a.way, a.slot !== undefined);
   };
-  const alike = new Map<string, number[]>();
-  rows.forEach(({ path }, i) => {
-    for (const j of alike.get(path) ?? []) if (find(i) !== find(j) && oneThing(rows[j] as Row, rows[i] as Row)) meet(j, i);
-    alike.set(path, [...alike.get(path) ?? [], i]);
-  });
-  const driven = new Set(rows.flatMap(({ screw }, i) => screw ? find(i) : [])), carts: number[][] = [];
-  rows.forEach((row, i) => { if (!(row.there || row.went) || driven.has(find(i))) return; const cart = carts.find(([first]) => oneCart(rows[first as number] as Row, row)); if (cart) cart.push(i); else carts.push([i]); });
-  for (const cart of carts) if (cart.some(i => rows[i]?.went || !rows[i]?.nearer)) for (const i of cart) meet(cart[0] as number, i);
-  const bodies = new Map<number, Row[]>();
-  rows.forEach((row, i) => { const at = find(i), own = bodies.get(at); if (own) own.push(row); else bodies.set(at, [row]); });
-  return [...bodies.values()].map(own => {
-    const first = own[0] as Row, gaps = own.flatMap(({ moves }) => moves.flatMap(({ how }) => how.gap ?? [])), seat = own.reduce<Outline | null>((box, row) => joined(box, row.seat), null);
-    return { parts: own.map(({ part }) => part), arrives: !first.there || comesHome(own), home: own.every(({ home }) => home), screw: own.some(({ screw }) => screw), listed: Math.min(...own.map(({ part }) => listed.get(part) ?? 0)), way: first.way, seat, head: longest(own.map(row => row.seat), first.way), starts: own.reduce<Outline | null>((box, { starts }) => joined(box, starts), null), gap: gaps.length ? Math.max(...gaps) : null };
+  const things = gathered(rows, (a, b) => a.path === b.path && oneThing(a, b)), carts = gathered(things.filter(own => !own.some(({ screw }) => screw)).flat().filter(({ there, went }) => there || went), oneCart).filter(cart => cart.some(({ went, nearer }) => went || !nearer));
+  return gathered(things, (a, b) => carts.some(cart => [a, b].every(own => own.some(row => cart.includes(row))))).map(all => {
+    const own = all.flat().sort((a, b) => a.at - b.at), first = own[0] as Row, gaps = own.flatMap(({ moves }) => moves.flatMap(({ how }) => how.gap ?? [])), seat = own.reduce<Outline | null>((box, row) => joined(box, row.seat), null);
+    return { parts: own.map(({ part }) => part), arrives: !first.there || comesHome(own), nearer: own.every(({ nearer }) => nearer), screw: own.some(({ screw }) => screw), listed: Math.min(...own.map(({ part }) => listed.get(part) ?? 0)), way: first.way, aim: first.aim, seat, head: longest(own.map(row => row.seat), first.way), starts: own.reduce<Outline | null>((box, { starts }) => joined(box, starts), null), gap: gaps.length ? Math.max(...gaps) : null };
   });
 }
 
@@ -156,23 +137,30 @@ function gathered<T extends object>(all: readonly T[], together: (a: T, b: T) =>
   }
   return groups;
 }
-export function patternsOf(holes: readonly Hole[], plates: readonly Body[] = []): Hole[][] {
-  const under = ({ bodies }: Hole, plate: Body): boolean => bodies.every(body => mustGoFirst(body, plate)), over = ({ bodies }: Hole, plate: Body): boolean => bodies.every(body => mustGoFirst(plate, body));
-  const parted = (a: Hole, b: Hole): boolean => plates.some(plate => (under(a, plate) && over(b, plate)) || (under(b, plate) && over(a, plate)));
-  const places = gathered(holes, (a, b) => alike(a, b) && !parted(a, b)).flatMap(own => {
+function cut<T>(groups: readonly T[][], plates: Iterable<Body>, of: (one: T) => readonly Body[]): T[][] {
+  let left = [...groups];
+  for (const plate of plates) left = left.flatMap(own => {
+    const under = own.filter(one => of(one).every(body => mustGoFirst(body, plate)));
+    return under.length && own.some(one => of(one).every(body => mustGoFirst(plate, body))) ? [under, own.filter(one => !under.includes(one))] : [own];
+  });
+  return left;
+}
+export function patternsOf(holes: readonly Hole[], plates: Iterable<Body> = []): Hole[][] {
+  const inOrder = (own: Hole[][]): Hole[] => own.flat().sort((a, b) => holes.indexOf(a) - holes.indexOf(b));
+  const places = gathered(holes, alike).flatMap(own => {
     const next = new Map(own.map(hole => [hole, Math.min(...own.flatMap(other => other !== hole && level(hole, other) ? apart(hole, other) : []))]));
     return gathered(own, (a, b) => level(a, b) && apart(a, b) <= NEIGHBOUR * Math.min(next.get(a) ?? 0, next.get(b) ?? 0));
   });
-  const onePart = (a: Hole[], b: Hole[]): boolean => Math.min(a.length, b.length) < FULL && a.some(one => b.some(other => one.holds.some(part => other.holds.includes(part)) && alike(one, other) && level(one, other) && !parted(one, other)));
-  const inOrder = (own: Hole[][]): Hole[] => own.flat().sort((a, b) => holes.indexOf(a) - holes.indexOf(b)), out = gathered(places, onePart).map(inOrder);
-  const faces = (pair: Hole[]): Hole[][] => out.filter(other => other !== pair && pair.length + other.length === 4 && other.length === 2 && rectangle(pair, other) && !pair.some(one => other.some(hole => parted(one, hole))));
-  return gathered(out, (a, b) => faces(a)[0] === b && faces(a).length === 1 && faces(b).length === 1).map(inOrder);
+  const onePart = (a: Hole[], b: Hole[]): boolean => Math.min(a.length, b.length) < FULL && a.some(one => b.some(other => one.holds.some(part => other.holds.includes(part)) && alike(one, other) && level(one, other)));
+  const out = gathered(places, onePart).map(inOrder), faces = (pair: Hole[]): Hole[][] => out.filter(other => other !== pair && pair.length + other.length === 4 && other.length === 2 && rectangle(pair, other));
+  return cut(gathered(out, (a, b) => faces(a)[0] === b && faces(a).length === 1 && faces(b).length === 1).map(inOrder), plates, ({ bodies }) => bodies);
 }
 export const patternOrder = (pattern: readonly Hole[]): ReturnType<typeof crissCross> => crissCross(flat(pattern));
 export function goesAcross(pattern: readonly Hole[]): boolean {
   const right = (holes: readonly Hole[]): boolean => holes.length < 3 || patternOrder(holes).across, held = [...new Set(pattern.flatMap(({ holds }) => holds))].map(part => pattern.filter(({ holds }) => holds.includes(part)));
   const [a, b, c, d, ...more] = pattern, twoPairs = !!a && !!b && !!c && !!d && !more.length && !held.some(({ length }) => length > 2) && Math.max(apart(a, b), apart(c, d)) * NEIGHBOUR < Math.min(apart(a, c), apart(b, c));
-  return right(pattern) || twoPairs || (pattern.filter(({ holds }) => !holds.length).length < 2 && held.every(right));
+  const whole = held.filter(own => !held.some(other => other.length > own.length && own.every(hole => other.includes(hole)))), inOneGo = (own: readonly Hole[]): boolean => pattern.indexOf(own.at(-1) as Hole) - pattern.indexOf(own[0] as Hole) < own.length;
+  return right(pattern) || twoPairs || (new Set(whole.flat()).size >= Math.max(FULL, pattern.length - 1) && whole.every(own => right(own) && inOneGo(own)));
 }
 
 function fromOneEnd(pattern: readonly Hole[]): Hole[] {
@@ -188,29 +176,29 @@ function holeByHole(bodies: readonly Body[], rows: (row: readonly Hole[]) => rea
   return out.flatMap(hole => hole.bodies);
 }
 
-const joinedBy = (body: Body, screw: Body): boolean => !!body.seat && !!screw.seat && touch(body.seat, screw.seat) && !(body.way && roundsApart(body.seat, screw.seat, body.way));
+export const touches = (a: Body, b: Body): boolean => !!a.seat && !!b.seat && touch(a.seat, b.seat) && !(a.way && roundsApart(a.seat, b.seat, a.way));
 export function boltsOf(bodies: readonly Body[]): Body[][] {
-  const bolts = bodies.filter(({ screw, parts }) => screw && parts.length === 1).map(screw => [screw] as [Body, ...Body[]]);
-  for (const body of bodies) if (!bolts.some(([screw]) => screw === body)) {
-    const near = bolts.filter(([screw]) => joinedBy(body, screw)), [own, more] = near.length > 1 ? near.filter(([screw]) => inTheWay(body, screw)) : near;
-    if (own && !more) own.push(body); else if (near.length) return [];
+  const screws = bodies.filter(({ screw, parts }) => screw && parts.length === 1), covers = new Set<Body>(), rest: Body[] = [];
+  let bolts: Body[][] = screws.map(screw => [screw]);
+  const join = (own: readonly Body[], to: readonly Body[][]): void => { if (to[0] && to.length === 1) to[0].push(...own); else bolts = [...bolts.filter(bolt => !to.includes(bolt)), [...own, ...to.flat()]]; };
+  for (const body of bodies) if (!screws.includes(body)) {
+    const near = screws.filter(screw => touches(body, screw)), held = near.filter(screw => !mustGoFirst(screw, body)), own = held.filter(screw => inTheWay(body, screw));
+    if (held.length) join([body], bolts.filter(bolt => (own.length === 1 ? own : held).some(screw => bolt.includes(screw)))); else rest.push(body);
+    if (!held.length && near.length > 1) covers.add(body);
   }
+  for (const group of gathered(rest, touches)) join(group, group.some(body => covers.has(body)) ? [] : bolts.filter(bolt => bolt.some(piece => group.some(body => touches(body, piece)))));
   return bolts;
 }
 export function platesOf(bodies: readonly Body[]): Set<Body> {
-  const size = ({ seat, way }: Body): number => { const [x, y] = seat && way ? sidesOf(seat, way) : [0, 0]; return x * y; };
-  return new Set(bodies.filter(body => bodies.some(other => other !== body && (onOneLine(body, other) ? !body.screw && other.screw && mustGoFirst(other, body) : isNeeded(body, other) || (inTheWay(body, other) && size(body) > WIDER * size(other))))));
+  const size = ({ seat, way }: Body): number => { const [x, y] = seat && way ? sidesOf(seat, way) : [0, 0]; return x * y; }, wide = ({ screw, head, seat, way }: Body): boolean => { const own = head ?? seat; return !screw || (!!own && !!way && flatOn(own, way)); };
+  return new Set(bodies.filter(body => bodies.some(other => other !== body && (onOneLine(body, other) ? wide(body) && other.screw && mustGoFirst(other, body) : isNeeded(body, other) || (inTheWay(body, other) && wide(body) && size(body) > WIDER * size(other))))));
 }
 export function oneByOne(bodies: readonly Body[], rows: (row: readonly Hole[]) => readonly Hole[] = row => row): Body[] {
-  const plates = platesOf(bodies), patterns = plates.size ? patternsOf(holesOf(bodies.filter(body => !plates.has(body))), [...plates]).map(pattern => pattern.flatMap(hole => hole.bodies)) : [], out: Body[] = [];
-  const ahead = new Map(bodies.map(body => [body, new Set<Body>()])), first = (a: Body, b: Body): boolean => !!ahead.get(b)?.has(a) || mustGoFirst(a, b);
-  for (const plate of plates) for (const own of patterns) {
-    const under = own.filter(body => mustGoFirst(body, plate)), later = own.some(body => mustGoFirst(plate, body)) || (!under.length && own.some(body => bodies.indexOf(body) > bodies.indexOf(plate)));
-    for (const body of own) if (later && !under.includes(body)) ahead.get(body)?.add(plate); else if (!later && under.length) ahead.get(plate)?.add(body);
-  }
-  let run: Body[] = [];
-  for (const body of inTurn(bodies, first)) if (plates.has(body)) { out.push(...holeByHole(run, rows), body); run = []; } else run.push(body);
-  return inTurn([...out, ...holeByHole(run, rows)], first);
+  const plates = platesOf(bodies), turns = inTurn(bodies, mustGoFirst), last = (own: readonly Body[]): number => Math.max(...own.map(body => bodies.indexOf(body))), out: Body[][] = [[]];
+  const patterns = plates.size ? patternsOf(holesOf(turns.filter(body => !plates.has(body))), plates).map(pattern => pattern.flatMap(hole => hole.bodies)) : [turns];
+  const blocks = cut([...[...plates].map(plate => [plate]), ...patterns], plates, body => [body]).sort((a, b) => last(a) - last(b));
+  for (const own of inTurn(blocks, (a, b) => a.some(one => b.some(other => mustGoFirst(one, other))))) if (plates.has(own[0] as Body)) out.push(own, []); else out.at(-1)?.push(...own);
+  return inTurn(out.flatMap(run => holeByHole(run, rows)), mustGoFirst);
 }
 
 export function slotsOf(page: BuildPage, bodies: readonly Body[]): Body[][] {
@@ -223,8 +211,8 @@ export function waitsOf(slots: readonly (readonly Body[])[]): Map<Body, Wait> {
   const waits = new Map<Body, Wait>(), slotOf = new Map(slots.flatMap((slot, n) => slot.map(body => [body, n] as const)));
   let groups = 0;
   slots.forEach((slot, n) => { for (const body of slot) {
-    const next = slots.slice(0, n).flat().filter(other => inTheWay(other, body)), behind = new Set(next.flatMap(other => [...waits.get(other)?.behind ?? [], other])), { way, starts } = body, front = way && starts ? reach(starts, way)[1] : 0, gap = body.gap ?? GAP_MM;
-    const further = (other: Body): number => { const clear = way && other.starts ? reach(other.starts, way)[0] - front : 0; return body.gap === null && standsClear(clear) ? 0 : Math.max(0, gap - clear); };
+    const next = slots.slice(0, n).flat().filter(other => inTheWay(other, body)), behind = new Set(next.flatMap(other => [...waits.get(other)?.behind ?? [], other])), { aim = body.way, starts } = body, front = aim && starts ? reach(starts, aim)[1] : 0, gap = body.gap ?? GAP_MM;
+    const further = (other: Body): number => { const clear = aim && other.starts ? reach(other.starts, aim)[0] - front : 0; return body.gap === null && standsClear(clear) ? 0 : Math.max(0, gap - clear); };
     const need = (k: number): number => Math.max(0, ...next.flatMap(other => (slotOf.get(other) ?? 0) >= k ? [(waits.get(other)?.stands[k] ?? 0) + further(other)] : [])), stands = [need(0)];
     for (let k = 1; k <= n; k++) { const before = stands[k - 1] ?? 0; stands.push(gap > 0 && slots[k - 1]?.some(other => behind.has(other)) ? Math.max(need(k), before - gap) : before); }
     waits.set(body, { group: waits.get(next[0] as Body)?.group ?? groups++, offset: stands[0] ?? 0, stands, behind });

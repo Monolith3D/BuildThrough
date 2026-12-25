@@ -99,10 +99,10 @@ export function courseOf(page: BuildPage, part: string, plan: PartPlan): Course 
 
 export function standsAt(page: BuildPage, part: string, { p0, p1, plan, legs, turns: turned, screw, thread }: Course, tt: number, together: number | null = null): PartState & { from: Vec; time: number; progress: number } {
   const time = Math.max(0, Math.min(1, (tt - plan.start) / Math.max(1, plan.ms))), state = legs || turned ? placeAt(page, part, tt - Math.max(0, plan.offset)) : SEATED, { queue } = plan;
-  const from = queue ? magazineQueuePose(p0, p1, queue.offset, together === null ? magazineFeed(tt, queue.feed) : 0) : p0;
+  const first = legs && queue ? page.movesOf(part).filter(move => move.from && move.to).sort((a, b) => a.start - b.start)[0] : undefined, from = queue ? magazineQueuePose(p0, first?.to ?? p1, queue.offset, together === null ? magazineFeed(tt, queue.feed) : 0) : p0;
   const way = travel(legs ? p0 : from, p1), progress = together ?? (!screw ? ease(time) : way > 1e-9 ? screwProgress(time, way, thread) : 1);
   if (legs && queue?.offset) {
-    const first = page.movesOf(part).filter(move => move.from && move.to).sort((a, b) => a.start - b.start)[0], left = first ? 1 - Math.max(0, Math.min(1, (tt - plan.offset - first.start) / runMs(first))) : 0;
+    const left = first ? 1 - Math.max(0, Math.min(1, (tt - plan.offset - first.start) / runMs(first))) : 0;
     return { at: state.at.map((v, i) => v + ((from[i] ?? 0) - p0[i as 0 | 1 | 2]) * left) as Vec, turn: turned ? state.turn : null, about: state.about, from, time, progress };
   }
   return { at: legs ? state.at : [mix(from[0], p1[0], progress), mix(from[1], p1[1], progress), mix(from[2], p1[2], progress)], turn: turned ? state.turn : null, about: state.about, from, time, progress };
