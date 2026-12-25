@@ -270,7 +270,7 @@ const visiblePlaces = (): Placed => {
 function waitingParts(index: number): Set<string> {
   const page = pages()[index], out = new Set<string>();
   if (!page || page.follows || !page.stage.graph || !pages()[index + 1]?.follows) return out;
-  for (let i = index; i === index || pages()[i]?.follows; i++) for (const move of pages()[i]?.moves ?? []) if (move.how.queue) for (const part of move.parts) out.add(part);
+  for (let i = index; i === index || pages()[i]?.follows; i++) { const own = pages()[i]; if (own) for (const part of own.moving) if (!own.guide.lastShown(own).there.has(part)) out.add(part); }
   return out;
 }
 function captureTransition(fromPage: number, toPage: number, rewind: boolean): PageTransition | null {

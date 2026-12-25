@@ -4,18 +4,11 @@ import {
   magazineFeed,
   magazineQueuePose,
   magazineQueuePlan,
-  magazineStagedOffsets,
-  safeMagazineStagger,
 } from './magazine-motion.js';
-import { at } from './checked.js';
 
 const eq=(actual: unknown,expected: unknown,message: string)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),message);
 
-test('magazine stagger and feed',()=>{
-  eq(safeMagazineStagger(600,140,true),600,'magazine slots cannot overlap their install duration');
-  eq(safeMagazineStagger(600,800,true),800,'an intentionally larger magazine gap is preserved');
-  eq(safeMagazineStagger(600,140,false),140,'ordinary parallel stagger keeps its authored overlap');
-  eq(safeMagazineStagger(600,0,true),0,'explicit stagger-off still moves the group together');
+test('the feed of a waiting row',()=>{
   eq(magazineFeed(300,600,[0,600]),0.5,'queue advances through the active install');
   eq(magazineFeed(150,600,[0,600]),0.15625,'queued train shares the active install ease-in instead of jumping into linear motion');
   eq(magazineFeed(450,600,[0,600]),0.84375,'queued train shares the active install ease-out before the slot handoff');
@@ -26,7 +19,6 @@ test('magazine stagger and feed',()=>{
 });
 
 test('the queue plan and geometry-aware staging',()=>{
-  const intervals=[{min:-1,max:1},{min:-2,max:2},{min:-0.5,max:0.5}];
   const queueRow=(low: number,high: number,travel=[0,0,-30]): import('./magazine-motion.js').MagazineQueueRow=>({travel,boxes:[[[0,0,low],[1,1,high]]]});
   eq(magazineQueuePlan([queueRow(28,34),{travel:[0,0,-30],boxes:[[[0,0,33],[1,1,35]],[[0,0,35],[1,1,37]]]}],6),
     [{min:-34,max:-28,offset:0},{min:-37,max:-33,offset:7}], 'whole group bounds define one shared offset');
@@ -35,18 +27,7 @@ test('the queue plan and geometry-aware staging',()=>{
     'a later opposing row disables the complete queue');
   eq(magazineQueuePlan([queueRow(28,34),{travel:[0,0,-30],boxes:[]}],6),null,'missing geometry cannot fabricate clearance');
   eq(magazineQueuePlan([queueRow(28,34,[0,0,0])],6),null,'rotation-only rows do not form a translation queue');
-  const stagedOffsets=magazineStagedOffsets(intervals,5);
-  eq(stagedOffsets,[0,8,15.5],'staging includes adjacent bounding-box thickness plus the authored spread gap');
-  eq(
-    at(intervals,1).max-(at(stagedOffsets,1)-5),
-    at(intervals,0).min,
-    'after one gap closes, the second part bottom reaches the first starting-box top',
-  );
-  eq(
-    at(intervals,2).max-(at(stagedOffsets,2)-10),
-    at(intervals,1).min-(at(stagedOffsets,1)-5),
-    'each later queue landing preserves the same bounding-box contact rule',
-  );
+  eq(magazineQueuePlan([queueRow(-1,1),queueRow(-2,2),queueRow(-0.5,0.5)],5)?.map(({offset})=>offset),[0,8,15.5],'staging includes adjacent bounding-box thickness plus the authored spread gap');
 });
 
 test('the queue pose',()=>{

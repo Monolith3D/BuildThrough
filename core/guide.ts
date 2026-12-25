@@ -17,10 +17,7 @@ export interface MoveHow {
   thread?: ScrewThread;
   ease?: 'linear' | 'smooth' | 'screw';
   feed?: true;
-  queue?: true;
   gap?: number;
-  stagger?: number;
-  order?: number;
 }
 export interface PageMove {
   of: number;
@@ -35,8 +32,6 @@ export interface PageMove {
   cart?: string;
   name?: string;
   owner?: string;
-  pool?: string;
-  slot?: string;
 }
 export interface PageMark { id?: string; of: number; faces?: unknown[] }
 export interface PageSet { id: string; of: number; name?: string; cart?: true }
@@ -56,6 +51,7 @@ export interface GuidePage {
   moves?: PageMove[];
   sets?: PageSet[];
   moving: number;
+  order?: number[];
   acts?: number;
   work?: number;
   marks?: PageMark[];
@@ -66,6 +62,7 @@ export interface GuidePage {
   rests?: GizmoFace;
   tile?: true;
   cover?: { view?: PageView; focus?: number };
+  approved?: { said: string; on: string };
 }
 export interface GuideStage { id: string; label: string; phase?: string; graph?: true }
 export interface GuideCart { id: string; name?: string; unit?: true; at: [page: number, of: number, inside: string | null][] }
@@ -118,8 +115,9 @@ export interface GuideBuild {
   size?: Readonly<Record<string, number>> | null | undefined;
   spot?: ((part: string, point: Vec) => readonly number[] | null) | undefined;
 }
-export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
+export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: MoveHow }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
+export interface Before { last: ReadonlyMap<string, number>; there: ReadonlySet<string>; units: ReadonlyMap<string, readonly string[]> }
 export interface BuildCart { id: string; name: string; unit: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
 
@@ -154,6 +152,7 @@ export class BuildPage {
   get shows(): readonly string[] { return this.guide.parts(this.page.shows); }
   get opens(): readonly string[] { return this.guide.parts(this.page.opens ?? this.page.shows); }
   get moving(): readonly string[] { return this.guide.parts(this.page.moving); }
+  get order(): readonly (readonly string[])[] { return (this.page.order ?? []).map(list => this.guide.parts(list)); }
   get about(): readonly string[] {
     const acts = this.guide.parts(this.page.acts ?? this.page.moving);
     return acts.length || !this.first || this.page.marks ? acts : this.shows;
@@ -168,11 +167,11 @@ export class BuildPage {
     return (this.page.drawn ?? []).flatMap(([part, from, to, start = 0, ms = 0]) => { const key = this.guide.part(part); return key ? [{ key, from, to, start, ms }] : []; });
   }
   get moves(): readonly BuildMove[] {
-    return this.memo.moves ??= (this.page.moves ?? []).flatMap(({ of, about, by, how: { order, ...how } = {}, ...move }) => {
+    return this.memo.moves ??= (this.page.moves ?? []).flatMap(({ of, about, by, how = {}, ...move }) => {
       const parts = this.guide.parts(of);
       if (!parts.length) return [];
       const [from, to, turn, point] = (by ?? []).map(at => this.guide.shift(at));
-      return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, ...(about ? { about: this.guide.spot(about, turn, point) } : {}), how: { ...how, ...(order === undefined ? {} : { order: this.guide.parts(order) }) } }];
+      return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, ...(about ? { about: this.guide.spot(about, turn, point) } : {}), how }];
     });
   }
   movesOf(part: string): readonly BuildMove[] {
@@ -212,6 +211,7 @@ export class BuildGuide {
   private readonly shifts: Vec[] = [];
   private readonly byId: Map<string, BuildPage>;
   private shown: ReadonlySet<string> | undefined;
+  private earlier: ReadonlyMap<BuildPage, Before> | undefined;
 
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
@@ -237,6 +237,31 @@ export class BuildGuide {
     const on = new Uint8Array(this.present.length);
     for (const list of new Set(this.pages.flatMap(({ page }) => page.opens === undefined ? page.shows : [page.shows, page.opens]))) markList(this.guide.lists[list] ?? [], on);
     return new Set(this.present.filter((key, at): key is string => on[at] === 1 && key !== null));
+  }
+  lastShown(page: BuildPage): Before {
+    if (!this.earlier) {
+      const last = new Map<string, number>(), settled = new Map<string, number>(), earlier = new Map<BuildPage, Before>(), since = this.unitsSince(), at = new Map(this.guide.pages.map((page, i) => [page, i]));
+      let head = 0;
+      this.pages.forEach((own, i) => {
+        if (!own.follows) { for (const past of this.pages.slice(head, i)) for (const part of past.shows) settled.set(part, past.index); head = i; }
+        const before = this.pages[head - 1]?.stage === own.stage ? head - 1 : null;
+        earlier.set(own, { last: new Map(own.moving.flatMap(part => { const at = last.get(part); return at === undefined ? [] : [[part, at] as const]; })), there: new Set(own.moving.filter(part => before !== null && settled.get(part) === before)), units: this.unitsBefore(own.moving, since, at.get(this.pages[head]?.page as GuidePage) ?? 0) });
+        for (const part of own.shows) last.set(part, i);
+      });
+      this.earlier = earlier;
+    }
+    return this.earlier.get(page) ?? { last: new Map(), there: new Set(), units: new Map() };
+  }
+  private unitsSince(): ReadonlyMap<string, ReadonlyMap<string, number>> {
+    const since = new Map<string, Map<string, number>>();
+    for (const { id, unit, at } of this.guide.carts) if (unit) for (const [page, list] of at) for (const part of this.parts(list)) {
+      const own = since.get(part) ?? new Map<string, number>();
+      if (!own.has(id)) since.set(part, own.set(id, page));
+    }
+    return since;
+  }
+  private unitsBefore(parts: readonly string[], since: ReadonlyMap<string, ReadonlyMap<string, number>>, page: number): ReadonlyMap<string, readonly string[]> {
+    return new Map(parts.flatMap(part => { const own = [...since.get(part) ?? []].flatMap(([id, from]) => from < page ? [id] : []); return own.length ? [[part, own] as const] : []; }));
   }
   drawsItself(key: string): boolean { return this.guide.drawn.some(object => object.key === key); }
   part(at: number): string | null { return this.present[at] ?? null; }

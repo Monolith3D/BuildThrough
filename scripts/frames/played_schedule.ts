@@ -9,8 +9,6 @@ export type ScheduleJob = Record<string, unknown> & { width: number; height: num
 export interface PlayedRow {
   key: string;
   set: string;
-  pool: string;
-  staggered: boolean;
   channel: string;
   start: number;
   duration: number
@@ -32,9 +30,8 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
     const scene=showPage(index,0),rows=[];
     for(const r of scene?.moving||[]){
       const {start,ms,offset,queue}=r.plan;
-      if(r.smart){rows.push({key:r.key,set:'',pool:'',staggered:false,channel:'smart',start,duration:ms});continue;}
-      const moves=scene.page.movesOf(r.key),lead=moves.find(m=>m.cart)||moves[0]||{},set=lead.cart||r.key,pool=lead.pool?'xf|'+lead.pool:'set|'+set,staggered=moves.some(m=>m.how.stagger>0);
-      const row=(channel,from,duration)=>rows.push({key:r.key,set,pool,staggered,channel,start:from,duration});
+      if(r.smart){rows.push({key:r.key,set:'',channel:'smart',start,duration:ms});continue;}
+      const moves=scene.page.movesOf(r.key),lead=moves.find(m=>m.cart)||moves[0]||{},set=lead.cart||r.key,row=(channel,from,duration)=>rows.push({key:r.key,set,channel,start:from,duration});
       if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,runMs(m));});
       else if(r.far>1e-3)row('translation',start,ms);
       if(queue&&queue.ahead.length&&start>queue.ahead[0])row('feed',queue.ahead[0],start-queue.ahead[0]);
@@ -45,54 +42,16 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
   return steps;
 })()`;
 
-type Interval = [number, number];
-function union(intervals: Interval[]): Interval[] {
-  const out: Interval[] = [];
-  for (const [a, b] of [...intervals].sort((x, y) => x[0] - y[0])) {
-    const last = out.at(-1);
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
-  }
-  return out;
-}
-function intersection(a: Interval[], b: Interval[]): number {
-  let total = 0;
-  for (const [a0, a1] of a) for (const [b0, b1] of b) total += Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
-  return total;
-}
-
-export function stepOverlaps(step: PlayedStep): [string, string, string, number][] {
-  const bySet = new Map<string, { pool: string; windows: Interval[] }>();
-  for (const row of step.rows) {
-    if (!row.staggered || row.channel === 'feed' || row.duration <= 0) continue;
-    let entry = bySet.get(row.set);
-    if (!entry) bySet.set(row.set, entry = { pool: row.pool, windows: [] });
-    entry.windows.push([row.start, row.start + row.duration]);
-  }
-  const sets = [...bySet].map(([set, e]) => ({ set, pool: e.pool, windows: union(e.windows) }));
-  const out: [string, string, string, number][] = [];
-  sets.forEach((a, i) => sets.slice(i + 1).forEach(b => {
-    if (a.pool === b.pool) {
-      const ms = intersection(a.windows, b.windows);
-      if (ms > 1e-6) out.push([a.pool, a.set, b.set, ms]);
-    }
-  }));
-  return out;
-}
-
 export function formatStep(label: string, step: PlayedStep): string[] {
   const lines = [`${label} [${step.key}] index ${step.index} span ${step.span} ms`];
   const groups = new Map<string, Map<string, number>>();
   for (const row of step.rows) {
-    const head = `${row.set}${row.staggered ? ' (staggered)' : ''}`;
     const w = `${row.channel} ${row.start}-${row.start + row.duration}`;
-    let windows = groups.get(head);
-    if (!windows) groups.set(head, windows = new Map<string, number>());
+    let windows = groups.get(row.set);
+    if (!windows) groups.set(row.set, windows = new Map<string, number>());
     windows.set(w, (windows.get(w) ?? 0) + 1);
   }
   for (const [head, windows] of groups) lines.push(`  ${head}: ${[...windows].map(([w, n]) => `${w} ms x${n}`).join(', ')}`);
-  const overlaps = stepOverlaps(step);
-  lines.push(overlaps.length ? `  OVERLAP: ${overlaps.map(([pool, a, b, ms]) => `${a} and ${b} (${pool}) move together for ${ms} ms`).join('; ')}` : '  overlap: none (each staggered part finishes before the next of its pool starts)');
   return lines;
 }
 

@@ -23,6 +23,7 @@ test('a guide written and read back is the same, one row for each page, part and
 test('a file with something missing is refused in plain words', () => {
   const refused = (change: (own: Guide, page: GuidePage) => void): string[] => { const own = guide(); change(own, must(own.pages[0], 'a page')); return guideProblems(JSON.parse(guideText(own))); };
   assert.deepEqual(refused(() => {}), []);
+  assert.deepEqual(refused((_own, page) => { page.order = [0]; page.moves = [{ ...move, of: 1 }, { ...move, of: 1, start: 500 }]; }), [], 'a second leg follows the first');
   assert.deepEqual(refused(own => { must(own.copies[0], 'a copy').page = -1; }), [], 'the page of a copy can be held back');
   for (const [said, change] of [
     ['page fit names list 99, which is missing', (_own, page) => { page.shows = 99; }],
@@ -30,6 +31,11 @@ test('a file with something missing is refused in plain words', () => {
     ['page fit names stage 5, which is missing', (_own, page) => { page.stage = 5; }],
     ['page fit move 0 names size step 9, which is missing', (_own, page) => { page.moves = [{ ...move, by: [9, null, null, null] }]; }],
     ['page fit move 0 needs from and to, or a turn about a point', (_own, page) => { page.moves = [{ of: 0, start: 0, ms: 500 }]; }],
+    ['page fit names list 99, which is missing', (_own, page) => { page.order = [99]; }],
+    ['page fit move 0 says when it goes (pool, stagger): name the pieces, page.order says what goes after what, the engine does the rest', (_own, page) => { page.moves = [{ ...move, pool: 'row', how: { gap: 6, stagger: 500 } } as PageMove]; }],
+    ['page fit move 0 takes 200 ms: every move takes 500, the engine gives a screw the time its turns need', (_own, page) => { page.moves = [{ ...move, ms: 200 }]; }],
+    ['page fit move 0 starts at 500 ms: a piece starts at 0, and only its own later legs follow in steps of 500', (_own, page) => { page.moves = [{ ...move, of: 1, start: 500 }]; }],
+    ['page fit is approved without what was said, the day (2026-01-31) and the order it is about', (_own, page) => { page.approved = { said: 'Leave it', on: 'last week' }; }],
     ['page look needs an id of its own', (_own, page) => { page.id = 'look'; }],
     ['page fit view must be 4 numbers', (_own, page) => { page.view = { r: [0, 0, 1] as never }; }],
     ['copy more names page 9, which is missing', own => { must(own.copies[0], 'a copy').page = 9; }],

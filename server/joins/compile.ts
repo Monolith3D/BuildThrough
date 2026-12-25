@@ -6,6 +6,7 @@ import { readList } from '../../core/guide-lists.ts';
 import { descriptorFields } from '../../core/smart-descriptor.js';
 import '../builder_contexts.ts';
 import { projectFolder } from '../dataset_documents.ts';
+import { BEAT_MS } from '../guide_file.ts';
 import { continuationProblems, foldedHeadProblems, focusProblems, unknownHeadProblems } from './compile_lint.ts';
 import { singularName } from './copy.ts';
 import { PartBook, inOneOrder, type FoldedBuild } from './fold.ts';
@@ -14,9 +15,9 @@ import { type CopyPattern, type GuideStep, type StepState, authoredCopyGridProbl
 import { type Join, type Problem, type Ref, type ResolvedCamera, benchInspection, borrowsScene, cameraOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
 import { authoredTitle, branchLabel, neutralLabel, sizeNeutralNames, configurationWords } from './names.ts';
 import { type Beat, copyTrains, copyTrainsAgreement, stepRowLayout } from './operations.ts';
-import { BEAT_MS, BuildPages, factsOf, type Lay, type Leg, type PlayedPage, type TeachingFacts } from './pages.ts';
+import { BuildPages, factsOf, type Lay, type Leg, type PlayedPage, type TeachingFacts } from './pages.ts';
 import { BitBuilder, type PartSet, occTable, sharingParts } from './part_set.ts';
-import { BUILDER_ROOT, familyLabel, hardwareOf } from './project.ts';
+import { BUILDER_ROOT, familyLabel } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { type Sizes, SizedPages } from './sizes.ts';
 import { addTo, into, isStandIn, occName, occurrenceTarget, realOf, smartDescriptor, smartDescriptors, smartTarget, standInPatternId } from './util.ts';
@@ -136,16 +137,11 @@ class Compiler {
   }
 
   private buildPages(): (BuildPages | SizedPages)[] {
-    const { model } = this, trainMemo = new Map<Beat, ReturnType<typeof copyTrains>>(), trainsOf = (beat: Beat) => into(trainMemo, beat, () => copyTrains(beat)), agreed = new Map<string, boolean>(), mixed = new Map<string, Set<number>>();
-    const hardware = this.bits(hardwareOf(model.project)).freeze(), stepOf = new Map(model.steps.map(step => [step.key, step])), none: ReturnType<typeof copyTrains> = new Map();
-    const mixedOf = (key: string): Set<number> => into(mixed, key, () => {
-      const out = new Set<number>(), { batchOf } = this.teaching(stepOf.get(key)?.join ?? '');
-      for (const plan of this.plansOf(key)) for (const beat of plan ?? []) if (!beat.slot || beat.slot.whole) for (const move of beat.moves) { const batch = batchOf.get(move.input); if (batch !== undefined && !move.ops.every(op => op.movers.every(part => hardware.has(part)))) out.add(batch); }
-      return out;
-    });
+    const { model } = this, trainMemo = new Map<Beat, ReturnType<typeof copyTrains>>(), trainsOf = (beat: Beat) => into(trainMemo, beat, () => copyTrains(beat)), agreed = new Map<string, boolean>();
+    const none: ReturnType<typeof copyTrains> = new Map();
     const facts = {
-      model, table: this.table, hardware, beatMs: BEAT_MS, teachingOf: (join: string) => this.teaching(join), nameUnits: (labels: string[]) => neutralLabel(model, labels.map(singularName), true),
-      trainsOf: (step: string, beat: Beat) => into(agreed, step, () => copyTrainsAgreement(this.plansOf(step), trainsOf)) ? trainsOf(beat) : none, mixed: (step: string, batch: number) => mixedOf(step).has(batch),
+      model, table: this.table, teachingOf: (join: string) => this.teaching(join), nameUnits: (labels: string[]) => neutralLabel(model, labels.map(singularName), true),
+      trainsOf: (step: string, beat: Beat) => into(agreed, step, () => copyTrainsAgreement(this.plansOf(step), trainsOf)) ? trainsOf(beat) : none,
     };
     return this.samples.map(sm => {
       const own = new BuildPages(sm, facts, this.errors), sized = this.sizes?.of(sm.sample);
@@ -235,7 +231,7 @@ class Compiler {
         if (authored.missing) this.untitled.push({ code: 'TITLE_MISSING', join: step.join, message: `${step.join} has no authored title for its ${authored.missing === 'title' ? 'first step' : authored.missing === 'copies' ? 'remaining copies step' : `step ${authored.missing}`}: a step title is always authored, never generated`, alternatives: [`set-text ${step.join} ${authored.missing.replace(/\[\d+\]$/, '')}`] });
       }
       if (!copied && !explicit) addTo(this.heads, join.id, `class${step.cls + 1}:${head}`);
-      const id = rowId(step.key, row), lay = this.laysOf(here.map(page => page?.lay), plays), moves = this.moves(here, plays), sets = this.sets(step, row, here, plays), movingList = book.fold(moving, this.everywhere, byKey), actsList = book.fold(acts, this.everywhere, byKey), chained = follows || explicit;
+      const id = rowId(step.key, row), lay = this.laysOf(here.map(page => page?.lay), plays), moves = this.moves(here, plays), order = Array.from({ length: Math.max(0, ...here.map(page => page?.order.length ?? 0)) }, (_, k) => book.fold(here.map(page => page?.order[k]), plays, byKey)), sets = this.sets(step, row, here, plays), movingList = book.fold(moving, this.everywhere, byKey), actsList = book.fold(acts, this.everywhere, byKey), chained = follows || explicit;
       const listed = book.fold(shows, plays), nameOf = (part: number): string => { const own = book.parts[part] as Guide['parts'][number]; return typeof own === 'string' ? own : own[0]; };
       const drawn = readList(book.lists[listed] as number[]).flatMap((part): [number, string, string][] => { const key = nameOf(part); return this.drawn.has(key) ? [[part, stateOf(key, this.rows.length === starts ? was : this.states), stateOf(key, this.states)]] : []; });
       if (this.rows.length === starts) for (const [pattern, own] of lays) this.addCopy(pattern, stage, starts, step, own);
@@ -247,7 +243,7 @@ class Compiler {
       const page: GuidePage = {
         id, stage, title, ...(row === 0 && !copied && text.body ? { text: text.body } : {}), ...(chained ? { follows: true } : {}), ...(looks ? { look: true } : {}),
         ms: Math.max(BEAT_MS, ...here.flatMap(own => own?.legs.map(leg => leg.start + leg.ms) ?? [])), lead: opens ? 0 : LEAD_MS, shows: listed,
-        ...(lay.length ? { lay } : {}), ...(moves.length ? { moves } : {}), ...(sets.length ? { sets } : {}), moving: movingList, ...(actsList === movingList ? {} : { acts: actsList }), ...(work.some(own => own?.size) ? { work: book.fold(work, this.everywhere) } : {}),
+        ...(lay.length ? { lay } : {}), ...(moves.length ? { moves } : {}), ...(sets.length ? { sets } : {}), moving: movingList, ...(order.length ? { order } : {}), ...(actsList === movingList ? {} : { acts: actsList }), ...(work.some(own => own?.size) ? { work: book.fold(work, this.everywhere) } : {}),
         ...(marked.length ? { marks: marked.map(mark => ({ id: mark.id, of: book.fold(mark.on.map((own, b) => plays(b) ? own : undefined), plays, byKey), ...(mark.faces.length ? { faces: mark.faces } : {}) })) } : {}), ...(drawn.length ? { drawn } : {}),
       };
       const address = copied ? null : `class${step.cls + 1}:${head}`, own = !address ? undefined : camera?.heads?.[address] ?? (head > 0 ? camera?.heads?.[String(head)] : undefined);
@@ -297,23 +293,19 @@ class Compiler {
   }
 
   private moves(here: readonly (PlayedPage | undefined)[], plays: (build: number) => boolean): PageMove[] {
-    const slots = slotNames(here), found = new Map<string, { move: Omit<PageMove, 'of'>; about: Leg['about']; on: (PartSet | undefined)[]; queue: string }>(), orders: string[][] = [], queues = new Map<string, Map<string, string[]>>();
-    const named = (b: number, name: string): string => name.replace(/^([my])(\d+)/, (_, kind: string, slot: string) => kind + slots(b, Number(slot)));
+    const slots = slotNames(here), found = new Map<string, { move: Omit<PageMove, 'of' | 'about'>; about: Leg['about']; on: (PartSet | undefined)[] }>(), orders: string[][] = [];
     here.forEach((page, b) => {
       const order: string[] = [];
-      for (const { parts, about, still: _still, how, cart, slot, pool, ...rest } of page?.legs ?? []) {
-        const { order: listed, ...ways } = how ?? {}, queue = `${named(b, pool ?? cart ?? '')} ${rest.start}`;
-        if (listed) into(queues, queue, () => new Map<string, string[]>()).set(listed.join(), listed);
-        const move = { ...rest, ...(how ? { how: { ...ways, ...(listed ? { order: 0 } : {}) } } : {}), ...(cart ? { cart: named(b, cart) } : {}), ...(slot ? { slot: named(b, slot) } : {}), ...(pool ? { pool: named(b, pool) } : {}) } as Omit<PageMove, 'of'>;
-        const name = JSON.stringify([move, about]), entry = into(found, name, () => ({ move, about, on: [], queue }));
+      for (const { parts, about, still: _still, cart, ...rest } of page?.legs ?? []) {
+        const move = { ...rest, ...(cart ? { cart: cart.replace(/^m(\d+)/, (_, slot: string) => `m${slots(b, Number(slot))}`) } : {}) }, name = JSON.stringify([move, about]), entry = into(found, name, () => ({ move, about, on: [] }));
         entry.on[b] = entry.on[b]?.union(parts) ?? parts;
         if (!order.includes(name)) order.push(name);
       }
       if (order.length) orders.push(order);
     });
     return (inOneOrder(orders) ?? [...found.keys()]).map(name => {
-      const { move, about, on, queue } = found.get(name) as NonNullable<ReturnType<typeof found.get>>, listed = [...queues.get(queue)?.values() ?? []];
-      return { of: this.book.fold(here.map((_, b) => on[b]), plays, byKey), ...move, ...(about ? { about: this.spot(about) } : {}), ...(move.how?.order === undefined ? {} : { how: { ...move.how, order: this.book.ordered(inOneOrder(listed) ?? listed.flat()) } }) };
+      const { move, about, on } = found.get(name) as NonNullable<ReturnType<typeof found.get>>;
+      return { of: this.book.fold(here.map((_, b) => on[b]), plays, byKey), ...move, ...(about ? { about: this.spot(about) } : {}) };
     });
   }
 
@@ -515,8 +507,8 @@ function slotNames(here: readonly (PlayedPage | undefined)[]): (build: number, s
   const lead = new Map<string, string>(), root = (part: string): string => { let at = part; while (lead.get(at) !== at) at = lead.get(at) ?? at; return at; };
   const firsts = here.map(page => {
     const slots = new Map<number, string>();
-    for (const { cart, slot, parts } of page?.legs ?? []) {
-      const at = /^m(\d+)/.exec(slot ?? cart ?? '')?.[1];
+    for (const { cart, parts } of page?.legs ?? []) {
+      const at = /^m(\d+)/.exec(cart ?? '')?.[1];
       if (at !== undefined) for (const part of parts) {
         if (!lead.has(part)) lead.set(part, part);
         const a = root(into(slots, Number(at), () => part)), b = root(part);

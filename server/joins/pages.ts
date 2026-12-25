@@ -1,8 +1,9 @@
 import type { About, MoveHow, PageLay, PageMove, Quat, Vec } from '../../core/guide.ts';
+import { BEAT_MS } from '../guide_file.ts';
 import { singularName } from './copy.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { bodyName, playedOperations } from './guide.ts';
-import { literalOf, presentationOf, STACK_SPREAD_MM, type Problem, type Teaching } from './model.ts';
+import { literalOf, presentationOf, type Problem, type Teaching } from './model.ts';
 import { stackKeyOf, unitThreadHinge, type Beat, type Move, type Operation, type Phase } from './operations.ts';
 import { BitBuilder, PartSet, partsListed, type PartTable, spansOverlap } from './part_set.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
@@ -10,15 +11,12 @@ import { into, occName, occurrenceTarget as keyOf } from './util.ts';
 import { type Vec3, add, invertRigid, isZero, len, round, roundVec, sub, transformPoint } from './vec.ts';
 import { type FrameRotation, HALF_TURN_RAD, IDENTITY, matrixQuaternion, rotationFrom, sameRotation, sameTransform } from './working.ts';
 
-export const BEAT_MS = 500;
-
 type Spot = Omit<About, 'on'> & { on?: string };
 export type Lay = Omit<PageLay, 'of' | 'about'> & { about?: Spot };
-export interface Leg extends Omit<PageMove, 'of' | 'about' | 'how'> {
+export interface Leg extends Omit<PageMove, 'of' | 'about'> {
   parts: PartSet;
   about?: Spot;
   still?: Vec;
-  how?: Omit<MoveHow, 'order'> & { order?: string[] };
 }
 export interface PlayedPage {
   follows: boolean;
@@ -27,31 +25,26 @@ export interface PlayedPage {
   debut: PartSet;
   lay: Map<string, PartSet>;
   legs: Leg[];
+  order: PartSet[];
   callouts: Map<string, BitBuilder>;
 }
 export interface TeachingFacts {
   teaching: Teaching | undefined;
   labels: Record<string, string>;
   batchOf: ReadonlyMap<number, number>;
-  magazine: boolean;
 }
 export interface SharedFacts {
   model: GraphModel;
   table: PartTable;
-  hardware: PartSet;
-  beatMs: number;
   teachingOf: (join: string) => TeachingFacts;
   trainsOf: (step: string, beat: Beat) => ReadonlyMap<string, { pieces: string[] }>;
-  mixed: (step: string, batch: number) => boolean;
   nameUnits: (names: string[]) => string;
 }
 
 interface Stand { at: Vec3; turn: FrameRotation | undefined; parts: BitBuilder }
-type Timing = { pool?: string; how?: Leg['how'] };
 const ZERO: Vec3 = [0, 0, 0];
 const r4 = (v: Vec3): Vec => roundVec(v, 4);
 const quat = (r: FrameRotation | undefined): Quat => matrixQuaternion(r?.matrix ?? IDENTITY).map(v => round(v, 8)) as Quat;
-const byKey = (a: string, b: string): number => { const x = keyOf(a), y = keyOf(b); return x < y ? -1 : x > y ? 1 : 0; };
 
 export class BuildPages {
   private readonly stands = new Map<string, Stand>();
@@ -87,7 +80,7 @@ export class BuildPages {
     if (opens) { this.stage = step.stage; this.shown = this.bits().freeze(); this.seen.clear(); }
     this.place(step, state, opens && (state.bench || this.bench) ? this.shown : before, step.kind === 'taught' && !unit ? [PartSet.of(state.start)] : taught.filter(op => op.kind === 'unit').map(op => this.listed(op.movers)));
     if (unit && !unit.id.startsWith(`${step.join}#`) && unit.baseParts.length && this.listed(unit.baseParts).isSubsetOf(state.start) && !spansOverlap(this.listed(unit.baseParts), this.sighted)) this.appeared.add(step.key);
-    const pages = state.plan.length ? this.beats(step, state) : [this.page(false, PartSet.of(state.start), this.fresh(state.start), [], new Map())];
+    const pages = state.plan.length ? this.beats(step, state) : [this.page(false, PartSet.of(state.start), this.fresh(state.start), { legs: [], order: [], callouts: new Map() })];
     forget(node?.lifetime === 'step' ? [...moved, ...node.instances.map(unit => unit.partsAfter)] : moved);
     this.shown = PartSet.of(state.finish);
     this.bench = state.bench;
@@ -164,8 +157,7 @@ export class BuildPages {
         const ph = op.phases[(beat.moves.find(move => move.ops.includes(op)) as Move).phase];
         if (ph) for (const [base, parts] of this.byBase(op)) this.stand(parts, ph.from.offset, turnOf(rotationFrom(op, base, ph.from)));
       }
-      const { legs, callouts } = this.legs(step, beat);
-      out.push(this.page(beat.continues, visible, brings, legs, callouts));
+      out.push(this.page(beat.continues, visible, brings, this.legs(step, beat)));
       for (const move of beat.moves) for (const op of move.ops) {
         const ph = op.phases[move.phase];
         if (ph) for (const [base, parts] of this.byBase(op)) this.stand(parts, ph.to.offset, turnOf(rotationFrom(op, base, ph.to)));
@@ -174,7 +166,7 @@ export class BuildPages {
     return out;
   }
 
-  private page(follows: boolean, shows: PartSet, brings: PartSet, legs: Leg[], callouts: Map<string, BitBuilder>): PlayedPage {
+  private page(follows: boolean, shows: PartSet, brings: PartSet, { legs, order, callouts }: Pick<PlayedPage, 'legs' | 'order' | 'callouts'>): PlayedPage {
     const debut = shows.without(this.seen), first = [...legs].sort((a, b) => a.start - b.start);
     this.seen.addAll(shows);
     const [turning, idle] = dealt(first.filter(leg => leg.turn), shows), [moving, still] = dealt(first.filter(leg => leg.from ?? leg.still), shows), lays = this.laysOf(idle.within(still));
@@ -191,7 +183,7 @@ export class BuildPages {
       const alone = parts.within(idle), opens = legs.find(other => other.turn && other.parts === leg.parts)?.about;
       if (alone.size) { let seated = alone; for (const [text, own] of this.laysOf(alone)) { const { turn, about } = JSON.parse(text) as Lay; add(own, leg.from ?? leg.still, turn, opens ?? about); seated = seated.without(own); } add(seated, leg.from ?? leg.still, undefined, undefined); }
     }
-    return { follows, shows, brings, debut, lay: lays, legs, callouts };
+    return { follows, shows, brings, debut, lay: lays, legs, order, callouts };
   }
 
   private lay(at: Vec3, turn: FrameRotation | undefined): string {
@@ -216,11 +208,11 @@ export class BuildPages {
     return { at: r4(pivot), on: keyOf(part), point: r4(seat ? transformPoint(invertRigid(seat.world), pivot) : pivot) };
   }
 
-  private legs(step: GuideStep, beat: Beat): { legs: Leg[]; callouts: Map<string, BitBuilder> } {
-    const { sm, facts } = this, { teaching, labels, batchOf, magazine } = facts.teachingOf(step.join), legs: Leg[] = [], callouts = new Map<string, BitBuilder>();
+  private legs(step: GuideStep, beat: Beat): Pick<PlayedPage, 'legs' | 'order' | 'callouts'> {
+    const { sm, facts } = this, { teaching, labels, batchOf } = facts.teachingOf(step.join), legs: Leg[] = [], callouts = new Map<string, BitBuilder>(), moments: BitBuilder[] = [], turnOfOp = new Map<Operation, { moment: number; at: number }>(), went = new Map<number, number>();
+    const goesAt = (moment: number, parts: PartSet): void => { while (moments.length <= moment) moments.push(this.bits()); moments[moment]?.addAll(parts); };
     const trains = beat.kind === 'magazine' ? facts.trainsOf(step.key, beat) : new Map<string, { pieces: string[] }>();
     const label = ({ kind, input, entry }: Operation): string | undefined => { const own = labels[String(kind === 'push' || kind === 'actuate' ? entry : input)]; return own ? singularName(own) : undefined; };
-    const allHardware = (moves: readonly Move[]): boolean => moves.every(m => m.ops.every(op => op.kind !== 'unit' && this.listed(op.movers).isSubsetOf(facts.hardware)));
     beat.moves.forEach((move, slot) => {
       const cart = `m${slot}`, names = new Set(move.ops.map(label)), units = move.ops.some(op => op.kind === 'unit' || op.kind === 'actuate' || op.kind === 'push') ? [...new Set(move.ops.flatMap(op => op.unit ?? []))] : [];
       const unitNames = units.flatMap(unit => bodyName(sm, unit, step.join, facts.model.walk) ?? []);
@@ -229,15 +221,9 @@ export class BuildPages {
         const batch = batchOf.get(op.input) ?? -1, together = batch >= 0 ? teaching?.concurrent?.findIndex(group => group.includes(batch)) ?? -1 : -1;
         for (const [kind, at] of [['batch', batch], ['concurrent', together]] as const) if (at >= 0 && labels[`${kind}:${at}`]) into(callouts, `${kind}:${at}`, () => this.bits()).addAll(this.listed(op.movers));
       }
-      const train = beat.moves.filter(m => (m.train ?? 0) === (move.train ?? 0));
-      let timing: Timing;
-      if (train.length > 1) {
-        const loose = magazine && allHardware(train) && ((!!beat.slot && !beat.slot.whole) || !train.some(m => { const batch = batchOf.get(m.input); return batch !== undefined && facts.mixed(step.key, batch); }));
-        timing = { pool: move.train === undefined ? 'x' : `x${move.train}`, how: loose ? { queue: true, stagger: facts.beatMs, order: train.flatMap(m => [...new Set(m.ops.flatMap(op => op.movers))].sort(byKey)) } : { stagger: facts.beatMs } };
-      } else {
-        const queue = magazine && new Set(move.ops.flatMap(op => op.movers)).size > 1 && allHardware([move]);
-        timing = { ...(move.train !== undefined ? { pool: `x${move.train}` } : queue ? { pool: `y${slot}` } : {}), ...(queue ? { how: { queue: true } } : {}) };
-      }
+      const stacked = (op: Operation): op is Operation & { stack: NonNullable<Operation['stack']> } => op.stack !== null && beat.kind === 'magazine', train = move.train ?? 0, loose = move.ops.filter(op => !stacked(op)), known = loose.flatMap(op => turnOfOp.get(op) ?? [])[0], turn = known ?? { moment: went.get(train) ?? 0, at: move.at ?? 0 };
+      if (loose.length && !known) went.set(train, turn.moment + 1);
+      for (const op of loose) { turnOfOp.set(op, turn); goesAt(turn.moment, this.listed(op.movers)); }
       for (const op of move.ops) {
         const ph = op.phases[move.phase] as Phase, hinge = beat.moves.some(other => other.ops.includes(op) && op.phases[other.phase]?.kind === 'turn') ? op.hinge : undefined;
         const placed = [...this.byBase(op)].map(([base, parts]) => {
@@ -245,55 +231,41 @@ export class BuildPages {
           const pivot = known ? hinge && base ? transformPoint(invertRigid(base.matrix), hinge.origin) : (from ?? known).pivot : undefined, shift = pivot ? sub(transformPoint((from?.matrix ?? IDENTITY), pivot), pivot) : ZERO;
           return { base, parts, from, to, known, pivot, spot: (v: Vec3): Vec => r4(add(v, shift)) };
         });
-        if (op.stack && beat.kind === 'magazine') {
-          const shared = trains.get(stackKeyOf(op)), id = shared ? `copies ${shared.pieces[0] ?? ''}` : `${op.input} ${op.stack.screw}`, own = label(op);
-          const how: Leg['how'] = { queue: true, gap: shared ? 0 : literalOf(facts.model.graph.joins.find(j => j.id === op.join)?.inputs?.[op.input]?.how.spread) ?? STACK_SPREAD_MM, stagger: facts.beatMs, order: shared ? shared.pieces : op.stack.order, ...(op.screw ? { screw: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}) };
-          if (!how.gap) delete how.gap;
-          for (const { parts, spot } of placed) legs.push({ parts, start: 0, ms: facts.beatMs, from: spot((shared ? undefined : op.stack.unstaged) ?? ph.from.offset), to: spot(ph.to.offset), pool: `s${id}`, cart: `s${id}`, ...(own ? { name: own } : {}), how });
+        if (stacked(op)) {
+          const shared = trains.get(stackKeyOf(op)), id = shared ? `copies ${shared.pieces[0] ?? ''}` : `${op.input} ${op.stack.screw}`, own = label(op), pieces = shared?.pieces ?? op.stack.order, gap = shared ? 0 : literalOf(facts.model.graph.joins.find(j => j.id === op.join)?.inputs?.[op.input]?.how.spread);
+          for (const part of op.movers) goesAt(pieces.indexOf(part), this.listed([part]));
+          for (const { parts, spot } of placed) legs.push({ parts, start: 0, ms: BEAT_MS, from: spot((shared ? undefined : op.stack.unstaged) ?? ph.from.offset), to: spot(ph.to.offset), cart: `s${id}`, ...(own ? { name: own } : {}), ...howOf({ ...(op.screw ? { screw: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}), ...(gap === undefined ? {} : { gap }) }) });
           continue;
         }
-        const apart = /\|held\d*$/.exec(op.key)?.[0].slice(1), ownName = label(op), inputName = ownName ?? name, entry = apart || ownName === undefined || op.entry === undefined ? undefined : `part${op.entry}`, feed = (teaching?.feed?.[String(op.input)] ?? 0) > move.phase, start = (move.at ?? 0) * facts.beatMs;
-        const slide: Partial<Leg> = { cart: [cart, apart ?? entry].filter(Boolean).join(' '), ...(apart ? { slot: cart } : {}), ...(!apart && inputName !== undefined ? { name: inputName } : {}), ...(inputName !== undefined ? { owner: `i${entry ?? op.input}` } : {}) };
-        const timed: Timing = move.at !== undefined ? { pool: `x${move.train} ${move.at}`, how: { ease: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' } } : timing;
+        const apart = /\|held\d*$/.exec(op.key)?.[0].slice(1), ownName = label(op), inputName = ownName ?? name, entry = apart || ownName === undefined || op.entry === undefined ? undefined : `part${op.entry}`, feed = (teaching?.feed?.[String(op.input)] ?? 0) > move.phase, start = ((move.at ?? 0) - turn.at) * BEAT_MS;
+        const slide: Partial<Leg> = { cart: [cart, apart ?? entry].filter(Boolean).join(' '), ...(!apart && inputName !== undefined ? { name: inputName } : {}), ...(inputName !== undefined ? { owner: `i${entry ?? op.input}` } : {}) };
+        const ease: MoveHow = move.at === undefined ? {} : { ease: ph.kind === 'turn' ? 'linear' : (ph.screwIn ?? (op.phases.length === 1 && op.screw)) ? 'screw' : 'smooth' };
         const round = unitThreadHinge(op, ph), { thread } = ph;
         for (const { base, parts, from, to, known, pivot, spot } of placed) {
           const moves = len(sub(ph.to.offset, ph.from.offset)) > 1e-6;
-          if (ph.kind === 'line' || moves) legs.push({ parts, start, ms: facts.beatMs, from: spot(ph.from.offset), to: spot(ph.to.offset), ...(round ? { about: this.about(transformPoint(invertRigid(base?.matrix ?? IDENTITY), round.origin), round.part) } : {}), ...slide, ...timedHow(timed, { ...(ph.screwIn ? { screw: true, ...(thread ? { thread } : {}) } : {}), ...(feed ? { feed: true } : {}) }) });
+          if (ph.kind === 'line' || moves) legs.push({ parts, start, ms: BEAT_MS, from: spot(ph.from.offset), to: spot(ph.to.offset), ...(round ? { about: this.about(transformPoint(invertRigid(base?.matrix ?? IDENTITY), round.origin), round.part) } : {}), ...slide, ...howOf({ ...(ph.screwIn ? { screw: true, ...(thread ? { thread } : {}) } : {}), ...ease, ...(feed ? { feed: true } : {}), ...(op.stack ? { gap: 0 } : {}) }) });
           if (ph.kind === 'turn' && hinge) {
             const angle = (ph.from.angle + ph.to.angle) / 2, half = Math.abs(ph.to.angle - ph.from.angle) >= HALF_TURN_RAD ? quat(rotationFrom(op, base, { angle })) : undefined;
-            const stagger = timed.how?.stagger, about = known && pivot ? this.about(pivot, hinge.part) : { at: r4(hinge.origin), on: keyOf(hinge.part), point: r4(hinge.local) };
-            legs.push({ parts, start, ms: facts.beatMs, turn: half ? [quat(from), quat(to), half] : [quat(from), quat(to)], about, ...(moves ? slide : { cart, ...(name !== undefined ? { name } : {}), ...(known ? { still: spot(ph.from.offset) } : {}) }), ...timedHow({ ...(timed.pool ? { pool: timed.pool } : {}), how: { ...(stagger === undefined ? {} : { stagger }) } }, feed ? { feed: true } : {}) });
+            const about = known && pivot ? this.about(pivot, hinge.part) : { at: r4(hinge.origin), on: keyOf(hinge.part), point: r4(hinge.local) };
+            legs.push({ parts, start, ms: BEAT_MS, turn: half ? [quat(from), quat(to), half] : [quat(from), quat(to)], about, ...(moves ? slide : { cart, ...(name !== undefined ? { name } : {}), ...(known ? { still: spot(ph.from.offset) } : {}) }), ...howOf(feed ? { feed: true } : {}) });
           }
         }
       }
     });
-    return { legs: together(legs), callouts };
+    return { legs, order: moments.filter(own => own.size).map(own => own.freeze()), callouts };
   }
 }
 
 const turnOf = (r: FrameRotation | undefined): FrameRotation | undefined => r && !sameTransform(r, undefined) ? r : undefined;
-const timedHow = ({ pool, how }: Timing, own: Partial<MoveHow>): Pick<Leg, 'pool' | 'how'> => {
-  const all = { ...how, ...own };
-  return { ...(pool ? { pool } : {}), ...(Object.keys(all).length ? { how: all } : {}) } as Pick<Leg, 'pool' | 'how'>;
-};
+const howOf = (how: MoveHow): Pick<Leg, 'how'> => Object.keys(how).length ? { how } : {};
 function dealt(legs: readonly Leg[], shows: PartSet): [[Leg, PartSet][], PartSet] {
   const out: [Leg, PartSet][] = [];
   let left = shows;
   for (const leg of legs) { const own = left.within(leg.parts); if (own.size) { out.push([leg, own]); left = left.without(own); } }
   return [out, left];
 }
-function together(legs: Leg[]): Leg[] {
-  const beats = new Map<string, NonNullable<Leg['how']>>(), nameOf = (leg: Leg): string => [leg.pool ?? leg.cart, leg.start, leg.ms].join('|');
-  for (const leg of legs) if (leg.how) beats.set(nameOf(leg), { ...beats.get(nameOf(leg)), ...leg.how });
-  return legs.map(leg => {
-    const { screw, thread, ease, feed } = leg.how ?? {}, { queue, gap, stagger, order } = beats.get(nameOf(leg)) ?? {}, how = { ...(screw ? { screw } : {}), ...(thread ? { thread } : {}), ...(ease ? { ease } : {}), ...(feed ? { feed } : {}), ...(queue ? { queue } : {}), ...(gap ? { gap } : {}), ...(stagger ? { stagger } : {}), ...(order ? { order } : {}) };
-    const { how: _own, ...rest } = leg;
-    return Object.keys(how).length ? { ...rest, how } : rest;
-  });
-}
-
 export const factsOf = (model: GraphModel, join: string, teaching: Teaching | undefined): TeachingFacts => {
   const batchOf = new Map<number, number>();
   teaching?.batches.forEach((inputs, batch) => { for (const input of inputs) if (!batchOf.has(input)) batchOf.set(input, batch); });
-  return { teaching, labels: presentationOf(model.graph, join).labels ?? {}, batchOf, magazine: presentationOf(model.graph, join).teaching?.magazine !== false };
+  return { teaching, labels: presentationOf(model.graph, join).labels ?? {}, batchOf };
 };

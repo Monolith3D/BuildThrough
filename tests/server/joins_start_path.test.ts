@@ -39,7 +39,7 @@ for (const count of [3, 7]) test(`${count} parts in line go in one by one, check
     if (i) assert.ok(op.start.offset[2] - must(ops[i - 1], 'before').start.offset[2] + 2 >= 12 - 1e-6, '12 mm clear of the one before');
     for (const later of ops.slice(i + 1)) assert.deepEqual([presentOf(op).includes(must(later.movers[0], 'later')), round(waitsAt(op, must(later.movers[0], 'later')))], [true, round(later.start.offset)], 'and checked against those behind it');
   });
-  assert.ok(pageOf(guide, 'js_carry').moves.every(({ how }) => !how.screw && !how.queue && !how.stagger));
+  assert.ok(pageOf(guide, 'js_carry').moves.every(({ how }) => !how.screw) && pageOf(guide, 'js_carry').order.length === 1);
 });
 
 test('in a mixed batch every part is checked against all that still wait, whichever input they come with', async () => {

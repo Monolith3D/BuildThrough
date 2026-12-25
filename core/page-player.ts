@@ -80,7 +80,7 @@ function sceneOf(page: BuildPage): Scene {
   const known = scenes.get(page), revision = sceneRevision(), registry = MODEL_STATE.registry;
   if (known && known.revision === revision && known.registry === registry) return known;
   const plan = planOf(page), context = contextOf(page), rows: Row[] = [], smart: Row[] = [], owners = new Map<string, string>(), drawn = new Map(page.drawn.map(object => [object.key, object]));
-  const still: PartPlan = { slot: 0, start: 0, ms: page.ms, stagger: 0, offset: 0, begin: 0, end: page.ms, screw: false, queue: null }, shows = new Set(page.shows);
+  const still: PartPlan = { slot: 0, start: 0, ms: page.ms, offset: 0, begin: 0, end: page.ms, screw: false, queue: null }, shows = new Set(page.shows);
   registry.forEach((entry, key) => {
     if (!shows.has(key)) return;
     for (const mesh of entry.meshes) {

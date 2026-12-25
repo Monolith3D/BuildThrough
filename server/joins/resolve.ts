@@ -1,5 +1,6 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
-import { admittedOccurrences, bodiesOf, hardwareOf, modelsAt, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
+import { admittedOccurrences, bodiesOf, clampedBy, hardwareOf, modelsAt, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
+import { oneByOne, type Body as Piece } from '../../core/arrivals.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
@@ -2062,9 +2063,10 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
   for (const inst of instances) {
     const list = bucket.get(inst.id) ?? [];
     if (!list.length) continue;
+    const turns = piecesInTurn(ctx, list);
     if (input.together) {
       const windows: number[] = [], copies = new Map<string, number>();
-      for (const a of list) {
+      for (const a of turns) {
         const part = a.occ.map(id => ctx.project.occ.get(id)?.geomId ?? id).sort().join('+');
         const n = copies.get(part) ?? 0;
         copies.set(part, n + 1);
@@ -2073,16 +2075,23 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
         inst.arrivals.push(a);
       }
     } else if (input.stack) {
-      const windows = new Map<string, number>();
-      for (const a of list) {
-        a.order = into(windows, a.stackScrew ?? '', () => bump(inst, 1));
-        inst.arrivals.push(a);
+      for (const screw of new Set(turns.map(a => a.stackScrew ?? ''))) {
+        const order = bump(inst, 1);
+        for (const a of list) if ((a.stackScrew ?? '') === screw) inst.arrivals.push(Object.assign(a, { order }));
       }
-    } else for (const a of list) {
+    } else for (const a of turns) {
       a.order = bump(inst, 1);
       inst.arrivals.push(a);
     }
   }
+}
+
+function piecesInTurn(ctx: Ctx, list: readonly Arrival[]): Arrival[] {
+  const pieces = new Map(list.map((a, listed): [Piece, Arrival] => {
+    const out = insertionDir(a), seats = a.occ.flatMap(id => ctx.seat(id)?.box ?? []), box = boxOf(seats);
+    return [{ parts: a.occ, arrives: true, screw: a.screw || a.occ.some(id => headSide(ctx.seat(id))), listed, way: out && scale(out, -1), seat: seats.length ? [box.min, box.max] : null, starts: null, gap: null, holds: a.screw ? a.occ.flatMap(id => clampedBy(ctx.project, id)).join() : '' }, a];
+  }));
+  return oneByOne([...pieces.keys()]).flatMap(piece => pieces.get(piece) ?? []);
 }
 
 function describeInstance({ project }: { project: Project }, inst: Pick<Instance, 'id' | 'origin'> | undefined): string {

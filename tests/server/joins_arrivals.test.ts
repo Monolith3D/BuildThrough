@@ -1,92 +1,66 @@
-// Which way a part may arrive: its wide end last, threaded parts along their axis, a nut from the tip of its screw, and
-// a whole unit tilted in and levelled before its seat.
+// What a reader sees go in, judged on what plays: the compiler gets it right by itself, and a guide that has it wrong is not written.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { GUIDE_FORMAT, type Guide, type GuidePage, type Vec } from '../../core/guide.ts';
+import { publishedParts } from '../../core/guide-lists.ts';
 import { must } from '../../server/checked.ts';
-import { checkCounters, checkGraph } from '../../server/joins/check.ts';
-import { operationIdentity } from '../../server/joins/geometry.ts';
-import { playedOperations } from '../../server/joins/guide.ts';
-import { type Project, threadedNutFacts } from '../../server/joins/project.ts';
-import type { GraphModel } from '../../server/joins/resolve.ts';
-import type { Vec3 } from '../../server/joins/vec.ts';
-import { bare, blocking, box, codes, connect, design, graphOf, type Json, modelOf, type Part, pageOf, place, played, round, sampleOf, shapeProblems } from './joins_boxes.support.ts';
-import { presentOf } from '../../server/joins/operations.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
+import { arrivalFaults, arrivalProblems } from '../../server/joins/played_arrivals.ts';
+import { bare, blocking, connect, design, type Json, modelOf, type Part, place } from './joins_boxes.support.ts';
 
-const press = (base: string, input: Json): Json => ({ id: 'press', chapter: 'Mount', base: { part: { occ: [base] } }, inputs: [input] });
-const stack = (carrier: string | null, dir: string, ...pieces: string[]): Json => ({ stack: pieces.map(id => ({ occ: [id] })), ...(carrier ? { carrier: { occ: [carrier] } } : {}), how: { kind: 'stack', dir, distance: 10 } });
-const wideEndFirst = (project: Project, joins: Json[]): number => modelOf(project, joins).samples.flatMap(sm => sm.problems.filter(p => p.code === 'ARRIVAL_FROM_LEADING_SIDE' && p.warning)).length;
-const found = (model: GraphModel): string[] => codes(sampleOf(model).problems);
-const faces = (project: Project, id: string, trailing: Vec3, more: Json = {}): void => { must(project.occ.get(id), id).directional = { axis: [0, 0, 1], trailing, ...more }; };
-// An insert pressed down into a plate: its wide end, the knurl, is up.
-const plated = (): Project => { const project = design([box('plate', 'plate', 0, 0, [40, 40, 4]), box('insert', 'insert', 0, 3, [5, 5, 4]), box('frame', 'frame', 0, -20, [60, 60, 10])]); faces(project, 'insert', [0, 0, 1]); return project; };
-const insert = (how: Json): Json => press('plate', { part: { occ: ['insert'] }, how });
+const up: Vec = [0, 0, 30], corners = [[-20, -20], [20, -20], [20, 20], [-20, 20]] as const;
+const plate: Part = { id: 'plate', name: 'plate', at: [0, 0, -2.5], size: [80, 80, 5] };
+const washers = corners.map(([x, y], i): Part => ({ id: `w${i}`, name: 'washer', at: [x, y, 0.5], size: [8, 8, 1] })), screws = corners.map(([x, y], i): Part => ({ id: `s${i}`, name: 'screw', at: [x, y, -3], size: [6, 6, 14], head: [0, 0, 1] }));
+const parts = [plate, ...washers, ...screws], project = design(parts), [w, s] = [washers, screws].map(own => own.map(({ id }) => id)) as [string[], string[]];
 
-test('a part with a wide end is warned about when that end would go in first, however it arrives', () => {
-  const project = plated(), loose: Json = { id: 'loose', verb: 'given', chapter: 'Bench', parts: [{ occ: ['insert'] }] }, up = { kind: 'path', via: [[0, 0, -20], [0, 0, -10]] }, unit = (result: string, how: Json): Json => press('plate', { result, how });
-  assert.deepEqual([place('+z', 10), place('-z', 10), up, place('+x', 10)].map(how => wideEndFirst(project, [insert(how)])), [0, 1, 1, 0], 'a slide across its axis has no wide end');
-  assert.deepEqual([place('+z', 10), place('-z', 10), up].map(how => wideEndFirst(project, [loose, unit('loose', how)])), [0, 1, 1], 'as a unit');
-  assert.equal(wideEndFirst(project, [press('plate', stack('plate', '-z', 'insert'))]), 1);
-  assert.equal(wideEndFirst(project, [loose, { id: 'retain', chapter: 'Bench', base: { result: 'loose' }, inputs: [{ part: { occ: ['frame'] }, how: place('+z', 10) }] }, unit('retain', place('-z', 30))]), 1, 'worked on before it is seated');
-  assert.equal(wideEndFirst(project, [{ ...insert(place('+z', 10)), id: 'seat', chapter: 'Bench' }, { ...unit('seat', place('-z', 30)), base: { part: { occ: ['frame'] } } }]), 0, 'already seated, it is carried');
-  assert.deepEqual(blocking(modelOf(project, [insert(place('-z', 10))])), [], 'the guide still compiles');
+type Asked = { shows?: string[]; moves?: [parts: string[], from?: Vec, how?: Json | undefined, to?: Vec][]; order?: string[][]; approved?: GuidePage['approved'] };
+function guideOf(asked: readonly Asked[]): Guide {
+  const names = parts.map(({ id }) => `occ|${id}`), lists: number[][] = [], list = (own: readonly string[]): number => lists.push(own.map(id => names.indexOf(`occ|${id}`))) - 1;
+  const pages = asked.map(({ shows = [], moves = [], order, approved }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: `Page ${i}`, ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([own]) => own)])]), moving: list(moves.flatMap(([own]) => own)), lay: moves.map(([own, from = up]) => ({ of: list(own), at: from })),
+    moves: moves.map(([own, from = up, how, to = [0, 0, 0]], k) => ({ of: list(own), start: 0, ms: 500, from, to, cart: `m${k}`, ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(approved ? { approved } : {}) }));
+  return { format: GUIDE_FORMAT, rev: 1, parts: names, lists, atoms: [], carts: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages };
+}
+const faults = (asked: readonly Asked[], of = project): string[] => arrivalFaults(guideOf(asked), of, of.samples).map(({ code, page }) => `${code} ${page}`);
+const first: Asked = { shows: ['plate'], moves: [[['plate']]] }, holes = (order?: string[][], how: Json = {}): Asked[] => [first, { shows: ['plate'], moves: [[w], [s, up, { screw: true, ...how }]], ...(order ? { order } : {}) }];
+const oneByOne = (...order: number[]): string[][] => order.flatMap(i => [[`w${i}`], [`s${i}`]]);
+
+test('a page that only names four washers and four screws has nothing wrong with it, and a wrong order of its own has', () => {
+  assert.deepEqual(faults(holes()), []);
+  assert.deepEqual(faults(holes(oneByOne(0, 2, 1, 3))), []);
+  assert.deepEqual(faults(holes([w, s])), ['GOES_IN_TOGETHER p1'], 'all washers at once, then all screws');
+  assert.deepEqual(faults(holes([['w0', 's0'], ...oneByOne(2, 1, 3)])), ['GOES_IN_TOGETHER p1'], 'a washer with its screw');
+  assert.deepEqual(faults(holes([['s0'], ['w0'], ...oneByOne(2, 1, 3)])), ['GOES_IN_TOO_EARLY p1']);
+  assert.deepEqual(faults(holes(oneByOne(0, 1, 2, 3))), ['PATTERN_ORDER p1'], 'round the edge');
+  assert.deepEqual(faults(holes(undefined, { gap: 0 })), ['WAITS_IN_THE_WAY p1'], 'a screw that waits against its washer');
+  assert.deepEqual(faults([first, { shows: ['plate'], moves: [[['w0'], [30, 0, 0]], [['s0'], up, { screw: true }]] }]), ['COMES_FROM_ASIDE p1']);
 });
 
-test('a flanged part threaded onto a shaft has no wide end, in a housing it has', () => {
-  const shafted = design([box('block', 'block', 0, 0, [40, 40, 4]), box('shaft', 'shaft', 0, 10, [3, 3, 20]), box('upper', 'bearing', 0, 12, [10, 10, 4]), box('lower', 'bearing', 0, 7, [10, 10, 4]), { ...box('bolt', 'bolt', 0, 14, [3, 3, 16]), head: [0, 0, 1] }]);
-  faces(shafted, 'upper', [0, 0, 1]);
-  faces(shafted, 'lower', [0, 0, -1]);
-  assert.equal(wideEndFirst(shafted, [press('block', { ...stack(null, 'head', 'lower', 'upper', 'bolt'), how: { kind: 'stack', dir: 'head', distance: 20 } })]), 0, 'an opposed pair on one screw');
-  assert.equal(wideEndFirst(shafted, [press('block', { part: { occ: ['shaft'] }, how: place('+z', 30) }), { id: 'load', chapter: 'Mount', base: { result: 'press' }, inputs: [stack('shaft', '+z', 'lower', 'upper')] }]), 0);
-  const housed = (more: Json, dir: string): number => { const project = design([box('housing', 'housing', 0, 0, [11, 11, 4]), box('flanged', 'bearing', 0, 0, [15, 15, 4])]); faces(project, 'flanged', [0, 0, 1], more); return wideEndFirst(project, [press('housing', stack('housing', dir, 'flanged'))]); };
-  assert.deepEqual([housed({ leadingRadius: 5 }, '-z'), housed({ leadingRadius: 5 }, '+z'), housed({}, '-z')], [1, 0, 0], 'without its body radius the narrower housing reads as a shaft');
+test('a page its owner wants otherwise passes with what was said and when, for the pieces of its own order only', () => {
+  const [, page] = holes([['w0', 's0']]), approved = { said: 'Leave it', on: '2026-01-31' };
+  assert.deepEqual(faults([first, { ...page, approved }]), []);
+  assert.deepEqual(faults([first, { ...must(page, 'a page'), order: [['w0'], ['s0']], approved, moves: [[w], [s, up, { screw: true, gap: 0 }]] }]), ['WAITS_IN_THE_WAY p1'], 'the other three holes are judged');
 });
 
-test('the wide end of a part is no geometry: findings keep their identity, and a checked model is read afresh when it changes', () => {
-  let project = plated();
-  const graph = graphOf([insert(place('-z', 10))]);
-  const catalog = { key: 'test', missing: new Map<string, string>(), solids: new Map([...project.occ.values()].map(o => [o.occId, [{ hash: o.geomId, world: o.world, box: o.box }]])) };
-  const identities = (): string[] => { const model = modelOf(project, [insert(place('-z', 10))]), sm = sampleOf(model); return [operationIdentity(project, sm, catalog, must(sm.operations.get('press')?.[0], 'the press'))]; };
-  const warned = (hash: string): number => { project = { ...project, directionalHash: hash }; return checkGraph(project, graph).warnings.filter(p => p.code === 'ARRIVAL_FROM_LEADING_SIDE').length; };
-  const before = identities(), sided = warned('sided'), fresh = checkCounters.fresh;
-  must(project.occ.get('insert'), 'insert').directional = null;
-  assert.deepEqual([identities(), sided, warned('symmetric'), checkCounters.fresh], [before, 1, 0, fresh + 1]);
+test('the screws of two parts side by side go across as a whole or part by part', () => {
+  const halves = [-1, 1].map((side): Part => ({ id: side < 0 ? 'left' : 'right', name: 'half', at: [side * 20, 0, -2.5], size: [38, 80, 5] })), order = oneByOne(0, 3, 1, 2);
+  assert.deepEqual(faults(holes(order)), ['PATTERN_ORDER p1']);
+  const both = connect(design([...parts, ...halves]), { kind: 'fastens', roles: { s0: 'fastener', s3: 'fastener', left: 'clamped' } }, { kind: 'fastens', roles: { s1: 'fastener', s2: 'fastener', right: 'clamped' } });
+  assert.deepEqual([faults(holes(order), both), faults(holes(oneByOne(0, 2, 1, 3)), both)], [[], []]);
 });
 
-test('a threaded part with no head side screws on along the direction its input names', () => {
-  const project = design([box('lead', 'lead screw', 0, 0, [8, 8, 100]), { ...box('spacer', 'axial spacer', 0, 20, [12, 12, 6]), axis: [0, 0, 1] }]);
-  const model = (how: Json): GraphModel => modelOf(project, [press('lead', { part: { occ: ['spacer'] }, how: { kind: 'screw', distance: 40, ...how } })]), page = pageOf(played(model({ dir: 'axis' })), 'js_press');
-  assert.deepEqual([round(page.start('occ|spacer').at), page.movesOf('occ|spacer').map(move => move.how.screw)], [[0, 0, 40], [true]]);
-  assert.deepEqual([found(model({})), found(model({ dir: '+x' }))], [['NOT_A_FASTENER press'], ['FASTENER_OFF_AXIS press']]);
+test('joined parts stay joined, and a part does not leave the picture and come back while the scene goes on', () => {
+  const joined: Asked = { shows: ['plate', 'w0', 's0'], moves: [[['w0']], [['s0']]] };
+  assert.deepEqual(faults([first, joined, { shows: ['plate'], moves: [[['w0', 's0'], [0, 0, 0], undefined, up]] }]), []);
+  const lifted = (to: Vec): Asked => ({ shows: ['plate'], moves: [[['w0'], [0, 0, 0], undefined, up], [['s0'], [0, 0, 0], undefined, to]], order: [['w0'], ['s0']] });
+  assert.deepEqual([faults([first, joined, lifted(up)]), faults([first, joined, lifted([0, 0, 60])])], [['UNIT_APART p2'], []], 'one after the other is wrong, taken apart on purpose is not');
+  assert.deepEqual(faults([{ shows: ['plate', 'w0'] }, { shows: ['plate'] }, { shows: ['plate', 'w0'] }].map(own => ({ ...own, moves: [[['s0']]] }))), ['PART_FLICKERS p1']);
+  assert.deepEqual(faults([{ shows: ['plate', 'w0'] }, { shows: ['s1'] }, { shows: ['plate', 'w0'] }]), [], 'another scene in between is no flicker');
 });
 
-test('a hex nut is driven on from the tip of its screw, and a part no screw goes through is not', () => {
-  const project = connect(design([box('plate', 'plate', 0, 0, [40, 40, 4]), { ...box('screw', 'M3x8 SHCS', 0, 1, [3, 3, 10]), head: [0, 0, 1] }, box('nut', 'M3 hex nut', 0, -3.2, [5.5, 6.3, 2.4]), box('boss', 'boss', 0, -14, [20, 20, 20]), box('pad', 'VHB pad', 30, 3, [10, 10, 1])]),
-    { kind: 'fastens', axis: [0, 0, 1], roles: { screw: 'fastener', plate: 'clamped', nut: 'threaded-into' } }, { kind: 'fastens', axis: [0, 0, 1], roles: { screw: 'fastener', boss: 'threaded-into' } });
-  threadedNutFacts(project.occ, project.connections, project.connectionsOf);
-  const nut = must(project.occ.get('nut'), 'nut'), own = nut.fastener;
-  assert.deepEqual([round(own?.axis ?? []), own?.head, own?.threadedOnto, project.occ.get('boss')?.fastener], [[0, 0, -1], null, 'M3x8 SHCS', null], 'a part larger than its screw is structure');
-  const fasten = (how: Json, part = 'nut'): Json => ({ ...press('plate', {}), inputs: [{ part: { occ: ['screw'] }, how: place('+z', 20), held: true }, { part: { occ: [part] }, how: { kind: 'screw', distance: 10, ...how } }] });
-  for (const how of [{}, { dir: 'axis' }]) { const page = pageOf(played(modelOf(project, [fasten(how)])), 'js_press_b2'); assert.deepEqual([round(page.start('occ|nut').at), page.movesOf('occ|nut').map(move => move.how.screw)], [[0, 0, -10], [true]]); }
-  assert.deepEqual([fasten({ dir: '+x' }), fasten({}, 'pad'), fasten({}, 'boss')].map(join => found(modelOf(project, [join]))), [['FASTENER_OFF_AXIS press'], ['NOT_A_FASTENER press'], ['NOT_A_FASTENER press']]);
-  const arrived = (parts: string[], how: Json): string[] | undefined => sampleOf(modelOf(project, [press('plate', { part: { occ: parts }, how })])).nodes.get('press')?.instances[0]?.arrivals.flatMap(a => a.occ);
-  assert.deepEqual([arrived(['pad', 'nut'], { kind: 'screw', distance: 10 }), arrived(['pad', 'screw'], { kind: 'path', via: [[{ dir: 'head', distance: 10 }]] })], [['nut'], ['screw']], 'a part that cannot arrive does not hold back the others');
-  // A finding made before nuts were read as fasteners keeps its identity.
-  const sample = sampleOf(modelOf(project, [fasten({}), { id: 'pad', chapter: 'Mount', base: { result: 'press' }, inputs: [{ part: { occ: ['pad'] }, how: place('+z', 10) }] }])), catalog = { key: 'test', missing: new Map<string, string>(), solids: new Map() };
-  const identities = (): string[] => playedOperations(sample, 'pad').map(op => { assert.ok(presentOf(op).includes('nut')); return operationIdentity(project, sample, catalog, op); }), before = identities();
-  nut.fastener = null;
-  assert.deepEqual([before.length, identities()], [1, before]);
-});
-
-test('a whole unit rocks in: held tilted along its path, levelled at its last point, then slid flat into the seat', () => {
-  const parts: Part[] = [box('frame', 'frame', 0, 0, [200, 20, 20]), { id: 'carrier', name: 'carrier', at: [0, 40, 0], size: [60, 20, 10] }, { id: 'nut', name: 'nut', at: [0, 40, 7], size: [6, 6, 4] }];
-  const rock = { axis: '+x', angle: 30, pivot: { part: { occ: ['carrier'] }, at: [0.5, 0, 0.5] }, slideIn: true }, tilt = 30 * Math.PI / 180;
-  const model = (chapter: string): GraphModel => modelOf(design(parts), [{ id: 'frame', verb: 'reference', parts: [{ occ: ['frame'] }] }, { id: 'carrier', name: 'Carrier', chapter, base: { part: { occ: ['carrier'] } }, inputs: [{ part: { occ: ['nut'] }, how: place('+z', 10) }] },
-    { id: 'mount', chapter: 'Mount', base: { result: 'frame' }, inputs: [{ result: 'carrier', how: { kind: 'path', via: [[0, 30, 0], [0, 5, 0]], rock } }] }]);
-  const mounted = (chapter: string) => { const own = model(chapter), op = must(sampleOf(own).operations.get('mount')?.[0], 'the mount'); assert.deepEqual([blocking(own), bare(op.movers)], [[], ['carrier', 'nut']]); return op.phases.map(ph => [ph.kind, ph.label, ...round(ph.from.offset), ...round([ph.from.angle]), ...round(ph.to.offset), ...round([ph.to.angle])]); };
-  const [held] = round([tilt]);
-  assert.deepEqual(mounted('Prepare'), [['line', 'carried held tilted', 0, 30, 0, held, 0, 5, 0, held], ['turn', 'levelled clear of the seat', 0, 5, 0, held, 0, 5, 0, 0], ['line', 'slid flat into the seat', 0, 5, 0, 0, 0, 0, 0, 0]]);
-  const [kind, label, , y, , from, , toY, , to] = mounted('Mount')[0] ?? [];
-  assert.deepEqual([kind, label, from, to, y === toY], ['turn', 'tilted where it waits', 0, held, true], 'in sight in the same chapter, it is tilted there first');
-  for (const page of played(model('Prepare')).pages.filter(own => own.id.startsWith('js_mount'))) assert.deepEqual([page.start('occ|nut'), page.end('occ|nut')], [page.start('occ|carrier'), page.end('occ|carrier')], `its cargo goes along on ${page.id}`);
-  assert.ok(shapeProblems({ id: 'bad', base: { result: 'frame' }, inputs: [{ result: 'carrier', how: { kind: 'path', via: [[0, 30, 0]], rock: { ...rock, coupled: true } } }] }).some(p => p.message.includes('not both')));
+test('one input of a join names a pattern in any order, and separate inputs in a wrong order are refused with the join and the page', () => {
+  const load = (...inputs: string[][]) => modelOf(project, [{ id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: inputs.map(occ => ({ part: { occ }, how: occ[0]?.startsWith('s') ? { kind: 'screw', distance: 30 } : place('+z', 30) })) }], inputs.length > 1 ? { load: { teaching: { batches: [inputs.map((_, i) => i)] } } } : {});
+  const orderOf = (...inputs: string[][]) => { const model = load(...inputs); assert.deepEqual(blocking(model), []); const { guide, pages } = compileGraph(model); return { guide, pages, order: guide.pages.flatMap(({ order = [] }) => order.map(at => bare(publishedParts(guide, at)).join('+'))) }; };
+  assert.deepEqual([orderOf(s).order, orderOf(['s3', 's1', 's0', 's2']).order], [['s0', 's2', 's1', 's3'], ['s3', 's1', 's0', 's2']], 'only a wrong order is put right');
+  const { guide, pages, order } = orderOf(['s0'], ['s1'], ['s2'], ['s3']), wrong = arrivalProblems(guide, project, project.samples, new Map([...pages].map(([page, { join }]) => [page, join])));
+  assert.deepEqual([order, wrong.map(({ code, join, sample }) => [code, join, sample])], [['s0', 's1', 's2', 's3'], [['PATTERN_ORDER', 'load', 'one']]]);
 });

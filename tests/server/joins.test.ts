@@ -159,9 +159,8 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
   for (const { label, occIds, params } of project.samples) {
     const pages = openGuide(guide, { has: part => occIds.has(part.slice(4)) }).pages, of = (join: string) => pages.filter(({ id }) => id === `js_${join}` || id.startsWith(`js_${join}_b`));
     // Each rear clamp waits with its screw in a row, the screw last.
-    const waits = of('back_sheet').flatMap(page => page.moves.filter(move => move.how.queue)), screws = waits.filter(move => move.how.screw);
-    assert.equal(waits.flatMap(move => move.parts).length, 8, label);
-    assert.ok(screws.length && screws.every(({ parts, how: { order } }) => order?.length === 2 && order[1] === parts[0]), label);
+    const row = must(of('back_sheet').find(page => page.moves.some(move => move.how.screw)), 'the clamps'), screws = new Set(row.moves.flatMap(move => move.how.screw ? move.parts : []));
+    assert.deepEqual(row.order.map(slot => [slot.length, slot.filter(part => screws.has(part)).length]), [[4, 0], [4, 4]], label);
     // The rear sheet is the base: it stays where it is, and the four corners arrive into it whole.
     const moved = [...new Set(of('back_sheet').flatMap(page => page.moving))].map(nameOf);
     assert.ok(!moved.some(name => name.endsWith('_back_sheet')), label);

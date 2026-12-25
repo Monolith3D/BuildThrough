@@ -1,8 +1,8 @@
 import { must } from '../checked.ts';
 import { faceLibrary, libraryHoles } from './faces.ts';
-import { type Graph, type Input, type Problem, isVarRef } from './model.ts';
+import { type Graph, type Problem, isVarRef } from './model.ts';
 import { displacedOf, presentOf, type Operation } from './operations.ts';
-import { type Project, hardwareOf } from './project.ts';
+import { type Project, clampedBy, hardwareOf } from './project.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import { into, memoWeak, occName, pushTo as pushMap } from './util.ts';
 import { type Vec3, add, boxSize, boxVolume, dot, extentAlong, invertRigid, len, orthoBasis, round, scale, sub, transformDir, unit } from './vec.ts';
@@ -14,7 +14,6 @@ export interface LintFinding extends Problem {
   score: number;
   detail?: Record<string, unknown>
 }
-export const TIGHTEN_MIN_SCREWS = 4;
 export const SCREW_APPROACH_LENGTHS = 3;
 export const SCREW_APPROACH_FLOOR_MM = 25;
 export const FASTENER_APPROACH_SPREAD_MM = 2;
@@ -26,13 +25,11 @@ const LOOSE_PIECE_MAX_MM = 30;
 const SHAFT_ASPECT = 2.5;
 const SAME_MOTION_MM = 0.1;
 
-type Json = Record<string, unknown>;
 type DrivenScrew = { op: Operation; beat: number; slot: number; seq: number };
 type Pattern = { part: string | null; axis: Vec3; screws: (DrivenScrew & { id: string; at: Vec3; axis: Vec3 })[] };
 type PlacedBox = { centre: Vec3; along: [number, number]; across: number };
 
 const names = (project: Project, ids: readonly string[]): string => [...new Set(ids.map(id => occName(project, id)))].join(', ');
-const dist2 = (a: readonly [number, number], b: readonly [number, number]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const radialGap = (a: Vec3, b: Vec3, axis: Vec3): number => {
   const off = sub(b, a);
   return len(sub(off, scale(axis, dot(off, axis))));
@@ -42,9 +39,7 @@ const lintSamples = (model: GraphModel): SampleModel[] => {
   const chosen = model.samples.filter(sm => checked.has(sm.sample));
   return chosen.length ? chosen : model.samples;
 };
-const clampedCache = new WeakMap<Project, Map<string, string[]>>();
 const throughBores = new WeakMap<object, Map<string, boolean | null>>();
-let activePatterns: WeakMap<SampleModel, Map<string, Pattern[]>> | null = null;
 let libraryRun: { project: Project; library: ReturnType<typeof faceLibrary> } | null = null;
 
 function drivenScrews(sm: SampleModel, stepKey: string): DrivenScrew[] {
@@ -70,15 +65,7 @@ function drivenScrews(sm: SampleModel, stepKey: string): DrivenScrew[] {
   });
   return out.sort((a, b) => a.beat - b.beat || a.slot - b.slot || a.seq - b.seq);
 }
-const clampedBy = (project: Project, screw: string, hardware: ReadonlySet<string>): string[] =>
-  into(memoWeak(clampedCache, project, () => new Map<string, string[]>()), screw, () => {
-    const out = new Set<string>();
-    for (const c of project.connectionsOf?.get(screw) ?? []) if (c.members.some(m => m.occId === screw && m.role === 'fastener')) {
-      for (const m of c.members) if (m.role === 'clamped' && !hardware.has(m.occId) && !project.occ.get(m.occId)?.fastener) out.add(m.occId);
-    }
-    return [...out];
-  });
-function patternsOf(project: Project, sm: SampleModel, items: readonly DrivenScrew[], hardware: ReadonlySet<string>, minScrews = TIGHTEN_MIN_SCREWS): Pattern[] {
+function patternsOf(project: Project, sm: SampleModel, items: readonly DrivenScrew[]): Pattern[] {
   const screws = items.flatMap(item => {
     const id = item.op.movers[0], seat = id ? sm.sample.seat(id) : undefined;
     if (!id || !seat) return [];
@@ -90,7 +77,7 @@ function patternsOf(project: Project, sm: SampleModel, items: readonly DrivenScr
   const out: Pattern[] = [];
   const byKey = new Map<string, Pattern>();
   for (const s of screws) {
-    const parts = clampedBy(project, s.id, hardware);
+    const parts = clampedBy(project, s.id);
     for (const part of parts.length ? parts : ['']) pushMap(byPart, part, s);
   }
   for (const [part, members] of byPart) {
@@ -99,7 +86,7 @@ function patternsOf(project: Project, sm: SampleModel, items: readonly DrivenScr
       const side = sides.find(({ first }) => dot(first.axis, s.axis) > AXIS_PARALLEL && Math.abs(dot(sub(s.at, first.at), first.axis)) <= PLANE_TOL_MM);
       if (side) side.members.push(s); else sides.push({ first: s, members: [s] });
     }
-    for (const side of sides) if (side.members.length >= minScrews) out.push({ part: part || null, axis: side.first.axis, screws: side.members });
+    for (const side of sides) if (side.members.length >= 2) out.push({ part: part || null, axis: side.first.axis, screws: side.members });
   }
   const size = (part: string | null): number => {
     const b = part ? sm.sample.seat(part)?.box : undefined;
@@ -114,138 +101,6 @@ function patternsOf(project: Project, sm: SampleModel, items: readonly DrivenScr
   const sets = unique.map(p => new Set(p.screws.map(s => s.id)));
   return unique.filter((p, i) => !unique.some((q, j) => j !== i && q.screws.length > p.screws.length && p.screws.every(s => sets[j]?.has(s.id))));
 }
-const stepPatterns = (project: Project, sm: SampleModel, key: string, hardware: ReadonlySet<string>, min: number): Pattern[] => {
-  if (!activePatterns) return patternsOf(project, sm, drivenScrews(sm, key), hardware, min);
-  const all = into(memoWeak(activePatterns, sm, () => new Map<string, Pattern[]>()), key, () => patternsOf(project, sm, drivenScrews(sm, key), hardware, 2));
-  return min <= 2 ? all : all.filter(p => p.screws.length >= min);
-};
-
-export function crissCross(points: readonly [number, number][]): { row: boolean; violations: number; checks: number; suggested: number[]; central: number[] } {
-  const n = points.length;
-  const order = points.map((_, i) => i);
-  const c: [number, number] = [points.reduce((s, p) => s + p[0], 0) / n, points.reduce((s, p) => s + p[1], 0) / n];
-  let sxx = 0;
-  let syy = 0;
-  let sxy = 0;
-  let radius = 0;
-  for (const p of points) {
-    const x = p[0] - c[0];
-    const y = p[1] - c[1];
-    sxx += x * x;
-    syy += y * y;
-    sxy += x * y;
-    radius = Math.max(radius, Math.hypot(x, y));
-  }
-  const mean = (sxx + syy) / 2 / n;
-  const diff = Math.sqrt(((sxx - syy) / 2 / n) ** 2 + (sxy / n) ** 2);
-  if (Math.sqrt(Math.max(0, mean - diff)) < Math.max(2, 0.12 * Math.sqrt(Math.max(0, mean + diff)))) return { row: true, violations: 0, checks: 0, suggested: order, central: [] };
-  const tol = Math.max(1, 0.1 * radius);
-  const at = (i: number): readonly [number, number] => must(points[i], 'a pattern point');
-  const central = order.filter(i => dist2(at(i), c) < 0.15 * radius);
-  const ring = order.filter(i => !central.includes(i));
-  const mirror = (i: number): [number, number] => [2 * c[0] - at(i)[0], 2 * c[1] - at(i)[1]];
-  const nearestTo = (target: [number, number], among: readonly number[]): number => Math.min(...among.map(j => dist2(at(j), target)));
-  const spread = (j: number, done: readonly number[]): number => Math.min(...done.map(k => dist2(at(j), at(k))));
-  let violations = 0, checks = 0;
-  for (let k = 0; k + 1 < ring.length; k += 2) {
-    const a = must(ring[k], 'a ring screw'), b = must(ring[k + 1], 'a ring screw');
-    checks++;
-    if (dist2(at(b), mirror(a)) > nearestTo(mirror(a), ring.slice(k + 1)) + tol) violations++;
-    if (ring.length >= 6 && k >= 2) {
-      const done = ring.slice(0, k);
-      checks++;
-      if (spread(a, done) < Math.max(...ring.slice(k).map(j => spread(j, done))) - tol) violations++;
-    }
-  }
-  const left = [...ring], done: number[] = [];
-  for (let first = left[0]; first !== undefined; first = left[0]) {
-    let pick = first;
-    const last = done.at(-1);
-    if (last !== undefined && done.length % 2 === 1) {
-      const m = mirror(last);
-      const best = nearestTo(m, left);
-      pick = left.find(j => dist2(at(j), m) <= best + tol) ?? first;
-    }
-    else if (last !== undefined && ring.length >= 6) {
-      const most = Math.max(...left.map(j => spread(j, done)));
-      pick = left.find(j => spread(j, done) >= most - tol) ?? first;
-    }
-    done.push(pick);
-    left.splice(left.indexOf(pick), 1);
-  }
-  return { row: false, violations, checks, suggested: [...central, ...done], central };
-}
-
-function pasteOf(graph: Pick<Graph, 'joins'>, join: string, ordered: readonly string[]): Json | null {
-  const written = graph.joins.find(x => x.id === join)?.inputs ?? [];
-  const at = ordered.map(id => written.findIndex(i => !!i.part?.occ?.includes(id)));
-  if (!at.length || at.some(k => k < 0)) return null;
-  const inputs: Input[] = written.map(i => structuredClone(i));
-  const occOf = (k: number): string[] => [...(inputs[k]?.part?.occ ?? [])];
-  const unique = new Set(at).size;
-  const k = must(at[0], 'an input');
-  if (unique === 1) {
-    const input = must(inputs[k], 'an input'), list = occOf(k);
-    list.map((id, n) => ordered.includes(id) ? n : -1).filter(n => n >= 0).forEach((slot, n) => {
-      list[slot] = must(ordered[n], 'a screw');
-    });
-    inputs[k] = { ...input, part: { ...input.part, occ: list } };
-  } else if (unique === ordered.length && at.every(i => occOf(i).length === 1)) {
-    [...at].sort((a, b) => a - b).forEach((slot, n) => {
-      inputs[slot] = structuredClone(must(written[must(at[n], 'an input')], 'an input'));
-    });
-  } else return null;
-  return { op: 'edit', id: join, set: { inputs }, reason: 'Drive the bolt pattern criss-cross: opposite screws in pairs.' };
-}
-
-export function tightenOrder(model: GraphModel, joins?: ReadonlySet<string>, authored: Pick<Graph, 'joins'> = model.graph): LintFinding[] {
-  const project = model.project;
-  const hardware = hardwareOf(project);
-  const found = new Map<string, LintFinding>();
-  for (const sm of lintSamples(model)) for (const step of model.steps) if (step.kind === 'taught' && (!joins || joins.has(step.join))) {
-    for (const pattern of stepPatterns(project, sm, step.key, hardware, TIGHTEN_MIN_SCREWS)) {
-      const ids = pattern.screws.map(s => s.id);
-      const sorted = [...ids].sort().join(',');
-      const key = `${step.join}|${sorted}`;
-      if (found.has(key)) continue;
-      const [u, v] = orthoBasis(pattern.axis);
-      const flat: [number, number][] = pattern.screws.map(s => [-dot(s.at, u), -dot(s.at, v)]);
-      const verdict = crissCross(flat);
-      if (verdict.row) continue;
-      const slotCounts = new Map<string, number>();
-      for (const s of pattern.screws) {
-        const k = `${s.beat}|${s.slot}`;
-        slotCounts.set(k, (slotCounts.get(k) ?? 0) + 1);
-      }
-      const maxInSlot = Math.max(0, ...slotCounts.values());
-      const simultaneous = maxInSlot > 2;
-      if (!verdict.violations && !simultaneous) continue;
-      const idOf = (i: number): string => must(ids[i], 'a pattern screw');
-      const ordered = verdict.suggested.map(idOf);
-      const cx = flat.reduce((s, p) => s + p[0], 0) / flat.length;
-      const cy = flat.reduce((s, p) => s + p[1], 0) / flat.length;
-      const paste = simultaneous ? null : pasteOf(authored, step.join, ordered);
-      const part = pattern.part ? ` of ${names(project, [pattern.part])}` : '';
-      found.set(key, {
-        code: 'TIGHTEN_ORDER', join: step.join, sample: sm.sample.label, subject: sorted, warning: true,
-        message: simultaneous
-          ? `${step.join} drives ${maxInSlot} of ${ids.length} screws${part} (${names(project, ids)}) simultaneously in one slot: stagger a bolt pattern in criss-cross pairs${ids.length >= 6 ? ' (star order)' : ''}`
-          : `${step.join} drives the ${ids.length} screws${part} (${names(project, ids)}) in a plain sequence: a bolt pattern is tightened criss-cross, opposite screws in pairs${ids.length >= 6 ? ', in star order' : ''}`,
-        measured: simultaneous ? `${maxInSlot} screws driven in the same slot` : `driven ${ids.join(' ')}`, expected: `criss-cross ${ordered.join(' ')}`,
-        score: (simultaneous ? 1 : verdict.violations / Math.max(1, verdict.checks)) + ids.length / 100,
-        alternatives: [simultaneous ? 'remove concurrent pairing for this bolt pattern in set-teaching so at most one opposite pair drives per slot' : paste ? "apply detail.paste (the join's inputs with the screws in criss-cross order), then compile" : 'order the bolt pattern in criss-cross pairs using size-independent selectors (side:"base:..." or @position batches)'],
-        detail: {
-          step: step.key, part: pattern.part, driven: ids, suggested: ordered, centralFirst: verdict.central.map(idOf), ...(simultaneous ? { simultaneous: true, maxInSlot } : {}), positions: Object.fromEntries(ids.map((id, i) => {
-            const p = must(flat[i], 'a pattern point');
-            return [id, [round(p[0] - cx), round(p[1] - cy)]];
-          })), ...(paste ? { paste } : {})
-        },
-      });
-    }
-  }
-  return [...found.values()];
-}
-
 export function screwLength(project: Project, sm: SampleModel, id: string): number | null {
   const m = /\bM\d+(?:[.,]\d+)?\s*[x×]\s*(\d+(?:[.,]\d+)?)/i.exec(project.occ.get(id)?.name ?? '');
   if (m?.[1]) return Number(m[1].replace(',', '.'));
@@ -481,10 +336,9 @@ export function floatingStack(model: GraphModel, joins?: ReadonlySet<string>): L
 
 export function fastenerApproachUneven(model: GraphModel, joins?: ReadonlySet<string>): LintFinding[] {
   const project = model.project;
-  const hardware = hardwareOf(project);
   const found = new Map<string, LintFinding>();
   for (const sm of lintSamples(model)) for (const step of model.steps) if (step.kind === 'taught' && (!joins || joins.has(step.join))) {
-    for (const pattern of stepPatterns(project, sm, step.key, hardware, 2)) if (pattern.part) {
+    for (const pattern of patternsOf(project, sm, drivenScrews(sm, step.key))) if (pattern.part) {
       const byLength = new Map<number, { id: string; input: number; distance: number }[]>();
       for (const s of pattern.screws) if (s.op.kind === 'screw' && !s.op.stack) {
         const length = screwLength(project, sm, s.id);
@@ -513,9 +367,5 @@ export function fastenerApproachUneven(model: GraphModel, joins?: ReadonlySet<st
 
 export function hardwareLint(model: GraphModel, joins?: readonly string[], authored: Pick<Graph, 'joins'> = model.graph): LintFinding[] {
   const only = joins ? new Set(joins) : undefined;
-  activePatterns = new WeakMap();
-  try {
-    return [...tightenOrder(model, only, authored), ...fastenerApproachUneven(model, only), ...screwApproachLong(model, only, authored), ...floatingStack(model, only)].sort((a, b) => a.code.localeCompare(b.code) || b.score - a.score);
-  }
-  finally { activePatterns = null; }
+  return [...fastenerApproachUneven(model, only), ...screwApproachLong(model, only, authored), ...floatingStack(model, only)].sort((a, b) => a.code.localeCompare(b.code) || b.score - a.score);
 }

@@ -32,28 +32,12 @@ export function magazineQueuePlan(rows: MagazineQueueRow[], spreadMm: number): {
     }
     intervals.push({ min, max });
   }
-  const offsets = magazineStagedOffsets(intervals, spreadMm);
-  return intervals.map((iv, i) => ({ ...iv, offset: at(offsets, i) }));
-}
-
-export function safeMagazineStagger(durationMs: unknown, staggerMs: unknown, enabled: boolean) {
-  const duration = finiteNonNegative(durationMs), stagger = finiteNonNegative(staggerMs);
-  return enabled && stagger > 0 ? Math.max(stagger, duration) : stagger;
+  let offset = 0;
+  return intervals.map((iv, i) => ({ ...iv, offset: offset += i ? Math.max(0, iv.max - at(intervals, i - 1).min + spreadMm) : 0 }));
 }
 
 export const magazineFeed = (timeMs: number, durationMs: number, ahead: readonly number[]) =>
   ahead.reduce((slots, start) => slots + ease((timeMs - start) / Math.max(1, durationMs)), 0);
-
-export function magazineStagedOffsets(intervals: { min?: number; max?: number }[] | null | undefined, spreadMm: unknown) {
-  const gap = finiteNonNegative(spreadMm);
-  if (!Array.isArray(intervals) || !intervals.length) return [];
-  const offsets = [0];
-  for (let i = 1; i < intervals.length; i++) {
-    const prev = intervals[i - 1]?.min, cur = intervals[i]?.max;
-    offsets.push(at(offsets, i - 1) + Math.max(0, (typeof cur === 'number' && Number.isFinite(cur) ? cur : 0) - (typeof prev === 'number' && Number.isFinite(prev) ? prev : 0) + gap));
-  }
-  return offsets;
-}
 
 export function magazineQueuePose(p0: Vector3Tuple, p1: Vector3Tuple, stagedOffsetMm: unknown, feedDistanceMm: unknown = 0): Vector3Tuple {
   const dx = p1[0] - p0[0];

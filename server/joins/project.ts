@@ -129,6 +129,11 @@ export const hardwareOf = (project: Project): ReadonlySet<string> => memoWeak(ha
   }
   return out;
 });
+const heldBy = new WeakMap<Project, Map<string, string[]>>();
+export const clampedBy = (project: Project, screw: string): string[] => into(memoWeak(heldBy, project, () => new Map<string, string[]>()), screw, () => {
+  const held = (project.connectionsOf?.get(screw) ?? []).filter(({ members }) => members.some(m => m.occId === screw && m.role === 'fastener')).flatMap(({ members }) => members.filter(m => m.role === 'clamped'));
+  return [...new Set(held.flatMap(({ occId }) => hardwareOf(project).has(occId) || project.occ.get(occId)?.fastener ? [] : [occId]))];
+});
 export interface ConnectionMember { occId: string; role: string }
 export interface Connection {
   id: string;

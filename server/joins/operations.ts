@@ -1,6 +1,7 @@
 import { magazineQueuePlan } from '../../core/magazine-motion.js';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
 import { at as elemAt, must, numAt } from '../checked.ts';
+import { BEAT_MS } from '../guide_file.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { type Join, type Problem, type Teaching, STACK_SPREAD_MM, benchInspection, literalOf } from './model.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
@@ -116,7 +117,6 @@ const sortedTimes = (values: Iterable<number>): number[] => [...new Set([...valu
 const isScrewPhase = (op: Operation, ph: Phase): boolean => ph.screwIn ?? (op.phases.length === 1 && op.screw);
 const screwOf = (op: Operation, ph: Phase): ScrewThread | null => isScrewPhase(op, ph) ? ph.thread ?? UNKNOWN_THREAD : null;
 export const unitThreadHinge = (op: Operation, ph: Phase): OpHinge | null => ph.thread && op.threadDriver ? op.hinge : null;
-const BEAT_MS = 500;
 const playedBeats = (ph: Phase): number => ph.thread ? screwRunMs(BEAT_MS, len(sub(ph.to.offset, ph.from.offset)), ph.thread) / BEAT_MS : 1;
 interface SeenBuild { sample: { seat: (part: string) => Seat | undefined; label: string; narration: Pick<ReadonlyMap<string, Occurrence>, 'get'> } }
 const orientedBox = (sm: SeenBuild, op: Operation, p: string): Box | null => {
@@ -1359,12 +1359,14 @@ function computeBeatsFrom(moves: readonly Move[], runs: readonly BatchRun[], ti:
     const batches = [...new Set(merged.map(ofBatch))];
     if (batches.length < 2) continue;
     const scheduled = merged.some(beat => beat.continues);
-    const slots = new Map<number, number>();
-    const moves = merged.flatMap(beat => {
-      const train = batches.indexOf(ofBatch(beat)), start = slots.get(train) ?? 0;
-      slots.set(train, start + Math.max(1, beat.moves.length));
-      return beat.moves.map((move, i) => ({ ...move, train, ...(scheduled ? { at: start + i } : {}) }));
-    });
+    const last = new Map<number, { moment: number; leg: number }>(), legs: number[] = [];
+    const rows = merged.flatMap(beat => beat.moves.map(move => {
+      const train = batches.indexOf(ofBatch(beat)), before = last.get(train), row = before && move.phase > 0 ? { moment: before.moment, leg: before.leg + 1 } : { moment: before ? before.moment + 1 : 0, leg: 0 };
+      last.set(train, row);
+      legs[row.moment] = Math.max(legs[row.moment] ?? 0, row.leg + 1);
+      return { move, train, ...row };
+    }));
+    const moves = rows.map(({ move, train, moment, leg }) => ({ ...move, train, ...(scheduled ? { at: legs.slice(0, moment).reduce((sum, own) => sum + own, leg) } : {}) }));
     const beat: Beat = { kind: moves.some(m => m.kind === 'turn') ? 'turn' : 'line', moves, continues: false, workingSet: [] };
     const lacking = merged.map(b => empty.get(b)).find(e => !!e);
     if (!moves.length && lacking) empty.set(beat, lacking);

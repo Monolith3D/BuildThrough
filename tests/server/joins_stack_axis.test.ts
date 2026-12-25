@@ -54,7 +54,7 @@ test('a turned unit that opens after another part went in waits where it is unti
   const turned = (id: string, part: string, onto: string): Json[] => [{ id, chapter: id, base: { part: { name: part } }, inputs: [{ part: { name: onto }, how: place('+z', 20) }] }, { id: `${id}Turn`, verb: 'actuate', chapter: id, base: { result: id }, parts: [{ name: part }, { name: onto }], motion: { kind: 'hinge', axis: '+x', through: { name: part }, angle: 90 } }];
   const page = pageOf(played(modelOf(project, [...turned('Small', 'Arm', 'Stud'), ...turned('Large', 'Body', 'Pin'), { id: 'fit', chapter: 'Large', base: { result: 'LargeTurn' }, inputs: [{ part: { name: 'Washer' }, how: place('+z', 20) }, { result: 'SmallTurn', how: place('+z', 20, { open: { axis: '+z', through: { name: 'Stud' }, angle: 90 } }) }, { part: { name: 'Clip' }, how: place('+z', 20) }] }], { fit: { teaching: { batches: [[0, 1], [2]], concurrent: [[0, 1]], magazine: false } } })), 'js_fit');
   const centre = (ms: number): Vec3 => placed([[15, 0, 20]], placeAt(page, 'occ|arm', ms))[0] as Vec3, times = Array.from({ length: Math.max(...page.moves.map(move => move.start + move.ms)) / 10 }, (_, i) => i * 10);
-  assert.ok(must(page.movesOf('occ|arm')[0], 'the arm').start > 0);
+  assert.deepEqual(page.order.map(slot => slot.includes('occ|arm')), [false, true]);
   for (const ms of times) assert.ok(len(sub(centre(ms + 10), centre(ms))) < 3, `${ms} ms: ${centre(ms).join()} to ${centre(ms + 10).join()}`);
 });
 
