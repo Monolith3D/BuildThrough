@@ -2,7 +2,7 @@ import { bodiesOf, fastened, fromAside, GAP_MM, goesAcross, goesFirst, holesOf, 
 import type { BuildGuide, BuildPage, Guide, PartState } from '../../core/guide.ts';
 import { markList, readList } from '../../core/guide-lists.ts';
 import { beforePage } from '../../core/guide-past.ts';
-import { courseOf, planPage, standsAt, type PartPlan } from '../../core/motion.ts';
+import { courseOf, planPage, standsAt, type PagePlan, type PartPlan } from '../../core/motion.ts';
 import { outlineAt, reach, touch, type Outline } from '../../core/outlines.ts';
 import { copyOutline, openBuild } from './camera_check.ts';
 import type { Problem } from './model.ts';
@@ -24,8 +24,8 @@ const builtBefore = ({ guide, page }: BuildPage, a: string, b: string): boolean 
 type Note = (code: ArrivalCode, message: string, alternatives: string[]) => void;
 interface Going { body: Body; begin: number; end: number; out: (ms: number) => number }
 
-function arrivals(page: BuildPage, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, holds: (body: Body) => Pick<Body, 'holds' | 'needs'>, name: (parts: readonly string[]) => string, note: Note): void {
-  const plan = planPage(page, boxOf), said = approvedOf(page), going: Going[] = bodiesOf(page, boxOf).flatMap(body => {
+function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, holds: (body: Body) => Pick<Body, 'holds' | 'needs'>, name: (parts: readonly string[]) => string, note: Note): void {
+  const said = approvedOf(page), going: Going[] = bodiesOf(page, boxOf).flatMap(body => {
     const [first] = body.parts, own = first === undefined ? undefined : plan.parts.get(first), { way } = body;
     if (!body.arrives || body.parts.some(part => said.has(part)) || !first || !own || !way || !body.seat) return [];
     const course = courseOf(page, first, own), seat = page.end(first).at;
@@ -77,9 +77,9 @@ function arrivals(page: BuildPage, boxOf: (part: string, at: PartState) => Outli
   }
 }
 
-function screwsAtOnce(page: BuildPage, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, name: (parts: readonly string[]) => string, note: Note): void {
+function screwsAtOnce(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, name: (parts: readonly string[]) => string, note: Note): void {
   if (page.moving.filter(heads).length <= AT_ONCE) return;
-  const plan = planPage(page, boxOf), said = approvedOf(page), stands = stillAt(page), moments = new Map<number, Body[]>();
+  const said = approvedOf(page), stands = stillAt(page), moments = new Map<number, Body[]>();
   for (const part of page.moving) {
     const own = plan.parts.get(part), to = page.end(part), from = page.start(part), go = to.at.map((v, i) => v - (from.at[i] ?? 0)), far = Math.hypot(...go);
     if (own && far > 1e-3 && !said.has(part) && stands.some(at => at.every((v, i) => Math.abs(v - (to.at[i] ?? 0)) < 0.01))) into(moments, own.begin, () => []).push({ parts: [part], arrives: true, screw: heads(part), listed: 0, way: go.map(v => v / far) as Body['way'], seat: boxOf(part, to), starts: null, gap: null });
@@ -90,8 +90,8 @@ function screwsAtOnce(page: BuildPage, boxOf: (part: string, at: PartState) => O
   }
 }
 
-function joinedApart(page: BuildPage, stood: (part: string) => string | null, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, name: (parts: readonly string[]) => string, note: Note): void {
-  const plan = planPage(page, boxOf), groups = new Map<string, string[]>(), { went } = beforePage(page), said = approvedOf(page), screw = (part: string): boolean => heads(part) || page.movesOf(part).some(({ how }) => how.screw);
+function joinedApart(page: BuildPage, plan: PagePlan, stood: (part: string) => string | null, boxOf: (part: string, at: PartState) => Outline | null, heads: (part: string) => boolean, name: (parts: readonly string[]) => string, note: Note): void {
+  const groups = new Map<string, string[]>(), { went } = beforePage(page), said = approvedOf(page), screw = (part: string): boolean => heads(part) || page.movesOf(part).some(({ how }) => how.screw);
   for (const part of page.moving) { const last = said.has(part) ? null : stood(part); if (last !== null && plan.parts.has(part)) into(groups, `${last}>${upright(page.end(part))}`, () => []).push(part); }
   for (const parts of groups.values()) {
     const tracks = new Map<string, string[]>();
@@ -121,7 +121,7 @@ export function arrivalFaults(guide: Guide, project: Project, samples: readonly 
       if (page.moving.length > 1) {
         const { last, there, went, units } = beforePage(page), stood = (part: string): string | null => { const at = last.get(part), own = at === undefined ? undefined : pages[at]; return own ? `${at} ${upright(own.end(part))}` : null; };
         const look = JSON.stringify([page.id, page.order, stillAt(page), page.moves.map(({ parts, from, to, turn, about, start, cart, how }) => [parts, from, to, turn, about, start, cart, how]), page.moving.map(part => { const box = outline(part); return [part, box ? into(spots, box, () => spots.size) : '', page.start(part), there.has(part), went.has(part), stood(part), units.get(part)]; })]);
-        faults.push(...into(looked, look, () => { const own: Found[] = [], note: Note = (code, message, alternatives) => { if (!own.some(fault => fault.code === code)) own.push({ code, message, alternatives }); }; arrivals(page, boxOf, heads, holds, name, note); screwsAtOnce(page, boxOf, heads, name, note); joinedApart(page, stood, boxOf, heads, name, note); return own; }));
+        faults.push(...into(looked, look, () => { const own: Found[] = [], plan = planPage(page, boxOf), note: Note = (code, message, alternatives) => { if (!own.some(fault => fault.code === code)) own.push({ code, message, alternatives }); }; arrivals(page, plan, boxOf, heads, holds, name, note); screwsAtOnce(page, plan, boxOf, heads, name, note); joinedApart(page, plan, stood, boxOf, heads, name, note); return own; }));
       }
       if (before?.stage === page.stage && !page.page.approved) {
         const gone = leaves(before, page).flatMap(at => open.part(at) ?? []), own = gone.length ? new Set(page.shows) : null;
