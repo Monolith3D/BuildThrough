@@ -55,7 +55,7 @@ function design(parts: Part[], background: string[] = []): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
   return { dataset: 'blueprint', projectId: 'blueprint', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
-    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set(background) };
+    space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', inputs: [], background: new Set(background) };
 }
 function graphOf(joins: Json[], presentation: Json = {}): Graph {
   const graph = emptyGraph('blueprint'), problems: Problem[] = [];
@@ -610,7 +610,7 @@ test('an engine source change is no change of proof inputs: the checker is named
   fs.mkdirSync(path.join(tree, 'core'), { recursive: true });
   fs.mkdirSync(path.join(tree, 'server', 'joins'), { recursive: true });
   fs.writeFileSync(path.join(tree, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { blueprint: { manifest: 'manifest.json' } } }));
-  const project = { ...bench().project, root: tree, checkSamples: new Map() };
+  const project = { ...bench().project, root: tree, inputs: [path.join(tree, 'manifest.json')], checkSamples: new Map() };
   const was = proofInputIdentity(project);
   for (const f of ['geometry.ts', 'resolve.ts', 'guide.ts']) fs.writeFileSync(path.join(tree, 'server', 'joins', f), '// a refactored engine\n');
   assert.equal(proofInputIdentity(project), was);

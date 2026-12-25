@@ -38,7 +38,7 @@ test('a borrowed body is there with its own seat, and never one of the parts of 
 
 test('its page plays only in the builds that have it', () => {
   const builder = boot();
-  for (const config of builder.configs) { builder.applyCode(builder.codeOf(config)); assert.equal(pages().length > 0, config['type'] === 'FL'); }
+  for (const [code, config] of builder.byCode) { builder.applyCode(code); assert.equal(pages().length > 0, config['type'] === 'FL'); }
 });
 
 test('a copy finds its borrowed source', () => {

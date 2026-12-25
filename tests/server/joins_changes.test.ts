@@ -13,6 +13,7 @@ import type { Graph } from '../../server/joins/model.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { enableBackgroundProof, proofIdle, proofQueue, runProof, scheduleProof } from '../../server/joins/proof.ts';
 import { commitGraph, storePaths } from '../../server/joins/store.ts';
+import { smartDescriptor } from '../../server/joins/util.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -102,6 +103,30 @@ onHarness('a full gate checks the graph once, and every physical input is part o
 
     fs.writeFileSync(stepFile, stepContent + '/* edited */\n');
     assert.notEqual(proofInputIdentity(project), withCad, 'editing a discovered CAD STEP file invalidates proofInputIdentity');
+
+    // What is drawn beside the parts, and the files of a part borrowed for a picture.
+    const write = (file: string, text: string): string => { const target = path.join(h.root, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text); return crypto.createHash('sha256').update(text).digest('hex'); };
+    const identity = async (): Promise<string> => proofInputIdentity(await loadProject(h.dataset)), seen = [await identity()], differs = async (what: string): Promise<void> => { const now = await identity(); assert.ok(!seen.includes(now), what); assert.equal(await identity(), now, what); seen.push(now); };
+    const belt = { kind: 'belt', states: { loose: {} } }, objects = (descriptors: Obj): string => write('project/model/smart_objects.json', JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors }));
+    const states = async (): Promise<string[]> => Object.keys(smartDescriptor(await loadProject(h.dataset), 'belt')?.states ?? {});
+    objects({ belt });
+    await differs('a drawn belt');
+    assert.deepEqual(await states(), ['loose']);
+    objects({ belt: { ...belt, states: { tight: {} } } });
+    await differs('another state of it');
+    assert.deepEqual(await states(), ['tight'], 'read again, not remembered');
+    const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], library = write('library.glb', 'shapes'), asset = (label: string): string => write('project/assets/tool/asset.json', JSON.stringify({
+      format: 'monolith-scene-asset-v1', id: 'tool', label, source: { file: 'tool.step', sha256: write('tool.step', stepContent) }, library: `variants/library/tool/shared.${library}.glb`, credit: { id: 'source', name: 'Source', source: 'https://example.org/source', licence: 'MIT', licenseUrl: 'https://example.org/license' },
+      parts: [{ id: 'occ_0123456789abcdefabcd', geomId: 'geo_0123456789abcdef', comp: 'tool', name: 'Tool', path: 'Tool+Body', m: flat, bounds: [[-5, -5, -5], [5, 5, 5]] }],
+    }));
+    write(`project/assets/tool/shared.${library}.glb`, 'shapes');
+    asset('Tool');
+    objects({ own: { kind: 'asset', role: 'narration', asset: 'variants/library/tool/asset.json', label: 'Tool', registration: flat } });
+    await differs('a borrowed part');
+    asset('Another tool');
+    await differs('its description');
+    write('tool.step', stepContent + '/* edited */');
+    await differs('its CAD');
   } finally {
     if (savedCadRoot === undefined) delete process.env['JOINS_CAD_SOURCE_ROOT']; else process.env['JOINS_CAD_SOURCE_ROOT'] = savedCadRoot;
   }

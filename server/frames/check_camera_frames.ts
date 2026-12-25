@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Guide } from '../../core/guide.ts';
 import { matrixAxes, parseConfigCode } from '../../core/build-lanes.js';
+import { applySizeKeys } from '../../core/dimensions.js';
 import { bounded, FullOutputError, fullOutputCap, fullOutputPath, STEP_LIMIT, writeCappedJson } from '../check_output.ts';
 import { CliParser, runCli } from '../cli_args.ts';
 import { datasetDocument, datasetRows } from '../dataset_documents.ts';
@@ -45,7 +46,7 @@ export async function checkCameras(dataset: string, options: CameraFloors & { se
   for (const [axis] of wanted) if (!axes.includes(axis)) throw new InputError(`no option ${axis}: ${axes.join(', ')}`);
   const pages = selectPages(guide, options.stage ?? null, options.step ?? null), calibrating = options.moverStage ? selectPages(guide, options.moverStage, null) : null;
   const { codes, steps } = await checkGuide(project, guide, all => {
-    const own = all.filter(code => { const config = parseConfigCode(matrix, code); return wanted.every(([axis, value]) => config?.[axis] === value); });
+    const own = all.filter(code => { const config = parseConfigCode(matrix, code) ?? {}; applySizeKeys(matrix, config, null); return wanted.every(([axis, value]) => config[axis] === value); });
     if (!own.length) throw new InputError('no build has these options');
     return { codes: own, keys: new Set([...pages, ...calibrating ?? []]) };
   });

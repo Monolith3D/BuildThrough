@@ -16,6 +16,7 @@ import { buildShared } from '../../core/loader.js';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { openGuideOfBuild } from '../../core/open-guide.js';
 import { registerSmartObjectDriver, syncSmartObjectRegistry, type SmartObjectDriver } from '../../core/smart-objects.js';
+import { applySizeKeys } from '../../core/dimensions.js';
 import { codePositions, configCode, matrixBuildConfigs, singleBuildMatrix, type BuildConfig } from '../../core/build-lanes.js';
 import { buildSpecFromMatrix, type MatrixDocument } from '../../core/build-resolve.js';
 import { defCfg, normalizeCfg } from '../../core/config-resolve.js';
@@ -106,9 +107,8 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
 
   const axisIds = codePositions(MATRIX_STATE.MAT);
   const codeOf = (config: BuildConfig) => configCode(reconciled.document, config);
-  let configs: BuildConfig[] | undefined, byCode: Map<string, BuildConfig> | undefined;
-  const buildConfigs = () => configs ??= singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document);
-  const codeIndex = () => byCode ??= new Map(buildConfigs().map(config => [codeOf(config), config]));
+  let byCode: Map<string, BuildConfig> | undefined;
+  const codeIndex = () => byCode ??= new Map((singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document)).map(config => { applySizeKeys(reconciled.document, config, null); return [codeOf(config), config]; }));
   const opened = new Map<string, { spec: NonNullable<ReturnType<typeof buildSpecFromMatrix>>; open: BuildGuide | null; rev: number }>();
   let revision = GUIDE_STATE.guideRev;
   const reopen = (): void => {
@@ -120,7 +120,6 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   return {
     manifest, matrix: MATRIX_STATE.MAT, guide, settings, descriptors, smart,
     matrixChanged: reconciled.changed, axisIds, codeOf,
-    get configs() { return buildConfigs(); },
     get byCode() { return codeIndex(); },
     applyCode(code: string) {
       const config = codeIndex().get(code);

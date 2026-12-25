@@ -3,9 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.js';
-import { sourceFile } from '../project_files.ts';
 import type { Project, Sample } from './project.ts';
-import { registryRow, rowFolder } from './project.ts';
+import { registryRow, smartObjectsFileOf } from './project.ts';
 import type { Arrival } from './resolve.ts';
 import type { Vec3 } from './vec.ts';
 
@@ -136,19 +135,10 @@ interface Descriptor {
   extends?: string;
   states?: Record<string, unknown>
 }
-const smartCache = new Map<string, Record<string, Descriptor>>();
-export function smartDescriptors(project: Pick<Project, 'dataset' | 'root'>): Record<string, Descriptor> {
-  const key = `${project.root}|${project.dataset}`, known = smartCache.get(key);
-  if (known) return known;
-  let out: Record<string, Descriptor> = {};
-  try {
-    const row = registryRow(project.dataset, project.root) as { manifest?: string; base?: string; smartObjects?: string };
-    const file = row.smartObjects ? sourceFile(project.root, row.smartObjects) : path.join(rowFolder(row, project.root), 'smart_objects.json');
-    out = (JSON.parse(fs.readFileSync(file, 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {};
-  } catch {}
-  smartCache.set(key, out);
-  return out;
-}
+const smartCache = new WeakMap<Pick<Project, 'dataset' | 'root'>, Record<string, Descriptor>>();
+export const smartDescriptors = (project: Pick<Project, 'dataset' | 'root'>): Record<string, Descriptor> => memoWeak(smartCache, project, () => {
+  try { return (JSON.parse(fs.readFileSync(smartObjectsFileOf(registryRow(project.dataset, project.root), project.root), 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {}; } catch { return {}; }
+});
 export function smartDescriptor(project: Pick<Project, 'dataset' | 'root'>, id: string): Descriptor | null {
   return descriptorFields(smartDescriptors(project), id);
 }

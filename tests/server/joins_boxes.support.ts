@@ -50,7 +50,7 @@ export function design(parts: readonly Part[], configs: readonly Config[] = all(
   });
   const axes = [...new Set(configs.flatMap(c => Object.keys(c.params)))].map(id => ({ id, values: [...new Set(configs.map(c => c.params[id] as string))] }));
   return { dataset: 'boxes', projectId: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
-    space: { axes, dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
+    space: { axes, dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', inputs: [], background: new Set() } as unknown as Project;
 }
 /** Tells a project how its CAD holds parts together: each connection with the role of every part in it. */
 export function connect(project: Project, ...held: { kind: string; roles: Record<string, string>; status?: string; axis?: Vec3 }[]): Project {

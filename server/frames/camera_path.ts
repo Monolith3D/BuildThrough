@@ -83,7 +83,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   boot.clearBuild();
   pivot.updateMatrixWorld(true);
 
-  const { lists, pages: published, drawn } = boot.guide, codes = boot.configs.map(config => boot.codeOf(config)), indexOf = new Map(published.map((page, index) => [page.id, index]));
+  const { lists, pages: published, drawn } = boot.guide, codes = [...boot.byCode.keys()], indexOf = new Map(published.map((page, index) => [page.id, index]));
   let opened = '', seated = '';
   const open = (code: string): BuildGuide => {
     if (opened !== code) boot.applyCode(code);

@@ -99,6 +99,17 @@ test('a project without its shapes is refused, not passed', async () => {
   await assert.rejects(checkCameras('blocks'), /no shapes to look at/);
 });
 
+test('a build is checked once, at the size its shapes are drawn at, also when its parts have a size to choose', async () => {
+  project(own => {
+    (own.matrix['axes'] as object[]).push({ id: 'size', label: 'Size', fromDimensions: ['width'], values: [{ code: '100' }, { code: '200' }, { code: '300' }] });
+    own.matrix['dimensions'] = [{ id: 'width', label: 'Width', unit: 'mm', min: 100, max: 300, step: 100, default: 200 }];
+  });
+  const report = await checkCameras('blocks');
+  assert.deepEqual([report.builds, present(report.steps[0], 'the first page').configs], [2, ['A', 'B']]);
+  assert.equal((await checkCameras('blocks', { config: { kind: 'A', size: '200' } })).builds, 1);
+  await assert.rejects(checkCameras('blocks', { config: { size: '300' } }), /no build has these options/);
+});
+
 test('a drawn thing is still in the picture when its build is opened again', async () => {
   registerSmartObjectDriver('test-flag', { create: () => ({ meshes: [new Mesh(new BoxGeometry(4, 4, 4))], apply() {} }) });
   const guide = project(own => {

@@ -99,6 +99,16 @@ test('the same again on other spots is looked at too, and the camera may stand b
   assert.deepEqual(found(), ['p0'], 'aimed at the one cube it stands in the blocker');
 });
 
+test('a part shown beside the work is looked for on every page that shows it, whichever build comes first', () => {
+  const guide = guideOf(['p0', 'p1'].map(id => ({ id, stage: 'Work', view: { r: NO_TURN, z: 0.2 }, focus: 0, shows: ['occ|cube', 'tmpdup|beside'], ms: 500 })), { copies: [{ id: 'beside', of: 0, page: 0, copies: 1, offset: [0, 0, 0], context: true }] }), at = (spot: Vec3): Box => ({ min: spot.map(v => v - 2) as Vec3, max: spot.map(v => v + 2) as Vec3 });
+  guide.parts.push('occ|clear', 'occ|near');
+  must(guide.copies[0], 'the copy').of = guide.lists.push([2, 3]) - 1;
+  const only = guide.lists.push([0]) - 1, build = (label: string, spot: Vec3): SampleModel => { const boxes = new Map([['cube', cube], [label, at(spot)]]); return { sample: { label, params: {}, occIds: new Set(boxes.keys()), seat: (id: string) => boxes.has(id) ? { box: boxes.get(id), world: [] } : undefined }, nodes: new Map() } as unknown as SampleModel; };
+  for (const page of guide.pages) page.focus = only;
+  const builds = [build('clear', [500, 500, 500]), build('near', camera)];
+  for (const order of [builds, [...builds].reverse()]) assert.deepEqual(camerasInside(guide, { occ: new Map() }, order, new Map()).map(p => [p.sample, p.subject]), [['near', 'p0'], ['near', 'p1']]);
+});
+
 test('a blocker turned half about its pivot contains the camera', () => {
   assert.deepEqual(look([-camera[0], -camera[1], camera[2]], [{ lies: { turn: [0, 0, 1, 0] } }]), ['p0']);
 });
