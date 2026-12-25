@@ -107,10 +107,10 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
 
   const loose = partNames.map(name => !name.startsWith('occ|') || !!MODEL_STATE.registry.get(name)?.sceneAsset), slotsOf = partNames.map(name => MODEL_STATE.OCCURRENCE_SLOTS.get(name) ?? []);
   type Aim = 'page' | 'cover' | 'motion';
-  const placesOn = ({ shows, opens, moving, acts, focus, cover, lay, moves, marks, drawn: turned }: GuidePage, aim?: Aim): { parts: number[]; byBuild: boolean } => {
+  const placesOn = ({ shows, opens, moving, order, acts, focus, cover, lay, moves, marks, drawn: turned }: GuidePage, aim?: Aim): { parts: number[]; byBuild: boolean } => {
     const focused = aim === 'motion' ? moving : aim === 'cover' && cover ? cover.focus : focus, of = (rows: readonly { of: number }[] | undefined): number[] => (rows ?? []).map(row => row.of), at = (list: number | undefined): number[] => list === undefined ? [] : readList(lists[list] ?? []);
     const names = aim && focused !== undefined ? new Set([...at(focused), ...at(moving)].map(part => partNames[part])) : null, on = new Uint8Array(partNames.length), slots = new Set<string>();
-    for (const list of new Set([shows, opens, moving, focused, ...(aim ? [] : [acts, cover?.focus]), ...of(lay), ...of(moves), ...(moves ?? []).map(move => move.how?.order)])) for (const part of at(list)) if (!names || names.has(partNames[part])) on[part] = 1;
+    for (const list of new Set([shows, opens, moving, focused, ...(aim ? [] : [acts, cover?.focus]), ...of(lay), ...of(moves), ...(order ?? [])])) for (const part of at(list)) if (!names || names.has(partNames[part])) on[part] = 1;
     if (aim !== 'motion') for (const list of of(marks)) markList(lists[list] ?? [], on);
     const byBuild = on.some((own, part) => own === 1 && loose[part]);
     on.forEach((own, part) => { if (own) for (const name of slotsOf[part] ?? []) slots.add(name); });

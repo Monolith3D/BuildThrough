@@ -208,7 +208,7 @@ test('a stage that plays again slides its last page out and its first one in, al
 });
 
 test('parts that wait in a row fade in where they wait', () => {
-  const { a } = model({ keep: HOME, a: [0, 40, 0] }), moves = [{ parts: ['a'], start: 0, ms: 500, from: [0, 0, 30] as Vec, to: HOME, cart: 'row', how: { queue: true as const, stagger: 500 } }];
+  const { a } = model({ keep: HOME, a: [0, 40, 0] }), moves = [{ parts: ['a'], start: 0, ms: 500, from: [0, 0, 30] as Vec, to: HOME }];
   const guide = open([{ id: 'one', shows: ['keep'] }, { id: 'two', shows: ['keep', 'a'], moves }, { id: 'more', shows: ['keep', 'a'], follows: true }]);
   Object.assign(guide.stages[0] ?? {}, { graph: true });
   const T = leave(0, 1), now = (p: number) => { renderTransition(T, p); return a.visible && [a.position.x, a.position.z, Math.round((a.material as THREE.Material).opacity * 10) / 10]; };

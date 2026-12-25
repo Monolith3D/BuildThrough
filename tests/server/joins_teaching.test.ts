@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { beatsOf, checkPhases, copyTrainsAgreement, createBeatPlanner, stepRowLayout } from '../../server/joins/operations.ts';
+import { beatsOf, checkPhases, createBeatPlanner, stacksOf, stepRowLayout } from '../../server/joins/operations.ts';
 import type { Beat, Operation } from '../../server/joins/operations.ts';
 import { emptyGraph, normalizeJoin, normalizeTeaching } from '../../server/joins/model.ts';
 import type { Teaching } from '../../server/joins/model.ts';
@@ -200,8 +200,8 @@ test('direct scheduling helpers and planner isolate mutations without stale cach
     op.stack = { screw: `pin${input}`, order };
     return op;
   };
-  const makeMag = (order0: string[], order1: string[]): Beat[] => beatsOf([magOp(0, 'washer', order0), magOp(1, 'washer', order1)], { batches: [[0, 1]] });
-  assert.equal(copyTrainsAgreement([makeMag(['washer'], ['washer']), makeMag(['washer', 'shim'], ['washer'])]), false);
+  const line = must(beatsOf([magOp(0, 'washer', ['washer']), magOp(1, 'shim', ['shim', 'nut']), magOp(2, 'washer', ['washer'])], { batches: [[0, 1, 2]] })[0], 'the line');
+  assert.deepEqual([...stacksOf(line)].sort(), [['0|pin0', { at: 0, cart: 'copies washer' }], ['1|pin1', { at: 1, cart: '1 pin1' }], ['2|pin2', { at: 3, cart: 'copies washer' }]], 'one line for the whole batch, and copies are one cart');
 });
 
 test('separate implicit batches can split an authored continuation across segments', () => {

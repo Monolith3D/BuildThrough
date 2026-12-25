@@ -4,6 +4,7 @@ import { COPY_PREFIX, spotOfCopy } from '../../core/copies.js';
 import { qrotate, viewTurn } from '../../core/gizmo-views.ts';
 import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { courseOf, planPage, standsAt } from '../../core/motion.ts';
+import { cornersOf, outlineAt, outlineBy, type Outline } from '../../core/outlines.ts';
 import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, solidBoxes, type CameraFit } from './framing.ts';
 import type { Problem } from './model.ts';
 import type { Project, Seat } from './project.ts';
@@ -14,6 +15,7 @@ import { add, type Box, sub, type Vec3 } from './vec.ts';
 export const openBuild = (guide: Guide, { sample }: SampleModel): BuildGuide => new BuildGuide(guide, {
   config: Object.fromEntries(Object.entries(sample.params).map(([axis, value]) => [axis, String(value)])),
   has: key => key.startsWith('occ|') ? sample.occIds.has(key.slice(4)) || !!sample.narration?.has(key.slice(4)) : !sample.without?.has(key),
+  ...(guide.sizes ? { size: Object.fromEntries(Object.keys(guide.sizes.grid).map(dim => [dim, Number(sample.params[dim])])) } : {}),
 });
 
 export const placed = (corners: readonly Vec3[], { at, turn, about }: PartState): Vec3[] => corners.map(p => add(turn ? add(qrotate(turn, sub(p, about)), about) : p, at));
@@ -38,7 +40,7 @@ class PagePlaces {
     this.page = page;
     this.seatOf = seatOf;
     this.moving = new Set(page.moving);
-    this.plan = planPage(page, (part, { at }) => { const box = seatOf(part)?.box; return box ? [add(box.min, at), add(box.max, at)] : null; });
+    this.plan = planPage(page, (part, state) => { const seat = seatOf(part); return seat && outlineAt(outlineBy(seat.corners), state); });
   }
   at(part: string, moment: 0 | 1 | 2): Place | null {
     const plan = this.moving.has(part) ? this.plan.parts.get(part) : undefined;
@@ -61,6 +63,7 @@ class PagePlaces {
   }
 }
 
+export const copyOutline = (open: BuildGuide, key: string, seatOf: (part: string) => Outline | null): Outline | null => { const corners = copiedCorners(open, key, part => { const box = seatOf(part); return box && placeOf([...cornersOf(box)] as Vec3[]); }); return corners.length ? outlineBy(corners) : null; };
 function copiedCorners(open: BuildGuide, key: string, seatOf: (part: string) => Place | null): Vec3[] {
   const copy = open.guide.copies.find(({ id }) => COPY_PREFIX + id === key), lay = open.lays(copy?.lay);
   if (!copy) return [];

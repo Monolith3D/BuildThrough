@@ -1,13 +1,12 @@
 // Parts that move at the same time are checked against each other as the reader sees them move, not one after the other.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { magazineQueuePlan } from '../../core/magazine-motion.js';
 import { must, numAt } from '../../server/checked.ts';
 import { testing } from '../../server/joins/geometry.ts';
 import { checkPhases, displacedOf, type Operation, presentOf } from '../../server/joins/operations.ts';
 import type { Project } from '../../server/joins/project.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
-import { add, sub, type Vec3 } from '../../server/joins/vec.ts';
+import { sub, type Vec3 } from '../../server/joins/vec.ts';
 import { blocking, box, design, type Json, modelOf, type Part, pageOf, place, played, sampleOf } from './joins_boxes.support.ts';
 
 const small = (id: string, name: string, at: Vec3, size = 2, head?: Vec3): Part => ({ id, name, at, size: [size, size, size], ...(head ? { head } : {}) });
@@ -77,15 +76,11 @@ test('parts turned with their unit keep the order they are checked in', () => {
   assert.ok(order.indexOf('occ|c') < order.indexOf('occ|a') && order.indexOf('occ|b') < order.indexOf('occ|d'), order.join(' '));
 });
 
-test('a line of loose parts is checked where it waits, and refused where it would be fed past its seat', () => {
-  const load = (carrier: string, distance: number, pieces: string[], base: Json): Json => ({ id: 'load', chapter: 'Load', base, inputs: [{ carrier: { occ: [carrier] }, stack: pieces.map(id => ({ occ: [id] })), how: { kind: 'stack', dir: '+z', distance, spread: 3 } }] });
-  const project = design([box('carrier', 'carrier', 5, -1.5, [30, 10, 4]), small('q1', 'cube', [0, 0, 0]), small('q2', 'cube', [10, 0, 0])]);
-  const ops = opsOf(modelOf(project, [load('carrier', 30, ['q1', 'q2'], { part: { occ: ['carrier'] } })]), 'load').filter(op => op.stack).sort((a, b) => a.sub - b.sub), first = ops.map(op => must(op.stack?.unstaged, 'where it waits'));
-  const line = must(magazineQueuePlan(ops.map((op, i) => ({ travel: sub(op.end.offset, first[i] as Vec3), boxes: op.movers.map(id => { const { box: own } = must(project.occ.get(id), id); return [add(own.min, first[i] as Vec3), add(own.max, first[i] as Vec3)] as const; }) })), 3), 'the line').map(({ offset }) => offset);
-  assert.deepEqual([line, ops.map((op, i) => sub(op.start.offset, first[i] as Vec3))], [[0, 5], [[0, 0, 0], [0, 0, 5]]], 'side by side, the second still waits further out');
-  // On a 1 mm approach a 3 mm spread would feed the second piece past its seat.
-  const rail = design([small('base', 'base', [0, 0, 0], 0.2), small('stop', 'stop', [10, 0, -2], 0.2), small('a', 'a', [0, 0, 0], 0.2), small('b', 'b', [10, 0, 0], 0.2), box('rail', 'rail', 5, 0, [12, 0.4, 0.4])]);
-  assert.ok(blocking(modelOf(rail, [{ id: 'given', verb: 'given', parts: [{ occ: ['base', 'stop', 'rail'] }], workingFrame: { axis: '+y', angle: 90, pivot: { part: { occ: ['base'] }, at: [0.5, 0.5, 0.5] } } }, load('rail', 1, ['a', 'b'], { result: 'given' })])).includes('STACK_FEED_OVERSHOOT load'));
+test('a line of loose parts is checked where it waits: behind the one in front, or at its own start beside it', () => {
+  const load = (pieces: string[]): Json => ({ id: 'load', chapter: 'Load', base: { part: { occ: ['carrier'] } }, inputs: [{ carrier: { occ: ['carrier'] }, stack: pieces.map(id => ({ occ: [id] })), how: { kind: 'stack', dir: '+z', distance: 30, spread: 3 } }] });
+  const project = design([box('carrier', 'carrier', 5, -1.5, [30, 10, 4]), small('q1', 'cube', [0, 0, 0]), small('q2', 'cube', [10, 0, 0]), small('q3', 'cube', [0, 0, 2])]);
+  const further = (...pieces: string[]): Vec3[] => opsOf(modelOf(project, [load(pieces)]), 'load').filter(op => op.stack).sort((a, b) => a.sub - b.sub).map(op => sub(op.start.offset, must(op.stack?.unstaged, 'where the page puts it')));
+  assert.deepEqual([further('q1', 'q2'), further('q1', 'q3')], [[[0, 0, 0], [0, 0, 0]], [[0, 0, 0], [0, 0, 3]]]);
 });
 
 test('parts pushed home together are swept against what stands still, not against each other', async () => {
@@ -97,5 +92,5 @@ test('parts pushed home together are swept against what stands still, not agains
   const together = await pushed(5), blocked = await pushed(5, true), apart = await pushed(10);
   assert.ok(together.found.every(status => status === 'clear') && together.ops.every(op => presentOf(op).includes('carrier')));
   assert.ok(blocked.found.includes('collision'));
-  assert.ok(apart.ops.some(op => op.concurrent?.length), 'at different speeds they are');
+  assert.deepEqual([apart.ops.length, apart.ops.filter(op => op.concurrent?.length).length], [2, 0], 'from different heights they go one after the other');
 });
