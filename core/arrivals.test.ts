@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { bodiesOf, crissCross, slotsOf, waitsOf, type BoxOf } from './arrivals.ts';
 import { must } from './checked.ts';
 import { BuildGuide, GUIDE_FORMAT, type GuidePage, type PageMove, type Vec } from './guide.ts';
+import { inOneChannel, widthOf, type Outline } from './outlines.ts';
 
 type Point = [number, number];
 const corners: Point[] = [[-20, -20], [20, -20], [20, 20], [-20, 20]], out: Vec = [0, 0, 30];
@@ -16,11 +17,12 @@ const boxOf = (holes: readonly Point[]): BoxOf => (part, { at }) => {
 };
 /** `held`: how high everything stands on the page, and where its moves end. */
 interface Asked { moves: [parts: string[], from?: Vec, how?: PageMove['how']][]; order?: string[][]; shows?: string[]; follows?: true; held?: number }
-function pages(asked: readonly Asked[], units: Record<string, string[]> = {}) {
-  const parts = [...new Set([...asked.flatMap(({ moves, shows = [] }) => [...moves.flatMap(([own]) => own), ...shows]), ...Object.values(units).flat()])], lists: number[][] = [], list = (own: readonly string[]): number => lists.push(own.map(part => parts.indexOf(part))) - 1;
+/** `units`: what each holds from the first page on, from the second, and so on. */
+function pages(asked: readonly Asked[], units: Record<string, string[][]> = {}) {
+  const parts = [...new Set([...asked.flatMap(({ moves, shows = [] }) => [...moves.flatMap(([own]) => own), ...shows]), ...Object.values(units).flat(2)])], lists: number[][] = [], list = (own: readonly string[]): number => lists.push(own.map(part => parts.indexOf(part))) - 1;
   const own = asked.map(({ moves, order, shows = [], follows, held = 0 }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: '', ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([of]) => of)])]), moving: list(moves.flatMap(([of]) => of)), lay: [...(held ? [{ of: list(shows), at: [0, 0, held] as Vec }] : []), ...moves.map(([of, from = out]) => ({ of: list(of), at: from }))],
     moves: moves.map(([of, from = out, how]) => ({ of: list(of), start: 0, ms: 500, from, to: [0, 0, held], ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(follows ? { follows } : {}) }));
-  return new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages: own, carts: Object.entries(units).map(([id, of]) => ({ id, unit: true, at: [[0, list(of), null]] })) }, { config: {}, has: () => true }).pages;
+  return new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages: own, carts: Object.entries(units).map(([id, of]) => ({ id, unit: true, at: of.map((held, i): [number, number, null] => [i, list(held), null]) })) }, { config: {}, has: () => true }).pages;
 }
 const slots = (asked: readonly Asked[], holes = corners): string[] => { const own = must(pages(asked).at(-1), 'a page'); return slotsOf(own, bodiesOf(own, boxOf(holes))).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
 const goesIn = (asked: Asked, holes = corners): string[] => slots([asked], holes);
@@ -56,12 +58,12 @@ test('what the page before already showed goes in one hole after another too, an
 });
 
 test('screws a finished unit still holds short are driven home one after another, across', () => {
-  const ss = corners.map((_, i) => `s${i}`), own = must(pages([{ moves: [[['plate']], [ss, out, { screw: true }]], held: 5 }, { shows: ['plate'], moves: [[ss, [0, 0, 5], { screw: true }]] }], { bracket: ['plate', ...ss] }).at(-1), 'a page');
+  const ss = corners.map((_, i) => `s${i}`), own = must(pages([{ moves: [[['plate']], [ss, out, { screw: true }]], held: 5 }, { shows: ['plate'], moves: [[ss, [0, 0, 5], { screw: true }]] }], { bracket: [['plate', ...ss]] }).at(-1), 'a page');
   assert.deepEqual(slotsOf(own, bodiesOf(own, boxOf(corners))).map(slot => slot.flatMap(({ parts }) => parts).join('+')), ['s0', 's2', 's1', 's3']);
 });
 
 test('what a unit holds moves as one thing only when nothing of the unit stays behind, and what went in earlier slides on together in one move', () => {
-  const ws = corners.map((_, i) => `w${i}`), ss = corners.map((_, i) => `s${i}`), turned = { screw: true } as const, five: Vec = [0, 0, 5], short: Asked = { moves: [[['plate']], [ws], [ss, out, turned]], held: 5 }, units = { bracket: ['plate', ...ws, ...ss] };
+  const ws = corners.map((_, i) => `w${i}`), ss = corners.map((_, i) => `s${i}`), turned = { screw: true } as const, five: Vec = [0, 0, 5], short: Asked = { moves: [[['plate']], [ws], [ss, out, turned]], held: 5 }, units = { bracket: [['plate', ...ws, ...ss]] };
   const last = (page: Asked): string[] => { const own = must(pages([short, page], units).at(-1), 'a page'); return slotsOf(own, bodiesOf(own, boxOf(corners))).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
   assert.deepEqual([last({ shows: ['plate'], moves: [[ws, five], [ss, five, turned]] }), last({ moves: [[['plate', ...ws, ...ss], five]] }).length], [[0, 2, 1, 3].map(i => `w${i}+s${i}`), 1]);
   assert.deepEqual(slots([{ moves: [[ws]] }, { moves: [[['f0']]] }, { shows: ['f0'], moves: [[ws, [0, 0, 60]]] }]), ['w0+w1+w2+w3']);
@@ -72,6 +74,9 @@ test('pieces that move a little or a lot off a straight line are still seen for 
   assert.deepEqual([order.length, order.every((id, i) => i % 2 === 1 || order[i + 1] === id.replace('w', 's'))], [24, true], 'a tight ring, 1.2 degrees off');
   const page = must(pages([{ moves: [[['bar', 'clip'], [20, 0, 20]]] }]).at(-1), 'a page'), lying: BoxOf = (part, { at }) => { const [x, y, z, a, b, c] = part === 'bar' ? [0, 0, 0, 50, 5, 2.5] : [5, 0, 5, 5, 5, 2.5]; return [[x - a + at[0], y - b + at[1], z - c + at[2]], [x + a + at[0], y + b + at[1], z + c + at[2]]]; };
   assert.equal(bodiesOf(page, lying).length, 1, 'a clip on a bar goes along with it, also slantwise');
+  const slant: Vec = [0.5, 0.5, Math.SQRT1_2], bar: Outline = [[-50, -5, -2.5], [50, 5, 2.5]], screw: Outline = [[22, 22, -5], [28, 28, 5]];
+  assert.deepEqual([inOneChannel(bar, screw, slant), inOneChannel(screw, bar, slant)], [false, false], 'whichever is asked first');
+  assert.equal(widthOf([[0, 0, 0], [10, 10, 10]], [1, 1, 1].map(v => v / Math.sqrt(3)) as Vec).toFixed(1), '16.3', 'a cube along its own diagonal');
 });
 
 test('a row goes from one end to the other, two diagonal corners of a motor come first, another triangle stays as named', () => {
@@ -108,7 +113,8 @@ test('a screw waits 12 mm clear of its washer, and stays where the page puts it 
 test('what was built or seen together before moves as one thing, a washer and a screw that only now arrive do not', () => {
   const both: Asked = { moves: [[['w0', 's0'], out, { screw: true }]] }, bodies = (asked: readonly Asked[], units = {}): number => { const page = must(pages(asked, units).at(-1), 'a page'); return bodiesOf(page, boxOf(corners)).length; };
   assert.equal(bodies([{ moves: [[['plate']]] }, both]), 2);
-  assert.equal(bodies([{ moves: [[['plate']]] }, both], { shaft: ['w0', 's0'] }), 1, 'a unit of an earlier page, though a copy of it was shown');
+  assert.equal(bodies([{ moves: [[['plate']]] }, both], { shaft: [['w0', 's0']] }), 1, 'a unit of an earlier page, though a copy of it was shown');
+  assert.equal(bodies([{ moves: [[['plate']]] }, { ...both, shows: ['s1'] }], { shaft: [['w0', 's0'], ['w0', 's0', 's1']] }), 1, 'what it gets only now does not hold it back');
   assert.equal(bodies([{ moves: [[['w0']], [['s0']]] }, both]), 1);
   assert.equal(bodies([{ moves: [[['plate']]], shows: ['w0', 's0'] }, { ...both, follows: true }]), 2, 'what waited in the air on the page before is not joined yet');
   assert.deepEqual([[[['f0', 's0']]], [[['f0']], [['s0']]], [[['f0', 'w1']]]].map(moves => bodies([{ moves } as Asked])), [1, 2, 2], 'solids of one move that sit inside each other are one part');
@@ -116,7 +122,7 @@ test('what was built or seen together before moves as one thing, a washer and a 
 });
 
 test('the order of a pattern: pairs of opposites, a star from six on, the middle first', () => {
-  const ring = (n: number): Point[] => Array.from({ length: n }, (_, i) => [Math.cos(2 * Math.PI * i / n) * 30, Math.sin(2 * Math.PI * i / n) * 30]), wrong = (points: readonly Point[], order: readonly number[]): boolean => crissCross(order.map(i => must(points[i], 'a point'))).violations > 0;
+  const ring = (n: number): Point[] => Array.from({ length: n }, (_, i) => [Math.cos(2 * Math.PI * i / n) * 30, Math.sin(2 * Math.PI * i / n) * 30]), wrong = (points: readonly Point[], order: readonly number[]): boolean => crissCross(order.map(i => must(points[i], 'a point'))).across === false;
   assert.deepEqual([[0, 1, 2, 3, 4, 5], [0, 3, 4, 1, 2, 5]].map(order => wrong(ring(6), order)), [true, false]);
   assert.deepEqual([[0, 4, 2, 6, 1, 5, 3, 7], [0, 4, 1, 5, 2, 6, 3, 7]].map(order => wrong(ring(8), order)), [false, true], 'the second pair beside the first is not across');
   const { suggested } = crissCross(ring(8));

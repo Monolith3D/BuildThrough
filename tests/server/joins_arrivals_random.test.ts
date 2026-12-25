@@ -48,12 +48,16 @@ for (const slanted of [false, true]) test(`${slanted ? 'on slanted axes' : 'alon
   assert.ok(fine > 180 && wrong > 180, `${fine} pages, ${wrong} wrong ones`);
 });
 
-test('one input of a join names plate, washers and screws in any order, and the guide compiled from it has them right', () => {
+test('one input of a join names plate, washers, screws and what covers, holds or stands beside some of them in any order, and the guide compiled from it has them right', () => {
   for (let i = 0; i < 120; i++) {
     const holes = one(layouts)(), parts: Part[] = [{ id: 'bed', name: 'bed', at: [0, 0, -30], size: [600, 600, 40] }, { id: 'plate', name: 'plate', at: [0, 0, -5], size: [500, 500, 10] }], long = one([4, 8, 12, 20]);
     holes.forEach(([x, y], k) => { const under = random() < 0.8 ? 1 : 0, deep = random() < 0.3 ? one([4, 14]) : long; if (under) parts.push({ id: `w${k}`, name: 'washer', at: [x, y, 0.5], size: [7, 7, 1] }); parts.push({ id: `s${k}`, name: 'screw', at: [x, y, under + (3.5 - deep) / 2], size: [6, 6, deep + 3.5], head: [0, 0, 1] }); });
+    const [[x, y] = [0, 0]] = mixed(holes), nutted = random() < 0.4, beside: [number, number] = [between(-30, 120), between(-30, 120)];
+    if (nutted) holes.forEach(([left, back], k) => { parts.push({ id: `n${k}`, name: 'nut', at: [left, back, -13], size: one([[10, 6, 3], [6, 10, 3]] as Vec[]) }); });
+    if (random() < 0.4) parts.push({ id: 'cover', name: 'cover', at: [x, y, 7], size: [one([12, 60]), 12, 4] });
+    if (random() < 0.4 && holes.every(hole => Math.hypot(hole[0] - beside[0], hole[1] - beside[1]) > 12)) parts.push({ id: 'pin', name: 'pin', at: [...beside, 1], size: one([[6, 6, 6], [5, 5, 14]] as Vec[]) });
     const ids = parts.map(({ id }) => id).filter(id => id !== 'bed'), project = design(parts);
-    if (random() < 0.7) connect(project, ...ids.filter(id => id.startsWith('s')).map(id => ({ kind: 'fastens', roles: { [id]: 'fastener', plate: 'clamped', bed: 'threaded-into' } })));
+    if (random() < 0.7) connect(project, ...ids.filter(id => id.startsWith('s')).map(id => ({ kind: 'fastens', roles: { [id]: 'fastener', plate: 'clamped', [nutted ? id.replace('s', 'n') : 'bed']: 'threaded-into' } })));
     const model = modelOf(project, [{ id: 'bed', verb: 'given', parts: ['bed'], chapter: 'Build' }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs: [{ part: { occ: mixed(ids) }, how: place('+z', between(15, 60)) }] }]);
     assert.deepEqual([blocking(model), arrivalFaults(compileGraph(model).guide, project, project.samples)], [[], []], `graph ${i}`);
   }

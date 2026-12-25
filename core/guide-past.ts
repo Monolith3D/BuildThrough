@@ -2,17 +2,17 @@ import type { BuildPage, Guide, GuidePage } from './guide.js';
 import { markList, readList } from './guide-lists.js';
 
 export interface Before { last: ReadonlyMap<string, number>; there: ReadonlySet<string>; went: ReadonlySet<string>; units: ReadonlyMap<string, readonly string[]> }
-interface Past { at: ReadonlyMap<GuidePage, number>; entries: ReadonlyMap<string, readonly number[]>; first: Record<'shows' | 'moving', Int32Array>; units: ReadonlyMap<number, readonly (readonly [unit: string, from: number])[]>; members: ReadonlyMap<string, ReadonlySet<number>>; marks: Uint8Array[] }
+interface Past { at: ReadonlyMap<GuidePage, number>; entries: ReadonlyMap<string, readonly number[]>; first: Record<'shows' | 'moving', Int32Array>; units: ReadonlyMap<number, readonly (readonly [unit: string, from: number])[]>; members: ReadonlyMap<string, ReadonlyMap<number, number>>; marks: Uint8Array[] }
 
 const pasts = new WeakMap<Guide, Past>();
 function pastOf(guide: Guide): Past {
   const known = pasts.get(guide);
   if (known) return known;
-  const { parts, pages, lists, carts } = guide, entries = new Map<string, number[]>(), units = new Map<number, [string, number][]>(), members = new Map<string, Set<number>>(), first = { shows: new Int32Array(parts.length).fill(pages.length), moving: new Int32Array(parts.length).fill(pages.length) };
+  const { parts, pages, lists, carts } = guide, entries = new Map<string, number[]>(), units = new Map<number, [string, number][]>(), members = new Map<string, Map<number, number>>(), first = { shows: new Int32Array(parts.length).fill(pages.length), moving: new Int32Array(parts.length).fill(pages.length) };
   const add = <K, V>(map: Map<K, V[]>, key: K, value: V): void => { const own = map.get(key); if (own) own.push(value); else map.set(key, [value]); };
   parts.forEach((entry, at) => { add(entries, typeof entry === 'string' ? entry : entry[0], at); });
   for (const what of ['shows', 'moving'] as const) pages.forEach((page, i) => { for (const at of readList(lists[page[what]] ?? [])) first[what][at] = Math.min(first[what][at] ?? 0, i); });
-  for (const { id, unit, at } of carts) if (unit) { const held = new Set<number>(); for (const [from, list] of at) for (const part of readList(lists[list] ?? [])) if (!held.has(part)) { held.add(part); add(units, part, [id, from]); } members.set(id, held); }
+  for (const { id, unit, at } of carts) if (unit) { const held = new Map<number, number>(); for (const [from, list] of at) for (const part of readList(lists[list] ?? [])) if (!held.has(part)) { held.set(part, from); add(units, part, [id, from]); } members.set(id, held); }
   const past = { at: new Map(pages.map((page, i) => [page, i])), entries, first, units, members, marks: [] };
   pasts.set(guide, past);
   return past;
@@ -24,7 +24,7 @@ export function beforePage(page: BuildPage): Before {
   while (head > 0 && pages[head]?.follows) head--;
   const placeOf = (k: number): number => past.at.get(pages[k]?.page as GuidePage) ?? 0, marked = (list: number): Uint8Array => past.marks[list] ??= (on => { markList(guide.lists[list] ?? [], on); return on; })(new Uint8Array(guide.parts.length));
   const next = pages[head - 1]?.stage === page.stage ? head - 1 : null, goes = new Set<string | null>([null, ...page.moving]), leaves = new Map<string, boolean>();
-  const goesWhole = (unit: string): boolean => { const known = leaves.get(unit) ?? [...past.members.get(unit) ?? []].every(at => marked(page.page.shows)[at] !== 1 || goes.has(build.part(at))); leaves.set(unit, known); return known; };
+  const goesWhole = (unit: string): boolean => { const known = leaves.get(unit) ?? [...past.members.get(unit) ?? []].every(([at, from]) => from >= placeOf(head) || marked(page.page.shows)[at] !== 1 || goes.has(build.part(at))); leaves.set(unit, known); return known; };
   for (const part of page.moving) {
     const own = (past.entries.get(part) ?? []).filter(at => build.part(at) !== null);
     const latest = (what: 'shows' | 'moving', from: number, to = 0): number => {

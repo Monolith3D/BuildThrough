@@ -5,7 +5,7 @@ type Point = readonly number[];
 export type Outline = readonly [min: Point, max: Point, corners?: readonly Point[]];
 
 export const TOUCH_MM = 0.6;
-const LINE_MM = 1, COVER_MM = 0.3, STRAIGHT_MM = 0.01, FITS_MM = 0.3, STRAIGHT = 0.9999, COMPACT = 0.2, AXES = [0, 1, 2] as const;
+const LINE_MM = 1, COVER_MM = 0.3, STRAIGHT_MM = 0.01, FITS_MM = 0.3, STRAIGHT = 0.9999, COMPACT = 0.2, TELLS = 0.05, AXES = [0, 1, 2] as const;
 export const dot = (a: Point, b: Point): number => AXES.reduce<number>((sum, i) => sum + (a[i] ?? 0) * (b[i] ?? 0), 0);
 const minus = (a: Point, b: Point, by = 1): Vec => AXES.map(i => (a[i] ?? 0) - by * (b[i] ?? 0)) as Vec, unit = (v: Vec): Vec => minus([0, 0, 0], v, -1 / (Math.hypot(...v) || 1));
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -46,8 +46,8 @@ function edgesAcross(box: Outline, way: Vec): [Vec, Vec] {
 }
 function leaningWidth(box: Outline, way: Vec): number | null {
   if (box[2] || !slanted(way)) return null;
-  const along = way.map(Math.abs), aside = way.map(v => Math.sqrt(1 - v * v)), half = AXES.map(i => ((box[1][i] ?? 0) - (box[0][i] ?? 0)) / 2), both = dot(along, aside), [a, b] = [dot(along, half), dot(aside, half)], long = (2 * a - both * b) / (2 - both * both), wide = b / 2 - both * long / 2;
-  return AXES.every(i => Math.abs((along[i] ?? 0) * long + (aside[i] ?? 0) * wide - (half[i] ?? 0)) < FITS_MM) && long > 0 ? 2 * wide : null;
+  const along = way.map(Math.abs), aside = way.map(v => Math.sqrt(1 - v * v)), half = AXES.map(i => ((box[1][i] ?? 0) - (box[0][i] ?? 0)) / 2), both = dot(along, aside), [a, b] = [dot(along, half), dot(aside, half)], tells = 2 - both * both, long = (2 * a - both * b) / tells, wide = b / 2 - both * long / 2;
+  return tells > TELLS && AXES.every(i => Math.abs((along[i] ?? 0) * long + (aside[i] ?? 0) * wide - (half[i] ?? 0)) < FITS_MM) && Math.min(long, wide) > 0 ? 2 * wide : null;
 }
 export function sidesOf(box: Outline, way: Vec): [number, number] {
   const leaning = leaningWidth(box, way);
@@ -60,5 +60,5 @@ export const onAxis = (a: Outline, b: Outline, way: Vec): boolean => offLine(a, 
 
 const meet = (a: Outline, b: Outline, along: Vec, by: number): boolean => { const [one, two] = [reach(a, along), reach(b, along)]; return Math.min(one[1], two[1]) - Math.max(one[0], two[0]) > by; };
 export const roundsApart = (a: Outline, b: Outline, way: Vec, by = 0): boolean => { const [one, two] = [widthOf(a, way), widthOf(b, way)]; return offLine(a, b, way) > (one + two) / 2 + by && Math.max(one, two) < 2 * Math.min(one, two) && compact(a, way) && compact(b, way); };
-export const inOneChannel = (a: Outline, b: Outline, way: Vec): boolean => [...edgesAcross(a, way), ...(a[2] ?? b[2] ? edgesAcross(b, way) : [])].every(side => meet(a, b, side, COVER_MM)) && !roundsApart(a, b, way, -COVER_MM);
+export const inOneChannel = (a: Outline, b: Outline, way: Vec): boolean => [...edgesAcross(a, way), ...(a[2] ?? b[2] ?? slanted(way) ? edgesAcross(b, way) : [])].every(side => meet(a, b, side, COVER_MM)) && !roundsApart(a, b, way, -COVER_MM);
 export const touch = (a: Outline, b: Outline): boolean => AXES.every(i => Math.min(a[1][i] ?? 0, b[1][i] ?? 0) - Math.max(a[0][i] ?? 0, b[0][i] ?? 0) > -TOUCH_MM) && [a, b].every(box => !box[2] || edgesOf(box).every(edge => meet(a, b, unit(edge), -TOUCH_MM)));
