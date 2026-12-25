@@ -888,7 +888,7 @@ export function validateSourceProvenance(registry: Registry): SourceHashes {
     const provenance = got(artifacts, 'provenance');
     const provenanceBytes = fs.readFileSync(provenance);
     const document = parseBytes(provenanceBytes) as { sources: Record<string, unknown> & Record<'manifest' | 'geometry', { sha256: string | null }>; artifacts: Record<string, { sha256: string | null }> };
-    const issues = refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts, validateContent: new Set() });
+    const issues = refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts });
     if (issues.length) throw new OperationError('invalid source provenance: ' + issues.join('; '));
     const faceGroups = path.join(path.dirname(paths.manifest), folderName('faceGroups'));
     if (('faceGroups' in document.sources) !== isRegularFile(faceGroups)) throw new OperationError('invalid source provenance: face-group presence mismatch');

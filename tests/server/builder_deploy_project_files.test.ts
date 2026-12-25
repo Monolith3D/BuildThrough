@@ -137,9 +137,10 @@ test('provenance checks the source before rebinding to the shipped bytes', tempo
   const registry = { datasets: { [DATASET]: row } } as unknown as dsreg.Registry;
   await withRoot(root, async () => {
     const paths = dsreg.paths(DATASET, registry);
-    writeJson(paths.manifest, { parts: ['one', 'two'] });
+    const manifest = { main: { parts: ['one', 'two'].map(id => ({ occId: id, geomId: id, name: id, comp: id, path: 'Root+' + id })) } };
+    writeJson(paths.manifest, manifest);
     writeJson(path.join(project, 'face_groups.json'), { groups: [] });
-    writeJson(paths.derivedFile('bom'), { items: [] });
+    writeJson(paths.derivedFile('bom'), refreshDerivedData.bomDocument(manifest));
     fs.writeFileSync(paths.glb, 'original geometry');
     const artifacts = new Map(['bom', 'provenance'].map(name => [name, paths.derivedFile(name)]));
     const originalProvenance = refreshDerivedData.provenanceDocument(DATASET, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts });
@@ -170,6 +171,12 @@ test('provenance checks the source before rebinding to the shipped bytes', tempo
       if (item.endsWith('.json')) assert.throws(() => packager.copyDataJson(item, out, sourceHashes.get(item) ?? null), /source changed after provenance validation/);
       fs.writeFileSync(item, got(originals, item));
     }
+    // The rules of the parts list changed, and the list was not made again.
+    const rules = path.join(project, 'bom_rules.json');
+    writeJson(rules, { version: 1, ignoreComponents: ['two'], aliases: {} });
+    assert.throws(() => packager.validateSourceProvenance(registry), /invalid source provenance.*BOM does not match manifest/);
+    fs.unlinkSync(rules);
+    packager.validateSourceProvenance(registry);
     fs.writeFileSync(got(artifacts, 'bom'), '{}\n');
     assert.throws(() => packager.validateSourceProvenance(registry), /invalid source provenance.*hash missing for bom/);
   });
