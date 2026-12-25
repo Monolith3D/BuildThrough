@@ -95,6 +95,19 @@ test('a screw driven into a pulley goes in at its hole, whatever a belt or Confi
   assert.deepEqual([seen(), at(0, 0), at(0), at(1), at(2), at(0), at(1), at(2)], [[10, 4, 0, 1], [20, 0, 0, 0], [14, 0, 0, 0], [14, 0, 0, 0], [10, 4, 0, 1], [14, 0, 0, 0], [14, 0, 0, 0], [10, 4, 0, 1]]);
 });
 
+test('a copy of a pulley lies there as the pulley was made, whatever a belt had turned before, and stays so', () => {
+  const { pulley } = model({ pulley: [10, 0, 0], screw: [14, 0, 0] }), quarter = Math.PI / 2;
+  Object.assign(MODEL_STATE.registry.get('pulley') ?? {}, { turnsWith: ['screw'] });
+  const build = (): void => {
+    open([{ id: 'belt', shows: ['pulley', 'screw', 'belt|x'] }, { id: 'second', shows: ['pulley', 'screw', 'tmpdup|more'] }], { drawn: [thing('x', 'loose')], copies: [{ id: 'more', parts: ['pulley', 'screw'], copies: 1, offset: [50, 0, 0], page: 1 }] });
+    draw(() => belt({ drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle: quarter }] }));
+  };
+  const copied = (): number[][] => (MODEL_STATE.registry.get('tmpdup|more')?.meshes ?? []).map(({ position, quaternion }) => [...position.toArray(), quaternion.angleTo(new THREE.Quaternion()) / quarter].map(v => Math.round(v * 1e4) / 1e4 + 0));
+  build();
+  const seen = [() => { showPage(0, 1); build(); }, applyCanonicalConfigureState, () => { applyCanonicalConfigureState(); build(); }].map(before => { before(); const turned = pulley.quaternion.w < 1; showPage(1, 1); return [turned, ...copied()]; });
+  assert.deepEqual([seen, pulley.quaternion.w], [[1, 2, 3].map(() => [true, [60, 0, 0, 0], [64, 0, 0, 0]]), 1]);
+});
+
 test('a pulley no belt runs over is at rest, on a page and in Configure', () => {
   const { pulley } = model({ pulley: [0, 0, 0] }), turned = () => Math.round(2e6 * Math.asin(pulley.quaternion.z)) / 1e6;
   open([{ id: 'driven', shows: ['pulley', 'belt|x'] }, { id: 'alone', shows: ['pulley'] }], { drawn: [thing('x', 'loose')] });
