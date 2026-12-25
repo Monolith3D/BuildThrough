@@ -214,6 +214,7 @@ test('joined parts stay joined, and a part does not leave the picture and come b
   assert.deepEqual(faults([first, joined, { ...lifted(up), approved: { said: 'The washer first, on purpose', on: '2026-01-31' } }]), [], 'nor what the owner wants so');
   assert.deepEqual(faults([{ shows: ['plate', 'w0'] }, { shows: ['plate'] }, { shows: ['plate', 'w0'] }].map(own => ({ ...own, moves: [[['s0']]] }))), ['PART_FLICKERS p1']);
   assert.deepEqual(faults([{ shows: ['plate', 'w0'] }, { shows: ['s1'] }, { shows: ['plate', 'w0'] }]), [], 'another scene in between is no flicker');
+  assert.deepEqual(faults([{ shows: ['w0', 'w1'] }, { shows: ['plate', 's1', 's2', 'w0'] }, { shows: ['plate', 's1', 's2', 'w0', 'w1'] }]), [], 'nor is the way from the bench to the machine with one of two halves');
 });
 
 const pin = block('pin', [8, 3, 1], [6, 6, 6]), across = [0, 2, 1, 3].flatMap(i => [`w${i}`, `s${i}`]), stacked = (washer: string[], screw: string[]): Json => ({ stack: [{ occ: washer }, { occ: screw }], how: { kind: 'stack', dir: '+z', distance: 30 } });

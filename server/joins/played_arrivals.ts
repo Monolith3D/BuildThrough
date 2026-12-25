@@ -64,12 +64,13 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: BoxOf, cad: CadOf, nam
     const same = going.filter(own => own.begin <= begin + 1 && own.end > begin + 1 && way && own.body.way && dot(own.body.way, way) > 0.98).map(({ body }) => body);
     if (same.length > AT_ONCE) note('GOES_IN_TOGETHER', `${same.length} pieces go in at the same moment from the same side (${name(same.flatMap(({ parts }) => parts))}): two at most`, [advice(same)]);
   }
-  const plates = platesOf(all), whenOf = new Map(going.map(own => [own.body, own]));
+  const plates = platesOf(all), whenOf = new Map(going.map(own => [own.body, own])), driven = new Set(bodies.flatMap(({ way, rides = [] }) => rides.filter(ride => !way || !ride.way || dot(way, ride.way) < 0.98)));
   const timed = (pattern: readonly Hole[]): { hole: Hole; begin: number; end: number }[] => pattern.map(hole => { const own = hole.bodies.map(body => whenOf.get(body) as Going); return { hole, begin: Math.min(...own.map(({ begin }) => begin)), end: Math.max(...own.map(({ end }) => end)) }; }).sort((a, b) => a.begin - b.begin);
-  const wrongWith: Again = still => { const layers = holesOf(all.filter(body => !plates.has(body))).flatMap(hole => layersOf(hole, [...plates, ...still.map(body => ({ ...body, way: hole.bodies[0]?.way ?? null }))])), patterns = patternsOf(layers, [...plates]); return patterns.flatMap((pattern): Parameters<Note>[] => {
+  const lines = holesOf(all.filter(body => !plates.has(body) && !driven.has(body)));
+  const wrongWith: Again = still => { const slabs = [...plates, ...lines.flatMap(hole => still.map(body => ({ ...body, way: hole.bodies[0]?.way ?? null })).filter(slab => layersOf(hole, [slab]).length > 1))], layers = lines.flatMap(hole => layersOf(hole, slabs)), patterns = patternsOf(layers, slabs); return patterns.flatMap((pattern): Parameters<Note>[] => {
     if (pattern.length < 3 || !pattern.every(bolted)) return [];
     const holes = timed(pattern), own = pattern.flatMap(hole => hole.bodies), named = page.order.flat(), names = name(own.flatMap(({ parts }) => parts));
-    const inWider = (): boolean => !isMotor(pattern) && patternsOf(layers, [...plates], false).some(wider => pattern.length < wider.length && pattern.every(hole => wider.includes(hole)) && patterns.every(own => own.length === pattern.length || !own.some(hole => wider.includes(hole))) && !pattern[0]?.holds.some(part => pattern.every(({ holds }) => holds.includes(part)) && !wider.every(({ holds }) => holds.includes(part))) && goesAcross(timed(wider).map(({ hole }) => hole)));
+    const inWider = (): boolean => !isMotor(pattern) && patternsOf(layers, slabs, false).some(wider => pattern.length < wider.length && pattern.every(hole => wider.includes(hole)) && patterns.every(own => own.length === pattern.length || !own.some(hole => wider.includes(hole))) && !pattern[0]?.holds.some(part => pattern.every(({ holds }) => holds.includes(part)) && !wider.every(({ holds }) => holds.includes(part))) && goesAcross(timed(wider).map(({ hole }) => hole)));
     const line = patternOrder(pattern).row || (pattern.length === 3 && !isMotor(pattern)), open = Math.max(...holes.map(({ begin }) => holes.filter(other => other.begin <= begin + 1 && other.end > begin + 1).length));
     if (open > (line ? AT_ONCE : 1)) return [['GOES_IN_TOGETHER', `the ${pattern.length} holes of one ${line ? 'row' : 'pattern'} are not finished one after another (${names})`, [advice(own), order()]]];
     return line || goesAcross(holes.map(({ hole }) => hole)) || inWider() ? [] : [['PATTERN_ORDER', `the ${pattern.length} holes of one pattern do not go across, opposite ones in pairs (${names})`, [own.some(unmarked) || own.some(({ parts }) => parts.some(part => named.includes(part))) ? advice(own) : 'the CAD says one part holds them all, which their places alone do not tell', order()]]];
@@ -88,7 +89,7 @@ function joinedApart(page: BuildPage, plan: PagePlan, stood: (part: string) => s
     oneScrewPerHole(all);
     const bolts = boltsOf(all);
     for (const [i, a] of ways.entries()) for (const b of ways.slice(i + 1)) {
-      const far = Math.max(...[a, b].flatMap(({ mid }) => mid ? cornersOf(mid).flatMap(corner => a.at.map((state, k) => { const [one, two] = [state, b.at[k] as PartState].map(at => middle(outlineAt([corner, corner], at))) as [Vec, Vec]; return Math.hypot(...one.map((v, i) => v - (two[i] ?? 0))); })) : [])), pair = far > APART_MM ? a.own.flatMap(one => { const other = b.own.find(own => [...one.parts, ...own.parts].some(part => went.has(part)) && !(one.screw && own.screw) && touches(one, own) && bolts.some(bolt => bolt.includes(one) && bolt.includes(own))); return other ? [[one, other]] : []; })[0] : undefined;
+      const far = Math.max(...[a, b].flatMap(({ mid }) => mid ? cornersOf(mid).flatMap(corner => a.at.map((state, k) => { const [one, two] = [state, b.at[k] as PartState].map(at => middle(outlineAt([corner, corner], at))) as [Vec, Vec]; return Math.hypot(...one.map((v, i) => v - (two[i] ?? 0))); })) : [])), pair = far > APART_MM ? a.own.flatMap(one => { const other = b.own.find(own => [...one.parts, ...own.parts].some(part => went.has(part)) && touches(one, own) && bolts.some(bolt => bolt.includes(one) && bolt.includes(own))); return other ? [[one, other]] : []; })[0] : undefined;
       if (pair) { note('UNIT_APART', `${pair.map(({ parts }) => name(parts)).join(' and ')} were joined on an earlier page and move ${far.toFixed(0)} mm apart here`, ['move them as one thing: one move, the same way']); return; }
     }
   }
@@ -120,7 +121,7 @@ export function arrivalFaults(guide: Guide, project: Project, samples: readonly 
       }
       if (before?.stage === page.stage && !page.page.approved) {
         const gone = leaves(before, page).flatMap(at => open.part(at) ?? []), own = gone.length ? new Set(page.shows) : null;
-        if (own && before.shows.some(part => own.has(part))) {
+        if (own && 2 * before.shows.filter(part => own.has(part)).length > own.size) {
           const left = gone.filter(part => !own.has(part)), back = new Set<string>();
           for (let k = i + 1; left.length > back.size && pages[k]?.stage === page.stage; k++) { const later = new Set(pages[k]?.shows); for (const part of left) if (later.has(part)) back.add(part); }
           if (back.size) faults.push({ code: 'PART_FLICKERS', message: `${name([...back])} leaves the picture on this page and is back later, although the scene goes on`, alternatives: ['show it here as well, or leave it out until it is needed'] });

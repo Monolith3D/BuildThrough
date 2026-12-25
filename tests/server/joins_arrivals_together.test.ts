@@ -213,3 +213,53 @@ test('posts, a board on them and the screws into the posts are three layers on o
     assert.deepEqual([one([...crossed, 'board', ...across]), one([...crossed, 'board', ...s]), one([...crossed, ...across, 'board'])].map(order => faults(page(order), machine)), [[], ['PATTERN_ORDER p1'], ['GOES_IN_TOO_EARLY p1']]);
   }
 });
+
+test('washers belong to the screw over them, whatever stands or was driven under them on the same axis', () => {
+  const holesOf4 = (flat: string, screw: string): string[] => across.flatMap(id => [id.replace('s', flat), id.replace('s', screw)]), crossed = (name: string): string[] => across.map(id => id.replace('s', name));
+  const board: Part[] = [...four('p', 6, [5.5, 5.5, 12], [0, 0, 1]), block('board', [0, 0, 12.8], [60, 60, 1.6]), ...four('v', 14, [7, 7, 0.8]), ...four('u', 12.6, [5.5, 5.5, 9], [0, 0, 1])];
+  const deck = (low: number, high: number): Part[] => [...four('l', 4 - low / 2, [6, 6, low], [0, 0, 1]), block('deck', [0, 0, 37.5], [80, 80, 5]), ...four('v', 40.5, [8, 8, 1]), ...four('u', 45 - high / 2, [6, 6, high], [0, 0, 1])];
+  for (const [own, lower, between] of [[board, 'p', 'board'], [deck(10, 16), 'l', 'deck'], [deck(12, 12), 'l', 'deck'], [deck(16, 10), 'l', 'deck']] as const) {
+    const ids = own.map(({ id }) => id), kind = (name: string): string[] => ids.filter(id => id.startsWith(name) && id !== between), machine = design([base, plate, ...own]), right = [...crossed(lower), between, ...holesOf4('v', 'u')];
+    for (const stands of [false, true]) {
+      const page = (order?: string[]): Asked[] => [{ shows: ['plate', ...(stands ? [between] : [])], moves: [[kind(lower), up, turned], ...(stands ? [] : [[[between], up]] as NonNullable<Asked['moves']>), [kind('v'), up], [kind('u'), up, turned]], ...(order ? { order: one(order) } : {}) }], seen = (order: string[]): string[] => order.filter(id => !stands || id !== between);
+      assert.deepEqual([faults(page(), machine), faults(page(seen(right)), machine)], [[], []], `${between} ${stands}`);
+      if (!stands) assert.deepEqual(plays(page(), machine), right, between);
+      for (const wrong of [[...crossed(lower), between, ...kind('v'), ...crossed('u')], [...crossed(lower), between, ...kind('u').flatMap(id => [id.replace('u', 'v'), id])]]) assert.ok(faults(page(seen(wrong)), machine).length, `${between} ${stands} ${wrong.join()}`);
+    }
+    const { orders, wrong } = made([{ ...bed, parts: ['bed', 'plate'] }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs: [{ part: { occ: ids }, how: place('+z', 60) }] }], {}, machine);
+    assert.deepEqual([orders.flat(), wrong], [right, []], `${between}, compiled`);
+  }
+});
+
+test('two motors that look the same way are two patterns, also exactly their own width apart', () => {
+  const at = [[0, 0], [31, 0], [31, 31], [62, 0], [93, 0], [93, 31]] as const, own = at.map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), ids = own.map(({ id }) => id), motors = ['a', 'b'].map((id, i) => block(id, [62 * i + 15.5, 15.5, -20], [42, 42, 30]));
+  const held = connect(design([block('mount', [46.5, 15.5, 0], [120, 50, 4]), ...motors, ...own]), ...ids.map((id, i) => ({ kind: 'bolted', roles: { [id]: 'fastener', mount: 'clamped', [i < 3 ? 'a' : 'b']: 'threaded-into' } })));
+  for (const machine of [design(own), held]) {
+    const page = (order?: string[]): Asked[] => [{ shows: machine === held ? ['mount', 'a', 'b'] : [], moves: [[ids, up, turned]], ...(order ? { order: one(order) } : {}) }], textbook = ['s0', 's2', 's1', 's3', 's5', 's4'];
+    assert.deepEqual([plays(page(), machine), faults(page(), machine), faults(page(textbook), machine), faults(page(ids), machine)], [textbook, [], [], ['PATTERN_ORDER p0']]);
+  }
+  const grid = [0, 1, 2, 3].flatMap(k => [[31 * k, 0], [31 * k, 31]] as [number, number][]);
+  assert.deepEqual([screwed(grid), screwed(grid, [0, 3, 1, 2, 4, 7, 5, 6]), screwed(grid, [0, 1, 2, 3, 4, 5, 6, 7])], [[], [], ['PATTERN_ORDER p0']], 'the four screws of each as well');
+});
+
+test('four screws of a long plate go pair by pair only when every hole has a move of its own', () => {
+  const strip = ([[0, 0], [26, 0], [26, 87], [0, 87]] as const).map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), flat = strip.map(({ at: [x, y] }, i) => block(`w${i}`, [x, y, 0.5], [8, 8, 1]));
+  const machine = connect(design([block('long', [13, 43, -2.5], [40, 100, 5]), ...flat, ...strip]), ...strip.map(({ id }) => ({ kind: 'fastens', roles: { [id]: 'fastener', long: 'clamped' } })));
+  for (const [moves, right] of [[[[['w0', 'w1'], up], [['s2', 's3', 's1', 's0'], up, turned]], ['w0', 's0', 's2', 'w1', 's1', 's3']], [[[['s0', 's1'], up, turned], [['s2', 's3'], up, turned]], across]] as [NonNullable<Asked['moves']>, string[]][]) {
+    const asked = [{ shows: ['long'], moves }];
+    assert.deepEqual([plays(asked, machine), faults(asked, machine)], [right, []]);
+  }
+});
+
+test('clips that come from the side and bring their screws along are ordered by their own way', () => {
+  const clips = four('f', -2.5, [16, 16, 5]), aside: Vec = [20, 0, 0], ride = corners.flatMap((_, i): NonNullable<Asked['moves']> => [[[`f${i}`], aside, undefined, [0, 0, 0]], [[`s${i}`], [20, 0, 4], undefined, [0, 0, 4]], [[`s${i}`], [0, 0, 4], turned, [0, 0, 0], 500]]), machine = design([...clips, ...screws]);
+  assert.deepEqual([plays([{ moves: ride }], machine), faults([{ moves: ride }], machine)], [['f0+s0', 'f3+s3', 'f1+s1', 'f2+s2'], []]);
+});
+
+test('a stack that is in no batch keeps to itself beside a batch', () => {
+  const [brA, brB, other] = [[-50, 'brA'], [50, 'brB'], [90, 'other']].map(([x, id]) => block(id as string, [x as number, 0, 2], [16, 60, 4])) as [Part, Part, Part], stack = (...at: number[]): Json => ({ stack: [{ occ: at.map(i => `w${i}`) }, { occ: at.map(i => `s${i}`) }], how: { kind: 'stack', dir: '+z', distance: 40 } }), put = ({ id }: Part): Json => ({ part: { occ: [id] }, how: place('+z', 40) });
+  for (const [inputs, batches] of [[[put(brA), put(brB), stack(0, 1), stack(2, 3)], [[0, 1]]], [[stack(0, 1), put(other), put(brA), stack(2, 3)], [[1, 2]]]] as const) {
+    const { orders, wrong } = made([{ ...bed, parts: ['bed', 'plate'] }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs: [...inputs] }], { load: { teaching: { batches: batches.map(own => [...own]) } } }, design([base, plate, brA, brB, other, ...washers, ...screws]));
+    assert.deepEqual([orders.filter(order => order.length > 2), wrong], [[['w0', 's0', 'w1', 's1'], ['w2', 's2', 'w3', 's3']], []]);
+  }
+});
