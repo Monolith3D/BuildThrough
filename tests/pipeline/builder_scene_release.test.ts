@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { BuildGuide } from '../../core/guide.ts';
 import { applyToBundleSettings, releaseStages, stageReleased } from '../../pipeline/builder_stage_release.ts';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
-import type { Guide, GuideCart } from '../../core/guide.ts';
+import type { Guide, GuideCart, GuidePage } from '../../core/guide.ts';
 import { guideOf as named } from '../../core/guide.support.ts';
 import { projectSceneAssets } from '../../server/scene_assets.ts';
 import { parse } from '../../server/storage_json.ts';
@@ -73,6 +73,23 @@ test('an assembly fitted in a stage left out keeps every one it goes into', () =
   guide.carts = [{ id: 'unit', name: 'Unit', unit: true, at: [[0, of, null], [1, of, 'left'], [1, of, 'right']] }, { id: 'left', at: [[1, of, null]] }, { id: 'right', at: [[1, of, null]] }];
   const released = releaseStages(guide, id => id === 'c');
   assert.deepEqual(released.guide.carts[0]?.at.map(([page, , inside]) => [page, inside]), [[0, 'left'], [0, 'right']]);
+});
+
+test('no list names a part of a stage left out, and a copy keeps the parts it is made of and stands for', () => {
+  const guide = guideOf({ a: { a1: ['occ|one', 'tmpdup|pair'] }, b: { b1: ['occ|hidden'] }, c: { c1: ['occ|one', 'occ|three'], c2: ['occ|three'] } }), list = (...keys: string[]): number => guide.lists.push(keys.map(key => guide.parts.indexOf(key))) - 1;
+  guide.parts.push('occ|stood', 'occ|source');
+  const [a1, , c1, c2] = guide.pages as [GuidePage, GuidePage, GuidePage, GuidePage], unit = list('occ|one', 'occ|hidden'), hidden = list('occ|hidden');
+  guide.copies = [{ id: 'pair', of: list('occ|source'), standsFor: list('occ|stood'), page: 0, copies: 1, offset: [0, 0, 0] }];
+  guide.atoms = [[unit, 'Bolt'], [hidden, 'Cover']];
+  guide.carts = [{ id: 'unit', at: [[0, a1.shows, null], [1, unit, null]] }, { id: 'secret', at: [[1, hidden, null], [3, list('occ|hidden', 'occ|three'), null]] }, { id: 'inner', at: [[1, hidden, 'unit']] }];
+  Object.assign(c1, { acts: hidden, work: hidden, focus: unit, cover: { focus: hidden }, sets: [{ id: 'set', of: unit }], marks: [{ of: unit, faces: ['occ|one', 'occ|hidden'].map(target => ({ target })) }] });
+  Object.assign(c2, { acts: unit });
+  const released = releaseStages(guide, id => id !== 'b').guide, whole = new BuildGuide(released, { has: () => true, config: {} });
+  assert.ok(!JSON.stringify(released).includes('occ|hidden'));
+  assert.deepEqual(whole.pages.map(page => [page.id, page.about]), [['a1', ['occ|one', 'tmpdup|pair']], ['c1', ['occ|one', 'occ|three']], ['c2', ['occ|one']]]);
+  assert.deepEqual(whole.pages.map(page => whole.carts(page).map(({ id, parts }) => [id, parts])), [[['unit', ['occ|one', 'tmpdup|pair']]], [['unit', ['occ|one']]], [['unit', ['occ|one']], ['secret', ['occ|three']]]]);
+  assert.deepEqual([whole.pages[1]?.marks, [...whole.pages[1]?.focus() ?? []]], [[{ id: '', parts: ['occ|one'], faces: [{ target: 'occ|one' }] }], ['occ|one']]);
+  assert.deepEqual([released.atoms.map(([, name]) => name), released.copies.map(copy => [whole.parts(copy.of), whole.parts(copy.standsFor as number)])], [['Bolt'], [[['occ|source'], ['occ|stood']]]]);
 });
 
 test('a later stage keeps a belt an unreleased one threads, in the state it is in by then, and more to come is asked only of the builds that have it', () => {

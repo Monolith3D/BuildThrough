@@ -39,23 +39,26 @@ const counted = (kept: readonly boolean[]): ((at: number) => number) => {
 export function releaseStages(guide: Guide, released: (stageId: string) => boolean): ReleasedGuide {
   const on = guide.stages.map(({ id }) => released(id)), stays = guide.pages.map(({ stage }) => on[stage] === true), stageAt = counted(on), pageAt = counted(stays), pages = guide.pages.filter((_, at) => stays[at]);
   if (on.every(Boolean)) return { guide, stages: [], reach: [] };
-  const all = [...guide.lists], idsOf = (list: number | undefined): number[] => list === undefined ? [] : readList(all[list] ?? []), nameOf = (at: number): string => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; };
+  const idsOf = (list: number | undefined): number[] => list === undefined ? [] : readList(guide.lists[list] ?? []), nameOf = (at: number): string => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; };
   const shown = new Set(pages.flatMap(page => [...idsOf(page.shows), ...idsOf(page.opens)]).map(nameOf)), copied = new Map(guide.copies.map(copy => ['tmpdup|' + copy.id, copy] as const));
+  for (const [key, copy] of copied) if (shown.has(key)) for (const at of [...idsOf(copy.of), ...idsOf(copy.standsFor)]) shown.add(nameOf(at));
+  const shownIn = (list: number | undefined): number[] => idsOf(list).filter(at => shown.has(nameOf(at))), plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => shownIn(list).length > 0);
   const reach = new Set(guide.pages.filter((_, at) => !stays[at]).flatMap(page => [...idsOf(page.acts ?? page.moving), ...idsOf(page.work)]).flatMap(at => { const copy = copied.get(nameOf(at)); return copy ? idsOf(copy.of) : [at]; }));
   const left: Guide = {
-    ...guide, atoms: guide.atoms.flatMap(([of, name]): Guide['atoms'] => { const own = idsOf(of).filter(at => shown.has(nameOf(at))); return own.length ? [[all.push(writeList(own)) - 1, name]] : []; }), stages: guide.stages.filter((_, at) => on[at]), pages: pages.map(page => ({ ...page, stage: stageAt(page.stage) })), drawn: guide.drawn.filter(({ key }) => shown.has(key)),
+    ...guide, atoms: guide.atoms.filter(([of]) => shownIn(of).length), stages: guide.stages.filter((_, at) => on[at]), drawn: guide.drawn.filter(({ key }) => shown.has(key)),
+    pages: pages.map(page => ({ ...page, stage: stageAt(page.stage), ...(plays(page) ? {} : { acts: page.moving }), ...(page.marks ? { marks: page.marks.map(mark => ({ ...mark, ...(mark.faces ? { faces: mark.faces.filter(face => isObject(face) && shown.has(String(face.target))) } : {}) })) } : {}) })),
     copies: [...copied].flatMap(([key, copy]) => shown.has(key) ? [{ ...copy, page: stays[copy.page] ? pageAt(copy.page) : -1 }] : []),
-    carts: guide.carts.filter(cart => cart.at.some(([, of]) => idsOf(of).some(at => shown.has(nameOf(at))))).map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [pageAt(page), of, inside] as GuideCart['at'][number]).filter(([page, , inside], i, all) => page < pages.length && (all[i + 1]?.[0] !== page || inside !== null)) })).filter(cart => cart.at.length),
+    carts: guide.carts.map(cart => ({ ...cart, at: cart.at.map(([page, of, inside]) => [pageAt(page), of, inside] as GuideCart['at'][number]).filter(([page, , inside], i, all) => page < pages.length && (all[i + 1]?.[0] !== page || inside !== null)) })).filter(cart => cart.at.some(([, of]) => shownIn(of).length)),
   };
   const lists = new Set<number>(), parts = new Set<number>(), shifts = new Set<number>(), note = (into: Set<number>) => (at: number): number => { into.add(at); return at; };
   renumbered(left, { list: note(lists), part: note(parts), shift: note(shifts) });
-  for (const list of lists) for (const at of idsOf(list)) parts.add(at);
+  for (const list of lists) for (const at of shownIn(list)) parts.add(at);
   const order = (used: Set<number>): { kept: number[]; now: (at: number) => number } => { const kept = [...used].sort((a, b) => a - b), at = new Map(kept.map((old, i) => [old, i])); return { kept, now: old => at.get(old) as number }; };
   const list = order(lists), part = order(parts), shift = order(shifts), partOf = (at: number): Guide['parts'][number] => guide.parts[at] as Guide['parts'][number];
   return {
     stages: guide.stages.flatMap(({ id }, at) => on[at] ? [] : [id]), reach: [...reach].sort((a, b) => a - b).map(partOf),
     guide: {
-      ...renumbered(left, { list: list.now, part: part.now, shift: shift.now }), parts: part.kept.map(partOf), lists: list.kept.map(at => writeList(idsOf(at).map(part.now))),
+      ...renumbered(left, { list: list.now, part: part.now, shift: shift.now }), parts: part.kept.map(partOf), lists: list.kept.map(at => writeList(shownIn(at).map(part.now))),
       ...(guide.sizes && shifts.size ? { sizes: { ...guide.sizes, shifts: shift.kept.map(at => guide.sizes?.shifts[at] as NonNullable<Guide['sizes']>['shifts'][number]) } } : {}),
     },
   };
