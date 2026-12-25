@@ -10,7 +10,7 @@ function fixture() {
   const names = ['frame', ...Array.from({ length: 24 }, (_, i) => 'part' + i)];
   const occ = new Map<string, Occurrence>(names.map((id, i) => [id, { key: 'occ|' + id, occId: id, geomId: id, name: id, path: [id], scope: [], world: [[1,0,0,i*12],[0,1,0,0],[0,0,1,0],[0,0,0,1]], center: [i*12,0,0], box: {min:[i*12-2,-2,-2],max:[i*12+2,2,2]}, local:{min:[-2,-2,-2],max:[2,2,2]}, fastener:null, deflection:null }]));
   const sample: Sample = { key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(names),seatsHash:'one',seat:id=>occ.get(id) };
-  const project = {dataset:'snapshot-test',projectId:'snapshot-test',root:process.cwd(),occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),background:new Set(),contentHash:'one',factsHash:'one'} as unknown as Project;
+  const project = {dataset:'snapshot-test',root:process.cwd(),occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),background:new Set(),contentHash:'one',factsHash:'one'} as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   const rows: unknown[] = names.slice(1).map((id,i)=>({id:'fit'+i,chapter:'Install',base:{result:i?'fit'+(i-1):'rest'},inputs:[{part:{occ:[id]},how:{kind:'place',dir:'+z',distance:10}}]}));
   rows.push({id:'raise',verb:'actuate',chapter:'Install',base:{result:'fit23'},parts:[{occ:names}],motion:{kind:'translate',dir:'+z',distance:3}});

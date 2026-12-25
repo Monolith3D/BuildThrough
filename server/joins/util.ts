@@ -3,9 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.js';
-import { sourceFile } from '../project_files.ts';
+import { projectFile } from '../project_files.ts';
 import type { Project, Sample } from './project.ts';
-import { registryRow, rowFolder } from './project.ts';
 import type { Arrival } from './resolve.ts';
 import type { Vec3 } from './vec.ts';
 
@@ -142,9 +141,7 @@ export function smartDescriptors(project: Pick<Project, 'dataset' | 'root'>): Re
   if (known) return known;
   let out: Record<string, Descriptor> = {};
   try {
-    const row = registryRow(project.dataset, project.root) as { manifest?: string; base?: string; smartObjects?: string };
-    const file = row.smartObjects ? sourceFile(project.root, row.smartObjects) : path.join(rowFolder(row, project.root), 'smart_objects.json');
-    out = (JSON.parse(fs.readFileSync(file, 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {};
+    out = (JSON.parse(fs.readFileSync(projectFile(project.root, project.dataset, 'smartObjects'), 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {};
   } catch {}
   smartCache.set(key, out);
   return out;

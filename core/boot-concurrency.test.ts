@@ -21,7 +21,7 @@ function deferred(){let resolve:((value?:unknown)=>void)|undefined,reject:((reas
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
   const events:string[]=[],imports:string[]=[],docs=deferred(),mesh=deferred(),narration=deferred(),sections=deferred(),hardware=deferred(),gantry=deferred();
-  const ds={base:'p/',manifest:'manifest',lib:'p/shared.glb',project:'fixture',materialBindings:'bindings',faceGroups:'faces',smartObjects:'smart',...(generated?{generated}:{})};
+  const ds={base:'p/',manifest:'manifest',lib:'p/shared.glb',id:'fixture',materialBindings:'bindings',faceGroups:'faces',smartObjects:'smart',...(generated?{generated}:{})};
   const manifest={one:{parts:[]}};
   const values:Record<string,unknown>={manifest,bindings:{bindings:{steel:'metal'}},faces:{format:'monolith-face-groups-v1',groups:{}},smart:{format:'monolith-smart-objects-v1',descriptors:smartDescriptors}};
   // The shared state the boot script sees inside its own context: whatever it writes, the test reads.
@@ -61,9 +61,9 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async()=>{},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
     openModel:async(loader:{loadAsync:(path:string)=>unknown},_id:string,[index]:[string],parts:unknown)=>(await Promise.all([loader.loadAsync(index),parts]))[0],
     loadShapes:async(_files:unknown,_show:unknown,_others:unknown,beside:()=>Promise<unknown>)=>{events.push('shapes');await beside();},
-    readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},PROJECTS:{},
+    readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},
     buildMeshLib:()=>{events.push('mesh-library');return new Map();},
-    MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},sourceProjectOf:(row:{project?:string}|null)=>row?.project,buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
+    MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
     loadPartNames:note('names'),loadBuilderCopy:note('copy'),centerCells:note('center'),
     openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),loadLook:note('look'),

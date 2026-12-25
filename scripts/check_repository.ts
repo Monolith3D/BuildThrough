@@ -5,13 +5,13 @@ import path from 'node:path';
 import { fnmatch, INTERNAL_TEXT_PATTERNS } from '../pipeline/builder_deploy_policy.ts';
 import { privateTerms, type PrivateTerms } from '../pipeline/private_terms.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
-import { compareCodePoints, isObject, kindOf, show } from '../server/json_value.ts';
+import { compareCodePoints, isObject, show } from '../server/json_value.ts';
 import { foldCase, splitLines, trimText, WHITESPACE } from '../server/text.ts';
-import { errorText, NotAnObjectError, OperationError } from '../server/errors.ts';
+import { errorText, OperationError } from '../server/errors.ts';
 import { isFile, normalizeNewlines, readText, which, WINDOWS } from '../server/files.ts';
 export { which };
-import { decodeUtf8, InvalidJsonError, InvalidUtf8Error, parse, type JsonValue } from '../server/storage_json.ts';
-import { BUILDER_FILES, DATA_DIR, PRIVATE_DIR, PROJECT_FILE_KINDS, builderFile, spec } from '../server/project_files.ts';
+import { decodeUtf8, InvalidUtf8Error } from '../server/storage_json.ts';
+import { DATA_DIR } from '../server/project_files.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const MAX_TEXT_SCAN = 25 * 1024 * 1024;
@@ -34,7 +34,7 @@ const LOCAL_CACHE_ROOT_DIRS = new Set(['.impeccable']);
 const LOCAL_WORKFLOW_PARTS = new Set(['agents', 'conversation-exports', 'conversation_exports', 'prompts', 'session-notes', 'session_notes', 'skills', 'task-notes', 'task_notes', 'transcripts', 'workspace-claims', 'workspace-snapshots', 'workspace_claims', 'workspace_snapshots']);
 const LOCAL_WORKFLOW_NAMES = new Set(['agents.md', 'prompt.md', 'prompts.md', 'session.md', 'skill.md', 'task.md', 'tasks.md', 'transcript.md']);
 const ALLOWED_HIDDEN_PATHS = new Set(['.gitattributes', '.gitignore', '.githooks/pre-commit', `${DATA_DIR}.gitkeep`]);
-const REQUIRED_FILES = ['.githooks/pre-commit', 'scripts/serve.ts', 'scripts/install_git_hooks.ts', 'builder/builder.html', 'server/studio_app.ts', 'scripts/run_js_tests.ts', 'docs/AUTHORING.md', BUILDER_FILES.registry, LEGACY_MODULES_PATH, 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.ts'] as const;
+const REQUIRED_FILES = ['.githooks/pre-commit', 'scripts/serve.ts', 'scripts/install_git_hooks.ts', 'builder/builder.html', 'server/studio_app.ts', 'scripts/run_js_tests.ts', 'docs/AUTHORING.md', LEGACY_MODULES_PATH, 'assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'assets/monolith-ui-primitives.ts'] as const;
 const SENSITIVE_NAMES = new Set(['credentials.json', 'secrets.json']);
 const FORBIDDEN_SUFFIXES = new Set(['.log', '.orig', '.rej', '.tmp']);
 
@@ -80,16 +80,6 @@ const tryParseJson = (text: string): { ok: true; value: unknown } | { ok: false;
 };
 const matchLabels = (text: string, patterns: ReadonlyArray<readonly [string, RegExp]>): string[] => patterns.filter(([, re]) => re.test(text)).map(([label]) => label);
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-export function projectFiles(registry: JsonValue): string[] {
-  if (!isObject(registry)) throw new NotAnObjectError(`the dataset registry must be an object, got ${kindOf(registry)}`);
-  if (!isObject(registry['datasets'])) return [];
-  const keys = PROJECT_FILE_KINDS.flatMap(kind => {
-    const field = spec(kind).field;
-    return field === undefined ? [] : [field];
-  });
-  return Object.values(registry['datasets']).flatMap(row => isObject(row) ? keys.flatMap(k => typeof row[k] === 'string' && row[k] ? [row[k]] : []) : []);
-}
 
 export const secretTextFindings = (text: string): string[] => matchLabels(text, SECRET_PATTERNS);
 export const localWorkflowTextFindings = (text: string): string[] => matchLabels(text, LOCAL_WORKFLOW_TEXT_PATTERNS);
@@ -1064,7 +1054,7 @@ export function walkTree(root: string, prune: (relativeParts: string[]) => boole
 
 const repositoryFiles = (root: string): TreeEntry[] => walkTree(root, rel => {
   const last = rel.at(-1) ?? '';
-  return LOCAL_DEPENDENCY_DIRS.has(last) || (rel.length === 1 && LOCAL_CACHE_ROOT_DIRS.has(last)) || rel.join('/') === PRIVATE_DIR;
+  return LOCAL_DEPENDENCY_DIRS.has(last) || (rel.length === 1 && LOCAL_CACHE_ROOT_DIRS.has(last));
 }, { skipNestedGit: true }).filter(e => e.isFile && !LOCAL_DEPENDENCY_DIRS.has(pathName(e.relative)));
 
 export function treeProblems(root: string = ROOT): { problems: string[]; files: number; bytes: number; glbs: number; boundary: BoundaryVerdict } {
@@ -1077,16 +1067,6 @@ export function treeProblems(root: string = ROOT): { problems: string[]; files: 
   if (isFile(attributesPath) && isFile(gitignorePath)) problems.push(...repositoryPolicyFileFindings(lenientText(fs.readFileSync(gitignorePath)), lenientText(fs.readFileSync(attributesPath))));
   const rootEntries = fs.readdirSync(root);
   for (const [re, message] of ROOT_PY_RULES) for (const name of rootEntries) if (re.test(name)) problems.push(`${message}: ${name}`);
-  const registryPath = builderFile(root, 'registry');
-  if (isFile(registryPath)) {
-    try {
-      for (const item of projectFiles(parse(readText(registryPath)))) if (!isFile(path.resolve(root, item))) problems.push(`registry target missing: ${item}`);
-    }
-    catch (error) {
-      if (!(error instanceof Error && ([InvalidJsonError, InvalidUtf8Error, NotAnObjectError].includes(error.constructor as never) || 'errno' in error))) throw error;
-      problems.push(`invalid dataset registry: ${error.message}`);
-    }
-  }
   const tracked = boundaryWorktreePaths(root);
   const [projectNames, nameProblems] = loadProjectNames(root);
   problems.push(...nameProblems);

@@ -209,10 +209,7 @@ function packageAt(root: string, out: string, folders: readonly string[], theme:
   return bundleFiles(out);
 }
 
-const logical = (file: string): string => {
-  const name = file.replace(/(^|\/)_runtime\/[0-9a-f]{64}\//, '$1').replace(/\.[0-9a-f]{64}(?=\.)/g, '');
-  return name === BUILDER_FILES.registry ? BUILDER_FILES.siteRegistry : name;
-};
+const logical = (file: string): string => file.replace(/(^|\/)_runtime\/[0-9a-f]{64}\//, '$1').replace(/\.[0-9a-f]{64}(?=\.)/g, '');
 const repoRel = (top: string, folder: string): string | null => {
   const rel = path.relative(top, path.resolve(folder)).split(path.sep).join('/');
   return rel && rel !== '.' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;

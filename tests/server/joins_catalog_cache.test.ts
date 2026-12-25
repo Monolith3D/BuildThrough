@@ -43,7 +43,7 @@ function fixture(t: TestContext) {
     b: { station: 'station', row: 'row', version: 1, stepPath: 'assembly+part:2' },
   } }
   fs.writeFileSync(identityFile, JSON.stringify(identity))
-  const project = { root, projectId: 'fixture', dataset: 'fixture' } as Project
+  const project = { root, dataset: 'fixture' } as Project
   const sample = { key: 'fixture', occIds: new Set(['a', 'b']), seat: () => null } as unknown as Sample
   function at(name: string, content = 'source STEP bytes') {
     const sourceRoot = path.join(dir, name)

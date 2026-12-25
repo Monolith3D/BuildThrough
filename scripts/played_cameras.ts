@@ -10,8 +10,7 @@ export { ROOT };
 import type { CameraProjection, CameraRig, CameraStop, MeshPlacements } from '../server/frames/camera_path.ts';
 import { upOf } from '../server/frames/camera_frame.ts';
 export { upOf };
-import { registryDocument } from '../server/dataset_documents.ts';
-import { PROJECTS_ENV, bundlePath, projectCheckFile, projectFile, projectFolders, sourceFile } from '../server/project_files.ts';
+import { PROJECTS_ENV, projectCheckFile, projectFile, projectFileRel, projectFolders } from '../server/project_files.ts';
 import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
 import { readGuide } from '../server/guide_file.ts';
 import { profilePluginFolders } from './site.ts';
@@ -78,21 +77,13 @@ export const coverOf = (codes: readonly string[], plays: (code: string) => strin
     return plays(code).flatMap(key => [key, ...parts.map((part, at) => `${key}\n${at}\n${part}`)]);
   }).selected;
 
-interface Registry { datasets: Record<string, { project?: string; seq?: string }> }
-const registryAt = (root: string, folders: readonly string[] = projectFoldersAt()): Registry => withProjects(folders, () => registryDocument(root, { includeLocal: false }) as unknown as Registry);
-export function releasedDatasets(root = ROOT, site?: string | null): string[] {
-  const folders = projectFoldersAt(site);
-  return withProjects(folders, () => Object.entries(registryAt(root, folders).datasets).filter(([id, row]) => row.seq && fs.existsSync(projectFile(root, id, row, 'sequence'))).map(([id]) => id));
-}
-const sequenceOf = (root: string, dataset: string, folders: readonly string[] = projectFoldersAt()): string => bundlePath(dataset, registryAt(root, folders).datasets[dataset] ?? {}, 'sequence');
+export const releasedDatasets = (root = ROOT, site?: string | null): string[] =>
+  withProjects(projectFoldersAt(site), () => projectFolders().map(({ id }) => id).filter(id => fs.existsSync(projectFile(root, id, 'sequence'))));
 
 async function withRig<T>(root: string, dataset: string, work: (rig: CameraRig, sequenceSha256: string) => T | Promise<T>): Promise<T> {
-  const folders = projectFoldersAt();
-  return withProjects(folders, async () => {
-    const row = registryAt(root, folders).datasets[dataset];
-    if (!row) throw new Error(`${dataset} is not in ${root}'s registry`);
-    const file = sourceFile(root, sequenceOf(root, dataset, folders)), bytes = fs.readFileSync(file), { cameraRig } = await import('../server/frames/camera_path.ts');
-    const rig = await cameraRig(root, row.project ?? dataset, readGuide(bytes.toString('utf8'), file));
+  return withProjects(projectFoldersAt(), async () => {
+    const file = projectFile(root, dataset, 'sequence'), bytes = fs.readFileSync(file), { cameraRig } = await import('../server/frames/camera_path.ts');
+    const rig = await cameraRig(root, dataset, readGuide(bytes.toString('utf8'), file));
     try {
       return await work(rig, sha256(bytes));
     } finally { rig.close(); }
@@ -373,7 +364,7 @@ export async function main(argv: string[]): Promise<number> {
           for (const dataset of datasets) {
             const file = pinFile(dataset), started = Date.now();
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            const pin = pinOf(dataset, sequenceOf(checkout, dataset, folders), commit, playIn(checkout, dataset, null, scratch, folders), readPin(file)?.declared ?? {});
+            const pin = pinOf(dataset, projectFileRel(dataset, 'sequence'), commit, playIn(checkout, dataset, null, scratch, folders), readPin(file)?.declared ?? {});
             fs.writeFileSync(file, pinText(pin));
             console.log(`${dataset}: pinned ${Object.keys(pin.codes).length} of ${pin.configurations} configurations at ${commit.slice(0, 8)}, ${Object.values(pin.codes).reduce((n, l) => n + l.length, 0)} played steps, ${Math.round((Date.now() - started) / 1000)} s`);
           }

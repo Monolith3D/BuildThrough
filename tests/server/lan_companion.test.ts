@@ -23,13 +23,11 @@ test('ordinary local authoring starts no network listener', () => {
   assert.equal(lanCompanionPlan({ ...local, lanPort: null }), null);
 });
 
-test('an asked-for port starts the read-only companion, sharing what the author shares, and zero disables', () => {
+test('an asked-for port starts the read-only companion, and zero disables', () => {
   const plan = must(lanCompanionPlan(local), 'the companion plan');
   assert.equal(plan[0], process.execPath);
   assert.equal(path.basename(at(plan, 1)), 'serve.ts');
   assert.deepEqual(plan.slice(2), ['--host', '0.0.0.0', '--port', '8790', '--readonly']);
-  assert.deepEqual(must(lanCompanionPlan({ ...local, lanPort: 8791, share: ['kept'] }), 'the companion plan').slice(2),
-    ['--host', '0.0.0.0', '--port', '8791', '--readonly', '--share', 'kept']);
   assert.equal(lanCompanionPlan({ ...local, lanPort: 0 }), null);
 });
 

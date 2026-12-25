@@ -1,10 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { FullOutputError, fullOutputCap, fullOutputPath, writeCappedJson } from '../check_output.ts';
-import { datasetDocument } from '../dataset_documents.ts';
 import { commitLock } from '../files.ts';
 import { guideText } from '../guide_file.ts';
-import { sourceFile } from '../project_files.ts';
+import { projectFile, sourceFile } from '../project_files.ts';
 import { camerasInside } from './camera_check.ts';
 import { type Checked, checkGraph } from './check.ts';
 import { type CompileResult, compileGraph } from './compile.ts';
@@ -46,7 +45,7 @@ const joinsOf = ({ pages }: CompileResult): Map<string, string> => new Map([...p
 export const forgetCompiled = (dataset: string): void => { if (kept?.project.dataset === dataset) kept = null; };
 
 export function compileNow(project: Project, graph: Graph, timings: Record<string, number>, opts: { untitled?: 'allow'; keep?: true; sizes?: boolean; onProgress?: OnProgress | undefined } = {}): Compiled {
-  const inputs = proofInputIdentity(project), recipe = sizeRecipeFile(registryRow(project.dataset, project.root), project.root), sized = opts.sizes === true && recipe && fileStamp(recipe), of = JSON.stringify([graph, inputs, opts.untitled ?? '', sized]), done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); };
+  const inputs = proofInputIdentity(project), recipe = sizeRecipeFile(registryRow(project.dataset), project.root), sized = opts.sizes === true && recipe && fileStamp(recipe), of = JSON.stringify([graph, inputs, opts.untitled ?? '', sized]), done = (step: string, t: number): void => { timings[step] = ms(t); opts.onProgress?.({ phase: 'compile', step, ms: timings[step] }); };
   if (kept?.project === project && kept.of === of) return kept.compiled;
   kept = null;
   const tc = clock(), checked = checkGraph(project, graph), { model } = checked;
@@ -75,7 +74,7 @@ export type Report = Json & { steps: Json[]; standing: Problem[]; findings: Find
 interface Measured { rests: Awaited<ReturnType<typeof restLint>>; overlaps: Awaited<ReturnType<typeof playedOverlaps>> }
 let played: { of: string; measured: Measured } | null = null;
 async function measurePlayed({ project, checked: { model }, inputs, made }: Compiled): Promise<Measured> {
-  const pages = joinsOf(made), codes = [...project.checkSamples.values()].map(sample => sample.code), facts = viewJoinFacts(model), { lib } = registryRow(project.dataset, project.root), of = sha256(JSON.stringify([project.dataset, project.contentHash, lib ? fileStamp(sourceFile(project.root, String(lib))) : '', inputs, codes, [...facts], [...pages], made.guide]));
+  const pages = joinsOf(made), codes = [...project.checkSamples.values()].map(sample => sample.code), facts = viewJoinFacts(model), { lib } = registryRow(project.dataset), of = sha256(JSON.stringify([project.dataset, project.contentHash, lib ? fileStamp(sourceFile(project.root, String(lib))) : '', inputs, codes, [...facts], [...pages], made.guide]));
   if (played?.of === of) return played.measured;
   const rig = await openPlaybackRig(project, made.guide, { requireLib: true });
   let measured: Measured = { rests: { findings: [], steps: 0, ms: 0 }, overlaps: { findings: [], steps: 0, pairs: 0, samples: [], ms: 0 } };
@@ -183,7 +182,7 @@ function writePartNames(dataset: string, names: Record<string, string>): Json {
   return { written: true, file: path.relative(BUILDER_ROOT, file), names: count };
 }
 
-const guideTarget = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR'] ? path.join(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`) : datasetDocument(BUILDER_ROOT, dataset, 'sequence');
+const guideTarget = (dataset: string): string => process.env['JOINS_SEQUENCE_DIR'] ? path.join(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`) : projectFile(BUILDER_ROOT, dataset, 'sequence');
 
 export async function buildGuide(project: Project, graph: Graph, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
   const { dataset } = graph, paths = storePaths(dataset), target = guideTarget(dataset), readRevision = (): { bytes: Buffer | null; rev: number | null; sha: string | null } => { const bytes = readIfFile(target); return { bytes, rev: readGuideRevision(target, dataset).rev, sha: bytes ? sha256(bytes) : null }; };

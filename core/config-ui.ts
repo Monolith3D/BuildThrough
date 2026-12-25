@@ -490,7 +490,7 @@ export function configurableAxisStates(axes: MatrixAxis[] | null | undefined, ex
     .map(axis => ({ axis, on: (Array.isArray(axis?.values) ? axis.values : []).some(v => !ex.has(axis.id + '|' + v.code)) }));
 }
 
-const configTabScope = () => String(PROJECT_STATE.projKey || PROJECT_STATE.dsKey || 'project');
+const configTabScope = () => String(PROJECT_STATE.projKey || 'project');
 function readRememberedTabs(): Record<string, string> {
   try {
     if (typeof localStorage === 'undefined') return {};

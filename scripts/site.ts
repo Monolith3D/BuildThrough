@@ -9,14 +9,11 @@ import { PROJECT_THUMBNAIL_NAME, cardRecordProves } from '../core/project-card-r
 import { sha256Bytes, sha256File } from '../pipeline/builder_bundle_files.ts';
 import * as builderDataAssets from '../pipeline/builder_data_assets.ts';
 import * as builderRuntimeAssets from '../pipeline/builder_runtime_assets.ts';
-import * as dsreg from '../pipeline/dataset_registry.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
-import { mergeLocalBuilderSettings } from '../server/dataset_documents.ts';
 import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
 import { isObject } from '../server/json_value.ts';
-import { BUILDER_FILES, DATA_DIR, LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PROJECT_DOCUMENT, PROJECT_FILE_KINDS, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, declares, folderFile, foldProject, projectFile, projectFolders, projectsRoots, settingsWithProjects, spec } from '../server/project_files.ts';
-import { projectSceneAssets } from '../server/scene_assets.ts';
+import { BUILDER_FILES, DATA_DIR, LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PROJECT_DOCUMENT, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, folderFile, projectFolders, projectsRoots, settingsWithProjects } from '../server/project_files.ts';
 import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/theme.ts';
 import { PLUGINS_ENV, loadPlugins } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
@@ -62,7 +59,6 @@ const trackedSettings = (): Row => {
   const file = builderFile(ROOT, 'settings');
   return fs.existsSync(file) ? parse(fs.readFileSync(file, 'utf8')) as Row : { version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: [0, 0.577858, 0.816137], projectPresentation: {}, stageReleases: {} };
 };
-const projectName = (project: { id: string; row: Row }): string => String(project.row['project'] ?? project.id);
 const resolveThemeSpec = (theme: string, profileDir: string): string => isThemeName(theme) && fs.existsSync(path.join(ROOT, THEMES_ROOT, theme, THEME_DOCUMENT)) ? theme : path.resolve(profileDir, theme);
 const booleans = (value: unknown): value is Record<string, boolean> => isObject(value) && Object.values(value).every(v => typeof v === 'boolean');
 const nonEmptyStr = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -175,47 +171,19 @@ export function fetchProject(project: { repo: string; folder: string; ref: strin
   return target;
 }
 
-export function stageProject(datasetId: string, paths: dsreg.DatasetPaths, settings: Row, stage: string): string {
-  const to = path.join(stage, datasetId);
-  const row = paths.row;
-  const copy = { recursive: true, dereference: true };
-  fs.rmSync(to, { recursive: true, force: true });
-  for (const kind of PROJECT_FILE_KINDS) {
-    const own = folderFile(kind), from = projectFile(ROOT, datasetId, row, kind);
-    if (own !== null && spec(kind).place.in !== 'area' && path.relative(paths.root, from) !== path.relative('model', own)) throw new Error(`${datasetId}: its ${kind} is not ${own} of its project folder`);
-  }
-  fs.cpSync(paths.root, path.join(to, path.dirname(folderFile('manifest') as string)), copy);
-  for (const kind of PROJECT_FILE_KINDS) {
-    const own = folderFile(kind), from = projectFile(ROOT, datasetId, row, kind);
-    if (spec(kind).place.in === 'area' && own !== null && (!spec(kind).field || declares(row, kind)) && fs.existsSync(from)) fs.cpSync(from, path.join(to, own), copy);
-  }
-  const library = builderFile(ROOT, 'library');
-  for (const file of projectSceneAssets(ROOT, paths.root).files.filter(item => item.startsWith(library + path.sep))) {
-    const asset = path.relative(library, file).split(path.sep)[0] as string;
-    fs.cpSync(path.join(library, asset), path.join(to, 'assets', asset), copy);
-  }
-  fs.writeFileSync(path.join(to, PROJECT_DOCUMENT), dumps(foldProject(datasetId, row, settings), { indent: 2, ensureAscii: false }) + '\n');
-  return to;
-}
-
 export function resolveProjects(profile: Profile, profileDir: string, cache: string): string[] {
   return profile.projects.map(entry => {
     if (!('path' in entry)) return fetchProject(entry, cache);
     const folder = resolvePath(path.resolve(profileDir, entry.path));
-    if (fs.existsSync(path.join(folder, PROJECT_DOCUMENT)) || fs.existsSync(path.join(folder, PAGE_DOCUMENT))) return folder;
-    const registry = dsreg.loadRegistry();
-    const localFile = builderFile(ROOT, 'localSettings');
-    const own = Object.keys(registry.datasets).map(id => dsreg.paths(id, registry)).find(p => resolvePath(p.root) === folder);
-    if (!own) throw new Error(`${entry.path} holds no ${PROJECT_DOCUMENT} and is no project folder of this checkout`);
-    const tracked = trackedSettings();
-    return stageProject(own.id, own, fs.existsSync(localFile) ? mergeLocalBuilderSettings(tracked, parse(fs.readFileSync(localFile, 'utf8')) as Row) : tracked, path.join(cache, 'stage'));
+    if (!fs.existsSync(path.join(folder, PROJECT_DOCUMENT)) && !fs.existsSync(path.join(folder, PAGE_DOCUMENT))) throw new Error(`${entry.path} holds no ${PROJECT_DOCUMENT} and no ${PAGE_DOCUMENT}`);
+    return folder;
   });
 }
 
 export function siteSettings(profile: Profile, folders: readonly string[]): Row {
   configureProjects(folders);
   const settings = settingsWithProjects(trackedSettings());
-  const named = new Map(projectFolders().map(p => [projectName(p), p]));
+  const named = new Map(projectFolders().map(p => [p.id, p]));
   for (const key of ['projectAvailability', 'phaseSurfaces'] as const) for (const [name, value] of Object.entries<unknown>(profile.switches[key])) {
     if (!named.has(name)) throw new Error(`switches.${key} names ${name}, which the profile does not list`);
     const map: Row = { ...(settings[key] as Row | undefined) };
@@ -382,17 +350,17 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const surfaces = (settings['phaseSurfaces'] ?? {}) as Record<string, Record<string, boolean> | undefined>;
   const pagesDir = path.join(cache, 'sites', `${site}.pages`);
   fs.rmSync(pagesDir, { recursive: true, force: true });
-  const paged = projectFolders().filter(p => surfaces[projectName(p)]?.[DOWNLOADS_SURFACE] === true);
+  const paged = projectFolders().filter(p => surfaces[p.id]?.[DOWNLOADS_SURFACE] === true);
   const pages: string[] = [];
   const inScene = new Map<string, string>();
   for (const [name, withheld] of Object.entries(profile.switches.withheldOptions)) {
-    const own = projectFolders().find(p => projectName(p) === name);
+    const own = projectFolders().find(p => p.id === name);
     if (!own) throw new Error(`switches.withheldOptions names ${name}, which the site does not offer`);
     if (!paged.includes(own)) inScene.set(own.folder, await withholdFromProject(own.folder, name, withheld, path.join(cache, 'withheld', site, own.id)));
   }
   if (paged.length > 0) await ensureNodePluginsLoaded({ plugins: pluginDirs });
   for (const project of paged) {
-    const withheld = profile.switches.withheldOptions[projectName(project)];
+    const withheld = profile.switches.withheldOptions[project.id];
     const written = await writeProjectPage(project.folder, pagesDir, withheld ? { withheld } : {});
     pages.push(written.project);
     process.stdout.write(`page ${written.project}: ${written.report.lines} lines, no model and no file link\n`);
@@ -455,7 +423,7 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   }
   if (runPackager(['--verify-only', out, ...projects]) !== 0) return 1;
   const available = settings['projectAvailability'] as Record<string, unknown> | undefined;
-  const expected = projectFolders().filter(p => available?.[projectName(p)] !== false).map(p => p.id);
+  const expected = projectFolders().filter(p => available?.[p.id] !== false).map(p => p.id);
   const shipped = (readJson(path.join(out, 'bundle-manifest.json')) as { datasets: string[] }).datasets;
   if (shipped.join() !== expected.join()) {
     process.stderr.write(`site.ts: the bundle ships ${shipped.join(', ')}, the profile names ${expected.join(', ')}\n`);

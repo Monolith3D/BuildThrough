@@ -168,13 +168,13 @@ export async function writeProjectPage(folder: string, out: string, options: Pag
   const { intro, withheld } = options;
   const document = readJson(path.join(folder, PROJECT_DOCUMENT)) as { id?: string; registry?: Row };
   const registry = document.registry ?? {};
-  const project = String(registry['project'] ?? document.id ?? path.basename(folder));
+  const project = String(document.id ?? path.basename(folder));
   const at = (kind: Parameters<typeof folderFile>[0]): string => path.join(folder, folderFile(kind) as string);
   const optional = (file: string): unknown => fs.existsSync(file) ? readJson(file) : undefined;
   const matrix = readJson(at('decisionTree'));
   const withholding = withheld && Object.keys(withheld).length && isRecord(matrix) && Array.isArray(matrix['rows']) ? await withholdOptions(project, matrix, withheld) : null;
   const { page, report } = configuredPage({
-    project, label: String(registry['projectLabel'] ?? registry['label'] ?? project), ...(intro ? { intro } : {}),
+    project, label: String(registry['label'] ?? project), ...(intro ? { intro } : {}),
     matrix, bom: readJson(at('bom')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
     ...(withholding ? { withholding } : {}), partNameKey: (await coreSelection()).partNameKey,
   });

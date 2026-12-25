@@ -130,9 +130,8 @@ const STATIONS = { schema: 2, axes: [{ id: 'size', label: 'Size', values: [{ cod
 const LENGTHS = { schema: 2, axes: [{ id: 'size', label: 'Size', values: [{ code: 'A', label: 'A', default: true }] }], dimensions: [{ id: 'x', label: 'X', min: 200, max: 400, step: 50, default: 250 }], rows: [] };
 function openProject(id: string, matrix: object, ds: Parameters<typeof datasetRow>[0], cfgSize: Record<string, number> = {}): void {
   setMatrix('MAT', matrix as unknown as MatrixDocument);
-  setProject('DS', datasetRow({ project: id, base: `p/${id}/`, ...ds }));
+  setProject('DS', datasetRow({ id, base: `p/${id}/`, ...ds }));
   setProject('projKey', id);
-  setProject('dsKey', id);
   setConfiguration('treeCfg', { size: 'A' });
   setConfiguration('cfgSize', cfgSize);
   setModel('registry', new Map());

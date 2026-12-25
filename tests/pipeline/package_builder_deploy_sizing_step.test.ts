@@ -115,7 +115,7 @@ test('part-library STEPs declared by cad_sources.json are copied, sha256-verifie
   fs.writeFileSync(path.join(out, 'variants', '_registry', 'datasets.json'), JSON.stringify({
     schemaVersion: 3, datasets: {
       demo: {
-        project: 'demo', seq: 'demo', base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
+        base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
         lib: 'variants/projects/demo/shared.glb', appearances: 'variants/projects/demo/appearances.json',
         derivedDir: 'variants/projects/demo/derived/', derived: {}, stepAdapter: 'part-library',
       },
@@ -163,7 +163,7 @@ test('part-library cad_sources.json rejects invalid schema and covers mixed flag
   fs.writeFileSync(path.join(out, 'variants', '_registry', 'datasets.json'), JSON.stringify({
     schemaVersion: 3, datasets: {
       demo: {
-        project: 'demo', seq: 'demo', base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
+        base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
         lib: 'variants/projects/demo/shared.glb', appearances: 'variants/projects/demo/appearances.json',
         derivedDir: 'variants/projects/demo/derived/', derived: {}, stepAdapter: 'part-library',
       },

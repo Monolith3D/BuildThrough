@@ -15,7 +15,7 @@ type Sized = { dims: string[]; own: GraphModel; at: GraphModel[] };
 const ZERO: Vec = [0, 0, 0];
 
 export function readSizeRecipe(project: Project): SizeRecipe | null {
-  const file = sizeRecipeFile(registryRow(project.dataset, project.root), project.root);
+  const file = sizeRecipeFile(registryRow(project.dataset), project.root);
   if (!file) return null;
   const doc = readSizes(file), problems = sizeRecipeProblems(doc);
   if (problems.length) throw new Error(`${path.relative(project.root, file)} is not a size recipe: ${problems.join('; ')}`);

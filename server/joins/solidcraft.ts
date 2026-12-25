@@ -415,7 +415,7 @@ export function buildSources(project: Project, build: Sample, requested: Iterabl
     return { ...result, files: [...files].sort(), source };
   };
   if (requestedIds.length && requestedIds.every(id => project.occ?.get(id)?.narration)) return withNarration({ files: [], source: new Map() });
-  const folder = projectFolder(project.root, project.projectId);
+  const folder = projectFolder(project.root, project.dataset);
   const imported = readCadSources(folder);
   const files = new Set<string>(), source = new Map<string, SourcePart>();
   if (imported) {
@@ -1143,9 +1143,9 @@ type CatalogPlace = { key: string; file: string; ids: string[]; files: string[];
 const places = new WeakMap<Sample, { inputs: string; place: CatalogPlace }>();
 function placeInputs(project: Project, files: readonly string[]): string {
   const settings = ['JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT', 'JOINS_CAD_SOURCE_KEY_ROOT', 'STUDIO_SCENE_ASSET_SOURCE_ROOT', STANDARD_COMPONENTS_ENV].map(k => process.env[k] ?? null);
-  const folder = projectFolder(project.root, project.projectId);
+  const folder = projectFolder(project.root, project.dataset);
   const root = process.env['JOINS_CAD_SOURCE_ROOT'] ?? process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '';
-  return JSON.stringify([settings, collisionProxyStamp(), catalogDir(project), project.root, project.projectId, project.dataset, fileStamp(path.join(folder, 'fusion_identity.json')), fileStamp(path.join(folder, CAD_SOURCES_FILE)), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')), root ? fileStamp(path.join(root, NATIVE_LIBRARY_INDEX)) : '', files.map(fileStamp)]);
+  return JSON.stringify([settings, collisionProxyStamp(), catalogDir(project), project.root, project.dataset, fileStamp(path.join(folder, 'fusion_identity.json')), fileStamp(path.join(folder, CAD_SOURCES_FILE)), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')), root ? fileStamp(path.join(root, NATIVE_LIBRARY_INDEX)) : '', files.map(fileStamp)]);
 }
 function catalogPlace(project: Project, build: Sample): CatalogPlace {
   const known = places.get(build);

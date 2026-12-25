@@ -37,8 +37,8 @@ function project(change: (own: Fixture) => void = () => {}, seats: Record<string
   own.matrix['rows'] = ['carrier', 'late', 'loose'].map(id => ({ id, name: id, section: 'parts', sourceType: 'cad-subassembly', sourcePath: `Assembly+${id}`, occurrences: [id], cells: { kind: { A: 'need', B: id === 'late' ? 'out' : 'need' } } }));
   change(own);
   for (const dir of ['model', 'guide']) fs.mkdirSync(path.join(folder, dir), { recursive: true });
-  const row = { project: 'blocks', label: 'Blocks', seq: 'blocks' }, write = (file: string, text: string | Buffer): void => { fs.writeFileSync(path.join(folder, file), text); };
-  write('project.json', JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: row, settings: {} }));
+  const write = (file: string, text: string | Buffer): void => { fs.writeFileSync(path.join(folder, file), text); };
+  write('project.json', JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: { label: 'Blocks' }, settings: {} }));
   write('model/manifest.json', JSON.stringify(own.manifest));
   write('model/decision_matrix.json', JSON.stringify(own.matrix));
   write('model/shared.glb', blocks);

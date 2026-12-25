@@ -1,21 +1,15 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
-import { got } from '../server/checked.ts';
 import { OperationError, errorText } from '../server/errors.ts';
-import { isInside, readBytes, resolvePath, samePath, slashRelative } from '../server/files.ts';
-import { compareCodePoints, filledText, isFilled, isObject, jsonEquals } from '../server/json_value.ts';
-import { copyObject, deepCopy, dumps, objectKeys, parseBytes, setKey, type JsonObject } from '../server/storage_json.ts';
-import { DatasetPathError, LocalRegistryError, isSafeDatasetRel, localDatasetIdsOf, localRegistryFile, mergedRegistryDocument, resolveContainedDatasetPath } from '../server/dataset_documents.ts';
-import { builderFile, documentsDir, newRowPaths, projectsRegistry, projectsRoots, spec, type ProjectFileKind } from '../server/project_files.ts';
-import { DATASET_ID_RE, DERIVED_FILES as SHARED_DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, checkDatasetRow, checkProjectLabels, projectBase, unknownRowFields } from '../core/dataset-schema.ts';
+import { isInside, resolvePath, slashRelative } from '../server/files.ts';
+import { compareCodePoints, filledText, isFilled, isObject } from '../server/json_value.ts';
+import { objectKeys, type JsonObject } from '../server/storage_json.ts';
+import { DatasetPathError, resolveContainedDatasetPath } from '../server/dataset_documents.ts';
+import { projectsRegistry, spec, type ProjectFileKind } from '../server/project_files.ts';
+import { DATASET_ID_RE, DERIVED_FILES as SHARED_DERIVED_FILES, validateDatasetRegistry } from '../core/dataset-schema.ts';
 
 const DEFAULT_ROOT = resolvePath(path.join(import.meta.dirname, '..'));
-export const registryConfig = { BUILDER_ROOT: DEFAULT_ROOT, REGISTRY_PATH: builderFile(DEFAULT_ROOT, 'registry'), REGISTRY_BACKUP_ROOT: null as string | null };
+export const registryConfig = { BUILDER_ROOT: DEFAULT_ROOT };
 export const DERIVED_FILES: Readonly<Record<string, string>> = SHARED_DERIVED_FILES;
-export { SCHEMA_VERSION };
-export { LOCAL_REGISTRY_NAME, datasetDocument, projectFolder } from '../server/dataset_documents.ts';
-export { builderRegistry, documentPath } from '../server/project_files.ts';
 
 export class DatasetRegistryError extends OperationError {}
 export interface Registry extends JsonObject { datasets: Record<string, JsonObject> }
@@ -50,8 +44,6 @@ export function datasetFile(p: Pick<DatasetPaths, 'root' | 'manifest' | 'glb' | 
   return place.in === 'project' ? path.join(p.root, place.name) : null;
 }
 
-export const jsonBytes = (data: unknown): Buffer => Buffer.from(dumps(data, { indent: 2, ensureAscii: false }) + '\n', 'utf8');
-
 export function safeDatasetId(value: unknown): string {
   const id = filledText(value).trim().toLowerCase();
   if (!DATASET_ID_RE.test(id)) throw new DatasetRegistryError('dataset id must match [a-z0-9][a-z0-9-]*');
@@ -80,14 +72,9 @@ export const pathForReport = (target: string): string => {
   }
 };
 
-export function defaultDatasetRow(datasetId: string, label: string | null = null): JsonObject {
-  const id = safeDatasetId(datasetId), rowPaths = newRowPaths(id);
-  const display = String(label ?? '').trim() || id.replace(/-/g, ' ').toLowerCase().replace(/(^|[^A-Za-z])([a-z])/g, (_a, b: string, c: string) => b + c.toUpperCase());
-  return {
-    project: id, projectLabel: display, label: display, manifest: rowPaths.manifest, base: rowPaths.base, seq: id,
-    instanced: true, lib: rowPaths.lib, matrix: rowPaths.matrix, appearances: rowPaths.appearances, derivedDir: rowPaths.derivedDir, derived: { bom: true, provenance: true },
-  };
-}
+export const defaultRegistry = (id: string, label: string | null = null): JsonObject => ({
+  label: label?.trim() || id.replace(/-/g, ' ').replace(/(^|[^A-Za-z])([a-z])/g, (_a, b: string, c: string) => b + c.toUpperCase()), derived: { bom: true, provenance: true },
+});
 
 export function normalizeDerived(raw: unknown): Record<string, boolean> {
   if (!isObject(raw)) throw new DatasetRegistryError('derived must be an object');
@@ -102,106 +89,11 @@ export function normalizeDerived(raw: unknown): Record<string, boolean> {
   return result;
 }
 
-const schemaRule = (rule: () => void): void => {
-  try {
-    rule();
-  } catch (e) {
-    throw new DatasetRegistryError(errorText(e));
-  }
-};
-
-export function normalizeDatasetRow(datasetId: string, raw: unknown): JsonObject {
-  const id = safeDatasetId(datasetId);
-  if (!isObject(raw)) throw new DatasetRegistryError(`${id}: dataset row must be an object`);
-  const unknown = unknownRowFields(raw).sort(compareCodePoints);
-  if (unknown.length) throw new DatasetRegistryError(`${id}: unknown fields: ${unknown.join(', ')}`);
-  const result = copyObject(raw as JsonObject);
-  const defaults = defaultDatasetRow(id, filledText(result.label) || null);
-  for (const key of objectKeys(defaults)) if (!Object.hasOwn(result, key)) setKey(result, key, defaults[key]);
-  result.project = safeDatasetId(filledText(result.project) || id);
-  for (const field of ['projectLabel', 'label', 'seq']) {
-    const v = result[field];
-    if (typeof v !== 'string' || !v.trim()) throw new DatasetRegistryError(`${id}: missing ${field}`);
-    result[field] = v.trim();
-  }
-  const resolvedPaths = new Map<string, string>();
-  for (const field of REQUIRED_PATH_FIELDS) {
-    const v = result[field];
-    const resolved = typeof v === 'string' && isSafeDatasetRel(filledText(v)) ? resolveRel(v) : null;
-    if (resolved === null) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);
-    resolvedPaths.set(field, resolved);
-  }
-  let matrix: string | null = null;
-  for (const field of OPTIONAL_PATH_FIELDS) {
-    const v = Object.hasOwn(result, field) ? result[field] : null;
-    if (v !== null && (typeof v !== 'string' || !isSafeDatasetRel(filledText(v)))) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);
-    if (v !== null) {
-      const r = resolveRel(v);
-      if (field === 'matrix') matrix = r;
-    }
-  }
-  const folder = documentsDir(result);
-  const base = projectBase(folder, String(result.project));
-  if (filledText(result.base).replace(/\/?$/, '/') !== base) throw new DatasetRegistryError(`${id}: base must be ${base}`);
-  const projectRoot = got(resolvedPaths, 'base');
-  const meshLibrary = got(resolvedPaths, 'lib');
-  if (!isInside(meshLibrary, projectRoot)) throw new DatasetRegistryError(`${id}: mesh library must be project-local under ${base}`);
-  if (matrix !== null && !samePath(matrix, path.join(projectRoot, PROJECT_BASE_FILES.matrix))) throw new DatasetRegistryError(`${id}: decision tree must be project-local at ${base}${PROJECT_BASE_FILES.matrix}`);
-  result.derived = normalizeDerived(result.derived);
-  schemaRule(() => checkDatasetRow(id, result, folder));
-  return result;
-}
-
 export function validateRegistry(registry: unknown): true {
-  if (!isObject(registry)) throw new DatasetRegistryError('registry root must be an object');
-  if (!jsonEquals(registry.schemaVersion, SCHEMA_VERSION)) throw new DatasetRegistryError(`dataset registry schemaVersion must be ${SCHEMA_VERSION}`);
-  if (!isObject(registry.datasets)) throw new DatasetRegistryError('registry.datasets must be an object');
-  const rows: [string, JsonObject][] = [];
-  for (const id of objectKeys(registry.datasets)) {
-    if (safeDatasetId(id) !== id) throw new DatasetRegistryError(`dataset key is not normalized: ${id}`);
-    rows.push([id, normalizeDatasetRow(id, registry.datasets[id])]);
-  }
-  schemaRule(() => checkProjectLabels(rows));
-  return true;
+  try { return validateDatasetRegistry(registry); }
+  catch (e) { throw new DatasetRegistryError(errorText(e)); }
 }
-
-export const localRegistryPath = (registryPath: string | null = null): string => localRegistryFile(registryPath ?? registryConfig.REGISTRY_PATH);
-export const localDatasetIds = (registryPath: string | null = null): string[] => localDatasetIdsOf(registryPath ?? registryConfig.REGISTRY_PATH);
-export const readRegistryDocument = (registryPath: string | null = null): JsonObject => {
-  try { return mergedRegistryDocument(registryPath ?? registryConfig.REGISTRY_PATH) as JsonObject; }
-  catch (e) {
-    if (e instanceof LocalRegistryError) throw new DatasetRegistryError(e.message);
-    throw e;
-  }
-};
-export const loadTrackedRegistry = (registryPath: string | null = null): Registry => loadRegistrySnapshot(registryPath)[0];
-export const loadRegistry = (registryPath: string | null = null): Registry => {
-  const r = readRegistryDocument(registryPath);
-  validateRegistry(r);
-  return r as Registry;
-};
-
-export function loadRegistrySnapshot(registryPath: string | null = null): [Registry, Buffer] {
-  const raw = projectsRoots().length ? jsonBytes(projectsRegistry()) : readBytes(registryPath ?? registryConfig.REGISTRY_PATH);
-  const registry = parseBytes(raw);
-  validateRegistry(registry);
-  return [registry as Registry, raw];
-}
-
-export const registryRev = (registryPath: string | null = null): string => {
-  const target = registryPath ?? registryConfig.REGISTRY_PATH;
-  return fs.existsSync(target) ? crypto.createHash('sha256').update(readBytes(target)).digest('hex') : '';
-};
-
-export function registryWithDataset(registry: Registry, datasetId: string, row: unknown, update = false): Registry {
-  validateRegistry(registry);
-  const id = safeDatasetId(datasetId);
-  if (Object.hasOwn(registry.datasets, id) && !update) throw new DatasetRegistryError(`dataset already exists: ${id}`);
-  const candidate = deepCopy(registry);
-  setKey(candidate.datasets, id, normalizeDatasetRow(id, row));
-  validateRegistry(candidate);
-  return candidate;
-}
+export const loadRegistry = (): Registry => projectsRegistry() as unknown as Registry;
 
 export const datasetIds = (registry: Registry | null = null): string[] => objectKeys((registry ?? loadRegistry()).datasets);
 
@@ -214,7 +106,7 @@ export function resolveDatasetId(value: string, registry: Registry | null = null
 export function paths(dataset: string, registry: Registry | null = null): DatasetPaths {
   const current = registry ?? loadRegistry();
   const id = resolveDatasetId(dataset, current);
-  const row = normalizeDatasetRow(id, current.datasets[id]);
+  const row = current.datasets[id] as JsonObject;
   const req = (field: string): string => {
     const v = resolveRel(row[field]);
     if (v === null) throw new DatasetRegistryError(`${id}: invalid path field ${field}`);

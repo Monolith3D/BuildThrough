@@ -28,16 +28,14 @@ let room: CleanRoom;
 let intake: string;
 let job: ImportJob;
 let work: string;
-let registry: Buffer;
 
 beforeEach(async () => {
   room = new CleanRoom('builder-fidelity-promotion-');
   intake = path.join(builderImport.importConfig.INTAKE_ROOT, DATASET);
   fs.mkdirSync(intake);
   await writeBoxStep(path.join(intake, 'source.step'));
-  job = await runGreenImport(DATASET);
+  job = await runGreenImport(DATASET, room.folder(DATASET));
   work = builderImport.storedPath(job.work_dir);
-  registry = fs.readFileSync(path.join(room.root, 'core', 'datasets.registry.json'));
 });
 
 afterEach(async () => {
@@ -45,8 +43,7 @@ afterEach(async () => {
 });
 
 function assertUnpromoted(): void {
-  assert.deepEqual(fs.readFileSync(path.join(room.root, 'core', 'datasets.registry.json')), registry);
-  assert.equal(fs.existsSync(path.join(room.root, 'variants', 'projects')), false);
+  assert.equal(fs.existsSync(room.folder(DATASET)), false);
 }
 
 function readJson(target: string): Dict {

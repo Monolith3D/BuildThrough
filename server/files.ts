@@ -138,7 +138,6 @@ export const isSymlink = (target: string): boolean => {
 };
 export const readBytes = (target: string): Buffer => wrap(pathText(target), () => fs.readFileSync(target));
 export const readText = (target: string): string => normalizeNewlines(decodeUtf8(readBytes(target)));
-export const statPath = (target: string): fs.Stats => wrap(target, () => fs.statSync(target));
 export const makeFolders = (target: string): void => {
   wrap(pathText(target), () => {
     fs.mkdirSync(target, { recursive: true });
@@ -153,9 +152,6 @@ export const appendText = (target: string, text: string): void => {
   wrap(pathText(target), () => {
     fs.appendFileSync(target, text, 'utf8');
   });
-};
-export const createExclusive = (target: string, data: Uint8Array): void => {
-  wrap(pathText(target), () => fs.writeFileSync(target, data, { flag: 'wx' }));
 };
 
 export function removeFile(target: string, missingOk = false): void {

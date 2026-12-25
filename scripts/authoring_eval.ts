@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { emptyGraph, type Graph } from '../server/joins/model.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
+import { PROJECTS_ENV } from '../server/project_files.ts';
 
 export const DATASET = 'enclosure';
 export interface Outcome {
@@ -112,7 +113,7 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
   const initialGraph = readPlan(graphFile);
-  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, MONOLITH_STUDIO_LOCAL_REGISTRY: path.join(root, 'tests', 'fixtures', DATASET, 'datasets.json') } };
+  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
   const started = Date.now();
   let answer = '';
   let why: string | null;

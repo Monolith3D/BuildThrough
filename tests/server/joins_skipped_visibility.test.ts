@@ -1,13 +1,9 @@
 // What a build shows and lists when pages of other builds lie between its own.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
-import { bare, box, design, guideOf, type Json, modelOf, pageOf, place, played, projectFile, root, sampleOf } from './joins_boxes.support.ts';
+import { bare, box, design, guideOf, type Json, modelOf, pageOf, place, played, projectFile, sampleOf } from './joins_boxes.support.ts';
 
 projectFile('smart_objects.json', { descriptors: { 'test/belt': { kind: 'belt', states: { routed: {} } } } });
-fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
 
 const shared = ['frame', 'bolt', 'plate', 'pin'], parts = [...shared, 'cap', 'clip'].map((id, i) => box(id, id, i * 30, 0, [4, 4, 4]));
 const project = design(parts, [['plain', 'cap'], ['clipped', 'clip']].map(([build, own]) => ({ params: { build: build as string }, parts: [...shared, own as string] })));

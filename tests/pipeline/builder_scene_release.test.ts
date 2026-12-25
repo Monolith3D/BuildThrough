@@ -105,7 +105,7 @@ test('a real copy carries the scene its pages play and the sizes the project nam
     write(files.appearances, {});
     const guide = guideOf({ a: { a1: ['occ|one', occurrence('fixture')] } }, { dataset: 'sample', rev: 7 });
     write(path.join(root, 'variants/_sequence/sample.json'), guide);
-    const registry = { datasets: { sample: { seq: 'sample' } } };
+    const registry = { datasets: { sample: {} } };
     await packager.copyProjectData(bundle, registry, { settings: {}, flags: {}, bundleSettings: {}, everyStage: true });
     write(path.join(bundle, 'variants/_registry/datasets.json'), registry);
     const bundled = path.join(bundle, 'variants/projects/sample/smart_objects.json'), shipped = path.join(bundle, 'variants/_sequence/sample.json');
@@ -119,7 +119,7 @@ test('a real copy carries the scene its pages play and the sizes the project nam
     write(shipped, guideOf({ a: { a1: ['occ|one'] } }));
     assert.deepEqual(check(), [], 'nothing played and nothing owed');
     // A project names the file of its sizes: that one ships, a forgotten one stays behind, and a missing one stops the site.
-    const sized = { datasets: { sample: { seq: 'sample', sizes: 'thickness.json' } } }, pack = () => packager.copyProjectData(bundle, sized, { settings: {}, flags: {}, bundleSettings: {}, everyStage: true });
+    const sized = { datasets: { sample: { sizes: 'thickness.json' } } }, pack = () => packager.copyProjectData(bundle, sized, { settings: {}, flags: {}, bundleSettings: {}, everyStage: true });
     write(path.join(base, 'thickness.json'), { sheet: 3 });
     write(path.join(base, 'size_recipe.json'), {});
     await pack();

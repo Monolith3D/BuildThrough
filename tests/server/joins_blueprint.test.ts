@@ -29,6 +29,8 @@ import type { PhysicalIssue } from '../../server/joins/geometry.ts';
 import { fillAcceptances } from '../../server/joins/api.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
 import { presentOf } from '../../server/joins/operations.ts';
+import { configureProjects, projectsRoots } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-blueprint-'));
@@ -54,7 +56,7 @@ function occurrence(p: Part): Occurrence {
 function design(parts: Part[], background: string[] = []): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  return { dataset: 'blueprint', projectId: 'blueprint', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+  return { dataset: 'blueprint', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set(background) };
 }
 function graphOf(joins: Json[], presentation: Json = {}): Graph {
@@ -607,15 +609,14 @@ test('an acceptance a write adds is filled from its current finding, a mismatch 
 
 test('an engine source change is no change of proof inputs: the checker is named by its version', () => {
   const tree = fs.mkdtempSync(path.join(root, 'tree-'));
-  fs.mkdirSync(path.join(tree, 'core'), { recursive: true });
   fs.mkdirSync(path.join(tree, 'server', 'joins'), { recursive: true });
-  fs.writeFileSync(path.join(tree, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { blueprint: { manifest: 'manifest.json' } } }));
+  configureProjects([...projectsRoots(), writeProject(path.join(tree, 'project'), 'blueprint')]);
   const project = { ...bench().project, root: tree, checkSamples: new Map() };
   const was = proofInputIdentity(project);
   for (const f of ['geometry.ts', 'resolve.ts', 'guide.ts']) fs.writeFileSync(path.join(tree, 'server', 'joins', f), '// a refactored engine\n');
   assert.equal(proofInputIdentity(project), was);
   // A physical input still is one.
-  fs.writeFileSync(path.join(tree, 'manifest.json'), '{}');
+  writeProject(path.join(tree, 'project'), 'blueprint', { 'model/manifest.json': {} });
   assert.notEqual(proofInputIdentity(project), was);
 });
 

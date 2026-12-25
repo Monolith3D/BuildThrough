@@ -69,7 +69,7 @@ export function model<K extends string>(seats: Record<K, Vec>): Record<K, Mesh> 
 
 /** Puts another project beside the guide, whose own parts are seated for it. */
 export function partner(): void {
-  setProject('DS', datasetRow({ id: 'guide', project: 'guide' }));
+  setProject('DS', datasetRow({ id: 'guide' }));
   setProject('projKey', 'guide');
   setPairs([{ projects: ['guide', 'partner'], rows: [], align: [{ project: 'guide' }], assemble: [{ project: 'guide', partner: 'partner' }] }]);
   setPartners([loadedProject('partner', { cell: new THREE.Group() })]);

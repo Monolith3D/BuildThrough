@@ -468,7 +468,7 @@ test('projectFolderChanges reads only supplied project folders and ignores non-b
     const builder = path.join(repo, 'builder'), proj = path.join(repo, 'demo', 'Builder');
     fs.mkdirSync(builder, { recursive: true });
     fs.mkdirSync(path.join(proj, 'model'), { recursive: true });
-    fs.writeFileSync(path.join(proj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'demo', registry: { project: 'demo', seq: 'demo' }, settings: {} }));
+    fs.writeFileSync(path.join(proj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'demo', registry: { label: 'demo', derived: {} }, settings: {} }));
     fs.writeFileSync(path.join(proj, 'model', 'manifest.json'), '{}');
     fs.writeFileSync(path.join(proj, 'README.md'), 'initial\n');
     git(repo, 'init', '-q', '-b', 'main');
@@ -484,16 +484,16 @@ test('projectFolderChanges reads only supplied project folders and ignores non-b
 
     const dotDotProj = path.join(repo, '..dotproj', 'Builder');
     fs.mkdirSync(path.join(dotDotProj, 'model'), { recursive: true });
-    fs.writeFileSync(path.join(dotDotProj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'dotproj', registry: { project: 'dotproj', seq: 'dotproj' }, settings: {} }));
+    fs.writeFileSync(path.join(dotDotProj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'dotproj', registry: { label: 'dotproj', derived: {} }, settings: {} }));
     fs.writeFileSync(path.join(dotDotProj, 'model', 'manifest.json'), '{}');
     git(repo, 'add', '.');
     git(repo, 'commit', '-q', '-m', 'add dotdot proj');
     const base2 = git(repo, 'rev-parse', 'HEAD');
-    fs.writeFileSync(path.join(dotDotProj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'dotproj', registry: { project: 'dotproj', seq: 'dotproj' }, settings: { cfgCameraDir: null } }));
+    fs.writeFileSync(path.join(dotDotProj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'dotproj', registry: { label: 'dotproj', derived: {} }, settings: { cfgCameraDir: null } }));
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-affected-outside-'));
     try {
       fs.writeFileSync(path.join(outside, 'project.json'), '{}');
-      assert.deepEqual(affected.projectFolderChanges(builder, [base2], [dotDotProj, outside]), ['core/datasets.registry.json', 'variants/_settings/builder.json']);
+      assert.deepEqual(affected.projectFolderChanges(builder, [base2], [dotDotProj, outside]), ['variants/_registry/datasets.json', 'variants/_settings/builder.json']);
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
     }

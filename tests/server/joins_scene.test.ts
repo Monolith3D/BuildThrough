@@ -2,12 +2,14 @@
 // check left behind for a later process. Everything runs on the stored trees.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_scene.test.ts
-import './enclosure_fixture.support.ts';
+import { FIXTURE_DIR } from './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { configureProjects } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-scene-'));
 delete process.env['SOLIDCRAFT_CLI'];
@@ -71,14 +73,11 @@ test('a hinge pivot is carried relative to its hinge part, and is the absolute p
 });
 
 test('the decision matrix says which builds have a guide, which parts are drawn twice and which are background', async (t) => {
-  const dir = scenario('marks'), was = await loadProject('enclosure'), [twice = '', behind = ''] = was.occ.keys(), matrixFile = path.join(dir, 'decision_matrix.json');
+  const dir = scenario('marks'), was = await loadProject('enclosure'), [twice = '', behind = ''] = was.occ.keys();
   const option = (code: string, more = {}) => ({ id: 'opt_' + code, kind: 'option', optAxis: 'finish', optCode: code, ...more }), values = [{ code: 'A', default: true }, { code: 'B' }];
-  fs.writeFileSync(matrixFile, JSON.stringify({ version: 1, axes: [{ id: 'finish', values }], sections: [], rows: [option('A'), option('B', { guide: false }), { id: 'all', occurrences: [...was.occ.keys()], duplicates: [twice], background: [behind] }] }));
-  const registryEnv = 'MONOLITH_STUDIO_LOCAL_REGISTRY', before = process.env[registryEnv], registry = JSON.parse(fs.readFileSync(String(before), 'utf8')) as { datasets: Record<string, Record<string, unknown>> };
-  registry.datasets['marks'] = { ...registry.datasets['enclosure'], project: 'marks', matrix: matrixFile };
-  process.env[registryEnv] = path.join(dir, 'datasets.json');
-  fs.writeFileSync(String(process.env[registryEnv]), JSON.stringify(registry));
-  t.after(() => { process.env[registryEnv] = before; });
+  fs.cpSync(FIXTURE_DIR, path.join(dir, 'marks'), { recursive: true });
+  configureProjects([FIXTURE_DIR, writeProject(path.join(dir, 'marks'), 'marks', { 'model/decision_matrix.json': { version: 1, axes: [{ id: 'finish', values }], sections: [], rows: [option('A'), option('B', { guide: false }), { id: 'all', occurrences: [...was.occ.keys()], duplicates: [twice], background: [behind] }] } }, { sizes: 'size_recipe.json' })]);
+  t.after(() => { configureProjects([FIXTURE_DIR]); });
   const project = await loadProject('marks');
   assert.deepEqual(project.samples.map(({ code }) => code), ['A']);
   assert.deepEqual([project.samples[0]?.occIds.has(twice), project.samples[0]?.occIds.has(behind), [...project.background]], [false, true, [behind]]);

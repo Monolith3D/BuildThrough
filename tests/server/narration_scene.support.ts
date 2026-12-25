@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { configureProjects } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 import { emptyGraph,normalizeJoin } from '../../server/joins/model.ts';
 import type { Graph,Problem } from '../../server/joins/model.ts';
 import type { Occurrence,Project,Sample } from '../../server/joins/project.ts';
@@ -10,10 +10,8 @@ export function sceneFixture(root:string):{project:Project;graph:(joins:Record<s
   const donor=occ.get('donor');if(!donor)throw Error('missing fixture donor');
   donor.narration={descriptor:'donor',source:{file:'source.step',sha256:'0'.repeat(64)},path:'source',transform:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]};
   const sample:Sample={key:'one',params:{size:'one'},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set([...occ.keys()].filter(id=>id!=='donor')),narration:new Map([['donor',donor]]),seatsHash:'one',seat:id=>occ.get(id)};
-  const project:Project={dataset:'narration-test',projectId:'narration-test',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[{id:'size',values:['one']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',background:new Set()};
-  fs.mkdirSync(path.join(root,'core'),{recursive:true});fs.mkdirSync(path.join(root,'variants/projects/narration-test'),{recursive:true});
-  fs.writeFileSync(path.join(root,'core/datasets.registry.json'),JSON.stringify({datasets:{'narration-test':{manifest:'variants/projects/narration-test/manifest.json',smartObjects:'variants/projects/narration-test/smart_objects.json'}}}));
-  fs.writeFileSync(path.join(root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
+  const project:Project={dataset:'narration-test',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[{id:'size',values:['one']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',background:new Set()};
+  configureProjects([writeProject(root,'narration-test',{'model/smart_objects.json':{format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}})]);
   return {project,graph:joins=>{
     const graph=emptyGraph(project.dataset),problems:Problem[]=[];
     graph.joins=joins.map(j=>{const join=normalizeJoin(j,problems);if(!join)throw Error(JSON.stringify(problems));return join;});

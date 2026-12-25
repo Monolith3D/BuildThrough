@@ -135,7 +135,7 @@ export function sameGeometryPlacement(project: Project, geometry: string, left: 
   const library = memoWeak(symmetryLibs, project, () => {
     let mesh: GeometryMeshes | null = null;
     try {
-      const row = registryRow(project.dataset, project.root);
+      const row = registryRow(project.dataset);
       if (row.manifest && row.lib) mesh = geometryMeshes(project, row.manifest, row.lib);
     } catch {}
     return { mesh, matches: new Map() };

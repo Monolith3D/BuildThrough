@@ -9,7 +9,7 @@ const BOOT = `
     'core/part-names.js', 'core/guide.js', 'core/bom.js', 'builder/app-tracker.js'].map(url => import(url)));
   window.play = guide => {
     const ids = ['s1', 's2', 's3'], screw = { name: 'Screw', componentId: 'screw', category: 'Fasteners', quantity: 3 };
-    project.setProject('projKey', 'demo'); project.setProject('dsKey', 'demo'); project.setProject('DS', { project: 'demo', seq: 'demo', matrix: 'demo.json', base: 'variants/projects/demo/' });
+    project.setProject('projKey', 'demo'); project.setProject('DS', { id: 'demo', matrix: 'demo.json', base: 'variants/projects/demo/' });
     matrix.setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: ids.map(id => 'occ|' + id) }] });
     conf.setConfiguration('treeCfg', {}); conf.setConfiguration('configured', true);
     model.setModel('registry', new Map(ids.map(id => ['occ|' + id, { meshes: [], name: id, occId: id }]))); model.setModel('MANIFEST', { main: { parts: ids.map(id => ({ occId: id, name: id, componentId: 'screw' })) } });

@@ -10,7 +10,7 @@ export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } 
 export type DerivedKey = keyof typeof DERIVED_FILES;
 export const PROJECT_BASE_FILES = { matrix: 'decision_matrix.json', materialBindings: 'material_bindings.json', faceGroups: 'face_groups.json', smartObjects: 'smart_objects.json', partDetails: 'part_details.json' } as const;
 export const ROW_FIELDS: ReadonlySet<string> = new Set([
-  'project', 'slug', 'previousSlugs', 'projectLabel', 'label', 'seq', 'instanced', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
+  'label', 'slug', 'previousSlugs', 'derived', ...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS,
   'repo', 'repoLicense', 'description', 'generated', 'libParts', 'modelChunks', 'sceneLibraries', 'partNames', 'stepAdapter', 'sizes', 'kitRepository', 'recipeVersion', 'geometry',
 ]);
 
@@ -19,17 +19,18 @@ const SCENE_LIBRARY_RE = /^variants\/library\/[a-z0-9-]+\/shared\.[a-f0-9]{64}\.
 
 type Row = Record<string, unknown>;
 const record = (v: unknown): Row | null => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Row : null;
-export const projectBase = (documentsDir: string, project: string): string => `${documentsDir}${PROJECTS_FOLDER}${project}/`;
-export const unknownRowFields = (row: Row): string[] => Object.keys(row).filter(k => !ROW_FIELDS.has(k));
+export const projectBase = (id: string): string => `variants/${PROJECTS_FOLDER}${id}/`;
 
-export function checkDatasetRow(id: string, row: Row, documentsDir: string): void {
+function checkDatasetRow(id: string, row: Row): void {
   function fail(msg: string): never { throw new Error(`${id}: ${msg}`); }
-  const unknown = unknownRowFields(row);
+  const unknown = Object.keys(row).filter(k => !ROW_FIELDS.has(k));
   if (unknown.length) fail(`unknown fields: ${unknown.join(', ')}`);
+  for (const field of [...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS.filter(f => row[f] !== undefined)]) {
+    const file = row[field];
+    if (typeof file !== 'string' || !file || file.startsWith('/') || file.split('/').includes('..')) fail(`invalid path field ${field}`);
+  }
   if (row.partNames !== undefined && typeof row.partNames !== 'boolean') fail('partNames must be boolean');
-  if (row.instanced !== true) fail('instanced must be true');
-  if (typeof row.project !== 'string' || !DATASET_ID_RE.test(row.project)) fail('invalid project');
-  const base = projectBase(documentsDir, row.project);
+  const base = projectBase(id);
   const local = (v: unknown) => typeof v === 'string' && v.startsWith(base);
   if (!local(row.lib)) fail(`mesh library must be project-local under ${base}`);
   if (row.libParts !== undefined && (!Array.isArray(row.libParts) || !row.libParts.length || !row.libParts.every(local))) fail(`mesh library parts must be project-local under ${base}`);
@@ -40,11 +41,8 @@ export function checkDatasetRow(id: string, row: Row, documentsDir: string): voi
     for (const [model, chunks] of Object.entries(models)) if (!(glb(model) || SCENE_LIBRARY_RE.test(model)) || !Array.isArray(chunks) || !chunks.length || !chunks.every(SCENE_LIBRARY_RE.test(model) ? file => SCENE_LIBRARY_RE.test(String(file)) && String(file).startsWith(model.slice(0, model.lastIndexOf('/') + 1)) : glb)) fail(`a model and its addressed files must be project-local GLB files under ${base}`);
   }
   if (row.sceneLibraries !== undefined && (!Array.isArray(row.sceneLibraries) || !row.sceneLibraries.length || row.sceneLibraries.some(v => typeof v !== 'string' || !SCENE_LIBRARY_RE.test(v)))) fail('sceneLibraries must name content-addressed library models');
-  if (row.matrix !== undefined && row.matrix !== null && row.matrix !== base + PROJECT_BASE_FILES.matrix) fail(`decision tree must be project-local at ${base}${PROJECT_BASE_FILES.matrix}`);
-  for (const f of ['projectLabel', 'label']) {
-    const v = row[f];
-    if (typeof v !== 'string' || !v.trim()) fail(`missing ${f}`);
-  }
+  if (row.matrix !== undefined && row.matrix !== base + PROJECT_BASE_FILES.matrix) fail(`decision tree must be project-local at ${base}${PROJECT_BASE_FILES.matrix}`);
+  if (typeof row.label !== 'string' || !row.label.trim()) fail('missing label');
   for (const [f, re, msg] of [['repo', REPO_RE, 'repo must be owner/name'], ['kitRepository', REPO_RE, 'kitRepository must be owner/name'], ['stepAdapter', DATASET_ID_RE, 'stepAdapter must be an adapter id'], ['sizes', /^[a-z0-9_-]+\.json$/, 'sizes must be a JSON file of the project'], ['generated', DATASET_ID_RE, 'generated must be a generator id'], ['recipeVersion', RECIPE_VERSION_RE, 'recipeVersion must be a version slug']] as const)
     if (row[f] !== undefined && (typeof row[f] !== 'string' || !re.test(row[f]))) fail(msg);
   if (row.repoLicense !== undefined && (typeof row.repoLicense !== 'string' || !row.repoLicense.trim() || row.repoLicense.length > 60 || /[\r\n]/.test(row.repoLicense))) fail('repoLicense must be one short line');
@@ -82,12 +80,17 @@ export function projectLinkIndex(rows: Iterable<{ project?: unknown; slug?: unkn
   return { ids, names };
 }
 
-export function checkProjectLabels(rows: readonly (readonly [string, Row])[]): void {
-  projectLinkIndex(rows.map(([, row]) => row));
-  const labels = new Map<string, unknown>();
-  for (const [id, row] of rows) {
-    const project = String(row.project);
-    if (!labels.has(project)) labels.set(project, row.projectLabel);
-    else if (labels.get(project) !== row.projectLabel) throw new Error(`${id}: projectLabel disagrees within project ${project}`);
-  }
+export function validateDatasetRegistry(registry: unknown): true {
+  const root = record(registry), datasets = record(root?.datasets);
+  if (!root) throw new Error('dataset registry root must be an object');
+  if (root.schemaVersion !== SCHEMA_VERSION) throw new Error(`dataset registry schemaVersion must be ${SCHEMA_VERSION}`);
+  if (!datasets) throw new Error('dataset registry datasets must be an object');
+  projectLinkIndex(Object.entries(datasets).map(([project, value]) => {
+    const row = record(value);
+    if (!DATASET_ID_RE.test(project)) throw new Error(`invalid dataset id: ${project}`);
+    if (!row) throw new Error(`${project}: dataset row must be an object`);
+    checkDatasetRow(project, row);
+    return { ...row, project };
+  }));
+  return true;
 }

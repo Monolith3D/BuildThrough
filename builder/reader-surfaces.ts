@@ -19,8 +19,7 @@ import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress
 import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.js';
 import { resumeFrom } from '../core/store.js';
 import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, type BuilderRoute } from '../core/builder-route.js';
-import { DS_LABELS } from '../core/constants.js';
-import { DATASETS } from '../core/datasets.js';
+import { DATASETS, labelOf } from '../core/datasets.js';
 import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
 import { isPhaseSurfaceAvailable, phaseSurfaceAvailability, projectSurfacePhase } from '../core/phase-surfaces.js';
@@ -345,8 +344,8 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const ensureGuidePanel = options.ensureGuidePanel || noop;
   const syncBuildUrl = options.syncBuildUrl || syncBuildUrlDefault;
   const showError = options.showError || ((msg: unknown) => console.error(msg));
-  const buildName = options.buildName || (() => buildLabelShort() || prettyBuildId(currentBuildId()) || DS_LABELS[PROJECT_STATE.dsKey || ''] || '');
-  const projectLabel = options.projectLabel || (() => DS_LABELS[PROJECT_STATE.dsKey || ''] || 'Build');
+  const buildName = options.buildName || (() => buildLabelShort() || prettyBuildId(currentBuildId()) || labelOf(PROJECT_STATE.projKey));
+  const projectLabel = options.projectLabel || (() => labelOf(PROJECT_STATE.projKey) || 'Build');
   const historyEnabled = options.historyEnabled !== false;
   const gotoProjects = (): void => {
     (options.leaveForProjects || (() => leaveForProjects()))();
@@ -650,7 +649,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     setPageIntro(hd, title, lead);
   };
   function aboutFacts() {
-    const row = PROJECT_STATE.dsKey ? DATASETS[PROJECT_STATE.dsKey] : undefined;
+    const row = DATASETS[PROJECT_STATE.projKey];
     return {
       projectLabel: projectLabel(), project: { label: projectLabel(), repo: row?.repo, repoLicense: row?.repoLicense },
       geometryCredits: sceneAssetCredits().map(c => ({ name: c.name, source: c.source, licence: c.licence, text: c.licenseUrl, what: 'Reference geometry used to explain assembly.' })),

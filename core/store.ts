@@ -1,4 +1,4 @@
-import { projectRecords, storedDatasetId } from './project-links.js';
+import { projectRecords } from './project-links.js';
 import { PLAYER_STATE } from './state-player.js';
 import { GUIDE_STATE, pages } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -26,7 +26,7 @@ const storeKey = (project: string): string => MATRIX_STATE.MAT?.combination ? PR
 const cfgCodeForProgress = () => { try { return cfgCode() || ''; } catch (_) { return ''; } };
 const buildKey = () => {
   try {
-    return (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCodeForProgress() || routeConfigCode()) || PROJECT_STATE.dsKey || 'build';
+    return (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCodeForProgress() || routeConfigCode()) || PROJECT_STATE.projKey || 'build';
   } catch (_) {
     return 'build';
   }
@@ -94,7 +94,7 @@ export function readStore({ project, open, guide = open?.guide }: OpenedGuide = 
     if (Number(stamp.rev) !== now.rev || String(stamp.bundle) !== now.bundle) return emptyStore();
   }
   const store = savedStore(raw) || emptyStore();
-  store.builds = projectRecords(store.builds, storedDatasetId);
+  store.builds = projectRecords(store.builds);
   return store;
 }
 

@@ -39,7 +39,7 @@ function project(dataset: string): Project {
     box, local: box, center: boxCenter(box), fastener: null, deflection: null,
   }]));
   const samples: Sample[] = [{ key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) }];
-  return { dataset, projectId: dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [], dimensions: [] },
+  return { dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function graph(dataset: string): Graph {

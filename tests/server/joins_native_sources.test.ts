@@ -27,7 +27,7 @@ function fixture(name: string) {
   const index = path.join(sources, 'native-library-sources.json');
   fs.writeFileSync(index, JSON.stringify({ schema: 'studio-native-cad-library-sources-v1', sources: [source] }));
   process.env['JOINS_CAD_SOURCE_ROOT'] = sources;
-  const project = { root: dir, dataset: 'demo', projectId: 'demo' } as Project;
+  const project = { root: dir, dataset: 'demo' } as Project;
   const build = { occIds: new Set(['one', 'two']), seat: (id: string) => ({ world: matrix(id === 'one' ? 10 : 80) }) } as unknown as Sample;
   return { project, build, identity, identityFile, source, index, step };
 }
@@ -300,7 +300,7 @@ test('standard-component collision proxies substitute exact checks by sha256, fi
       occ_fp: { world: seatWorld, local: localRaw },
       occ_bad: { world: seatWorld, local: localWrong },
     };
-    const project = { root: appRoot, dataset: 'demo', projectId: 'demo' } as Project;
+    const project = { root: appRoot, dataset: 'demo' } as Project;
     const build = {
       key: 'demo',
       seatsHash: 'seats',
@@ -450,7 +450,7 @@ w = STEPControl_Writer(); w.Transfer(shape, STEPControl_AsIs); w.Write(sys.argv[
       files: { 'demo/pin@000000000000.step': { name: 'pin.step', sha256: '0'.repeat(64) } },
       occurrences: { p1: { file: 'demo/pin@000000000000.step', path: '', part: true } },
     }));
-    const project = { root: appRoot, dataset: 'demo', projectId: 'demo' } as Project;
+    const project = { root: appRoot, dataset: 'demo' } as Project;
     const seatWorld = matrix(10);
     const localRaw = { min: [1, -6, 10] as [number, number, number], max: [9, 2, 30] as [number, number, number] };
     const worldBox = { min: [11, 14, -20] as [number, number, number], max: [19, 22, 0] as [number, number, number] };

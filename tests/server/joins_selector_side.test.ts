@@ -41,7 +41,7 @@ function projectOf(parts: Part[], links: [string, string][] = []): Project {
   const connectionsOf = new Map<string, Connection[]>();
   for (const c of connections) for (const m of c.members) connectionsOf.set(m.occId, [...(connectionsOf.get(m.occId) ?? []), c]);
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  return { dataset: 'side', projectId: 'side', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+  return { dataset: 'side', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections, connectionsOf, factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function design(): Project {

@@ -42,7 +42,7 @@ test('projectFoldersAt reads only caller-named projects and check with no projec
     assert.ok(lines.some(line => line.includes('no project folders given')));
     const ext = path.join(dir, 'ext-project');
     fs.mkdirSync(ext, { recursive: true });
-    fs.writeFileSync(path.join(ext, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'ext', registry: { project: 'ext', seq: 'ext' }, settings: {} }));
+    fs.writeFileSync(path.join(ext, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'ext', registry: { label: 'ext', derived: {} }, settings: {} }));
     const siteFile = path.join(dir, 'site.json');
     fs.writeFileSync(siteFile, JSON.stringify({ format: 'builder-site-v1', projects: [{ path: 'ext-project' }] }));
     assert.deepEqual(projectFoldersAt(siteFile), [ext]);

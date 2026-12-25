@@ -21,6 +21,8 @@ process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 for (const name of ['BUILDER_PROJECTS', 'SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+const { configureProjects } = await import('../../server/project_files.ts');
+const { writeProject } = await import('../project_folder.support.ts');
 const { compileGraph } = await import('../../server/joins/compile.ts');
 
 type Json = Record<string, unknown>;
@@ -44,7 +46,7 @@ const parts: Part[] = [
 function seamProject(): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  return { dataset: 'chapter-seams', projectId: 'chapter-seams', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+  return { dataset: 'chapter-seams', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function model(): GraphModel {
@@ -99,10 +101,8 @@ function inspectionModel(): GraphModel {
     return { key: mode, params: { mode }, family: mode, label: mode, code: mode, evaluation: mode, occIds, seatsHash: mode, seat: id => occIds.has(id) ? occ.get(id) : undefined };
   });
   const dataset = 'inspection';
-  fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { inspection: { manifest: 'manifest.json', smartObjects: 'smart.json' } } }));
-  fs.writeFileSync(path.join(root, 'smart.json'), JSON.stringify({ descriptors: { belt: { kind: 'belt', states: { loose: {}, routed: {} } } } }));
-  const project: Project = { ...base, dataset, projectId: dataset, samples, checkSamples: new Map(samples.map(s => [s.key, s])),
+  configureProjects([writeProject(path.join(root, dataset), dataset, { 'model/smart_objects.json': { descriptors: { belt: { kind: 'belt', states: { loose: {}, routed: {} } } } } })]);
+  const project: Project = { ...base, dataset, samples, checkSamples: new Map(samples.map(s => [s.key, s])),
     space: { axes: [{ id: 'mode', values: ['plain', 'capped'] }], dimensions: [] } };
   const g = emptyGraph(dataset), problems: Problem[] = [];
   g.joins = [

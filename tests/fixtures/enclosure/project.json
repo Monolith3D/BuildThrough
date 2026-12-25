@@ -1,0 +1,13 @@
+{
+ "format": "builder-project-v1",
+ "id": "enclosure",
+ "registry": {
+  "label": "Enclosure fixture",
+  "sizes": "size_recipe.json",
+  "derived": {
+   "bom": false,
+   "provenance": false
+  }
+ },
+ "settings": {}
+}

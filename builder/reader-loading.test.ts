@@ -22,7 +22,7 @@ globalThis.fetch = ((url: string, { cache }: { cache?: string }) => new Promise(
 })) as unknown as typeof fetch;
 /** Everything that is already answered has run. */
 const settle = () => new Promise<void>(resolve => { setImmediate(resolve); });
-const open = (name: string) => { asked = []; setBuilderDocs('_deliv', null); setBuilderDocs('_delivFailures', {}); setProject('DS', datasetRow({ seq: name, derivedPaths: { bom: name + '/bom.json' } })); };
+const open = (name: string) => { asked = []; setBuilderDocs('_deliv', null); setBuilderDocs('_delivFailures', {}); setProject('DS', datasetRow({ id: name, derivedPaths: { bom: name + '/bom.json' } })); };
 const last = (file: string) => must([...asked].reverse().find(({ url }) => url.split('?')[0]?.endsWith(file)), 'the read of ' + file);
 const parts = (name: string) => ({ data: [{ name, quantity: 1 }] });
 /** What is held now: the first part, and whether the list is missing. */

@@ -19,8 +19,8 @@ export type Dict = Record<string, unknown>;
 // The shapes the tests read from the registry, the shipped JSON and the packager's reports. Type
 // aliases, not interfaces, so they stay assignable to the packager's Dict parameters.
 /** The parts of a registry row the tests read. The synthetic registries carry only `lib`. */
-export type DatasetRow = { seq: string; lib: string; base: string; derivedDir: string; generated?: string; form?: string };
-type BundledRow = { seq: string; lib: string; derivedDir: string; form?: unknown; derived?: unknown };
+export type DatasetRow = { lib: string; base: string; derivedDir: string; generated?: string; form?: string };
+type BundledRow = { lib: string; derivedDir: string; form?: unknown; derived?: unknown };
 export type BundledRegistry = { datasets: Record<string, BundledRow> };
 export type SettingsDoc = {
   phaseSurfaces: Record<string, Record<string, unknown>>;
@@ -216,7 +216,7 @@ export function logicalPaths(root: string): Set<string> {
 
 export function shippedDatasetIds(registry: dsreg.Registry): string[] {
   const settings = deployScope.settingsDocument();
-  return Object.keys(registry.datasets).filter(id => deployScope.projectShipped(packager.projectOf(id, datasetRow(registry, id)), settings));
+  return Object.keys(registry.datasets).filter(id => deployScope.projectShipped(id, settings));
 }
 
 export function withheldDatasetIds(registry: dsreg.Registry): string[] {

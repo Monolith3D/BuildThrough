@@ -1,7 +1,5 @@
 // Steps that move no part: preparing and inspecting a unit where it stands, and putting a drawn belt in a state.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
 import { normalizeFaceHighlight } from '../../core/face-highlights.js';
@@ -13,15 +11,13 @@ import { boxCorners } from '../../server/joins/framing.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import type { Project } from '../../server/joins/project.ts';
 import { transformedBox } from '../../server/joins/working.ts';
-import { bare, blocking, box, design, guideOf, heaterParts, type Json, modelOf, mountE, mountP, mounts, type Part, pageOf, place, played, projectFile, root, sampleOf, shapeProblems, violations } from './joins_boxes.support.ts';
+import { bare, blocking, box, design, guideOf, heaterParts, type Json, modelOf, mountE, mountP, mounts, type Part, pageOf, place, played, projectFile, sampleOf, shapeProblems, violations } from './joins_boxes.support.ts';
 import { openAt } from './opened_guide.support.ts';
 
 projectFile('face_groups.json', { format: 'monolith-face-groups-v1', groups: {
   fg_tap: { geometry: 'geo_duct', mesh: 0, ranges: [[0, 4]] }, fg_drill: { geometry: 'geo_duct', mesh: 0, ranges: [[8, 2]] }, fg_other: { geometry: 'geo_fan', mesh: 0, ranges: [[0, 1]] }, fg_tip: { geometry: 'geo_screw', mesh: 0, ranges: [[0, 2]] },
 } });
 projectFile('smart_objects.json', { format: 'monolith-smart-objects-v1', descriptors: { 'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } } } });
-fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'variants/projects/boxes/manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
 
 // Mount P has no screws, and its matrix leaves the belt out.
 const project = design(heaterParts, [{ ...mountP, without: ['belt|belt'] }, mountE]);

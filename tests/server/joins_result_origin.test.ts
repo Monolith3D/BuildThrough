@@ -33,7 +33,7 @@ function design(): Project {
 function projectOf(parts: Part[]): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  return { dataset: 'origin', projectId: 'origin', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+  return { dataset: 'origin', root: '', occ, samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function graphOf(joins: Json[]): { graph: Graph; problems: Problem[] } {

@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
 import { main } from '../../scripts/import_project.ts';
 import { resolvePath } from '../../server/files.ts';
@@ -48,7 +47,7 @@ test('products named in question marks import green, each under its own key and 
   // The export's occurrence sidecar lists its occurrences below the document root, one of them a container.
   const sidecarRows = ['?????:1:1', '?????:1:2', '?????? ???????????:1:1', '???????? ??????:1:1', '???:1'].map(name => ({ path: name, component: name.replace(/:\d+$/, '') }));
   fs.writeFileSync(path.join(intake, 'source.occurrences.json'), JSON.stringify({ schema: 1, occurrences: [...sidecarRows, { path: 'Elsewhere:1', component: 'Elsewhere' }] }));
-  const job = await runGreenImport(DATASET);
+  const job = await runGreenImport(DATASET, room.folder(DATASET));
   assert.ok(Object.keys(job.input_hashes as Dict).includes('occurrences'), 'the sidecar is a pinned input');
   const fusionPaths = readJson(path.join(builderImport.storedPath(job.work_dir), 'fusion_paths.json')) as Record<string, Dict>;
   assert.deepEqual(Object.values(fusionPaths).map(row => row.path).sort(), sidecarRows.map(row => row.path).sort());
@@ -73,7 +72,7 @@ test('the import CLI reports what the built candidate changes when a later gate 
   builderImport.importPipeline.sourceFidelity = { ...saved.fidelity, validatePackage: () => { throw new Error('placement refused for this test'); } };
   let code: number;
   try {
-    code = await main([DATASET, '--json'], text => { output += text; });
+    code = await main([DATASET, '--project-dir', room.folder(DATASET), '--json'], text => { output += text; });
   } finally {
     builderImport.importPipeline.sourceFidelity = saved.fidelity;
     if (saved.env === undefined) delete process.env[STATE_ROOT_ENV];
@@ -110,15 +109,13 @@ async function withEnv<T>(updates: Record<string, string | undefined>, action: (
   }
 }
 
-test('first-time --promote into a new external project folder writes project.json and model files without touching tracked registries', { skip }, async () => {
+test('first-time --promote into a new external project folder writes project.json and model files, and nothing in the checkout', { skip }, async () => {
   const state = path.join(room.root, 'state');
   const intake = path.join(state, 'intake', DATASET);
   fs.mkdirSync(intake, { recursive: true });
   await writeBoxStep(path.join(intake, 'source.step'));
   const externalRoot = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ext-new-')));
   const projectDir = path.join(externalRoot, 'demo', 'Builder');
-  const registryPath = path.join(room.root, 'core', 'datasets.registry.json');
-  const registryBefore = fs.readFileSync(registryPath, 'utf8');
   let output = '';
   try {
     const code = await withEnv({ [STATE_ROOT_ENV]: state, [PROJECTS_ENV]: undefined }, () =>
@@ -130,14 +127,12 @@ test('first-time --promote into a new external project folder writes project.jso
     assert.equal(report.changes.kept, 0);
     assert.equal((report.changes.added as unknown[]).length, 1);
 
-    assert.equal(fs.readFileSync(registryPath, 'utf8'), registryBefore);
-    assert.equal(fs.existsSync(path.join(room.root, 'core', 'datasets.local.json')), false);
     assert.equal(fs.existsSync(path.join(room.root, 'variants', 'projects')), false);
 
     const projectDoc = readJson(path.join(projectDir, PROJECT_DOCUMENT)) as { format: string; id: string; registry: Dict; settings: Dict };
     assert.equal(projectDoc.format, PROJECT_FORMAT);
     assert.equal(projectDoc.id, DATASET);
-    assert.equal(projectDoc.registry.project, DATASET);
+    assert.deepEqual(projectDoc.registry, { label: 'Generic Fixture', derived: { bom: true, provenance: true } });
     assert.deepEqual(projectDoc.settings, {});
     for (const rel of ['model/manifest.json', 'model/shared.glb', 'model/decision_matrix.json', 'model/appearances.json', 'model/cad_sources.json', 'model/derived/bom.json', 'model/derived/provenance.json', 'model/derived/bbox_index.json', 'guide/joins/facts.json', 'guide/joins/directional.json']) {
       assert.ok(fs.existsSync(path.join(projectDir, rel)), `missing ${rel}`);
@@ -170,8 +165,6 @@ test('re-import --promote into an existing external project folder preserves set
   await writeBoxStep(path.join(intake, 'source.step'));
   const externalRoot = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ext-reimport-')));
   const projectDir = path.join(externalRoot, 'demo', 'Builder');
-  const registryPath = path.join(room.root, 'core', 'datasets.registry.json');
-  const registryBefore = fs.readFileSync(registryPath, 'utf8');
   try {
     const firstCode = await withEnv({ [STATE_ROOT_ENV]: state, [PROJECTS_ENV]: undefined }, () =>
       main([DATASET, '--project-dir', projectDir, '--promote', '--json'], () => undefined));
@@ -179,7 +172,6 @@ test('re-import --promote into an existing external project folder preserves set
 
     const projectDocPath = path.join(projectDir, PROJECT_DOCUMENT);
     const projectDoc = readJson(projectDocPath) as { format: string; id: string; registry: Dict; settings: Dict };
-    projectDoc.registry.projectLabel = 'Custom External Label';
     projectDoc.registry.label = 'Custom External Label';
     projectDoc.registry.repo = 'ExampleOrg/Example_Project';
     projectDoc.registry.description = 'External fixture description.';
@@ -211,7 +203,7 @@ test('re-import --promote into an existing external project folder preserves set
     assert.deepEqual(report.changes.removed, []);
 
     const afterDoc = readJson(projectDocPath) as { registry: Dict; settings: Dict };
-    assert.equal(afterDoc.registry.projectLabel, 'Custom External Label');
+    assert.equal(afterDoc.registry.label, 'Custom External Label');
     assert.equal(afterDoc.registry.repo, 'ExampleOrg/Example_Project');
     assert.equal(afterDoc.registry.description, 'External fixture description.');
     assert.deepEqual(afterDoc.settings, {
@@ -224,7 +216,6 @@ test('re-import --promote into an existing external project folder preserves set
     assert.equal((readJson(path.join(projectDir, 'model', 'decision_matrix.json')) as Dict)._rev, 2);
     const afterManifest = readJson(path.join(projectDir, 'model', 'manifest.json')) as Record<string, { parts: { occId: string }[] }>;
     assert.deepEqual(Object.values(afterManifest).flatMap(entry => entry.parts.map(part => part.occId)), beforeOccIds);
-    assert.equal(fs.readFileSync(registryPath, 'utf8'), registryBefore);
     assert.equal(fs.existsSync(path.join(room.root, 'variants', 'projects')), false);
   } finally {
     fs.rmSync(externalRoot, { recursive: true, force: true });
@@ -275,7 +266,7 @@ test('external project rollback restores prior state on failure and refuses path
     const factsPath = path.join(projectDir, 'guide', 'joins', 'facts.json');
     const directionalPath = path.join(projectDir, 'guide', 'joins', 'directional.json');
 
-    const firstRecord = builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id, { projectDir });
+    const firstRecord = builderImport.promote(DATASET, (await runGreenImport(DATASET, projectDir)).job_id);
     assert.equal(fs.existsSync(projectDocPath), true);
     assert.equal(fs.existsSync(factsPath), true);
     assert.equal(fs.existsSync(directionalPath), true);
@@ -286,7 +277,7 @@ test('external project rollback restores prior state on failure and refuses path
     assert.equal(fs.existsSync(factsPath), false);
     assert.equal(fs.existsSync(directionalPath), false);
 
-    builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id, { projectDir });
+    builderImport.promote(DATASET, (await runGreenImport(DATASET, projectDir)).job_id);
     assert.equal((readJson(matrixPath) as Dict)._rev, 1);
 
     const projectDoc = readJson(projectDocPath) as { settings: Dict };
@@ -300,12 +291,12 @@ test('external project rollback restores prior state on failure and refuses path
       facts: fs.readFileSync(factsPath, 'utf8'),
     };
 
-    const failJob = await runGreenImport(DATASET);
+    const failJob = await runGreenImport(DATASET, projectDir);
     const savedPipeline = { ...builderImport.importPipeline };
     builderImport.importPipeline.checkDataset = () => ({ ok: false, issues: [{ message: 'forced post-promote failure' }] });
     try {
       assert.throws(
-        () => builderImport.promote(DATASET, failJob.job_id, { projectDir }),
+        () => builderImport.promote(DATASET, failJob.job_id),
         (error: unknown) => error instanceof builderImport.ImportRefusedError && /forced post-promote failure/.test(error.message),
       );
     } finally {
@@ -315,14 +306,14 @@ test('external project rollback restores prior state on failure and refuses path
     assert.equal(fs.readFileSync(matrixPath, 'utf8'), savedBeforeFail.matrix);
     assert.equal(fs.readFileSync(factsPath, 'utf8'), savedBeforeFail.facts);
 
-    const secondJob = await runGreenImport(DATASET);
-    const secondRecord = builderImport.promote(DATASET, secondJob.job_id, { projectDir });
+    const secondJob = await runGreenImport(DATASET, projectDir);
+    const secondRecord = builderImport.promote(DATASET, secondJob.job_id);
     assert.equal((readJson(matrixPath) as Dict)._rev, 2);
     assert.ok(fs.readFileSync(factsPath, 'utf8').includes('"depth": 38.0'), 're-promote preserves authored float formatting in facts.json');
 
     const indexPath = builderImport.importConfig.TRANSACTION_INDEX;
     const savedIndex = fs.readFileSync(indexPath, 'utf8');
-    for (const badTarget of ['../outside.txt', path.join(projectDir, '..', 'outside.txt'), outsideFile, 'core/datasets.registry.json']) {
+    for (const badTarget of ['../outside.txt', path.join(projectDir, '..', 'outside.txt'), outsideFile, 'core/datasets.ts']) {
       const records = JSON.parse(savedIndex) as Dict[];
       const tampered = records.find(row => row.record_id === secondRecord.record_id) as { files: Dict[] };
       tampered.files[0] = { ...tampered.files[0], target: badTarget };
@@ -343,54 +334,6 @@ test('external project rollback restores prior state on failure and refuses path
   }
 });
 
-test('promoting a tracked or local dataset with BUILDER_PROJECTS set never writes external projects into tracked registries', { skip }, async () => {
-  const intake = path.join(builderImport.importConfig.INTAKE_ROOT, DATASET);
-  fs.mkdirSync(intake, { recursive: true });
-  await writeBoxStep(path.join(intake, 'source.step'));
-  const externalRoot = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ext-env-')));
-  const externalDir = path.join(externalRoot, 'other', 'Builder');
-  fs.mkdirSync(path.join(externalDir, 'model'), { recursive: true });
-  fs.writeFileSync(path.join(externalDir, PROJECT_DOCUMENT), JSON.stringify({
-    format: PROJECT_FORMAT,
-    id: 'external-only',
-    registry: {
-      project: 'external-only',
-      projectLabel: 'External Only',
-      label: 'External Only',
-      seq: 'external-only',
-      instanced: true,
-      derived: { bom: true, provenance: true },
-    },
-    settings: {},
-  }, null, 2) + '\n', 'utf8');
-  const trackedPath = dsreg.registryConfig.REGISTRY_PATH;
-  const localPath = dsreg.localRegistryPath();
-  try {
-    await withEnv({ [PROJECTS_ENV]: externalDir }, async () => {
-      const trackedJob = await runGreenImport(DATASET);
-      builderImport.promote(DATASET, trackedJob.job_id);
-      const trackedDoc = readJson(trackedPath) as { datasets: Dict };
-      assert.deepEqual(Object.keys(trackedDoc.datasets), [DATASET]);
-      assert.ok(!('external-only' in trackedDoc.datasets));
-
-      fs.writeFileSync(trackedPath, '{\n  "schemaVersion": 3,\n  "datasets": {}\n}\n', 'utf8');
-      const localRow = dsreg.normalizeDatasetRow(DATASET, Object.fromEntries(
-        Object.entries(dsreg.defaultDatasetRow(DATASET)).map(([key, value]) => [key, typeof value === 'string' ? value.replace(/^variants\/projects\//, 'variants/private/projects/') : value]),
-      ));
-      fs.writeFileSync(localPath, JSON.stringify({ schemaVersion: 3, datasets: { [DATASET]: localRow } }, null, 2) + '\n', 'utf8');
-      const localJob = await runGreenImport(DATASET);
-      builderImport.promote(DATASET, localJob.job_id);
-      assert.deepEqual(Object.keys((readJson(trackedPath) as { datasets: Dict }).datasets), []);
-      const localDoc = readJson(localPath) as { datasets: Record<string, Dict> };
-      assert.deepEqual(Object.keys(localDoc.datasets), [DATASET]);
-      assert.ok(!('external-only' in localDoc.datasets));
-      assert.match(String(localDoc.datasets[DATASET]?.manifest), /^variants\/private\/projects\//);
-    });
-  } finally {
-    fs.rmSync(externalRoot, { recursive: true, force: true });
-  }
-});
-
 test('import CLI refuses missing --projects matches, flag values after --project-dir, and extra positional arguments', async () => {
   const externalRoot = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ext-cli-')));
   const otherDir = path.join(externalRoot, 'other', 'Builder');
@@ -398,18 +341,15 @@ test('import CLI refuses missing --projects matches, flag values after --project
   fs.writeFileSync(path.join(otherDir, PROJECT_DOCUMENT), JSON.stringify({
     format: PROJECT_FORMAT,
     id: 'other-project',
-    registry: { project: 'other-project', projectLabel: 'Other', label: 'Other', seq: 'other-project', instanced: true, derived: { bom: true, provenance: true } },
+    registry: { label: 'Other', derived: { bom: true, provenance: true } },
     settings: {},
   }, null, 2) + '\n', 'utf8');
-  const registryPath = path.join(room.root, 'core', 'datasets.registry.json');
-  const registryBefore = fs.readFileSync(registryPath, 'utf8');
   try {
     assert.equal(await withEnv({ [PROJECTS_ENV]: undefined }, () => main([DATASET, '--projects', otherDir, '--promote'])), 2);
     assert.equal(await withEnv({ [PROJECTS_ENV]: otherDir }, () => main([DATASET, '--promote'])), 2);
     assert.equal(await withEnv({ [PROJECTS_ENV]: undefined }, () => main([DATASET, '--project-dir', '--promote'])), 2);
     assert.equal(await withEnv({ [PROJECTS_ENV]: undefined }, () => main([DATASET, '--project-dir=--promote'])), 2);
     assert.equal(await withEnv({ [PROJECTS_ENV]: undefined }, () => main([DATASET, 'extra-arg'])), 2);
-    assert.equal(fs.readFileSync(registryPath, 'utf8'), registryBefore);
   } finally {
     fs.rmSync(externalRoot, { recursive: true, force: true });
   }

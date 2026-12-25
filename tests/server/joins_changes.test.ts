@@ -28,7 +28,7 @@ function harness(): Harness {
     ['occ_base', 'Main:1', [0, 0, 0], [10, 10, 5]], ['occ_opt_a', 'OptA:1', [0, 0, 15], [5, 5, 5]], ['occ_opt_b', 'OptB:1', [0, 0, 15], [5, 5, 5]], ['occ_cap', 'Main:1', [0, 0, 26], [5, 5, 3]], ['occ_collar', 'Main:1', [0, 0, 34], [5, 5, 2]],
     ['occ_far_base', 'Far:1', [500, 500, 0], [10, 10, 5]], ['occ_far_x', 'FarX:1', [500, 500, 15], [5, 5, 5]], ['occ_far_y', 'FarY:1', [500, 500, 15], [5, 5, 5]],
   ];
-  json(path.join(root, 'project', 'project.json'), { format: 'builder-project-v1', id: dataset, registry: { projectLabel: 'Changes', label: 'Changes', instanced: true }, settings: {} });
+  json(path.join(root, 'project', 'project.json'), { format: 'builder-project-v1', id: dataset, registry: { label: 'Changes' }, settings: {} });
   json(path.join(model, 'manifest.json'), { main: { doc: dataset, variant: dataset, objects: {}, parts: parts.map(([occId, group, [x = 0, y = 0, z = 0]]) => ({ occId, geomId: `geo_${occId}`, componentId: `cmp_${occId}`, name: occId, comp: occId, rel: [group, `${occId}:1`], path: `Root:1+${group}+${occId}:1`, m: [1, 0, 0, x / 10, 0, 1, 0, y / 10, 0, 0, 1, z / 10, 0, 0, 0, 1], c: [x, y, z] })) } });
   json(path.join(model, 'appearances.json'), {});
   fs.writeFileSync(path.join(model, 'shared.glb'), '');

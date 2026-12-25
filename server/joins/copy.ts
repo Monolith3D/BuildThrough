@@ -78,7 +78,7 @@ export function copyContext(project: Project, model?: GraphModel): CopyContext {
     for (const token of (kv.split('=')[1] ?? '').split(/[_-]/)) if (token && !/^\d+$/.test(token)) words.add(token);
   }
   return {
-    datasetNames: [project.dataset, project.projectId], configurationWords: [...words], dimensionValues: dimensionValues(project.space),
+    datasetNames: [project.dataset], configurationWords: [...words], dimensionValues: dimensionValues(project.space),
     occurrenceNames: Object.fromEntries([...project.occ].map(([id, o]) => [id, o.name])),
     ...(model ? { partNameScope: [...new Set(model.samples.flatMap(sm => [...sm.owner.keys()]).map(id => project.occ.get(id)?.name).filter((name): name is string => name !== undefined))] } : {})
   };

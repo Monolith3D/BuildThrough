@@ -20,7 +20,7 @@ try {
 } catch (_) { document.documentElement.style.setProperty('--sb-gutter', '0px'); }
 
 try {
-  const datasets = Object.values(DATASETS);
+  const datasets = Object.values(DATASETS).map(row => ({ ...row, project: row.id }));
   installProjectLinks(datasets);
   const [settings] = await Promise.all([loadBuilderSettings(), readBuilderRoute(location).project && fetchSitePlugins()]);
   if (settings?.pageLinks) installProjectLinks([...datasets, ...settings.pageLinks]);

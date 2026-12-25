@@ -59,7 +59,7 @@ test('a local page reads fresh files, a packaged one reads those of its release'
 
 test('every document of a packaged Builder is read as a file and still checked', async () => {
   page({ bundle: ID });
-  setProject('DS', datasetRow({ seq: 'sample', project: 'sample' }));
+  setProject('DS', datasetRow({ id: 'sample' }));
   const look = { version: 2, _rev: 1, exposure: 1, env: 1, mats: {}, light: { ...DEFAULT_LIGHT_SETTINGS } };
   const docs: Record<string, unknown> = {
     'variants/_settings/builder.json': { version: 1, _rev: 4, projectAvailability: { sample: true }, phaseSurfaces: { sample: { 'builder.introduction': false } } }, 'variants/_builder_copy/sample.json': { version: 1, _rev: 3, records: { title: { title: 'Sample' } } },
@@ -105,7 +105,7 @@ test('a file keeps its address until its content changes, and what arrives is wh
 test('trying the parts list again asks past the memory of the browser, for the same content', async () => {
   const bom = 'variants/projects/sample/derived/bom.json', names = 'variants/projects/sample/part_names.json', doc = { version: 1, names: { Part: 'Readable part' } };
   page({ bundle: ID, data: { [bom]: HASH, [names]: HASH } });
-  setProject('DS', datasetRow({ seq: 'sample', derivedPaths: { bom } }));
+  setProject('DS', datasetRow({ id: 'sample', derivedPaths: { bom } }));
   setBuilderDocs('_deliv', null);
   setBuilderDocs('_delivFailures', {});
   const asked = serve({ [bom]: { data: [{ name: 'Part', quantity: 1 }] }, [names]: doc }), reader = createReaderSurfaces({ $: () => null, enterSurface: () => undefined, exitSurface: () => undefined, historyEnabled: false });

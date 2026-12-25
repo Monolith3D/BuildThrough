@@ -37,10 +37,10 @@ export function pointAppAt(folder: string): void {
 }
 
 /** Serve the app until close(). Options change the mode and the data root for this test only. */
-export async function serveApp(options: { root?: string; readonly?: boolean; shared?: string[] } = {}): Promise<Served> {
+export async function serveApp(options: { root?: string; readonly?: boolean; shared?: boolean } = {}): Promise<Served> {
   const saved = Object.fromEntries(SAVED_KEYS.map(key => [key, app.appState[key]]));
   const mode = { readonly: app.appState.readonly, shared: app.appState.shared };
-  app.configureServerMode({ readonly: options.readonly ?? false, shared: options.shared ?? null });
+  app.configureServerMode({ readonly: options.readonly ?? false, shared: options.shared ?? false });
   if (options.root !== undefined) pointAppAt(options.root);
   const server = http.createServer((request, response) => void app.handle(request, response));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

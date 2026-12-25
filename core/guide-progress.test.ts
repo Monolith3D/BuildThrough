@@ -21,7 +21,6 @@ globalThis.localStorage=({
 
 function seed(rev=4){
   setProject('projKey', 'sample-project');
-  setProject('dsKey', 'sample-project');
   setMatrix('MAT', null);
   setBuilderDocs('FORM', {version:1,_rev:rev,id:'project-chooser',title:'Choose',intro:'',questions:[]} as typeof BUILDER_DOCS_STATE.FORM);
   setConfiguration('guideAnswers', {});
@@ -76,25 +75,10 @@ test('form answers follow a renamed project and dataset until reset', async () =
     saveGuideProgress();
     seed();
     setProject('projKey', 'a1');
-    setProject('dsKey', 'a1');
     assert.equal(restoreGuideProgress(), true);
     assert.equal(CONFIGURATION_STATE.guideAnswers.goal, 'reuse');
     resetGuideProgress();
     setConfiguration('_guideProgressRestoredScope', '');
     assert.equal(restoreGuideProgress(), false);
-  } finally { installProjectLinks([]); }
-});
-
-test('a project can change id while keeping its original dataset', async () => {
-  const { installProjectLinks } = await import('./project-links.js');
-  const row = { id: 'sample-project', project: 'a1', slug: 'sample-project' };
-  seed();
-  setConfiguration('guideAnswers', { goal: 'reuse' });
-  saveGuideProgress();
-  installProjectLinks([row]);
-  try {
-    seed();
-    setProject('projKey', 'a1');
-    assert.equal(restoreGuideProgress(), true);
   } finally { installProjectLinks([]); }
 });

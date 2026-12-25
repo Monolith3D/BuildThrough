@@ -32,7 +32,7 @@ export function datasetRow(fields: DeepPartial<DatasetRow>): DatasetRow {
 
 export function loadedProject(id: string, fields: Partial<LoadedProject> = {}): Omit<LoadedProject, 'role'> {
   return {
-    id, ds: datasetRow({ id, project: id }), registry: new Map(), cell: undefined, manifest: null, materialBindings: {}, smartObjects: null,
+    id, ds: datasetRow({ id }), registry: new Map(), cell: undefined, manifest: null, materialBindings: {}, smartObjects: null,
     matrix: null, guide: null, bom: null, partNames: null, sizes: null, partDetails: {}, ...fields,
   };
 }

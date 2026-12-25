@@ -62,7 +62,7 @@ export function scene(group: 'walls' | 'threads' | 'long'): { project: Project; 
   fs.mkdirSync(path.join(root, 'variants', 'projects', 'seat-ways'), { recursive: true });
   fs.writeFileSync(path.join(root, 'variants', 'projects', 'seat-ways', 'cad_sources.json'), JSON.stringify({ schema: 'studio-cad-sources-v1', files, occurrences }));
   const sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: (id: string) => occ.get(id) };
-  const project = { dataset: 'seat-ways', projectId: 'seat-ways', root, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', contentHash: 'one', connections: [], connectionsOf, references: new Map(), background: new Set(), omitted: new Set(), sceneAssets: [], partners: new Map(), evaluator: null } as unknown as Project;
+  const project = { dataset: 'seat-ways', root, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', contentHash: 'one', connections: [], connectionsOf, references: new Map(), background: new Set(), omitted: new Set(), sceneAssets: [], partners: new Map(), evaluator: null } as unknown as Project;
   const model = buildModel(project, { ...emptyGraph('seat-ways'), joins });
   return { project, names, model, read: async (name, more = {}) => {
     const k = names.indexOf(name), answer = await geometryRead(project, () => model, { op: 'free-directions', part: `mover_${k}`, at: `fit_${k}`, ...more }, {});

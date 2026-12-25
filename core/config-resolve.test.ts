@@ -11,18 +11,18 @@ const { PROJECT_STATE, setProject } = await import('./state-project.js');
 const cfg = () => ({ ...CONFIGURATION_STATE.treeCfg });
 
 test('a project with no options keys its saved state by project, while its address code is ALL', () => {
-  const original = MATRIX_STATE.MAT, originalKey = PROJECT_STATE.dsKey;
+  const original = MATRIX_STATE.MAT, originalKey = PROJECT_STATE.projKey;
   try {
     setMatrix('MAT', { version: 1, axes: [], sections: [], rows: [] });
     setConfiguration('treeCfg', {});
     assert.equal(applyCfgCode('ALL'), true, 'the one-build link opens');
     for (const dataset of ['first-single', 'second-single']) {
-      setProject('dsKey', dataset);
+      setProject('projKey', dataset);
       assert.equal(currentBuildId(), dataset, 'thumbnails and download state stay with ' + dataset);
     }
   } finally {
     setMatrix('MAT', original);
-    setProject('dsKey', originalKey);
+    setProject('projKey', originalKey);
   }
 });
 

@@ -14,8 +14,8 @@ interface ConfigAxis {
 interface ConfigChoiceRow { id: string; label: string; value: string }
 
 export function currentBuildId() {
-  if (singleBuildMatrix(MATRIX_STATE.MAT)) return PROJECT_STATE.dsKey || '';
-  return (CONFIGURATION_STATE.treeCfg ? configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '') || routeConfigCode() || PROJECT_STATE.dsKey || '';
+  if (singleBuildMatrix(MATRIX_STATE.MAT)) return PROJECT_STATE.projKey;
+  return (CONFIGURATION_STATE.treeCfg ? configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '') || routeConfigCode() || PROJECT_STATE.projKey;
 }
 
 export function meaningfulConfigValue(value: unknown) {

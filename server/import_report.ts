@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { datasetDocument } from './dataset_documents.ts';
+import { projectFile } from './project_files.ts';
 import { manifestParts } from './json_value.ts';
 import path from 'node:path';
 
@@ -78,7 +78,7 @@ export interface AffectedJoin {
 
 export async function affectedJoins(dataset: string, ids: readonly string[], root?: string): Promise<AffectedJoin[] | null> {
   const builderRoot = root ?? path.resolve(import.meta.dirname, '..');
-  if (!fs.existsSync(path.join(datasetDocument(builderRoot, dataset, 'joins'), 'graph.json'))) return null;
+  if (!fs.existsSync(path.join(projectFile(builderRoot, dataset, 'joins'), 'graph.json'))) return null;
   const { loadProject } = await import('./joins/project.ts');
   const { readGraph } = await import('./joins/store.ts');
   const { checkGraph } = await import('./joins/check.ts');

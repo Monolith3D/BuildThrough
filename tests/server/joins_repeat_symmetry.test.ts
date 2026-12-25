@@ -12,6 +12,8 @@ import {buildModel} from '../../server/joins/resolve.ts';
 import {arrivalsUpTo,differences} from '../../server/joins/repeat.ts';
 import {transformPoint} from '../../server/joins/vec.ts';
 import type {Vec3} from '../../server/joins/vec.ts';
+import {configureProjects} from '../../server/project_files.ts';
+import {writeProject} from '../project_folder.support.ts';
 
 // A hollow prism with a deliberately displaced component origin. Opposite cap
 // quads use different diagonals, so surface equivalence needs more than equal triangles.
@@ -39,11 +41,10 @@ function fixture(holeOffset=0,shift=0,meshPresent=true){
     const min=[0,1,2].map(i=>Math.min(...corners.map(p=>p[i]??0))) as Vec3,max=[0,1,2].map(i=>Math.max(...corners.map(p=>p[i]??0))) as Vec3;
     occ.set(id,{key:'occ|'+id,occId:id,geomId,name:geomId,path:[id],scope:[],world,box:{min,max},local,center:min.map((v,i)=>(v+(max[i]??0))/2) as Vec3,fastener:null,deflection:null});
   }
-  fs.mkdirSync(path.join(root,'core'));fs.writeFileSync(path.join(root,'core/datasets.registry.json'),JSON.stringify({datasets:{fixture:{manifest:'manifest.json',lib:'library.glb'}}}));
-  fs.writeFileSync(path.join(root,'manifest.json'),JSON.stringify({'model:1':{objects:Object.fromEntries([...occ.values()].map(p=>[p.geomId,'components/'+p.geomId+'.obj'])),parts:[...occ.values()].map(p=>({occId:p.occId,geomId:p.geomId,comp:p.geomId}))}}));
-  if(meshPresent)fs.writeFileSync(path.join(root,'library.glb'),writeGlb([['body',box([20,20,2])],['tube',mesh]]));
+  configureProjects([writeProject(root,'fixture',{'model/manifest.json':{'model:1':{objects:Object.fromEntries([...occ.values()].map(p=>[p.geomId,'components/'+p.geomId+'.obj'])),parts:[...occ.values()].map(p=>({occId:p.occId,geomId:p.geomId,comp:p.geomId}))}},
+    ...(meshPresent?{'model/shared.glb':Buffer.from(writeGlb([['body',box([20,20,2])],['tube',mesh]]))}:{})})]);
   const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(occ.keys()),seatsHash:'one',seat:id=>occ.get(id)};
-  const project={dataset:'fixture',projectId:'fixture',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),background:new Set(),contentHash:'one',factsHash:'one'} as unknown as Project;
+  const project={dataset:'fixture',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[],dimensions:[]},connections:[],connectionsOf:new Map(),background:new Set(),contentHash:'one',factsHash:'one'} as unknown as Project;
   const graph=emptyGraph('fixture'),problems:Problem[]=[];
   const join=normalizeJoin({id:'fit',base:{part:{occ:['bodyA','bodyB']}},inputs:[{part:{occ:['tubeA','tubeB']},how:{kind:'place',dir:'+z',distance:20}}]},problems);assert.ok(join);assert.deepEqual(problems,[]);graph.joins=[join];graph.presentation={steps:{fit:{title:'Fit the tube',copies:'Build the other unit'}}};
   const model=buildModel(project,graph),sm=model.samples[0];assert.ok(sm);

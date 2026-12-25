@@ -4,7 +4,7 @@ import {assertAuthoredCopy,validateCopy} from '../../server/joins/copy.ts';
 import {guideOf} from '../../core/guide.support.ts';
 import {emptyGraph,Refused} from '../../server/joins/model.ts';
 import type {Project} from '../../server/joins/project.ts';
-const project={dataset:'example',projectId:'example',space:{axes:[],dimensions:[]},samples:[],occ:new Map()} as unknown as Project;
+const project={dataset:'example',space:{axes:[],dimensions:[]},samples:[],occ:new Map()} as unknown as Project;
 function graph(){
  const g=emptyGraph('example');
  g.joins=[{id:'first',verb:'actuate',chapter:'Work',base:{result:'rest'},motion:{kind:'translate',dir:'+x',distance:10}},{id:'second',verb:'actuate',chapter:'Work',base:{result:'first'},motion:{kind:'translate',dir:'-x',distance:10}}];

@@ -1,22 +1,18 @@
-import { DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, SITE_REGISTRY, DATASET_ID_RE, checkDatasetRow, checkProjectLabels, unknownRowFields } from './dataset-schema.js';
+import { DERIVED_FILES, PROJECT_BASE_FILES, SCHEMA_VERSION, SITE_REGISTRY, validateDatasetRegistry } from './dataset-schema.js';
 import { fetchData } from './data-transport.js';
-import type { DerivedKey, ProjectLink } from './dataset-schema.js';
-import { asRecord } from './doc-check.js';
+import type { DerivedKey } from './dataset-schema.js';
 
-const DOCUMENTS_DIR = 'variants/';
-
-interface DatasetRegistryRow extends ProjectLink {
-  projectLabel: string;
+interface DatasetRegistryRow {
   label: string;
+  slug?: string;
+  previousSlugs?: string[];
   manifest: string;
   base: string;
-  seq: string;
   lib: string;
   appearances: string;
   derivedDir: string;
   matrix?: string;
   form?: string;
-  instanced: true;
   derived: Record<DerivedKey, boolean>;
   repo?: string;
   kitRepository?: string;
@@ -31,53 +27,19 @@ interface DatasetRegistryRow extends ProjectLink {
   sceneLibraries?: string[];
   partNames?: boolean;
 }
-export function sourceProjectOf(row: Pick<DatasetRegistryRow, 'project'> | null | undefined): string {
-  return String(row?.project || '');
-}
-interface DatasetRegistryDocument { schemaVersion: 3; datasets: Record<string, DatasetRegistryRow> }
 export type DatasetRow = DatasetRegistryRow & {
   id: string; materialBindings: string; faceGroups: string; smartObjects: string; partDetails: string; empty?: boolean;
   derivedPaths: Partial<Record<DerivedKey, string>>;
 };
 
-function safeRelativePath(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && !value.startsWith('/') && !value.split('/').includes('..');
-}
-
 function joinPath(base: unknown, name: unknown) {
   return String(base || '').replace(/\/?$/, '/') + String(name || '').replace(/^\/+/, '');
 }
 
-export function validateDatasetRegistry(registry: unknown): registry is DatasetRegistryDocument {
-  const root = asRecord(registry);
-  if (!root) throw new Error('dataset registry root must be an object');
-  if (root.schemaVersion !== SCHEMA_VERSION) throw new Error(`dataset registry schemaVersion must be ${SCHEMA_VERSION}`);
-  const datasets = asRecord(root.datasets);
-  if (!datasets) throw new Error('dataset registry datasets must be an object');
-  const rows: [string, Record<string, unknown>][] = [];
-  for (const [id, row] of Object.entries(datasets)) {
-    if (!DATASET_ID_RE.test(id)) throw new Error(`invalid dataset id: ${id}`);
-    const record = asRecord(row);
-    if (!record) throw new Error(`${id}: dataset row must be an object`);
-    const unknown = unknownRowFields(record);
-    if (unknown.length) throw new Error(`${id}: unknown fields: ${unknown.join(', ')}`);
-    [...REQUIRED_PATH_FIELDS, 'seq'].forEach(field => {
-      if (!safeRelativePath(record[field])) throw new Error(`${id}: invalid path field ${field}`);
-    });
-    OPTIONAL_PATH_FIELDS.forEach(field => {
-      if (record[field] !== undefined && !safeRelativePath(record[field])) throw new Error(`${id}: invalid path field ${field}`);
-    });
-    checkDatasetRow(id, record, DOCUMENTS_DIR);
-    rows.push([id, record]);
-  }
-  checkProjectLabels(rows);
-  return true;
-}
-
 export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
-  if (!validateDatasetRegistry(registry)) throw new Error('dataset registry is invalid');
+  validateDatasetRegistry(registry);
   const datasets: Record<string, DatasetRow> = {};
-  for (const [id, row] of Object.entries(registry.datasets)) {
+  for (const [id, row] of Object.entries((registry as { datasets: Record<string, DatasetRegistryRow> }).datasets)) {
     const copy: DatasetRow = { ...row, id, derived: { ...row.derived }, derivedPaths: {}, materialBindings: '', faceGroups: '', smartObjects: '', partDetails: '' };
     copy.matrix = copy.matrix || joinPath(copy.base, PROJECT_BASE_FILES.matrix);
     copy.materialBindings = joinPath(copy.base, PROJECT_BASE_FILES.materialBindings);
@@ -94,13 +56,18 @@ export function buildDatasets(registry: unknown): Record<string, DatasetRow> {
 
 const inNode = (): boolean => !!(globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
 
-const NODE_REGISTRY = './datasets.registry.json';
-
 async function readRegistry(): Promise<unknown> {
-  if (inNode()) return (await import(NODE_REGISTRY, { with: { type: 'json' } }) as { default: unknown }).default;
+  if (inNode()) return { schemaVersion: SCHEMA_VERSION, datasets: {} };
   const response = await fetchData(SITE_REGISTRY);
   if (!response.ok) throw new Error(`The project list could not be loaded (HTTP ${response.status}). Reload the page.`);
   return response.json();
 }
 
 export const DATASETS = buildDatasets(await readRegistry());
+
+export const projectLabels = (): Record<string, string> => Object.fromEntries(Object.entries(DATASETS).map(([id, { label }]) => [id, label]));
+export const labelOf = (project: string): string => DATASETS[project]?.label ?? '';
+export const emptyDataset = (): DatasetRow => ({
+  id: '', label: 'No projects', manifest: '', base: '', lib: '', appearances: '',
+  materialBindings: '', faceGroups: '', smartObjects: '', partDetails: '', derivedDir: '', empty: true, derived: { bom: false, provenance: false }, derivedPaths: {}
+});

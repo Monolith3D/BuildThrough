@@ -72,7 +72,7 @@ function chainProject(): Project {
     return [id, { key: `occ|${id}`, occId: id, geomId: name, name, path: id === 'frame' ? ['Frame:1'] : ['Chain_assembly:1', `${name}:${i + 1}`], scope: id === 'frame' ? [] : ['Chain_assembly'], world: IDENTITY, box: bounds, local: bounds, center: boxCenter(bounds), fastener: null, deflection: null }];
   }));
   const sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'chain', seat: (id: string) => occ.get(id) } as unknown as Sample;
-  return { dataset: 'chain', projectId: 'chain', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
+  return { dataset: 'chain', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map([...occ.keys()].map(id => [id, []])), factsHash: 'chain', contentHash: 'chain', background: new Set() } as unknown as Project;
 }
 

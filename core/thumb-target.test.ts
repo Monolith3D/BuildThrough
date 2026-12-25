@@ -113,10 +113,10 @@ test('each picture of a stage is shown at once and gives the view back, and they
       at(guide.pages, 1).stage = 1;
       openTestGuide(guide);
       setSurfaces('builderOn', true);
-      setProject('DS', datasetRow({ seq: 'one' }));
+      setProject('DS', datasetRow({ id: 'one' }));
       setCursor('cur', on);
       setCursor('t', 0.5);
-      const other = () => { setProject('DS', datasetRow({ seq: 'two' })); }, shown: string[] = [];
+      const other = () => { setProject('DS', datasetRow({ id: 'two' })); }, shown: string[] = [];
       const calls = show(() => { if (change === 'after one') other(); }, { fails: change === 'a picture fails' });
       Object.assign(ST, { fitAspect: null });
       Object.assign(ST.cameraP, { aspect: 2.2, fov: 41 });

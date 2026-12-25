@@ -30,7 +30,7 @@ test('a temporary tool reuses only its source part registration at the identical
   fs.mkdirSync(path.join(dir,'cad','fixture'),{recursive:true});fs.writeFileSync(path.join(dir,'cad','fixture','row@v1.step'),'source bytes');
   const root=path.join(dir,'app'),identity=path.join(root,'variants','projects','fixture','fusion_identity.json');fs.mkdirSync(path.dirname(identity),{recursive:true});
   fs.writeFileSync(identity,JSON.stringify({sources:[],occurrences:{part:{station:'fixture',row:'row',version:1,path:'fixture+part:1'}}}));
-  const project={root,projectId:'fixture',dataset:'fixture'} as Project;
+  const project={root,dataset:'fixture'} as Project;
   for(const c of [{label:'same seat',alias:seat(),kept:true,valid:true},{label:'moved alias',alias:seat(11),kept:true,valid:false},{label:'different box',alias:seat(10,2),kept:true,valid:false},{label:'unqualified original',alias:seat(),kept:false,valid:false}]) {
     const id='part~preparation',sample={key:c.label,occIds:new Set(['part',id]),seat:(key:string)=>key==='part'?seat():key===id?c.alias:undefined} as unknown as Sample;
     const g=emptyBuild(project,sample,[id]);g.fitted=true;

@@ -15,7 +15,7 @@ import { guideOf } from '../../core/guide.support.ts';
 import { guideText } from '../../server/guide_file.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
-const FIXTURE_ENCLOSURE = path.join(ROOT, 'tests', 'fixtures', 'enclosure', 'projects', 'enclosure');
+const FIXTURE_ENCLOSURE = path.join(ROOT, 'tests', 'fixtures', 'enclosure', 'model');
 const MESA_VENDOR = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
 
 export interface WalkthroughSnapshot {
@@ -67,11 +67,7 @@ export function stageWalkthroughProject(rootDir: string): string {
     format: 'builder-project-v1',
     id: 'enclosure',
     registry: {
-      project: 'enclosure',
-      projectLabel: 'Enclosure fixture',
       label: 'Enclosure fixture',
-      seq: 'enclosure',
-      instanced: true,
       derived: { bom: false, provenance: false },
     },
     settings: {

@@ -9,7 +9,7 @@ import type { SceneAsset, SceneAssetDescriptor } from '../core/scene-assets.ts';
 import { applyFiles, fingerprint } from '../server/studio_file_transaction.ts';
 import { fastenerFact, libraryFasteners } from '../server/part_facts.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
-import { datasetRow, projectFolder } from '../server/dataset_documents.ts';
+import { projectFolder, requireDatasetRow } from '../server/dataset_documents.ts';
 import { BUILDER_FILES, folderName } from '../server/project_files.ts';
 
 interface SceneIntake {id:string;label:string;step:string;fasteners?:string[];credit:NonNullable<SceneAsset['credit']>;root:string;scratch:string}
@@ -52,9 +52,8 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
 }
 export function installSceneAssetReferences(root:string,dataset:string,references:Record<string,SceneAssetDescriptor>,expectedHash:string|null,scratch:string){
   if(!/^[a-z0-9-]+$/.test(dataset)) throw new Error('invalid dataset');
-  const row=datasetRow(root,dataset);
-  const project=typeof row?.['project']==='string'?row['project']:'';if(!project) throw new Error('unknown dataset');
-  const target=path.join(projectFolder(root,project),folderName('smartObjects'));
+  requireDatasetRow(dataset);
+  const target=path.join(projectFolder(root,dataset),folderName('smartObjects'));
   if(fingerprint(target)!==expectedHash) throw new Error('descriptor source changed; reload before importing');
   const prior=fs.existsSync(target)?JSON.parse(fs.readFileSync(target,'utf8')) as {descriptors:Record<string,unknown>}:{format:'monolith-smart-objects-v1',descriptors:{}};
   const next={...prior,descriptors:{...prior.descriptors,...references}};
