@@ -49,5 +49,6 @@ test('repeated placement subtracts the chosen origin at each attachment point', 
     {at:[{size:'width',times:-0.5},0,0]}, {at:[{size:'width',times:0.5},0,0]}
   ]},{},{width:120});
   assert.deepEqual(poses.map(p => p.elements.slice(12,15)),[[-60,0,-10],[60,0,-10]]);
+  assert.throws(() => placements({project:'a',points:[{at:[0,0,{size:'height',times:-1}]}]},{},{width:120}),/height/,'a size that no project of the build has is not zero');
 });
 test('generated geometry keeps its own layer', () => { assert.notEqual(OVERLAY_LAYER,0); });

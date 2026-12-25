@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BuildConfig } from './build-lanes.js';
 import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, leftOut, stageBuild, type Build, type BuildProject } from './build-projects.js';
+import { must } from './checked.js';
 import { configureHides } from './configure-hidden.js';
 import { syncCopies } from './copies.js';
 import { selectedOccurrenceIds } from './matrix-selection-domain.js';
@@ -25,7 +26,7 @@ interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly lost: R
 const TOLERANCE_MM = 0.05;
 
 function transform(place: Place, size: Record<string, number>) {
-  const xyz = place.at.map(v => typeof v === 'number' ? v : (v.plus ?? 0) + (v.times ?? 1) * (size[v.size] ?? 0));
+  const xyz = place.at.map(v => typeof v === 'number' ? v : (v.plus ?? 0) + (v.times ?? 1) * must(size[v.size], 'the size ' + v.size));
   const angles = (place.rotate ?? [0, 0, 0]).map(THREE.MathUtils.degToRad);
   return new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...angles)).setPosition(new THREE.Vector3(...xyz));
 }

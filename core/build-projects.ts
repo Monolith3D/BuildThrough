@@ -103,11 +103,8 @@ export function hasOwnGuide(id: string): boolean {
 }
 
 export function alignmentOf(build: Build, id: string): { align: Alignment; partner: BuildProject } | null {
-  for (const { projects, align } of build.pairs) for (const rule of align ?? []) if (rule.project === id) {
-    const partner = build.projects.find(project => project.id !== id && projects.includes(project.id));
-    return partner ? { align: rule, partner } : null;
-  }
-  return null;
+  const found = build.pairs.flatMap(({ projects, align: rules = [] }) => rules.filter(({ project }) => project === id).map(align => ({ align, partner: must(build.projects.find(other => other.id !== id && projects.includes(other.id)), id) })));
+  return found.find(({ align }) => !align.fallback) ?? found[0] ?? null;
 }
 const lefts = new WeakMap<BuildProject, ReadonlySet<string>>();
 export function leftOut(build: Build, project: BuildProject): ReadonlySet<string> {
