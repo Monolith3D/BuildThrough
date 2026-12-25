@@ -42,18 +42,18 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 
 ## Two projects as one build
 
-`pairs/<a>+<b>.json`, with the two project ids in alphabetical order, says how two projects go together. Each keeps its own decision
+`pairs/<a>+<b>.json`, the two project ids in alphabetical order, says how two projects go together. Each keeps its own decision
 matrix.
 
 - `rows` are matrix rows between the two. `cells` name a field as `<project>.<field>` and mark its values `need` or `out`, so a choice
-  in one project can rule out a choice in the other, with a `reason` the reader sees. A row with a `target` (`project` and
-  `occurrences`) says which parts leave the build: `"cells": { "pair": { "both": "out" } }` takes them out whenever both projects
-  are chosen, and `replaces: true` adds that the other project brings parts in their place. `when` limits a row to some choices.
+  in one can rule out a choice in the other, with a `reason` the reader sees. A row with a `target` (`project` and
+  `occurrences`) says which parts leave the build: `"cells": { "pair": { "both": "out" } }` takes them out whenever both are
+  chosen, and `replaces: true` says the other brings parts for them. `when` limits a row to some choices.
 - `sizes` narrow a size both projects have: `dim`, `min`, `max`, `step`, `snap` and `when`.
-- `align` places one `project` at the other. `points` are positions in the other's model, one set of parts at each, and `origins` say
-  which spot of its own model goes there (`at` in mm, `rotate` in degrees, `when`). A coordinate may follow a size:
-  `{ "size": "build_x", "times": 0.5, "plus": 20 }`. `matchBounds` lets the outlines meet, and
-  `datum` lays the project onto a part both of them model.
+- `align` places one `project` at the other. `points` are spots in the other's model, one set of parts at each, and `origins` the
+  spot of its own that goes there (`at` in mm, `rotate` in degrees, `when`). A coordinate may follow a size of either:
+  `{ "size": "build_x", "times": 0.5, "plus": 20 }`. `matchBounds` lets the outlines meet, `datum` lays it onto a part
+  both model, and a `fallback: true` place counts when no other pair gives one.
 
 ## A partner as guide context
 

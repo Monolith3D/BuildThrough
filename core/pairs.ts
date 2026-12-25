@@ -13,6 +13,7 @@ export interface Place {
 }
 export interface Alignment {
   project: string;
+  fallback?: boolean;
   points?: Place[];
   origins?: Place[];
   matchBounds?: boolean;

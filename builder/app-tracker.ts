@@ -11,7 +11,7 @@ import { unitsOf } from '../core/page-player.js';
 import { COPY_PREFIX, copiedParts, copiesStandFor, isCopy } from '../core/copies.js';
 import { manualNameForComp } from '../core/callout-name.js';
 import { isTrackerCartKey, landingParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFittedOwners, trackerFold, trackerIntroductions, trackerParts, trackerRowsSame, trackerTintAfter, type TrackerAssembly, type TrackerRow, type TrackerTint } from '../core/stage-tracker.js';
-import { bomCategoryFor, bomCategoryOrder, bomItemForOccurrence, bomUnitCategories, linkedBomIdentities } from '../core/bom.js';
+import { bomCategoryFor, bomCategoryOrder, bomDonorId, bomItemForOccurrence, bomUnitCategories, linkedBomIdentities, REUSED_CATEGORY } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
 import { $, readerSurfaces } from './app.js';
 import { openPartDialog } from './bom-preview.js';
@@ -28,6 +28,7 @@ interface TrackerContentRow { name: string; count: number; units: string[] }
 interface TrackerCache {
   open: unknown;
   deliv: unknown;
+  donor: string;
   introduced: Map<number, string[]>;
   assembled: Map<string, ReadonlySet<string>>;
   cartParts: Map<string, Set<string>>;
@@ -51,10 +52,10 @@ const trackerDecorated = new Map<HTMLElement, string[]>();
 const trackerBomListeners: (() => void)[] = [];
 
 function known(): TrackerCache {
-  const { OPEN: open } = GUIDE_STATE, { _deliv: deliv } = BUILDER_DOCS_STATE;
-  if (trackerCache?.open !== open || trackerCache.deliv !== deliv) {
+  const { OPEN: open } = GUIDE_STATE, { _deliv: deliv } = BUILDER_DOCS_STATE, donor = bomDonorId();
+  if (trackerCache?.open !== open || trackerCache.deliv !== deliv || trackerCache.donor !== donor) {
     const live = (key: string): boolean => !MODEL_STATE.registry.get(key)?.narrationOnly;
-    trackerCache = { open, deliv, introduced: trackerIntroductions(readerSurfaces.buildMembers().map(index => at(pages(), index)), live), assembled: new Map(), cartParts: new Map(), byKey: new Map(), byUnit: new Map() };
+    trackerCache = { open, deliv, donor, introduced: trackerIntroductions(readerSurfaces.buildMembers().map(index => at(pages(), index)), live), assembled: new Map(), cartParts: new Map(), byKey: new Map(), byUnit: new Map() };
   }
   return trackerCache;
 }
@@ -306,7 +307,7 @@ function trackerRowMark(el: HTMLElement, keys: readonly string[]): void {
 function trackerRowOrigin(el: HTMLElement, keys: readonly string[]): void {
   const name = el.querySelector('.pvtrack-nm');
   if (!name) return;
-  const vocabulary = bomCategoryOrder(), counts = new Map<string, number>(), { byUnit } = known();
+  const vocabulary = [...bomCategoryOrder(), REUSED_CATEGORY], counts = new Map<string, number>(), { byUnit } = known();
   for (const key of keys) {
     const category = byUnit.get(key)?.category;
     if (category && vocabulary.includes(category)) counts.set(category, (counts.get(category) || 0) + 1);
