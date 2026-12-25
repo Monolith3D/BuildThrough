@@ -35,6 +35,16 @@ test('a screw turns clockwise seen from its head, whichever way it goes in', () 
   }
 });
 
+test('a screw also turns clockwise about its own way into a part that lies turned', () => {
+  for (const held of [[1, 0, 0, 0], [Math.SQRT1_2, 0, 0, Math.SQRT1_2]] as Quat[]) {
+    const { bolt } = model({ bolt: HOME });
+    open([{ id: 'drive', shows: ['bolt'], moves: [go(['bolt'], [0, 0, 20], { how: { screw: true } }), { parts: ['bolt'], start: 0, ms: 500, turn: [held, held], about: { at: HOME } }] }]);
+    at(0, 0.6, bolt);
+    const { x, y, z, w } = bolt.quaternion.clone().multiply(new THREE.Quaternion(...held).invert());
+    assert.ok(w * z < -0.05 && Math.hypot(x, y) < 1e-6, held.join());
+  }
+});
+
 test('a threaded screw also turns clockwise into a part that lies upside down', () => {
   const { bolt } = model({ bolt: HOME }), flipped: Quat = [1, 0, 0, 0];
   open([{ id: 'drive', shows: ['bolt'], moves: [go(['bolt'], [0, 0, 20], { how: { screw: true, thread: { pitchMm: 1, travelMm: 1 } } }), { parts: ['bolt'], start: 0, ms: 500, turn: [flipped, flipped], about: { at: HOME } }] }]);
