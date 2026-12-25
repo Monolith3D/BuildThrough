@@ -44,24 +44,29 @@ export const registerSmartObjectDriver = (kind: string, driver: SmartObjectDrive
 };
 export const smartObjectDriver = (kind: string) => drivers.get(String(kind)) || null;
 
+export const turnedBy = (instance: SmartObjectInstance, registry = MODEL_STATE.registry): string[] => (instance.drivenRotations?.() ?? []).flatMap(({ key }) => [key, ...registry.get(key)?.turnsWith ?? []]);
+
 export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, registry = MODEL_STATE.registry) {
   const rows = instance.drivenRotations?.();
   if (!rows?.length || instance.meshes.some(m => registry.get(String(m.userData.partKey ?? ''))?.narrationOnly)) return;
   for (const row of rows) {
-    const entry = registry.get(row.key);
-    if (!entry) continue;
-    for (const mesh of entry.meshes) {
-      const memo = mesh.userData.drivenRotation ??= { made: (mesh.userData.baseQuat ?? mesh.quaternion).clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), live: false };
+    const pulley = registry.get(row.key);
+    for (const mesh of [pulley, ...(pulley?.turnsWith ?? []).map(key => registry.get(key))].flatMap(entry => entry?.meshes ?? [])) {
+      const hub = pulley?.meshes[0]?.position ?? mesh.position, memo = mesh.userData.drivenRotation ??= { made: (mesh.userData.baseQuat ?? mesh.quaternion).clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), at: new THREE.Vector3(), put: new THREE.Vector3(), live: false };
       if (!memo.live || !memo.written.equals(mesh.quaternion)) memo.base.copy(mesh.quaternion);
+      if (!memo.live || !memo.put.equals(mesh.position)) memo.at.copy(mesh.position);
       if (!row.angle) {
         if (memo.live) {
           mesh.quaternion.copy(memo.base);
+          mesh.position.copy(memo.at);
           memo.live = false;
         }
         continue;
       }
       mesh.quaternion.copy(drivenQuat.setFromAxisAngle(row.axis, row.angle)).multiply(memo.base);
+      if (mesh.position !== hub) mesh.position.copy(memo.at).sub(hub).applyQuaternion(drivenQuat).add(hub);
       memo.written.copy(mesh.quaternion);
+      memo.put.copy(mesh.position);
       memo.live = true;
     }
   }

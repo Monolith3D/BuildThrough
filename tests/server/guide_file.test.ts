@@ -9,7 +9,7 @@ import { guideProblems, guideText, readGuide } from '../../server/guide_file.ts'
 const move: PageMove = { of: 0, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 0], by: [0, null, null, null] };
 const flat = { dims: [], values: [0] };
 const guide = (): Guide => guideOf([
-  { id: 'fit', stage: 'Work', title: 'Fit the pin', shows: ['occ|pin'], moves: [move], view: { r: [0, 0, 0, 1], z: 1.2 } },
+  { id: 'fit', stage: 'Work', title: 'Fit the pin', ms: 500, shows: ['occ|pin'], moves: [move], view: { r: [0, 0, 0, 1], z: 1.2 } },
   { id: 'look', stage: 'Work', title: 'Look at it', shows: ['occ|pin'], opens: ['occ|pin'], moving: [], work: 1 },
 ], { dataset: 'demo', rev: 7, sizes: { grid: { x: [1, 2] }, shifts: [[flat, flat, { dims: ['x'], values: [0, 1] }]] }, atoms: [[0, 'Pin']], copies: [{ id: 'more', of: 0, page: 1, copies: 1, offset: [0, 0, 9], by: [[0, null, { drive: { front: 'need' } }]] }] });
 
@@ -25,6 +25,8 @@ test('a file with something missing is refused in plain words', () => {
   assert.deepEqual(refused(() => {}), []);
   assert.deepEqual(refused((_own, page) => { page.order = [0]; page.moves = [{ ...move, of: 1 }, { ...move, of: 1, start: 500 }]; }), [], 'a second leg follows the first');
   assert.deepEqual(refused(own => { must(own.copies[0], 'a copy').page = -1; }), [], 'the page of a copy can be held back');
+  assert.deepEqual([[['loose', 'tight']], [['loose', 'loose']]].map(drawn => refused((_own, page) => { page.ms = 900; page.moves = [move]; page.drawn = drawn.map(([from = '', to = '']) => [0, from, to]); }).length), [0, 1], 'a belt that is pulled tight takes its time, one that only lies there does not');
+  assert.deepEqual(refused((_own, page) => { page.ms = 900; delete page.moves; }), [], 'a page to look at stays as long as it says');
   for (const [said, change] of [
     ['page fit names list 99, which is missing', (_own, page) => { page.shows = 99; }],
     ['list 0 names part 99, which is missing', own => { own.lists[0] = [99]; }],
@@ -33,6 +35,7 @@ test('a file with something missing is refused in plain words', () => {
     ['page fit move 0 needs from and to, or a turn about a point', (_own, page) => { page.moves = [{ of: 0, start: 0, ms: 500 }]; }],
     ['page fit names list 99, which is missing', (_own, page) => { page.order = [99]; }],
     ['page fit move 0 says when it goes (pool, stagger): name the pieces, page.order says what goes after what, the engine does the rest', (_own, page) => { page.moves = [{ ...move, pool: 'row', how: { gap: 6, stagger: 500 } } as PageMove]; }],
+    ['page fit takes 900 ms: a page with moves takes 500, and a time of its own only while something drawn on it changes', (_own, page) => { page.ms = 900; page.moves = [move]; }],
     ['page fit move 0 takes 200 ms: every move takes 500, the engine gives a screw the time its turns need', (_own, page) => { page.moves = [{ ...move, ms: 200 }]; }],
     ['page fit move 0 starts at 500 ms: a piece starts at 0, and only its own later legs follow in steps of 500, each after one that moves it', (_own, page) => { page.moves = [{ ...move, of: 1, start: 500 }]; }],
     ['page fit move 1 starts at 500 ms: a piece starts at 0, and only its own later legs follow in steps of 500, each after one that moves it', (_own, page) => { page.moves = [{ of: 1, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 20] }, { ...move, of: 1, start: 500 }]; }],
