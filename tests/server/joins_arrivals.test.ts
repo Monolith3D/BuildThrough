@@ -80,6 +80,14 @@ test('a row, a motor and a long rectangle are patterns too, and so are screws be
 /** The order the check tells the writer to give the page. */
 const told = (wrong?: { alternatives: string[] }): string[][] | undefined => /this order: (.*)$/.exec(wrong?.alternatives.at(-1) ?? '')?.[1]?.split(' | ').map(id => [id]);
 
+test('the screws of a motor keep their own cross when another like them stands nearby, also when the CAD says one part holds all', () => {
+  for (const [motor, wrong] of [[[[0, 0], [31, 0], [31, 31], [0, 31]], [0, 1, 2, 3]], [[[0, 0], [31, 0], [0, 31]], [0, 1, 2]]] as [[number, number][], number[]][]) for (const other of [[90, 0], [60, 40], [-60, 0], [80, 80]] as [number, number][]) {
+    const at = [...motor, other], last = motor.length, own = at.map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), held = connect(design([plate, ...own]), ...own.map(({ id }) => ({ kind: 'fastens', roles: { [id]: 'fastener', plate: 'clamped' } })));
+    const known = (order?: number[]): string[] => faults([first, { shows: ['plate'], moves: [[own.map(({ id }) => id), up, { screw: true }]], ...(order ? { order: order.map(i => [`s${i}`]) } : {}) }], held);
+    assert.deepEqual([screwed(at), known(), screwed(at, [...wrong, last]), screwed(at, [last, ...wrong]), known([...wrong, last])], [[], [], ['PATTERN_ORDER p0'], ['PATTERN_ORDER p0'], ['PATTERN_ORDER p1']], `${last} screws and one at ${other.join()}`);
+  }
+});
+
 test('a plate goes in before the screws that go through it and after the nuts under it, wherever the page names it', () => {
   const n = corners.map((_, i) => `n${i}`), machine = design([...parts, ...corners.map(([x, y], i) => block(`n${i}`, [x, y, -6.5], [6, 6, 3]))]), pages = (names: string[][], order?: string[][]): string[] => faults([{ moves: names.map(own => [own, up, own[0]?.startsWith('s') ? { screw: true } : undefined]), ...(order ? { order } : {}) }], machine), last = (...own: string[]): string[][] => own.map(id => [id]);
   for (const names of [[w, s, ['plate']], [w, s, ['plate'], n], [['plate'], n, s, w], [['s2', 'w2', 'w3'], ['plate'], ['s0', 'w0', 's3', 'w1', 's1'], n]]) assert.deepEqual(pages(names), [], names.join(' then '));
@@ -280,6 +288,8 @@ test('parts that stand at different heights, under a cover or in the air are pus
   const three = w.slice(1), lying = block('cover', [0, -20, 6], [60, 20, 4]), lid = block('lid', [0, -20, 10], [20, 10, 4]), knob = block('knob', [-20, -20, 6], [8, 8, 4]);
   assert.deepEqual(pushed(short({ 5: three, 10: s }, ...three, ...s), ...washers.slice(1), ...screws), [['w1+w2+w3', ...across], []], 'a screw without a washer waits for its turn');
   assert.deepEqual(pushed(short({ 5: ['lid', 'cover', ...s] }, 'lid', 'cover', ...s), ...screws, lying, lid), [[...across, 'cover+lid'], []], 'what lies on two screws waits for all of them');
+  const low = screws.map(part => part.id === 's1' ? { ...part, at: [20, -20, -4] as Vec } : part);
+  assert.deepEqual(pushed(short({ 5: ['cover', ...s] }, 'cover', ...s), ...low, lying), [[...across, 'cover'], []], 'also when it touches only one of them');
   assert.deepEqual(pushed(short({ 5: ['knob', ...s] }, 'knob', ...s), ...screws, knob), [['knob+s0', 's2', 's1', 's3'], []], 'what sits on one screw goes with it');
   const n = corners.map((_, i) => `n${i}`), deep = corners.map(([x, y], i) => block(`n${i}`, [x, y, -17], [10, 6, 3]));
   assert.deepEqual(pushed(short({ 5: [...n, 'pin', ...s] }, ...n, 'pin', ...s), ...deep, ...screws, block('pin', [-14, -20, 1], [9, 9, 6])), [[...n, 'pin+s0', 's2', 's1', 's3'], []], 'a screw is no plate, whatever hangs on it');
@@ -291,6 +301,12 @@ test('a bracket that hangs on its own two screws goes home as one thing, and the
   assert.deepEqual([once(all), once(['bracket', ...a], ...[0, 2, 1, 3].map(i => [`s${i}`]))], [['GOES_IN_TOGETHER p2'], []]);
   const { orders, wrong } = made([{ id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: all }, how: place('+z', 30), short: 5 }] }, { id: 'home', verb: 'push', chapter: 'Build', base: { result: 'load' }, parts: [{ occ: all }] }], {}, machine);
   assert.deepEqual([orders.at(-1), wrong], [['a0+a1+bracket', 's0', 's2', 's1', 's3'], []]);
+});
+
+test('a screw that hangs above its T-nut without touching it is still the screw of its hole', () => {
+  const long = (i: number): number => i === 1 ? 7 : 14, nutted = design([plate, ...corners.flatMap(([x, y], i) => [block(`s${i}`, [x, y, 4 - long(i) / 2], [6, 6, long(i)], [0, 0, 1]), block(`n${i}`, [x, y, i === 1 ? -4 : -9], [10, 6, 3])])]);
+  const pushed = (...order: number[]): string[] => { const own = corners.flatMap((_, i) => [`s${i}`, `n${i}`]), at = (id: string, mm: number): Vec => [0, 0, id.startsWith('s') ? mm + 4 : mm]; const guide = guideOf([first, { shows: ['plate'], moves: own.map(id => [[id], at(id, 60), undefined, at(id, 4)]) }, { shows: ['plate'], moves: own.map(id => [[id], at(id, 4), undefined, at(id, 0)]), order: order.map(i => [`s${i}`, `n${i}`]) }]); guide.pages[2]?.moves?.forEach((move, k) => { move.cart = `m${k >> 1}`; }); return arrivalFaults(guide, nutted, nutted.samples).flatMap(({ code, page }) => page === 'p2' ? [code] : []); };
+  assert.deepEqual([pushed(0, 1, 2, 3), pushed(0, 2, 1, 3)], [['PATTERN_ORDER'], []]);
 });
 
 test('two clamps on a screw each and the bearing between them are one thing', () => {

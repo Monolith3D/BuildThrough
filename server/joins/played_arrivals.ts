@@ -1,4 +1,4 @@
-import { bodiesOf, bolted, boltsOf, fromAside, GAP_MM, goesAcross, holesOf, inTheWay, isNeeded, mustGoFirst, oneByOne, onOneLine, patternOrder, patternsOf, platesOf, standsClear, stillAt, touches, type Body, type Hole } from '../../core/arrivals.ts';
+import { bodiesOf, bolted, boltsOf, fromAside, GAP_MM, goesAcross, holesOf, inTheWay, isNeeded, mustGoFirst, oneByOne, onMotor, onOneLine, patternOrder, patternsOf, platesOf, standsClear, stillAt, touches, type Body, type Hole } from '../../core/arrivals.ts';
 import { SEATED, type BuildGuide, type BuildPage, type Guide, type PartState, type Vec } from '../../core/guide.ts';
 import { markList, readList } from '../../core/guide-lists.ts';
 import { beforePage } from '../../core/guide-past.ts';
@@ -12,13 +12,13 @@ import { into, occName } from './util.ts';
 export type ArrivalCode = 'GOES_IN_TOGETHER' | 'GOES_IN_TOO_EARLY' | 'WAITS_IN_THE_WAY' | 'COMES_FROM_ASIDE' | 'PATTERN_ORDER' | 'UNIT_APART' | 'PART_FLICKERS';
 export interface ArrivalFault { code: ArrivalCode; page: string; title: string; builds: number; sample: string; message: string; alternatives: string[] }
 
-const AT_ONCE = 2, MOTORS_MM = [26, 31, 47.14], APART_MM = 1, STEPS = 20;
+const AT_ONCE = 2, APART_MM = 1, STEPS = 20;
 const MARK = 'say on their move that they are screws (how.screw), then the engine takes them one hole after another, across';
 const WAY = 'name them together, in one input of a join or without an order on the page: the engine loads them from the seat outwards, one hole after another, a pattern across';
 const approvedOf = ({ page, order }: BuildPage): Set<string> => new Set(page.approved ? order.flat() : []);
 const upright = (state: PartState): string => { const turned = state.turn && Math.abs(state.turn[3]) < 0.99999; return JSON.stringify([state.at.map(v => Math.round(v * 20) / 20 + 0), turned ? state.turn?.map(v => Math.round(v * 1e3) / 1e3 + 0) : null, turned ? state.about.map(v => Math.round(v * 20) / 20 + 0) : null]); };
 
-const motor = (pattern: readonly Hole[]): boolean => pattern.some((a, i) => pattern.some((b, k) => k > i && MOTORS_MM.some(mm => Math.abs(Math.hypot(...a.at.map((v, axis) => v - (b.at[axis] ?? 0))) - mm) < 0.5)));
+const motor = (pattern: readonly Hole[]): boolean => pattern.some((a, i) => pattern.some((b, k) => k > i && onMotor(a, b)));
 
 const sizeOf = (box: Outline): string => [0, 1, 2].map(i => ((box[1][i] ?? 0) - (box[0][i] ?? 0)).toFixed(1)).sort().join();
 const builtBefore = ({ guide, page }: BuildPage, a: string, b: string): boolean => { const at = guide.guide.pages.indexOf(page); return guide.guide.carts.some(cart => cart.at.some(([from, list]) => { if (from >= at) return false; const parts = guide.parts(list); return parts.includes(a) && parts.includes(b); })); };
@@ -30,7 +30,7 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: Par
   const said = approvedOf(page), alone = (body: Body, part: string): Body => { const seat = boxOf(part, page.end(part)); return { ...body, parts: [part], screw: heads(part), seat, head: seat, starts: boxOf(part, page.start(part)) }; };
   const going: Going[] = bodiesOf(page, boxOf).flatMap(own => {
     const all = own.parts.map(part => alone(own, part)), groups = boltsOf(all), whole = units.get(own.parts[0] ?? '')?.some(unit => own.parts.every(part => units.get(part)?.includes(unit)));
-    return whole || groups.filter(([first]) => first?.screw).length < 2 ? [{ ...own, screw: own.screw || (groups.length === 1 && all.filter(({ screw }) => screw).length === 1) }]
+    return whole || groups.filter(([first]) => first?.screw).length < 2 ? [{ ...own, screw: own.screw || all.filter(({ screw }) => screw).length === 1 }]
       : groups.map(group => ({ ...group[0] as Body, parts: group.flatMap(({ parts }) => parts), arrives: own.arrives || !!own.nearer }));
   }).flatMap(body => {
     const [first] = body.parts, own = first === undefined ? undefined : plan.parts.get(first), { way, screw } = body;
