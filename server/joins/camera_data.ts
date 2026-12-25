@@ -8,6 +8,7 @@ import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_l
 import { Refused, continues, type Join } from './model.ts';
 import type { Project, Sample } from './project.ts';
 import type { Guide } from '../../core/guide.ts';
+import type { BuildConfig } from '../../core/build-lanes.js';
 import type { ViewJoinFacts } from './rest_lint.ts';
 import type { Compiled } from './build.ts';
 import type { CameraSource, CameraSources } from './views.ts';
@@ -402,10 +403,10 @@ export async function cameraData({ project, graph, checked: { model }, made }: C
   });
 }
 
-export function checkGuide(project: Project, guide: Guide, wants: (codes: readonly string[]) => { codes: readonly string[]; keys?: ReadonlySet<string> }): Promise<{ codes: readonly string[]; steps: CameraDataStep[] }> {
+export function checkGuide(project: Project, guide: Guide, wants: (builds: ReadonlyMap<string, BuildConfig>) => { codes: readonly string[]; keys?: ReadonlySet<string> }): Promise<{ codes: readonly string[]; steps: CameraDataStep[] }> {
   return onRig(project, guide, ({ rig, library }, visibility) => {
     if (!library) throw new InputError(`${project.dataset} has no shapes to look at`);
-    const { codes, keys } = wants(rig.codes()), pages = guide.pages.map(({ id }) => id).filter(id => !keys || keys.has(id));
+    const { codes, keys } = wants(rig.builds), pages = guide.pages.map(({ id }) => id).filter(id => !keys || keys.has(id));
     return { codes, steps: readCameraData(rig, visibility, library, {
       keys: pages, configs: codes.map(code => ({ code, rig: code, plays: () => true })), joinOf: new Map(pages.map(id => [id, id])), facts: new Map(), joins: new Map(),
       ...namesOf(project, rig), sourcesOf: () => ({ direction: HOME, zoom: HOME, aim: EVERYTHING }), playedOnly: true,

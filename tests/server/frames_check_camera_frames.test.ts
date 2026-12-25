@@ -10,6 +10,7 @@ import type { Guide, GuidePage, Vec } from '../../core/guide.ts';
 import { registerSmartObjectDriver } from '../../core/smart-objects.js';
 import { nonNull, present } from '../../server/checked.ts';
 import { cameraSummary, checkCameras, main, selectPages, type CameraReport } from '../../server/frames/check_camera_frames.ts';
+import { bootHeadlessBuilder } from '../../server/frames/headless_builder.ts';
 import { cameraRig, type CameraRig } from '../../server/frames/camera_path.ts';
 import { guideText } from '../../server/guide_file.ts';
 import { configureProjects } from '../../server/project_files.ts';
@@ -108,6 +109,10 @@ test('a build is checked once, at the size its shapes are drawn at, also when it
   assert.deepEqual([report.builds, present(report.steps[0], 'the first page').configs], [2, ['A', 'B']]);
   assert.equal((await checkCameras('blocks', { config: { kind: 'A', size: '200' } })).builds, 1);
   await assert.rejects(checkCameras('blocks', { config: { size: '300' } }), /no build has these options/);
+  fs.writeFileSync(path.join(scratch, String(made), 'model/size_recipe.json'), JSON.stringify({ axis: 'kind', families: { B: { size: { width: 300 } } } }));
+  const builder = bootHeadlessBuilder('blocks', { root: process.cwd() });
+  assert.deepEqual(builder.configs.map(config => [builder.codeOf(config), config['size']]), [['A', '200'], ['B', '300']], 'a project names the size a family is drawn at');
+  assert.equal((await checkCameras('blocks', { config: { size: '300' } })).builds, 1);
 });
 
 test('a drawn thing is still in the picture when its build is opened again', async () => {

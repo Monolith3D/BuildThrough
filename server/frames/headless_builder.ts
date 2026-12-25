@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve as pathResolve } from 'node:path';
 import { partnerModel } from '../scene_assets.ts';
-import { BUILDER_FILES, areaFolderRel, projectFolderRel, settingsWithProjects, sourceFile } from '../project_files.ts';
+import { BUILDER_FILES, areaFolderRel, folderName, projectFolderRel, settingsWithProjects, sourceFile } from '../project_files.ts';
 import * as THREE from 'three';
 import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
@@ -22,6 +22,7 @@ import { buildSpecFromMatrix, type MatrixDocument } from '../../core/build-resol
 import { defCfg, normalizeCfg } from '../../core/config-resolve.js';
 import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
+import type { SizeRecipe } from '../../core/size-recipe.js';
 import type { MeshFrame } from '../../core/placement.js';
 import { sceneOccurrences } from '../../core/placement.js';
 import { openSceneAsset, sceneAssetDescriptors } from '../../core/scene-assets.js';
@@ -107,8 +108,9 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
 
   const axisIds = codePositions(MATRIX_STATE.MAT);
   const codeOf = (config: BuildConfig) => configCode(reconciled.document, config);
+  const recipeFile = `${projectDir}/${folderName('sizeRecipe')}`, recipe = existsSync(pathResolve(sourceFile(root, recipeFile))) ? JSON.parse(text(recipeFile)) as SizeRecipe : null;
   let byCode: Map<string, BuildConfig> | undefined;
-  const codeIndex = () => byCode ??= new Map((singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document)).map(config => { applySizeKeys(reconciled.document, config, null); return [codeOf(config), config]; }));
+  const codeIndex = () => byCode ??= new Map((singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document)).map(config => { applySizeKeys(reconciled.document, config, recipe?.families[config[recipe.axis] ?? '']?.size); return [codeOf(config), config]; }));
   const opened = new Map<string, { spec: NonNullable<ReturnType<typeof buildSpecFromMatrix>>; open: BuildGuide | null; rev: number }>();
   let revision = GUIDE_STATE.guideRev;
   const reopen = (): void => {
@@ -120,6 +122,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   return {
     manifest, matrix: MATRIX_STATE.MAT, guide, settings, descriptors, smart,
     matrixChanged: reconciled.changed, axisIds, codeOf,
+    get configs() { return [...codeIndex().values()]; },
     get byCode() { return codeIndex(); },
     applyCode(code: string) {
       const config = codeIndex().get(code);

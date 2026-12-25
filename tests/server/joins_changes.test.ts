@@ -127,6 +127,21 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     await differs('its description');
     write('tool.step', stepContent + '/* edited */');
     await differs('its CAD');
+    // Parts of another project: the CAD that one names for them counts too.
+    const donor = (file: string, doc: unknown): string => write(`donor/${file}`, JSON.stringify(doc)), sources = (own: string): string => donor('model/cad_sources.json', { schema: 'studio-cad-sources-v1', files: { 'part.step': { name: 'part.step', sha256: write('part.step', stepContent) } }, occurrences: { occ_d0: { file: 'part.step', path: own } } });
+    donor('project.json', { format: 'builder-project-v1', id: 'donor', registry: { project: 'donor', projectLabel: 'Donor', label: 'Donor', instanced: true }, settings: {} });
+    donor('model/manifest.json', { main: { doc: 'donor', variant: 'donor', objects: {}, parts: [{ occId: 'occ_d0', geomId: 'geo_d0', componentId: 'cmp_d0', name: 'Block', comp: 'Block', rel: ['Main:1', 'Block:1'], path: 'Root:1+Main:1+Block:1', m: flat }] } });
+    donor('model/appearances.json', {});
+    donor('model/decision_matrix.json', { version: 1, dimensions: [], sections: [], axes: [], rows: [] });
+    donor('model/derived/bbox_index.json', { format: 'monolith-studio-bbox-index-v2', geometries: { geo_d0: { objects: [], nodes: [], bounds: [[-5, -5, -5], [5, 5, 5]], extentsMm: [10, 10, 10], vertices: 8, triangles: 12 } } });
+    write('donor/model/shared.glb', '');
+    sources('Root:1+One:1');
+    write('project/assets/block/asset.json', JSON.stringify({ format: 'monolith-scene-asset-v1', id: 'block', label: 'Block', project: 'donor', occurrences: ['occ_d0'] }));
+    process.env['BUILDER_PROJECTS'] = ['project', 'donor'].map(name => path.join(h.root, name)).join(path.delimiter);
+    objects({ own: { kind: 'asset', role: 'narration', asset: 'variants/library/block/asset.json', label: 'Block', registration: flat } });
+    await differs('a part of another project');
+    sources('Root:1+Two:1');
+    await differs('where that project finds it in its CAD');
   } finally {
     if (savedCadRoot === undefined) delete process.env['JOINS_CAD_SOURCE_ROOT']; else process.env['JOINS_CAD_SOURCE_ROOT'] = savedCadRoot;
   }

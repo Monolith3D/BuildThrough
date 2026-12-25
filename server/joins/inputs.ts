@@ -15,9 +15,9 @@ export function proofInputIdentity(project: Project): string {
   const row = registryRow(project.dataset, project.root);
   const base = rowFolder(row, project.root);
   const engine = process.env['STUDIO_GEOMETRY_ENGINE'];
+  const identities = [base, ...[...project.partners?.values() ?? []].map(({ dataset, root }) => rowFolder(registryRow(dataset, root), root))].flatMap(own => ['fusion_identity.json', 'cad_sources.json'].map(name => path.join(own, name)));
   const files = new Set<string>([
-    ...project.inputs, builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')),
-    path.join(base, 'fusion_identity.json'), path.join(base, 'cad_sources.json'),
+    ...project.inputs, builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')), ...identities,
   ]);
   if (engine && engine !== 'opencascade' && engine !== 'solidcraft') files.add(engine.includes('#') ? engine.slice(0, engine.lastIndexOf('#')) : engine);
   const missing: string[] = [], nativeSources = geometryEngine().buildSources === nativeBuildSources;
@@ -29,7 +29,7 @@ export function proofInputIdentity(project: Project): string {
     project.root, project.dataset, project.projectId, project.contentHash,
     process.env['JOINS_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_SCENE_ASSET_SOURCE_ROOT'] ?? '',
     process.env[STANDARD_COMPONENTS_ENV] ?? '', engine ?? '', process.env['MONOLITH_STUDIO_STATE_ROOT'] ?? '', collisionProxyStamp(),
-    fusionStamp, cadStamp, fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')),
+    fusionStamp, cadStamp, identities.map(fileStamp), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')),
     cadRoot ? fileStamp(path.join(cadRoot, NATIVE_LIBRARY_INDEX)) : '',
     [...project.checkSamples.values()].map(s => [s.key, s.seatsHash]),
   ]) : '';
