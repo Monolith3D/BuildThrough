@@ -36,8 +36,9 @@ test('each configuration gets the last admitted scene of a chapter cover join', 
 
 test('a shared scene cannot replace a later finish in a configuration that plays both', () => {
   const rows = ['shared', 'finish'].map(id => row(id, 'assemble')), chapters = { Prepare: { cover: 'assemble' } };
-  const { tiles, problems } = looked(rows, { chapters, admission: [{ key: 'shared', samples: ['a', 'b'] }, { key: 'finish', samples: ['b'] }] });
-  assert.deepEqual([tiles, problems], [['finish'], [['COVER_NOT_ADMITTED', 'a']]]);
+  const { tiles, looks, problems } = looked(rows, { chapters, admission: [{ key: 'shared', samples: ['a', 'b'] }, { key: 'finish', samples: ['b'] }] });
+  assert.deepEqual([tiles, problems], [['shared', 'finish'], []]);
+  assert.deepEqual(looks.map(({ tile }) => tile), ['else', true], 'the build that plays both takes the later one');
   const unscoped = looked(rows, { chapters });
   assert.deepEqual([unscoped.tiles, unscoped.problems], [['finish'], []]);
 });

@@ -224,6 +224,16 @@ test('a belt set again in a later chapter goes on from the state it was left in,
   assert.deepEqual(['js_wrap', 'js_tighten'].map(id => pageOf(guide, id).drawn.map(({ key, from, to }) => [key, from, to])), [['start', 'wrapped'], ['wrapped', 'tight']].map(own => belts.map(id => [`belt|${id}`, ...own])));
 });
 
+test('a build shows only the steps it has, and goes on from the state its own steps left a belt in', () => {
+  const apart = design([box('plate', 'plate', 0, 0, [100, 40, 4]), box('one', 'one', -30, 4), box('two', 'two', 30, 4), box('lid', 'lid', 0, 30)], ['one', 'two'].map(id => ({ params: { kit: id }, parts: ['plate', id, 'lid'] })));
+  const fit = (id: string, part: string, base: Json, sets?: string): Json => ({ id, chapter: 'Assemble', base, inputs: [{ part: { occ: [part] }, how: place('+z', 30) }], ...(sets ? { sets: { belt: sets } } : {}) });
+  const belt: Json = { id: 'belt', verb: 'smart', descriptor: 'test/belt-v1', initial: 'start', chapter: 'Assemble' }, plate = { part: { occ: ['plate'] } };
+  const drawnIn = (joins: Json[]): unknown[] => { const model = modelOf(apart, joins), { guide } = guideOf(model); return ['one', 'two'].map(label => openAt(guide, model, label).pages.map(page => [page.id, ...page.drawn.map(({ from, to }) => `${from} ${to}`)])); };
+  const same = (states: Record<string, string>): unknown[] => drawnIn([belt, fit('one', 'one', plate, states['one']), fit('two', 'two', { result: 'one' }, states['two']), fit('lid', 'lid', { result: 'two' }, 'tight')]);
+  assert.deepEqual(same({ one: 'wrapped', two: 'wrapped' }), [[['js_one', 'start wrapped'], ['js_lid', 'wrapped tight']], [['js_two', 'start wrapped'], ['js_lid', 'wrapped tight']]]);
+  assert.deepEqual(same({ one: 'wrapped' }), [[['js_one', 'start wrapped'], ['js_lid', 'wrapped tight']], [['js_two'], ['js_lid', 'start tight']]]);
+});
+
 test('a belt step after a tool was pushed out no longer shows the tool, and an unknown belt is refused', () => {
   const pins = design([box('block', 'block', 30, 10, [20, 20, 20]), box('pin', 'pin', 0, 10, [4, 4, 20])], [{ params: { mount: 'E' }, parts: ['block', 'pin'] }]);
   const joins = (descriptor: string): Json[] => [{ id: 'guide', verb: 'tool', chapter: 'Assemble', base: { part: { occ: ['block'] } }, inputs: [{ part: { occ: ['pin'] }, how: place('-z', 40) }] }, { id: 'push', chapter: 'Assemble', base: { result: 'guide' }, inputs: [{ part: { occ: ['pin'] }, how: place('+z', 25) }] },

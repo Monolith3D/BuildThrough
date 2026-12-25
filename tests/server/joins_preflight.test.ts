@@ -14,7 +14,8 @@ import type { CheckProgress, JoinSampleResult } from '../../server/joins/geometr
 import { FlattenWorker, GeometryUnavailable, currentLane, knownCatalog, solidCatalog, testingWorker } from '../../server/joins/solidcraft.ts';
 import type { Catalog } from '../../server/joins/solidcraft.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
-import { tryLock, withLock, LockBusy } from '../../server/joins/locks.ts';
+import { withLock, LockBusy } from '../../server/joins/locks.ts';
+import { takeLock } from '../../server/files.ts';
 import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-preflight-'));
@@ -115,7 +116,7 @@ test('worker startup and reply share one budget', async () => {
 });
 
 test('cache lock waiting observes its remaining budget before an unrelated later release', { timeout: 5000 }, async t => {
-  const lock = path.join(root, 'budget.lock'), release = tryLock(lock); assert.ok(release);
+  const lock = path.join(root, 'budget.lock'), release = takeLock(lock); assert.ok(release);
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   let outcome = 'waiting';
   void withLock(lock, async () => true, 40).then(() => { outcome = 'locked'; }, (error: unknown) => { outcome = error instanceof LockBusy ? 'busy' : String(error); });
@@ -149,7 +150,7 @@ test('the catalog passes its request deadline into the shared cache lock', { tim
       }
     }
     assert.ok(file);
-    const release = tryLock(file + '.lock'); assert.ok(release);
+    const release = takeLock(file + '.lock'); assert.ok(release);
     const frozen = Math.floor(performance.now());
     t.mock.method(performance, 'now', () => frozen);
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });

@@ -233,15 +233,14 @@ export function stepStates({ walk, steps, verbs: verbOf, continues }: StepsPlan,
     let inPlaceCache: PartSet | null = null;
     const inPlaceOf = (): PartSet => inPlaceCache ??= installed.unionFreeze(fixtures(walkAt.get(step.join) ?? 0));
     const sets = Object.entries(node?.join.sets ?? {}).filter(([k]) => sm.nodes.get(k)?.exists);
-    const inUnit = node?.join.verb === 'actuate' || node?.join.verb === 'push' || statesUnit(node?.join);
-    const smartOf = (played: Instance | null): Pick<StepState, 'smart'> => sets.length && step.kind === 'taught' && (played || !inUnit) ? { smart: Object.fromEntries(sets) } : {};
+    const smart = sets.length && step.kind === 'taught' ? { smart: Object.fromEntries(sets) } : {};
     const prior = previous?.stage === step.stage ? previous : null;
     const idle = (): DraftState => {
       const base = prior ? prior.finish : inPlaceOf();
       const kept = awaySet ? base.without(awaySet) : base;
       return { played: null, arrivals: [], finished: [], start: kept, finish: kept, bench: prior ? prior.bench : false };
     };
-    if (node?.join.verb === 'state' && !node.join.base) return { ...idle(), ...smartOf(null) };
+    if (node?.join.verb === 'state' && !node.join.base) return { ...idle(), ...smart };
     let state: DraftState;
     if (step.kind === 'taught') {
       const id = sm.copies.classes.get(step.join)?.[step.cls]?.[0];
@@ -283,7 +282,7 @@ export function stepStates({ walk, steps, verbs: verbOf, continues }: StepsPlan,
       const start = startBuf.freeze();
       state = { played: null, arrivals: [], finished: all, represented, start, finish: start, bench };
     }
-    return { ...state, ...smartOf(state.played) };
+    return { ...state, ...(state.played ? smart : {}) };
   }
 }
 
