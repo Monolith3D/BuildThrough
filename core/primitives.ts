@@ -184,17 +184,17 @@ export function setCrumbs(hostOrId: string | Element, segs: Crumb[]) {
 export const PHASES = ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', 'Verify'] as const;
 export type PhaseName = (typeof PHASES)[number];
 export const isPhaseName = (value: unknown): value is PhaseName => typeof value === 'string' && (PHASES as readonly string[]).includes(value);
-export function journeyHTML(active: string, phases: readonly string[] = PHASES) {
+export function journeyHTML(active: string, phases: readonly string[] = PHASES, stands = active) {
   const ordered: readonly string[] = Array.isArray(phases) ? PHASES.filter(p => phases.includes(p)) : PHASES;
-  const ai = ordered.indexOf(active);
+  const place = (phase: string): number => (PHASES as readonly string[]).indexOf(phase), reached = Math.max(place(active), place(stands));
   return ordered.map((lbl, i) => {
-    const done = ai >= 0 && i < ai, cls = done ? 'jstep done' : i === ai ? 'jstep active' : 'jstep';
-    return `<span class="${cls}"${i === ai ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : (i + 1)}</span><span class="jlbl">${lbl}</span></span>`;
+    const now = lbl === active, done = !now && place(lbl) < reached, cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
+    return `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : (i + 1)}</span><span class="jlbl">${lbl}</span></span>`;
   }).join('<span class="jsep"></span>');
 }
-export function setJourney(active: string, phases: readonly string[] = PHASES) {
+export function setJourney(active: string, phases: readonly string[] = PHASES, stands = active) {
   document.querySelectorAll<HTMLElement>('.journey').forEach(el => {
-    el.innerHTML = journeyHTML(active, phases);
+    el.innerHTML = journeyHTML(active, phases, stands);
   });
 }
 

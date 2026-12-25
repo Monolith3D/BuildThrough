@@ -1,16 +1,16 @@
 @property --ef-top{ syntax:"<length>"; inherits:false; initial-value:0px; }
 @property --ef-bottom{ syntax:"<length>"; inherits:false; initial-value:0px; }
-:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){ --ef-size:28px; --ef-top:0px; --ef-bottom:0px; scroll-padding-block:var(--ef-size); }
-:is(.island .cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){ scrollbar-width:none; scrollbar-gutter:auto; }
-:is(.island .cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer))::-webkit-scrollbar{ width:0; height:0; }
+:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)){ --ef-size:28px; --ef-top:0px; --ef-bottom:0px; scroll-padding-block:var(--ef-size); }
+:is(.island .cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)){ scrollbar-width:none; scrollbar-gutter:auto; }
+:is(.island .cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack))::-webkit-scrollbar{ width:0; height:0; }
 .island .cfg-selector{ padding-left:var(--island-pad); padding-right:var(--island-pad); }
-:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)):is(.fade-top,.fade-bottom){
+:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)):is(.fade-top,.fade-bottom){
   -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 var(--ef-top), #000 calc(100% - var(--ef-bottom)), transparent 100%);
   mask-image:linear-gradient(to bottom, transparent 0, #000 var(--ef-top), #000 calc(100% - var(--ef-bottom)), transparent 100%);
   -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;
 }
-:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)).fade-top{ --ef-top:var(--ef-size); }
-:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)).fade-bottom{ --ef-bottom:var(--ef-size); }
+:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)).fade-top{ --ef-top:var(--ef-size); }
+:is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)).fade-bottom{ --ef-bottom:var(--ef-size); }
 #buildPanel{ --ef-size:28px; --ef-bottom:0px; scroll-padding-bottom:var(--ef-size); }
 #buildPanel.fade-bottom{
   --ef-bottom:var(--ef-size);
@@ -22,6 +22,6 @@
 @keyframes ef-fade-bottom{ from{ --ef-bottom:28px; } to{ --ef-bottom:0px; } }
 @supports (animation-timeline:scroll(self)){
   #buildPanel{ animation:ef-fade-bottom linear none; animation-timeline:scroll(self); animation-range:calc(100% - var(--ef-size)) 100%; }
-  :is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){ animation-name:ef-fade-top, ef-fade-bottom; animation-timing-function:linear; animation-fill-mode:none; animation-timeline:scroll(self), scroll(self); animation-range:0px var(--ef-size), calc(100% - var(--ef-size)) 100%; }
-  @media (prefers-reduced-motion:reduce){ #buildPanel, :is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer)){ animation-name:none; } }
+  :is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)){ animation-name:ef-fade-top, ef-fade-bottom; animation-timing-function:linear; animation-fill-mode:none; animation-timeline:scroll(self), scroll(self); animation-range:0px var(--ef-size), calc(100% - var(--ef-size)) 100%; }
+  @media (prefers-reduced-motion:reduce){ #buildPanel, :is(.cfg-selector, :is(#pvIsland,#introCol).island :is(.island-body,.island-drawer,.pvtrack)){ animation-name:none; } }
 }

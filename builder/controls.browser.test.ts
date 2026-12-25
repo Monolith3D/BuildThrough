@@ -275,3 +275,28 @@ test('title, long description and active callouts stay in view while the list un
     await page.locator('#pvBody').evaluate(el => { el.scrollTop = 0; });
   }
 }, { viewport: { width: 1600, height: 1000 } }));
+
+test('at the end of a stage no line of the parts list is cut, in any height and when the height changes: it keeps its heading, or is scrolled away as a whole', () => pageWith(async page => {
+  const rest = { app: 'export const $ = id => document.getElementById(id), readerSurfaces = { nextStageTile: () => ({ tile: Object.assign(document.createElement("div"), { style: "height:380px" }), name: "Panel" }) };', 'app-tracker': 'export const trackerListEl = () => document.getElementById("pvTrackList");', 'app-playback': 'export const manualJobsActive = () => false;' };
+  for (const [name, body] of Object.entries(rest)) await page.route(`**/builder/${name}.js`, route => route.fulfill({ contentType: 'text/javascript', body }));
+  await page.goto(at.base + '/builder.html');
+  await page.setContent(island('preview', 'data-island-placement="sidebar"'));
+  const seen = await page.evaluate(async base => {
+    const load = (name: string) => import(base + '/' + name) as Promise<Record<string, (...args: unknown[]) => void>>, [panel, surfaces, guide, cursor] = [await load('builder/app-island.js'), await load('core/state-surfaces.js'), await load('core/state-guide.js'), await load('core/state-cursor.js')];
+    const el = (id: string) => document.getElementById(id) as HTMLElement, frame = () => new Promise(requestAnimationFrame), box = (of: Element) => of.getBoundingClientRect(), shown: string[] = [];
+    surfaces.setSurfaces?.('builderPreview', true);
+    guide.setGuide?.('OPEN', { pages: [{ stage: 'Frame', moving: ['a'] }, { stage: 'Panel', moving: ['b'] }] });
+    cursor.setCursor?.('cur', 0);
+    el('pvTracker').classList.add('on');
+    for (const [rows, height, opens] of [2, 30].flatMap(rows => Array.from({ length: 20 }, (_, i) => [rows, 480 + i * 27, i % 2 === 0] as const))) {
+      el('pvTrackList').innerHTML = Array.from({ length: rows }, (_, i) => `<li class="pvtrack-row" data-part="${i}"><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Part ${i}</span></li>`).join('');
+      el('pvIsland').style.cssText = `display:flex;position:fixed;top:0;right:16px;left:auto;bottom:auto;width:380px;height:${height}px;max-height:none`;
+      for (const t of opens ? [0, 1] : [1]) { cursor.setCursor?.('t', t); panel.syncTransportEnd?.(); await frame(); await frame(); }
+      const body = box(el('pvBody')), list = box(el('pvTracker')), next = box(el('pvNext')), lines = [el('pvTrackKicker'), ...el('pvTrackList').children].map(box), top = Math.max(body.top, list.top), away = list.bottom <= body.top + 1;
+      const cut = !away && lines.some(line => line.top < top - 1 && line.bottom > top + 1), whole = next.height > body.height ? Math.abs(next.top - body.top) <= 1 : next.top >= body.top - 1 && next.bottom <= body.bottom + 1;
+      shown.push(cut || !whole ? `${rows} rows at ${height}: ${cut ? 'a line is cut' : 'the next stage is cut'}` : away ? 'away' : lines[0] && lines[0].top >= body.top ? 'there' : 'no heading');
+    }
+    return shown;
+  }, at.base);
+  assert.deepEqual([...new Set(seen)].sort(), ['away', 'there'], seen.join(', '));
+}, { viewport: { width: 1600, height: 1100 }, reducedMotion: 'reduce' }));

@@ -14,14 +14,14 @@ interface Given {
   copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; later?: string;
 }
 const BOOT = `
-  const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
-    'core/state-project.js', 'core/state-model.js', 'core/state-guide.js', 'core/state-settings.js', 'core/part-names.js', 'core/guide.js', 'core/build-resolve.js'].map(url => import(url)));
+  const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve, store, player] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
+    'core/state-project.js', 'core/state-model.js', 'core/state-guide.js', 'core/state-settings.js', 'core/part-names.js', 'core/guide.js', 'core/build-resolve.js', 'core/store.js', 'core/state-player.js'].map(url => import(url)));
   const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
   Object.assign(window, { log: [], leave: state.supersedeRoute });
   window.openProject = given => {
     const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, later } = given;
     const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
-    for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'builderPreview']) state.setSurfaces(key, false);
+    for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'primerOn', 'builderPreview']) state.setSurfaces(key, false);
     document.body.className = 'm-ui-root';
     localStorage.clear(); localStorage.setItem('monolith.allpaths', '0');
     window.log.length = 0; state.setSurfaces('_navTok', 0);
@@ -43,8 +43,9 @@ const BOOT = `
     sets.setSettings('BUILDER_SETTINGS', { ...settings, stageReleases: { demo: Object.fromEntries((guides.GUIDE_STATE.OPEN?.pages ?? []).map(({ stage }) => [stage.id, stage.label !== later])) } });
     window.api = surfaces.createReaderSurfaces({
       $: id => document.getElementById(id), historyEnabled: false, ...(flags ? {} : { deliverablesEnabled: () => download }), guidedSetupEnabled: () => !!form, setBuild() {}, syncBuildUrl() {}, setDocTitle() {}, buildName: () => String(conf.CONFIGURATION_STATE.treeCfg?.size ?? ''), projectLabel: () => 'Demo', showError: error => { console.error(error); }, getThumbs: () => ({}), leaveForProjects: () => { window.log.push('projects'); },
+      playGroup: (group, start, end, from, steps) => { Object.entries({ builderPlayGroup: group, builderPlayStart: start, builderPlayEnd: end, builderPlaySteps: steps }).forEach(([key, value]) => player.setPlayer(key, value)); steps.forEach(store.recordReach); },
       loadMatrix: () => waits ? new Promise(done => { window.matrixArrives = () => { matrix.setMatrix('MAT', tree); done(tree); }; }) : Promise.resolve(matrix.MATRIX_STATE.MAT),
-      enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { if (id === 'deliverables') state.setSurfaces('delivOn', false); document.body.classList.remove(CLASS[id]); },
+      enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { const on = { deliverables: 'delivOn', primer: 'primerOn' }[id]; if (on) state.setSurfaces(on, false); document.body.classList.remove(CLASS[id]); },
       enterConfig: () => { state.setSurfaces('builderOn', false); state.setSurfaces('configOn', true); document.body.classList.remove('builder'); document.body.classList.add('config'); window.api.setJourney('Configure'); }, exitConfig: () => { state.setSurfaces('configOn', false); document.body.classList.remove('config'); },
     });
   };
@@ -75,6 +76,7 @@ const seen = (w: InPage) => {
     tiles: tiles.map(({ classList }) => [KINDS.find(kind => classList.contains(kind)), ...['locked', 'seqlocked', 'ready'].filter(name => classList.contains(name))].join(' ')),
     says: tiles.map(tile => text(tile, '.meta')), facts: tiles.map(tile => text(tile, '.facts')), lead: text(document, '#buildHd .lead'), view: String(w.api.curView?.()), log: [...w.log],
     steps: [...document.querySelectorAll('.surface:not([hidden]) .journey .jlbl, #buildTop .journey .jlbl')].map(el => el.textContent),
+    bar: [...document.querySelectorAll('#buildTop .journey .jstep')].map(el => [text(el, '.jlbl'), ...['done', 'active'].filter(name => el.classList.contains(name))].join(' ')),
   };
 };
 /** Calls the page in the order given, all in one go, and says what is on it then. */
@@ -116,6 +118,18 @@ test('the tile to choose with says what the project says, or something true of a
   assert.deepEqual((await open({ ...given, copy: { 'builder.tile.configure': { note: 'Choose the size of your box' } } })).says, ['Choose the size of your box']);
   const [plain] = (await open(given)).says;
   assert.ok(plain && !/printer/i.test(plain), plain);
+});
+test('the page says where the build stands, and the bar keeps the check of what is done, on a page before it too', async () => {
+  const guide = guideOf([{ stage: 'Parts', id: 's1', title: 'Press in the inserts', shows: ['occ|a'] }, { stage: 'Parts', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }, { stage: 'Frame', id: 's3', title: 'Mount the bracket', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|c'] }], { stages: [{ id: 'parts', label: 'Parts', phase: 'Prepare' }, { id: 'frame', label: 'Frame' }] });
+  const own = await page(), given = { ...CHOSEN, guide, rows: parts('a', 'b', 'c'), bom: ['a', 'b', 'c'], primer: true }, stands = async (...calls: [string, ...unknown[]][]) => { const { lead, bar } = await does(null, ...calls); return [lead.split('.')[0], ...bar]; }, plays = async (stage: number) => { await own.locator('.stagetile').nth(stage).dispatchEvent('click'); return stands(['buildBuildTiles']); };
+  const start = await open(given);
+  assert.deepEqual(start.says.slice(-2), ['First step: Press in the inserts', 'Mount the bracket'], 'the title of a step is no description of its stage');
+  assert.deepEqual([start.lead.split('.')[0], ...start.bar], ['Download your package first: the files, the BOM and your configuration', 'Plan done', 'Configure done', 'Download active', 'Prepare', 'Assemble', 'Verify']);
+  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Download', 'Prepare', 'Assemble', 'Verify']);
+  assert.deepEqual(await stands(['applyView', 'builder'], ['applyView', 'deliv'], ['applyView', 'builder']), ['Get the parts ready first', 'Plan done', 'Configure done', 'Download done', 'Prepare active', 'Assemble', 'Verify']);
+  assert.deepEqual((await plays(0)).slice(0, 1), ['Get the parts ready first']);
+  assert.deepEqual(await plays(1), ['You have played every stage', 'Plan done', 'Configure done', 'Download done', 'Prepare done', 'Assemble done', 'Verify active']);
+  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Download done', 'Prepare done', 'Assemble done', 'Verify']);
 });
 test('a locked download opens nothing and says so', async () => {
   await open({ rows: ROWS, guide: ONE, ...CHOSEN, flags: { deliverables: false } });

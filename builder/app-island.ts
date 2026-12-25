@@ -51,7 +51,8 @@ export function clearStageEndBlock(): void {
     if (stageEndClearToken !== token || stageEndShown) return;
     host.replaceChildren();
     if (restoring) {
-      $('pvIsland')?.classList.remove('nextopen');
+      $('pvIsland')?.classList.remove('nextopen', 'nextroom');
+      host.style.marginTop = '';
       islandStageEndAt = null;
     }
   };
@@ -72,7 +73,7 @@ function syncStageEndBlock(end: boolean): void {
   host.replaceChildren(kicker, next.tile);
   setStageEndDrawer(host, true, stageEndDrawerAnimate());
   stageEndShown = next.name;
-  openIslandStageEnd();
+  openIslandStageEnd(host);
   revealDrawerBlock(host, stageEndDrawerAnimate());
 }
 function settleStageEnd(): void {
@@ -135,12 +136,22 @@ export function revealTrackerRows(names: readonly string[], duration: number): v
   const bottom = Math.max(...rows.map(el => el.offsetTop + el.offsetHeight));
   revealIslandSpan(list, top, bottom - top, duration);
 }
-function openIslandStageEnd(): void {
+const STAGE_END_LIST_PX = 84;
+const bodySize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  const host = $('pvNext');
+  if (!host || !stageEndShown) return;
+  openIslandStageEnd(host);
+  revealDrawerBlock(playMoreOpen() ? $('pvDrawer') ?? host : host, false);
+}) : null;
+function openIslandStageEnd(host: HTMLElement): void {
   const island = $('pvIsland'), body = islandBodyEl();
-  if (island && body && !island.classList.contains('nextopen')) {
-    islandStageEndAt = body.scrollTop;
-    island.classList.add('nextopen');
-  }
+  if (!island || !body) return;
+  bodySize?.observe(body);
+  if (!island.classList.contains('nextopen')) islandStageEndAt = body.scrollTop;
+  const room = body.clientHeight - host.scrollHeight, fits = room >= Math.min(STAGE_END_LIST_PX, $('pvTracker')?.scrollHeight ?? 0);
+  island.classList.add('nextopen');
+  island.classList.toggle('nextroom', fits);
+  host.style.marginTop = fits ? '' : Math.max(0, room) + 'px';
 }
 function closeIslandStageEnd(animate: boolean): boolean {
   const island = $('pvIsland'), body = islandBodyEl();
