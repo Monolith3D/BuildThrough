@@ -1,6 +1,7 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
 import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat, registrationOf } from './project.ts';
 import { asOne, AT_ONCE, boltsOf, GAP_MM, inTheWay, mustGoFirst, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
+import { moved } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
@@ -1270,7 +1271,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         return [arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) })];
       });
       const pieces = piecesOf(ctx, pushed), ways = new Map<string, Piece[]>(), named = (group: readonly Piece[]): number => Math.min(...group.map(({ listed }) => listed)), free = (piece: Piece): boolean => ![...pieces.keys()].some(other => other.screw && (other === piece || mustGoFirst(piece, other) || mustGoFirst(other, piece)));
-      for (const [piece, { approach, distance }] of pieces) pushTo(ways, approach ? 'air' : JSON.stringify([distance, piece.way?.map(v => v.toFixed(3))]), piece);
+      for (const [piece, { approach, distance }] of pieces) pushTo(ways, approach ? 'air' : JSON.stringify([distance, ...piece.way ?? []].map(v => Math.round(v * 100))), piece);
       const groups = [...ways].flatMap(([key, own]): Piece[][] => { const hung = key === 'air' ? own.map(piece => [piece]) : boltsOf(own), [a = [], b = []] = hung; return hung.length <= AT_ONCE && own.every(free) && !a.some(one => b.some(other => inTheWay(one, other))) ? [own] : hung; }).sort((a, b) => named(a) - named(b));
       const turns = new Map(groups.map(group => {
         const own = group.map(piece => pieces.get(piece) as Arrival), [first] = own as [Arrival];
@@ -2089,13 +2090,13 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
   }
 }
 
-function piecesOf(ctx: Ctx, list: readonly Arrival[]): Map<Piece, Arrival> {
+function piecesOf(ctx: Pick<Ctx, 'project' | 'seat'>, list: readonly Arrival[]): Map<Piece, Arrival> {
   return new Map(list.map((a, listed): [Piece, Arrival] => {
-    const out = insertionDir(a), way = out && scale(out, -1), one = asOne(a.occ.map((id): Piece => { const seat = ctx.seat(id), screw = !!headSide(seat) || (a.screw && a.occ.length === 1); return { parts: [`occ|${id}`], arrives: true, screw, listed, way, seat: seat ? outlineOf(seat) : null, starts: null, gap: null, ...cadOf(ctx.project, [`occ|${id}`], screw) }; }));
+    const out = insertionDir(a), stop: Vec3 = out && a.short ? scale(out, a.short) : [0, 0, 0], from = [...a.legs].reverse().find(leg => len(sub(leg, stop)) > 1e-3) ?? out, way = from && unit(sub(stop, from)), one = asOne(a.occ.map((id): Piece => { const seat = ctx.seat(id), screw = !!headSide(seat) || (a.screw && a.occ.length === 1); return { parts: [`occ|${id}`], arrives: true, screw, listed, way, seat: seat ? moved(outlineOf(seat), corner => add(corner, stop)) : null, starts: null, gap: null, ...cadOf(ctx.project, [`occ|${id}`], screw) }; }));
     return [{ ...one, screw: a.screw || one.screw }, a];
   }));
 }
-function piecesInTurn(ctx: Ctx, list: readonly Arrival[]): Arrival[] {
+function piecesInTurn(ctx: Pick<Ctx, 'project' | 'seat'>, list: readonly Arrival[]): Arrival[] {
   const pieces = piecesOf(ctx, list);
   return oneByOne([...pieces.keys()]).flatMap(piece => pieces.get(piece) ?? []);
 }
@@ -2539,6 +2540,9 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       const built = samples.map(sample => expandSample({ project, kept }, guide, sample, walk));
       models.push(...built.map(({ model }) => model));
       oneMotionPerFamily(project, models, kept.settled);
+      const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)])), { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
+      batchesInTurn(project, models, teachingByJoin, segmentOf, kept.settled);
+      problems.push(...batchProblems);
       const base = { graph, project, walk, uses, chainStart, branchParent, chapterOf, problems, samples: models, steps };
       for (const own of built) {
         own.model.frames = framesOf(own.model, project, graph);
@@ -2559,9 +2563,6 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
           m.states.set(step.key, state.with({ played: played ?? null, arrivals: played ? playedArrivals(m, step.join, played) : [], finished: state.finished.length ? [...node.instances] : [] }));
         }
       }
-      const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)]));
-      const { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
-      problems.push(...batchProblems);
       const firstStepAt = new Map<string, number>();
       const written = writtenOf(kept, guide.joins, teachingByJoin, segmentOf), planner = createBeatPlanner((join, input) => written.get(join)?.segments[input]);
       steps.forEach((st, i) => { if (!firstStepAt.has(st.join)) firstStepAt.set(st.join, i); });
@@ -2648,16 +2649,31 @@ function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept
     for (const m of group) for (const [id, node] of m.nodes) {
       const turns = node.instances.flatMap(inst => inst.arrivals.map(a => settled(id, a)));
       if (!turns.some(dir => dir)) continue;
-      const own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), JSON.stringify(turns), () => {
-        let k = 0;
-        return { ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => {
-          const dir = turns[k++];
-          return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a;
-        }) })) };
-      });
-      m.nodes.set(id, own);
-      for (const inst of own.instances) for (const a of inst.arrivals) if (a.kind === 'unit' && a.unit) m.installedInto.set(a.unit, { join: id, into: inst.id, arrival: a });
+      withArrivals(m, node, known, JSON.stringify(turns), (a, k) => { const dir = turns[k]; return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a; });
     }
+  }
+}
+
+function withArrivals(m: SampleModel, node: NodeModel, known: Kept['settled'], key: string, to: (a: Arrival, k: number) => Arrival): void {
+  let k = 0;
+  const { id } = node.join, own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), key, () => ({ ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => to(a, k++)) })) }));
+  m.nodes.set(id, own);
+  for (const inst of own.instances) for (const a of inst.arrivals) if (a.kind === 'unit' && a.unit) m.installedInto.set(a.unit, { join: id, into: inst.id, arrival: a });
+}
+function batchesInTurn(project: Project, models: readonly SampleModel[], teachings: ReadonlyMap<string, Teaching | undefined>, segmentOf: SegmentOf, known: Kept['settled']): void {
+  for (const [id, teaching] of teachings) if (teaching?.batches.some(({ length }) => length > 1)) for (const m of models) {
+    const node = m.nodes.get(id), turns = node?.instances.flatMap(({ arrivals }) => {
+      const lines = new Map<string, Arrival[]>(), turn = new Map<number, number>();
+      for (const a of inOrder(arrivals)) pushTo(lines, JSON.stringify([teaching.batches.findIndex(own => own.includes(a.input)), segmentOf(id, a.input)]), a);
+      for (const line of lines.values()) if (new Set(line.map(({ input }) => input)).size > 1) {
+        const leads = new Map<number, Arrival>();
+        for (const a of line) if (a.screw || !leads.has(a.order)) leads.set(a.order, a);
+        const orders = [...leads.keys()];
+        piecesInTurn({ project, seat: part => m.sample.seat(part) }, line).filter(a => leads.get(a.order) === a).forEach((a, i) => { turn.set(a.order, orders[i] ?? a.order); });
+      }
+      return arrivals.map(({ order }) => turn.get(order) ?? order);
+    });
+    if (node && turns?.length) withArrivals(m, node, known, `turns ${turns.join()}`, (a, k) => ({ ...a, order: turns[k] ?? a.order }));
   }
 }
 

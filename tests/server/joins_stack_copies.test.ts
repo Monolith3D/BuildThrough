@@ -1,5 +1,4 @@
-// Springs and other loose parts loaded onto both ends of a shaft in one batch: copies of one part go in one after the
-// other where every build has the same ones, and each stack is a line of its own where they differ.
+// Springs and other loose parts loaded onto both ends of a shaft in one batch go in one after the other.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
@@ -27,18 +26,18 @@ test('a spring on each end of a shaft goes in one after the other where every bu
   assert.deepEqual(loaded(three, [['s0', 's1'], ['s2']], [only('all', 's0', 's1', 's2')], true).map(({ plan, span }) => [plan, span]), [[{ s0: [0, null], s1: [500, null], s2: [1000, null] }, 1500]], 'each waits where it is checked');
 });
 
-test('different parts on the two ends go in at once', () => {
+test('different parts on the two ends go in one after the other as well', () => {
   const parts = [shaft, piece('s0', 'spring', 12), piece('s1', 'spring', -12), piece('w0', 'washer', 12), piece('w1', 'shim', -12)];
-  assert.deepEqual(loaded(parts, [['s0', 'w0'], ['s1', 'w1']], [only('springs', 's0', 's1'), only('different', 'w0', 'w1')], true).map(({ plan, span }) => [plan, span]), [[{ s0: [0, null], s1: [500, null] }, 1000], [{ w0: [0, null], w1: [0, null] }, 500]]);
+  assert.deepEqual(loaded(parts, [['s0', 'w0'], ['s1', 'w1']], [only('springs', 's0', 's1'), only('different', 'w0', 'w1')], true).map(({ plan, span }) => [plan, span]), [[{ s0: [0, null], s1: [500, null] }, 1000], [{ w0: [0, null], w1: [500, null] }, 1000]]);
 });
 
-test('springs one build lacks go in at once, each end a line of its own', () => {
+test('a spring that one build lacks changes nothing for the others', () => {
   const springs = [shaft, piece('s0', 'spring', 12), piece('s1', 'spring', -12)];
-  for (const first of [false, true]) assert.deepEqual(loaded(springs, [['s0'], ['s1']], [only('both', 's0', 's1'), only('one', 's1')], first).map(({ plan, span }) => [plan, span]), [[{ s0: [0, null], s1: [0, null] }, 500], [{ s1: [0, null] }, 500]]);
+  for (const first of [false, true]) assert.deepEqual(loaded(springs, [['s0'], ['s1']], [only('both', 's0', 's1'), only('one', 's1')], first).map(({ plan, span }) => [plan, span]), [[{ s0: [0, null], s1: [500, null] }, 1000], [{ s1: [0, null] }, 500]]);
   // Two springs above and one below, in one build without the one below or with only the first above.
   const three = [long, piece('s0', 'spring', 12), piece('s1', 'spring', 16), piece('s2', 'spring', -12)];
   for (const [one, other] of [[['s0', 's1', 's2'], ['s0', 's1']], [['s0', 's2'], ['s0', 's1']]] as const) {
     const [a, b] = loaded(three, [['s0', 's1'], ['s2']], [only('a', ...one), only('b', ...other)], true);
-    assert.deepEqual([b?.plan['s1'], a?.plan['s2']?.[0]], [[500, null], 0], 'the second spring goes in after the first, clear of it as it stands, the one below at once');
+    assert.deepEqual([b?.plan['s1'], a?.plan['s2']?.[0]], [[500, null], one.length > 2 ? 1000 : 500], 'the second spring goes in after the first, clear of it as it stands, the one below after both');
   }
 });

@@ -1,4 +1,4 @@
-import { waitsOf, type Body as Piece } from '../../core/arrivals.ts';
+import { gathered, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
 import { joined, moved } from '../../core/outlines.ts';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
 import { at as elemAt, must } from '../checked.ts';
@@ -1020,60 +1020,11 @@ const operationParts = new WeakMap<Operation, string>();
 const partOf = (op: Operation): string => operationParts.get(op) ?? op.movers.join('+');
 export const stackKeyOf = (op: Operation): string => `${op.input}|${op.stack?.screw ?? ''}`;
 
-export function copyTrains(beat: Beat): Map<string, { stacks: string[]; pieces: string[] }> {
-  const out = new Map<string, { stacks: string[]; pieces: string[] }>();
-  if (beat.kind !== 'magazine') return out;
-  const ops = beat.moves.flatMap(m => m.ops).filter(op => op.stack);
-  const stacks = [...new Set(ops.map(stackKeyOf))];
-  const rank = new Map(stacks.map((k, i) => [k, i]));
-  const parts = new Map<string, Set<string>>();
-  const inputOf = new Map<string, number>();
-  const orderOf = new Map<string, string[]>();
-  for (const op of ops) {
-    const k = stackKeyOf(op);
-    addTo(parts, k, partOf(op));
-    inputOf.set(k, op.input);
-    if (!orderOf.has(k)) orderOf.set(k, op.stack?.order ?? []);
-  }
-  const root = new Map(stacks.map(k => [k, k]));
-  const find = (k: string): string => {
-    let r = k;
-    while (root.get(r) !== r) r = root.get(r) as string;
-    return r;
-  };
-  for (const [i, a] of stacks.entries()) for (const b of stacks.slice(i + 1)) {
-    if (inputOf.get(a) === inputOf.get(b) || ![...(parts.get(a) ?? [])].some(q => parts.get(b)?.has(q))) continue;
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) {
-      const [lo, hi] = (rank.get(ra) ?? 0) < (rank.get(rb) ?? 0) ? [ra, rb] : [rb, ra];
-      root.set(hi, lo);
-    }
-  }
-  for (const k of stacks) {
-    const train = stacks.filter(o => find(o) === find(k));
-    if (train.length >= 2) out.set(k, { stacks: train, pieces: train.flatMap(t => orderOf.get(t) ?? []) });
-  }
-  return out;
-}
-
-export function copyTrainsAgreement(plans: readonly (readonly Beat[] | undefined)[], copyTrainsOf: (beat: Beat) => Map<string, { stacks: string[]; pieces: string[] }> = copyTrains): boolean {
-  const nonEmpty = plans.filter((p): p is readonly Beat[] => !!p?.length);
-  if (nonEmpty.length < 2 || !nonEmpty.some(p => p.some(b => b.kind === 'magazine'))) return true;
-  const movedState = new Map<string, { val: string | null; mixed: boolean }>(), trains: [string, string][] = [], seenSigs = new Set<string>();
-  for (const plan of nonEmpty) {
-    const sig = plan.map(b => `${b.kind}:${b.moves.map(m => m.ops.map(o => `${o.key}|${o.stack ? `${stackKeyOf(o)}:${partOf(o)}:${o.stack.order.join(',')}` : ''}|${o.movers.join(',')}`).join(';')).join('/')}`).join('\x03');
-    if (seenSigs.has(sig)) continue;
-    seenSigs.add(sig);
-    const of = new Map<string, string>(), moved = new Set<string>();
-    for (const beat of plan) if (beat.kind === 'magazine') for (const t of copyTrainsOf(beat).values()) for (const p of t.pieces) of.set(p, JSON.stringify(t.pieces));
-    for (const entry of of) trains.push(entry);
-    for (const beat of plan) for (const move of beat.moves) for (const op of move.ops) for (const p of op.movers) moved.add(p);
-    for (const p of moved) {
-      const v = of.get(p) ?? null, cur = movedState.get(p);
-      if (!cur) movedState.set(p, { val: v, mixed: false }); else if (cur.val !== v) cur.mixed = true;
-    }
-  }
-  return !trains.some(([p, sig]) => { const m = movedState.get(p); return !!m && (m.mixed || m.val !== sig); });
+export function stacksOf({ kind, moves }: Beat): Map<string, { at: number; cart: string }> {
+  const stacks = new Map<string, { input: number; at: number; pieces: readonly string[]; parts: Set<string> }>();
+  let at = 0;
+  if (kind === 'magazine') for (const op of moves.flatMap(({ ops }) => ops)) if (op.stack) { const { order } = op.stack; into(stacks, stackKeyOf(op), () => ({ input: op.input, at: (at += order.length) - order.length, pieces: order, parts: new Set<string>() })).parts.add(partOf(op)); }
+  return new Map(gathered([...stacks], ([, a], [, b]) => a.input !== b.input && [...a.parts].some(part => b.parts.has(part))).flatMap(own => own.map(([key, { at: from }]) => [key, { at: from, cart: own.length > 1 ? `copies ${own[0]?.[1].pieces[0] ?? ''}` : key.replace('|', ' ') }])));
 }
 
 export interface Move { kind: 'line' | 'turn' | 'magazine'; ops: Operation[]; phase: number; input: number; train?: number; at?: number }

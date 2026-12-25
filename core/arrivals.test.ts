@@ -46,13 +46,13 @@ test('a washer goes in before its screw, one hole is finished before the next, a
   assert.deepEqual([order.length, order.slice(0, 4), order.every((id, i) => i % 2 === 1 || order[i + 1] === id.replace('w', 's'))], [24, ['w0', 's0', 'w6', 's6'], true], 'round washers of a tight ring are pieces of their own, though their square outlines overlap');
 });
 
-test('what the page before already showed goes in one hole after another too, and only a push on what stands there goes at once', () => {
+test('what the page before already showed goes in one hole after another too, a short push on what stands there as well', () => {
   const [ws, ss] = ['w', 's'].map(kind => corners.map((_, i) => kind + String(i))) as [string[], string[]], whole: Asked = { moves: [[['plate']]], shows: [...ws, ...ss] }, turned = { screw: true } as const;
   assert.deepEqual(slots([whole, { moves: [[ws], [ss, out, turned]] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'a picture of the whole is no assembly step');
   assert.deepEqual(slots([whole, { moves: [[ss, [0, 0, 5], turned]] }]), ['s0', 's2', 's1', 's3'], 'screws driven home');
   assert.deepEqual(slots([{ moves: [[ss, out, turned]], held: 5 }, { moves: [[ss, [0, 0, 5], turned]] }]), ['s0', 's2', 's1', 's3'], 'screws put in short on one page and driven home on the next');
   assert.deepEqual(slots([whole, { moves: [[ss, [0, 0, 12]]] }]), ss, 'screws that start less far out than they are long, though the page does not call them screws');
-  assert.deepEqual(slots([{ moves: [[['plate']], [ws]] }, { moves: [[ws, [0, 0, 5]]] }]), ['w0+w1+w2+w3']);
+  assert.deepEqual(slots([{ moves: [[['plate']], [ws]] }, { moves: [[ws, [0, 0, 5]]] }]), ws);
   assert.deepEqual(slots([whole, { moves: [[ws, [0, 0, 70]], [ss, [0, 0, 70], turned]], held: 40, shows: ['plate'] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'onto a plate that is held up');
   assert.deepEqual(slots([{ moves: [[['f0']], [['s0'], out, turned]] }, { moves: [[['f0'], [0, 0, 5]], [['s0'], [0, 0, 4], turned, [0, 0, 0], 500], [['s0'], [0, 0, 9], undefined, [0, 0, 4]]] }]), ['f0+s0'], 'a screw that first slides along with its foot, then turns in, goes with it');
 });

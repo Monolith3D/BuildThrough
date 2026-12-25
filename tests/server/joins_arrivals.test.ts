@@ -132,7 +132,7 @@ test('screws the page does not call screws are refused with the word that puts t
 test('screws that were put on their washers or in their holes before still go in one hole after another, also when the page does not call them screws', () => {
   const all = [...w, ...s], pairs: Asked = { shows: ['plate', ...all], moves: [[w, [0, 0, 60], undefined, up], [s, [0, 0, 60], { screw: true }, up]] }, short: Asked = { shows: ['plate', ...all], moves: [[w], [s, up, { screw: true }, [0, 0, 5]]] };
   assert.deepEqual([faults([first, pairs, { shows: ['plate'], moves: [[all, up, { screw: true }]] }]), faults([first, pairs, { shows: ['plate'], moves: [[all]] }])], [[], ['GOES_IN_TOGETHER p2']]);
-  assert.deepEqual([faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5], { screw: true }]] }]), faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5]]] }])], [[], ['GOES_IN_TOGETHER p2']]);
+  assert.deepEqual([faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5], { screw: true }]] }]), faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5]]] }])], [[], ['PATTERN_ORDER p2']]);
   assert.deepEqual(faults([first, pairs, { moves: [[['plate', ...all]]] }]), [], 'the plate carries its screws along');
   const home = (...order: string[][]): string[] => faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5]]], order }]);
   assert.deepEqual([home(['s0'], ['s2'], ['s1'], ['s3']), home(['s0'], ['s1'], ['s2'], ['s3']), home(['s0', 's1'], ['s2', 's3'])], [[], ['PATTERN_ORDER p2'], ['GOES_IN_TOGETHER p2']], 'the last few millimetres count too');
@@ -147,7 +147,7 @@ test('screws that were put on their washers or in their holes before still go in
   const n = corners.map((_, i) => `n${i}`), nutted = design([plate, ...screws, ...corners.map(([x, y], i) => block(`n${i}`, [x, y, -8.5], [10, 6, 3]))]), pair = (i: number): string[] => [`n${i}`, `s${i}`];
   const hung = (how?: Json, order?: string[][], to: Vec = [0, 0, 0]): string[] => faults([first, { shows: ['plate', ...n, ...s], moves: [[n, [0, 0, 60], undefined, up], [s, [0, 0, 60], { screw: true }, up]] }, { shows: ['plate'], moves: [[[...n, ...s], up, how, to]], ...(order ? { order } : {}) }], nutted);
   for (const how of [{ screw: true }, undefined]) assert.deepEqual([hung(how, [0, 2, 1, 3].map(pair)), hung(how, [0, 1, 2, 3].map(pair)), hung(how, [[...n, ...s]]), hung(how, [[...n, ...s]], five), hung(how, [n, s])], [[], ['PATTERN_ORDER p2'], ['GOES_IN_TOGETHER p2'], ['GOES_IN_TOGETHER p2'], ['GOES_IN_TOGETHER p2', 'UNIT_APART p2']], 'T-nuts on their screws');
-  assert.deepEqual(hung({ screw: true }), []);
+  assert.deepEqual([hung({ screw: true }), hung({ screw: true }, [0, 2, 1, 3].flatMap(i => pair(i).map(id => [id])))], [[], ['UNIT_APART p2']]);
   const capped = design([plate, ...washers, ...screws, block('cover', [-20, -20, 6], [16, 16, 3])]), once = (order: string[][]): string[] => faults([first, { shows: ['plate', ...all], moves: [[w, [0, 0, 60], undefined, up], [s, [0, 0, 60], { screw: true }, up]] }, { shows: ['plate'], moves: [[['cover', ...all], up, { screw: true }]], order }], capped);
   assert.deepEqual([[0, 1, 2, 3], [0, 2, 1, 3]].map(turns => once([...turns.map(i => [`w${i}`, `s${i}`]), ['cover']])), [['PATTERN_ORDER p2'], []], 'a cover that moves with the screws is none');
   const three = w.slice(0, 3), mixed = (...order: number[]): string[] => faults([first, { shows: ['plate', ...three, ...s], moves: [[three, [0, 0, 60], undefined, up], [s, [0, 0, 60], { screw: true }, up]] }, { shows: ['plate'], moves: [[[...three, ...s], up, { screw: true }]], order: order.map(i => [...three.filter(id => id === `w${i}`), `s${i}`]) }]);
@@ -306,10 +306,11 @@ test('hardware that waits in the air while the part before it goes in was not jo
   assert.deepEqual(made(joins, { turn: { continues: 'close' } }, design([...parts, bed])), { orders: [['plate'], ['w0', 's0']], wrong: [] });
 });
 
-test('one input of a join names a pattern in any order, and separate inputs in a wrong order are refused with the join and the page', () => {
+test('one input of a join names a pattern in any order, separate inputs of one batch load as one, and a refusal names the join and the page', () => {
   const load = (...inputs: string[][]) => modelOf(project, [{ id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: inputs.map(occ => ({ part: { occ }, how: occ[0]?.startsWith('s') ? { kind: 'screw', distance: 30 } : place('+z', 30) })) }], inputs.length > 1 ? { load: { teaching: { batches: [inputs.map((_, i) => i)] } } } : {});
   const orderOf = (...inputs: string[][]) => { const model = load(...inputs); assert.deepEqual(blocking(model), []); const { guide, pages } = compileGraph(model); return { guide, pages, order: guide.pages.flatMap(({ order = [] }) => order.map(at => bare(publishedParts(guide, at)).join('+'))) }; };
   assert.deepEqual([orderOf(s).order, orderOf(['s3', 's1', 's0', 's2']).order], [['s0', 's2', 's1', 's3'], ['s3', 's1', 's0', 's2']], 'only a wrong order is put right');
-  const { guide, pages, order } = orderOf(['s0'], ['s1'], ['s2'], ['s3']), wrong = arrivalProblems(guide, project, project.samples, new Map([...pages].map(([page, { join }]) => [page, join])));
-  assert.deepEqual([order, wrong.map(({ code, join, sample }) => [code, join, sample])], [['s0', 's1', 's2', 's3'], [['PATTERN_ORDER', 'load', 'one']]]);
+  const { guide, pages, order } = orderOf(['s0'], ['s1'], ['s2'], ['s3']), wrong = (own: typeof guide) => arrivalProblems(own, project, project.samples, new Map([...pages].map(([page, { join }]) => [page, join]))).map(({ code, join, subject, sample }) => [code, join, subject, sample]);
+  assert.deepEqual([order, orderOf(['s0', 's1'], ['s2', 's3']).order, wrong(guide)], [['s0', 's2', 's1', 's3'], ['s0', 's2', 's1', 's3'], []]);
+  assert.deepEqual(wrong({ ...guide, pages: guide.pages.map(page => ({ ...page, ...(page.order ? { order: [0, 2, 1, 3].map(i => must(page.order?.[i], 'a slot')) } : {}) })) }), [['PATTERN_ORDER', 'load', 'js_load', 'one']]);
 });

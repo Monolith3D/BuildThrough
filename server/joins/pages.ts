@@ -1,10 +1,11 @@
 import type { About, MoveHow, PageLay, PageMove, Quat, Vec } from '../../core/guide.ts';
+import { must } from '../checked.ts';
 import { BEAT_MS } from '../guide_file.ts';
 import { singularName } from './copy.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { bodyName, playedOperations } from './guide.ts';
 import { literalOf, presentationOf, type Problem, type Teaching } from './model.ts';
-import { stackKeyOf, unitThreadHinge, type Beat, type Move, type Operation, type Phase } from './operations.ts';
+import { stackKeyOf, stacksOf, unitThreadHinge, type Beat, type Move, type Operation, type Phase } from './operations.ts';
 import { BitBuilder, PartSet, partsListed, type PartTable, spansOverlap } from './part_set.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import { into, occName, occurrenceTarget as keyOf } from './util.ts';
@@ -37,7 +38,6 @@ export interface SharedFacts {
   model: GraphModel;
   table: PartTable;
   teachingOf: (join: string) => TeachingFacts;
-  trainsOf: (step: string, beat: Beat) => ReadonlyMap<string, { pieces: string[] }>;
   nameUnits: (names: string[]) => string;
 }
 
@@ -147,7 +147,7 @@ export class BuildPages {
           const parts = left.within(own), ph = op.phases[move.phase];
           if (!parts.size) continue;
           left = left.without(parts);
-          this.stand(parts, (from.kind === 'magazine' && !this.facts.trainsOf(step.key, from).has(stackKeyOf(op)) ? op.stack?.unstaged : undefined) ?? op.start.offset, ph && turnOf(rotationFrom(op, base, ph.from)));
+          this.stand(parts, (from.kind === 'magazine' ? op.stack?.unstaged : undefined) ?? op.start.offset, ph && turnOf(rotationFrom(op, base, ph.from)));
         }
         for (const part of left) this.stand(this.listed([part]), this.atOf(part), turnOf(before?.get(part)));
         brings = b === 0 ? this.fresh(visible) : added;
@@ -209,9 +209,8 @@ export class BuildPages {
   }
 
   private legs(step: GuideStep, beat: Beat): Pick<PlayedPage, 'legs' | 'order' | 'callouts'> {
-    const { sm, facts } = this, { teaching, labels, batchOf } = facts.teachingOf(step.join), legs: Leg[] = [], callouts = new Map<string, BitBuilder>(), moments: BitBuilder[] = [], turnOfOp = new Map<Operation, { moment: number; at: number }>(), went = new Map<number, number>(), holes = new Map<string, number>(), taken = new Map<number, number>();
+    const { sm, facts } = this, { teaching, labels, batchOf } = facts.teachingOf(step.join), legs: Leg[] = [], callouts = new Map<string, BitBuilder>(), moments: BitBuilder[] = [], turnOfOp = new Map<Operation, { moment: number; at: number }>(), went = new Map<number, number>(), stacks = stacksOf(beat);
     const goesAt = (moment: number, parts: PartSet): void => { while (moments.length <= moment) moments.push(this.bits()); moments[moment]?.addAll(parts); };
-    const trains = beat.kind === 'magazine' ? facts.trainsOf(step.key, beat) : new Map<string, { pieces: string[] }>();
     const label = ({ kind, input, entry }: Operation): string | undefined => { const own = labels[String(kind === 'push' || kind === 'actuate' ? entry : input)]; return own ? singularName(own) : undefined; };
     beat.moves.forEach((move, slot) => {
       const cart = `m${slot}`, names = new Set(move.ops.map(label)), units = move.ops.some(op => op.kind === 'unit' || op.kind === 'actuate' || op.kind === 'push') ? [...new Set(move.ops.flatMap(op => op.unit ?? []))] : [];
@@ -232,10 +231,9 @@ export class BuildPages {
           return { base, parts, from, to, known, pivot, spot: (v: Vec3): Vec => r4(add(v, shift)) };
         });
         if (stacked(op)) {
-          const shared = trains.get(stackKeyOf(op)), id = shared ? `copies ${shared.pieces[0] ?? ''}` : `${op.input} ${op.stack.screw}`, own = label(op), pieces = shared?.pieces ?? op.stack.order, gap = shared ? 0 : literalOf(facts.model.graph.joins.find(j => j.id === op.join)?.inputs?.[op.input]?.how.spread);
-          const first = shared ? 0 : into(holes, stackKeyOf(op), () => { const at = taken.get(op.input) ?? 0; taken.set(op.input, at + pieces.length); return at; });
-          for (const part of op.movers) goesAt(first + pieces.indexOf(part), this.listed([part]));
-          for (const { parts, spot } of placed) legs.push({ parts, start: 0, ms: BEAT_MS, from: spot((shared ? undefined : op.stack.unstaged) ?? ph.from.offset), to: spot(ph.to.offset), cart: `s${id}`, ...(own ? { name: own } : {}), ...howOf({ ...(op.screw ? { screw: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}), ...(gap === undefined ? {} : { gap }) }) });
+          const { at, cart: id } = must(stacks.get(stackKeyOf(op)), 'its stack'), own = label(op), gap = literalOf(facts.model.graph.joins.find(j => j.id === op.join)?.inputs?.[op.input]?.how.spread);
+          for (const part of op.movers) goesAt(at + op.stack.order.indexOf(part), this.listed([part]));
+          for (const { parts, spot } of placed) legs.push({ parts, start: 0, ms: BEAT_MS, from: spot(op.stack.unstaged ?? ph.from.offset), to: spot(ph.to.offset), cart: `s${id}`, ...(own ? { name: own } : {}), ...howOf({ ...(op.screw ? { screw: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}), ...(gap === undefined ? {} : { gap }) }) });
           continue;
         }
         const apart = /\|held\d*$/.exec(op.key)?.[0].slice(1), ownName = label(op), inputName = ownName ?? name, entry = apart || ownName === undefined || op.entry === undefined ? undefined : `part${op.entry}`, feed = (teaching?.feed?.[String(op.input)] ?? 0) > move.phase, start = ((move.at ?? 0) - turn.at) * BEAT_MS;

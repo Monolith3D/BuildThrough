@@ -14,7 +14,7 @@ import { groundFacesOf, restFaces } from './ground.ts';
 import { type CopyPattern, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes } from './guide.ts';
 import { type Join, type Problem, type Ref, type ResolvedCamera, benchInspection, borrowsScene, cameraOf, presentationOf, resolvedCamera, teachingOf } from './model.ts';
 import { authoredTitle, branchLabel, neutralLabel, sizeNeutralNames, configurationWords } from './names.ts';
-import { type Beat, copyTrains, copyTrainsAgreement, stepRowLayout } from './operations.ts';
+import { type Beat, stepRowLayout } from './operations.ts';
 import { BuildPages, factsOf, type Lay, type Leg, type PlayedPage, type TeachingFacts } from './pages.ts';
 import { BitBuilder, type PartSet, occTable, sharingParts } from './part_set.ts';
 import { BUILDER_ROOT, familyLabel } from './project.ts';
@@ -137,11 +137,9 @@ class Compiler {
   }
 
   private buildPages(): (BuildPages | SizedPages)[] {
-    const { model } = this, trainMemo = new Map<Beat, ReturnType<typeof copyTrains>>(), trainsOf = (beat: Beat) => into(trainMemo, beat, () => copyTrains(beat)), agreed = new Map<string, boolean>();
-    const none: ReturnType<typeof copyTrains> = new Map();
+    const { model } = this;
     const facts = {
       model, table: this.table, teachingOf: (join: string) => this.teaching(join), nameUnits: (labels: string[]) => neutralLabel(model, labels.map(singularName), true),
-      trainsOf: (step: string, beat: Beat) => into(agreed, step, () => copyTrainsAgreement(this.plansOf(step), trainsOf)) ? trainsOf(beat) : none,
     };
     return this.samples.map(sm => {
       const own = new BuildPages(sm, facts, this.errors), sized = this.sizes?.of(sm.sample);
