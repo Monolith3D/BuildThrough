@@ -49,7 +49,7 @@ async function tabs(run: (open: (query?: string) => Promise<Page>, context: Brow
   } finally { await context.close(); }
   assert.deepEqual(errors, []);
 }
-const [FILM, FULL_COLOUR] = ['mp4', 'webm'].map(kind => readFileSync(new URL('../tests/fixtures/card-film.' + kind, import.meta.url)));
+const film = (kind: string) => readFileSync(new URL('../tests/fixtures/card-film.' + kind, import.meta.url)), FILM = film('mp4'), FULL_COLOUR = film('webm');
 const tile = (page: Page | Frame, id: string) => page.locator(`#buildTiles [data-item="${id}"]`), button = (page: Page, id: string) => tile(page, id).locator('.pv-open'), pill = (page: Page, says: string) => page.locator('#buildTiles .pick-pill', { hasText: says });
 const picked = (page: Page) => page.locator('#buildTiles .projtile.picked').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.item).sort().join(''));
 const why = async (page: Page, id: string) => (await tile(page, id).locator('.facts').innerText()).trim();
