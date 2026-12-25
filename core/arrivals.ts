@@ -142,8 +142,8 @@ function gathered<T extends object>(all: readonly T[], together: (a: T, b: T) =>
 function shapesOf(all: readonly Hole[], level: (a: Hole, b: Hole) => boolean): Hole[][] {
   const points = new Map(flat(all).map((at, i) => [all[i] as Hole, at])), from = ([x, y]: Point, hole: Hole): number => { const [u, v] = points.get(hole) as Point; return Math.hypot(u - x, v - y); };
   const pairs = all.length < 25 ? all.flatMap((a, i) => all.slice(i + 1).flatMap((b): { ends: Hole[]; mid: Point; wide: number }[] => { const [[x, y], [u, v]] = [points.get(a), points.get(b)] as [Point, Point]; return level(a, b) ? [{ ends: [a, b], mid: [(x + u) / 2, (y + v) / 2], wide: Math.hypot(x - u, y - v) }] : []; })) : [];
-  const rounds = gathered(pairs, (a, b) => Math.abs(a.wide - b.wide) < LINE_MM && level(a.ends[0] as Hole, b.ends[0] as Hole) && Math.hypot(a.mid[0] - b.mid[0], a.mid[1] - b.mid[1]) < LINE_MM / 2).flatMap(own => own[0] && own.length > 1 && new Set(own.flatMap(({ ends }) => ends)).size === 2 * own.length ? [{ ...own[0], own: own.flatMap(({ ends }) => ends) }] : []);
-  const corners = pairs.flatMap(pair => all.flatMap(a => !pair.ends.includes(a) && Math.max(...pair.ends.map(end => apart(a, end))) < pair.wide && isMotor([a, ...pair.ends]) && !rounds.some(({ own }) => [a, ...pair.ends].every(hole => own.includes(hole))) ? [{ ...pair, own: [a, ...pair.ends] }] : []));
+  const rounds = gathered(pairs, (a, b) => Math.abs(a.wide - b.wide) < LINE_MM && a.ends.every(one => b.ends.every(other => level(one, other))) && Math.hypot(a.mid[0] - b.mid[0], a.mid[1] - b.mid[1]) < LINE_MM / 2).flatMap(own => own[0] && own.length > 1 && new Set(own.flatMap(({ ends }) => ends)).size === 2 * own.length ? [{ ...own[0], own: own.flatMap(({ ends }) => ends) }] : []);
+  const corners = pairs.flatMap(pair => all.flatMap(a => !pair.ends.includes(a) && pair.ends.every(end => level(a, end) && apart(a, end) < pair.wide) && isMotor([a, ...pair.ends]) && !rounds.some(({ own }) => [a, ...pair.ends].every(hole => own.includes(hole))) ? [{ ...pair, own: [a, ...pair.ends] }] : []));
   const others = (own: readonly Hole[]): Hole[] => all.filter(one => !own.includes(one) && own.every(hole => level(one, hole))), near = (own: readonly Hole[]): number => LINE_MM + Math.min(...own.flatMap(a => own.flatMap(b => a === b ? [] : apart(a, b))));
   const shapes = [...rounds, ...corners].filter(({ own, mid, wide }) => others(own).every(one => from(mid, one) > wide / 2 + LINE_MM));
   const factsOf = ({ bodies }: Hole): string[] => bodies.flatMap(({ holds = [], needs = [] }) => [...holds, ...needs]), surer = ({ own, wide }: typeof shapes[number]): number => 2 * factsOf(own[0] as Hole).filter(part => own.every(hole => factsOf(hole).includes(part))).length + Number(own.length !== FULL || wide < Math.SQRT2 * near(own));
@@ -181,14 +181,14 @@ function fromOneEnd(pattern: readonly Hole[]): Hole[] {
   const points = flat(pattern), [x, y] = ([0, 1] as const).map(k => Math.max(...points.map(p => p[k])) - Math.min(...points.map(p => p[k]))) as [number, number], along = x >= y ? 0 : 1, at = (hole: Hole): number => (points[pattern.indexOf(hole)] as Point)[along], sorted = [...pattern].sort((a, b) => at(a) - at(b));
   return sorted.indexOf(pattern[0] as Hole) >= pattern.length / 2 ? sorted.reverse() : sorted;
 }
-function holeByHole(bodies: readonly Body[], plates: Iterable<Body>, rows: (row: readonly Hole[]) => readonly Hole[]): Body[] {
-  const holes = holesOf(bodies), at = new Map(holes.map((hole, i) => [hole, i]));
-  for (const pattern of patternsOf(holes, plates)) if (pattern.length > 2) {
+function holeByHole(run: readonly Body[], patterns: readonly Hole[][], rows: (row: readonly Hole[]) => readonly Hole[]): Body[] {
+  const own = patterns.filter(([hole]) => run.includes(hole?.bodies[0] as Body)), holes = own.flat().sort((a, b) => run.indexOf(a.bodies[0] as Body) - run.indexOf(b.bodies[0] as Body)), at = new Map(holes.map((hole, i) => [hole, i]));
+  for (const pattern of own.map(all => holes.filter(hole => all.includes(hole)))) if (pattern.length > 2) {
     const { row, suggested } = patternOrder(pattern), order = row ? rows(pattern) : goesAcross(pattern) || !pattern.every(bolted) ? pattern : suggested.map(i => pattern[i] as Hole), first = holes.indexOf(pattern[0] as Hole);
     const named = order === pattern && new Set(pattern.flatMap(hole => hole.bodies.map(({ listed }) => listed))).size > 1, places = pattern.map((hole, i) => row || named || (pattern.length < FULL && !isMotor(pattern)) ? holes.indexOf(hole) : first + i / holes.length);
     order.forEach((hole, i) => { at.set(hole, places[i] ?? 0); });
   }
-  return holes.sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0)).flatMap(hole => hole.bodies);
+  return own.length ? holes.sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0)).flatMap(hole => hole.bodies) : [...run];
 }
 
 export const touches = (a: Body, b: Body): boolean => !!a.seat && !!b.seat && touch(a.seat, b.seat) && !(a.way && roundsApart(a.seat, b.seat, a.way));
@@ -205,10 +205,10 @@ export function platesOf(bodies: readonly Body[]): Set<Body> {
 }
 export function oneByOne(bodies: readonly Body[], rows: (row: readonly Hole[]) => readonly Hole[] = row => row): Body[] {
   const plates = platesOf(bodies), turns = inTurn(bodies, mustGoFirst), last = (own: readonly Body[]): number => Math.max(...own.map(body => bodies.indexOf(body))), out: Body[][] = [[]], before = (a: readonly Body[], b: readonly Body[]): boolean => a !== b && a.some(one => b.some(other => mustGoFirst(one, other)));
-  const patterns = patternsOf(holesOf(turns.filter(body => !plates.has(body))).flatMap(hole => layersOf(hole, plates)), plates).map(pattern => pattern.flatMap(hole => hole.bodies)), loose = !plates.size && !patterns.some(a => patterns.some(b => before(a, b)));
-  const blocks = [...[...plates].map(plate => [plate]), ...(loose ? [turns] : patterns)].sort((a, b) => last(a) - last(b));
+  const patterns = patternsOf(holesOf(turns.filter(body => !plates.has(body))).flatMap(hole => layersOf(hole, plates)), plates), all = patterns.map(pattern => pattern.flatMap(hole => hole.bodies)), loose = !plates.size && !all.some(a => all.some(b => before(a, b)));
+  const blocks = [...[...plates].map(plate => [plate]), ...(loose ? [turns] : all)].sort((a, b) => last(a) - last(b));
   for (const own of inTurn(blocks, before)) if (plates.has(own[0] as Body)) out.push(own, []); else out.at(-1)?.push(...own);
-  return inTurn(out.flatMap(run => holeByHole(run, plates, rows)), mustGoFirst);
+  return inTurn(out.flatMap(run => holeByHole(run, patterns, rows)), mustGoFirst);
 }
 
 export function slotsOf(page: BuildPage, bodies: readonly Body[]): Body[][] {
