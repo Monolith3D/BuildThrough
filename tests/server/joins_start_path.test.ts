@@ -19,11 +19,11 @@ async function sweep(boxOf: (id: string) => Box, movers: string[], present: stri
   return (await testing.sweepWith({ movers, present, displaced, phases, hinge: null, box: boxOf, turnsInto: new Set<string>(), deflects: () => false }, { measure: read(gaps => Math.hypot(...gaps.map(gap => Math.max(0, gap)))), depth: read(gaps => Math.max(0, Math.min(...gaps.map(gap => -gap)))) } as never)).status;
 }
 
-/** A pin loaded with a line of members, alone or in one batch between a clamp and a cover. */
-function queued(count: number, { mixed = false, spread = 12 } = {}) {
+/** A pin loaded with a line of members, alone or in one batch between a clamp and a cover. A clamp that is `blind` keeps its written place, before the members that have to pass it. */
+function queued(count: number, { mixed = false, spread = 12, blind = true } = {}) {
   const parts: Part[] = [box('pin', 'pin', 250, count * 2, [2, 2, count * 4 + 2]), ...Array.from({ length: count }, (_, i) => box(`member${i}`, `member${i}`, 250, i * 4, [2, 2, 2])), ...(mixed ? [box('clamp', 'clamp', 250, count * 4 + 4, [2, 2, 2]), box('cover', 'cover', 250, count * 4 + 8, [2, 2, 2])] : [])];
   const line: Json = { carrier: { occ: ['pin'] }, stack: Array.from({ length: count }, (_, i) => ({ occ: [`member${i}`] })), how: { kind: 'stack', dir: '+z', distance: 26, spread } }, put = (id: string): Json => ({ part: { occ: [id] }, how: place('+z', 26) });
-  const project = design(parts), model = modelOf(project, [{ id: 'load', chapter: 'Load', base: { part: { occ: ['pin'] } }, inputs: mixed ? [put('clamp'), line, put('cover')] : [line] }, { id: 'carry', chapter: 'Install', verb: 'actuate', base: { result: 'load' }, motion: { kind: 'translate', dir: '+x', distance: 40 } }],
+  const project = design(parts), model = modelOf(project, [{ id: 'load', chapter: 'Load', base: { part: { occ: ['pin'] } }, inputs: mixed ? [{ ...put('clamp'), blind }, line, put('cover')] : [line] }, { id: 'carry', chapter: 'Install', verb: 'actuate', base: { result: 'load' }, motion: { kind: 'translate', dir: '+x', distance: 40 } }],
     mixed ? { load: { teaching: { batches: [[0, 1, 2]], magazine: false } } } : {});
   return { project, model, ops: must(sampleOf(model).operations.get('load'), 'the load') };
 }
@@ -44,6 +44,7 @@ for (const count of [3, 7]) test(`${count} parts in line go in one by one, check
 
 test('in a mixed batch every part is checked against all that still wait, whichever input they come with', async () => {
   const { model, ops } = queued(3, { mixed: true }), clamp = must(ops[0], 'the clamp');
+  assert.deepEqual([clamp.movers, queued(3, { mixed: true, blind: false }).ops.map(op => op.movers.join())], [['clamp'], ['member0', 'member1', 'member2', 'clamp', 'cover']], 'by itself the batch goes in from the seat outwards');
   assert.deepEqual(movedBy(played(model))[0], ['clamp cover member0 member1 member2']);
   assert.ok(ops.slice(0, -1).every(op => presentOf(op).includes('cover')));
   assert.deepEqual(round(waitsAt(clamp, 'cover')), round(must(ops.at(-1), 'the cover').start.offset));
