@@ -1,5 +1,4 @@
-import { combinedCode } from './pairs.js';
-import { dimensionCode, effectiveDimensionValues } from './dimensions.js';
+import { buildCode } from './pairs.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
@@ -8,7 +7,6 @@ import { must } from './checked.js';
 import type * as THREE from 'three';
 import { returnToSharedFinish, takeOwnFinish } from './part-mesh.js';
 import { fadeTransparentEdges } from './transparent-material.js';
-import { configCode } from './build-lanes.js';
 
 export const clone = <T>(o: T): T => structuredClone(o);
 export { ease } from './motion-progress.js';
@@ -52,13 +50,7 @@ export function meshOpacity(m: THREE.Mesh, v: number) {
   returnToSharedFinish(m);
 }
 export const prettyBuildId = (id: unknown) => String(id || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-export function cfgCode() {
-  if (MATRIX_STATE.MAT?.combination) return combinedCode(MATRIX_STATE.MAT.combination,CONFIGURATION_STATE.treeCfg,effectiveDimensionValues(MATRIX_STATE.MAT,CONFIGURATION_STATE.cfgSize,CONFIGURATION_STATE.treeCfg));
-  const letters = CONFIGURATION_STATE.treeCfg ? configCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg) : '';
-  if (!letters) return '';
-  const tail = dimensionCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg);
-  return tail ? letters + '-' + tail : letters;
-}
+export const cfgCode = () => MATRIX_STATE.MAT && CONFIGURATION_STATE.treeCfg ? buildCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize) : '';
 export const partTypeName = (key: string) => (MODEL_STATE.registry.get(key)?.name || key).replace(/--\d+$/, '').replace(/:\d+$/, '').trim();
 export const geometryKeyOfEntry = (e: BuilderRegistryEntry | null | undefined, fallback = '') => e?.geomId ? String(e.geomId) : sani(String(e?.comp || e?.name || fallback || '')).toLowerCase();
 export const listPhrase = (a: readonly string[]) => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];

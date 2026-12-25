@@ -93,6 +93,7 @@ const bit = (id: string) => axis(id, '0 1');
 test('the builds of a matrix are those all choices together give, in the same order', () => {
   for (const axes of [[], [{ id: 'empty', values: [] }, bit('b')], [bit('a'), bit('a'), bit('b')], [axis('a', 'x|y x'), bit('b')], [{ id: 'a', values: [{ code: '' }, { code: '1' }, { code: '1' }] }, bit('b')], [bit('__proto__'), bit('b')]]) same({ axes });
   for (const odd of [null, {}, { axes: [bit('a'), bit('b')], rows: {} }, { axes: [bit('1'), bit('x')], rows: [{ kind: 'option', optAxis: 1, optCode: 1, cells: { x: { 1: 'out' } } }] }]) same(odd);
+  for (const when of [{}, { a: ['1'] }, { a: ['0'], d: ['1'] }]) same({ axes: ['a', 'b', 'c', 'd'].map(bit), rows: [rule('b=1', { d: '0' })], constraints: [{ cells: { c: { 0: 'out' }, b: { 1: 'out' } }, when, reason: '' }, { cells: { gone: { 1: 'out' } }, when: { gone: ['1'] }, reason: '' }] });
   same({ axes: ['a', 'b', 'c', 'd'].map(bit), rows: [rule('a=1', { c: '0 1' }), rule('b=0', { d: '0' }), rule('c=0', { a: '1' })] });
   let seed = 1234567;
   const random = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
@@ -133,6 +134,24 @@ test('a code without its last options, its last sizes or both opens with their d
   for (const code of ['300-350', 'X-9', 'P-X', 'P-2-9_9']) assert.equal(readCode(both, code), null, code);
 });
 
+test('an older code keeps its options and its sizes when a size lies beyond the limits of today', () => {
+  for (const [code, build, sizes] of [
+    ['P-2-700-350', 'P 2 2_1 TT', 'x=700 y=350'], ['P-2-700', 'P 2 2_1 TT', 'x=700'], ['P-2-100-350', 'P 2 2_1 TT', 'x=100 y=350'], ['P-2-2_0-700-350', 'P 2 2_0 TT', 'x=700 y=350'], ['P-2-2_0-L-L-700-350', 'P 2 2_0 LL', 'x=700 y=350'],
+    ['P-2-2_0-100-350', 'P 2 2_0 TT', 'x=100 y=350'], ['P-2-2_0-350-100', 'P 2 2_0 TT', 'x=350 y=100'], ['P-2-2_0-100-100', 'P 2 2_0 TT', 'x=100 y=100'], ['P-2-2_0-700-100', 'P 2 2_0 TT', 'x=700 y=100'],
+  ] as const) assert.deepEqual(read(both, code), [build, sizes, false], code);
+  const last = [option('a', 'P X'), option('b', '2 9'), option('c', 'E F'), option('d', 'S T'), option('e', 'B N')], wide = project(last, [size('x'), size('y'), size('z')]);
+  for (const missing of [1, 2, 3]) for (let mix = 0; mix < 27; mix++) {
+    const front = 'P-9-F-T-N'.split('-').slice(0, 5 - missing), sizes = [0, 1, 2].map(i => at([100, 300, 700], Math.floor(mix / 3 ** i) % 3)), code = [...front, ...sizes].join('-');
+    assert.deepEqual(read(wide, code)?.slice(0, 2), [[...front, ...['P', '2', 'E', 'S', 'B'].slice(5 - missing)].join(' '), sizes.map((mm, i) => at(['x', 'y', 'z'], i) + '=' + String(mm)).join(' ')], code);
+  }
+});
+
+test('a code of another project is no build, and one with a single unknown option is still read', () => {
+  const other = project([option('a', 'P X'), option('b', '2 9'), option('c', 'E F'), option('d', '15 20'), option('e', 'B N')]);
+  for (const [matrix, code] of [[both, 'A-B-C-D-E-F-G'], [both, 'K-20-20-M-300-350'], [other, 'P-2-M-N-300-300-300'], [other, 'P-X-300-350'], [old, 'Q-9-300-350'], [project([MATERIAL]), 'P-20-20-M-N-300-350'], [project([MATERIAL]), 'Q']] as const) assert.equal(readCode(matrix, code), null, code);
+  assert.deepEqual(read(other, 'P-2-E-99-B-300-350'), ['P 2 E B', 'x=300 y=350', false]);
+});
+
 const out = (optAxis: string, optCode: string, axis: string, code: string): MatrixRow => ({ kind: 'option', optAxis, optCode, cells: { [axis]: { [code]: 'out' } } });
 const plate = option('plate', '250X250.5* 300X300', { fromDimensions: ['x', 'y'] }), supply = option('supply', '0* V'), LIMITED = [size('x', 150, 350), size('y', 150, 350), size('z', 150, 350)];
 test('a code with a doubt says so and is read place by place, each size held at its nearest limit', () => {
@@ -144,7 +163,8 @@ test('a code with a doubt says so and is read place by place, each size held at 
     ['two readings that are the same build', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }, { ...size('b', 0, 300), default: 0 }]), 'P-0-0', 'P 0', 'a=0', true],
     ['a default that is ruled out makes both readings one build', project([MATERIAL, option('supply', '0 V*')], [{ ...size('a', 0, 300), default: 0 }], [out('material', 'P', 'supply', 'V')]), 'P-0', 'P 0', '', true],
     ['or two different ones', project([MATERIAL, supply], [{ ...size('a', 0, 300), default: 0 }], [out('supply', '0', 'material', 'P')]), 'P-0', 'P 0', '', false],
-    ['an option value this site does not offer', old, 'P-4-300', 'P', 'x=300', false],
+    ['an option value this site does not offer', old, 'P-4-300-350', 'P', 'x=300 y=350', false],
+    ['a number that is no option is a size', old, 'P-4-300', 'P 0', 'x=4 y=300', false],
     ['an option this site does not have, with a number for its code', project([MATERIAL, SHAFT], []), 'P-2-0', 'P 2', '', false],
     ['the same in front of the sizes', old, 'P-2-0-300-350', 'P 2', 'x=0 y=300', false],
     ['a size key this project does not have', old, 'P-2-20X20-300', 'P 2', 'y=300', false],
