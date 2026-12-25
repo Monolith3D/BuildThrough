@@ -66,13 +66,16 @@ test('each file of a project is read at the address the Builder asks for', () =>
 test('a project document says its id and its name once and names no file, and a projects root is read whole or refused', () => withProjects((folder, projects) => {
   const file = path.join(folder, PROJECT_DOCUMENT), document = JSON.parse(fs.readFileSync(file, 'utf8')) as { registry: Dict };
   for (const [change, why] of [
-    [{ registry: { ...document.registry, project: 'kept', projectLabel: 'Kept', seq: 'kept', instanced: true } }, /its id once, as id, and its name once, as registry\.label: remove registry\.project, registry\.projectLabel, registry\.seq, registry\.instanced$/],
     [{ registry: { ...document.registry, lib: 'variants/projects/kept/shared.glb' } }, /registry names files, which the folder holds: lib/], [{ registry: 'nope' }, /registry must be an object/],
     [{ format: 'other' }, /format must be builder-project-v1/], [{ extra: true }, /unknown fields: extra/], [{ settings: { cfgCameraDir: [] } }, /settings may hold only/], [{ id: 'BAD ID' }, /id must be a dataset id/],
   ] as [Dict, RegExp][]) {
     fs.writeFileSync(file, JSON.stringify({ ...document, ...change }));
     assert.throws(() => projectFolders(), why);
   }
+  fs.writeFileSync(file, JSON.stringify(document));
+  const before = JSON.stringify(dsreg.loadRegistry());
+  fs.writeFileSync(file, JSON.stringify({ ...document, registry: { project: 'other', projectLabel: 'Other', ...document.registry, seq: 'other', instanced: true } }));
+  assert.equal(JSON.stringify(dsreg.loadRegistry()), before, 'a kept copy from the time when a file said its id and name more than once opens, and only id and label count');
   fs.writeFileSync(file, JSON.stringify(document));
   fs.cpSync(folder, path.join(projects, 'twin'), { recursive: true });
   assert.throws(() => projectFolders(), /two project folders are dataset kept/);

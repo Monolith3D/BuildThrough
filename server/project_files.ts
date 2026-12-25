@@ -170,7 +170,7 @@ const ASSETS = 'assets/';
 const PROFILES = 'profiles/';
 const DOCUMENT_FIELDS: ReadonlySet<string> = new Set(['format', 'id', 'registry', 'settings']);
 const PATH_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_PATH_FIELDS, ...OPTIONAL_PATH_FIELDS]);
-const REPEATED_FIELDS = ['project', 'projectLabel', 'seq', 'instanced'];
+const REPEATED_FIELDS: ReadonlySet<string> = new Set(['project', 'projectLabel', 'seq', 'instanced']);
 const ROW_ORDER = ['label', 'repo', 'repoLicense', 'manifest', 'base', 'lib', 'matrix', 'form', 'appearances', 'derivedDir', 'derived', 'description'];
 
 export interface ProjectFolder {
@@ -212,12 +212,11 @@ function projectDocument(dir: string): ProjectFolder {
   const { id, registry, settings } = doc;
   if (typeof id !== 'string' || !DATASET_ID_RE.test(id)) return refuse('id must be a dataset id');
   if (!isRecord(registry)) return refuse('registry must be an object');
-  const repeated = REPEATED_FIELDS.filter(f => Object.hasOwn(registry, f));
-  if (repeated.length) refuse(`a project says its id once, as id, and its name once, as registry.label: remove ${repeated.map(f => `registry.${f}`).join(', ')}`);
-  const named = Object.keys(registry).filter(f => PATH_FIELDS.has(f));
+  const row = Object.fromEntries(Object.entries(registry).filter(([field]) => !REPEATED_FIELDS.has(field)));
+  const named = Object.keys(row).filter(f => PATH_FIELDS.has(f));
   if (named.length) refuse(`registry names files, which the folder holds: ${named.join(', ')}`);
   if (!isRecord(settings) || Object.keys(settings).some(k => !(PROJECT_SETTINGS as readonly string[]).includes(k))) return refuse(`settings may hold only ${PROJECT_SETTINGS.join(', ')}`);
-  return { folder: dir, id, row: registry, settings };
+  return { folder: dir, id, row, settings };
 }
 
 export function projectFolders(roots: readonly string[] = projectsRoots()): ProjectFolder[] {
