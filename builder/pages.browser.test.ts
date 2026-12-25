@@ -35,8 +35,9 @@ const BOOT = `
     guides.setGuide('GUIDE', guide); guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: {}, has: key => !gone.includes(key) }));
     conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
     model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
-    docs.setBuilderDocs('_delivFailures', {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl', ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
+    const said = { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' };
+    docs.setBuilderDocs('_delivFailures', bom === 'failed' ? { bom: said } : {});
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl', ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
     docs.setBuilderDocs('PRIMER', primer ? { title: 'Before you build', lead: 'Read this', sections: [] } : null);
     names.setPartNames(table);

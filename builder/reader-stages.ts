@@ -294,10 +294,10 @@ export function createStagesScreen(R: ReaderContext) {
     });
   }
   function downloadState(): 'open' | 'failed' | 'locked' | '' {
-    const listed = !!PROJECT_STATE.DS?.derived?.bom, docs = BUILDER_DOCS_STATE._deliv;
+    const listed = !!PROJECT_STATE.DS?.derived?.bom, { _deliv: docs, _delivFailures: before } = BUILDER_DOCS_STATE, failed = docs ? docs.sourceFailed : Object.keys(before).length > 0;
     if (!deliverables()) return hasProjectConfig() || listed ? 'locked' : '';
-    if (!docs?.sourceFailed && (currentProjectSurfaceIds().has('builder.download') || (listed && !docs))) return 'open';
-    return docs && (docs.sourceFailed || bomNativeIssue()) ? 'failed' : '';
+    if (!failed && (currentProjectSurfaceIds().has('builder.download') || (listed && !docs))) return 'open';
+    return failed || (docs && bomNativeIssue()) ? 'failed' : '';
   }
   function onlyWayOn(): 'config' | 'deliv' | null {
     const choices = hasProjectConfig();
