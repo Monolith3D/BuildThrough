@@ -18,7 +18,7 @@ import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js
 import { copiesRevision } from './copies.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
-import { applySmartObjectRuntimeRow, entranceOffset, type SmartObjectRuntimeRow } from './smart-objects.js';
+import { applySmartObjectRuntimeRow, entranceOffset, unwindTurned, type SmartObjectRuntimeRow } from './smart-objects.js';
 import { clamp, meshOpacity } from './util.js';
 
 export interface PlayUnit { keys: string[]; win: [number, number] }
@@ -179,7 +179,10 @@ export function showPage(index: number, progress: number): Scene | undefined {
   arrangePages();
   const scene = sceneOf(page), enters = !ST.fitPass && scene.plan.entrance, frame: Frame = { page, tt: clamp(progress, 0, 1) * scene.plan.span, slideBy: enters ? slideDistance() : 0 };
   const fresh = shown !== scene || shownEpoch !== sceneEpoch() || shownFit !== !!ST.fitPass;
-  if (fresh) lay(scene);
+  if (fresh) {
+    unwindTurned();
+    lay(scene);
+  }
   for (const row of fresh || enters ? scene.rows : scene.moving) drawRow(row, frame);
   return scene;
 }

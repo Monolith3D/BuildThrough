@@ -80,7 +80,22 @@ test('what sits in a pulley goes round with it, and back', () => {
   assert.deepEqual(seen, [[10, 4, 0, 1], [10, 4, 0, 1], [6, 0, 0, 2], [14, 0, 0, 0]]);
 });
 
-test('Configure puts a pulley back that no belt turns any more, a page leaves it as the belts of the build did', () => {
+test('a screw driven into a pulley goes in at its hole, whatever a belt or Configure had turned before', () => {
+  const { pulley, screw } = model({ pulley: [10, 0, 0], screw: [14, 0, 0] }), quarter = Math.PI / 2;
+  Object.assign(MODEL_STATE.registry.get('pulley') ?? {}, { turnsWith: ['screw'] });
+  open([
+    { id: 'lock', shows: ['pulley', 'screw'], moving: ['screw'], moves: [{ parts: ['screw'], start: 0, ms: 500, from: [6, 0, 0], to: [0, 0, 0], how: { screw: true } }] },
+    { id: 'after', shows: ['pulley', 'screw'] },
+    { id: 'belt', shows: ['pulley', 'screw', 'belt|x'] },
+  ], { drawn: [thing('x', 'loose')] });
+  draw(() => belt({ drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle: quarter }] }));
+  const seen = (): number[] => [...screw.position.toArray(), pulley.quaternion.angleTo(new THREE.Quaternion()) / quarter].map(v => Math.round(v * 1e4) / 1e4 + 0);
+  const at = (index: number, progress = 1): number[] => { showPage(index, progress); return seen(); };
+  applyCanonicalConfigureState();
+  assert.deepEqual([seen(), at(0, 0), at(0), at(1), at(2), at(0), at(1), at(2)], [[10, 4, 0, 1], [20, 0, 0, 0], [14, 0, 0, 0], [14, 0, 0, 0], [10, 4, 0, 1], [14, 0, 0, 0], [14, 0, 0, 0], [10, 4, 0, 1]]);
+});
+
+test('a pulley no belt runs over is at rest, on a page and in Configure', () => {
   const { pulley } = model({ pulley: [0, 0, 0] }), turned = () => Math.round(2e6 * Math.asin(pulley.quaternion.z)) / 1e6;
   open([{ id: 'driven', shows: ['pulley', 'belt|x'] }, { id: 'alone', shows: ['pulley'] }], { drawn: [thing('x', 'loose')] });
   draw(() => belt({ drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle: 1 }] }));
@@ -89,7 +104,7 @@ test('Configure puts a pulley back that no belt turns any more, a page leaves it
   const inConfigure = turned();
   open([{ id: 'driven', shows: ['pulley', 'belt|x'] }], { drawn: [thing('x', 'loose')], cells: { 'belt|x': { drive: { other: 'need' } } } });
   applyCanonicalConfigureState();
-  assert.deepEqual([seen, inConfigure, turned()], [[1, 1, 1], 1, 0]);
+  assert.deepEqual([seen, inConfigure, turned()], [[1, 0, 1], 1, 0]);
 });
 
 test('a pulley that a step had turned before the first belt ran over it is put back as it was made', () => {

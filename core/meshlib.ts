@@ -107,6 +107,7 @@ export function putBack({ position, quaternion, userData }: THREE.Mesh): void {
   const { seat, drivenRotation, baseQuat } = userData, turn = drivenRotation?.made ?? baseQuat;
   if (seat) position.copy(seat);
   if (turn) quaternion.copy(turn);
+  if (drivenRotation) drivenRotation.live = false;
   userData.spun = false;
 }
 export function initSpin(m: THREE.Mesh) {

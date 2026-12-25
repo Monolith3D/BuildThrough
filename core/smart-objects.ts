@@ -44,6 +44,16 @@ export const registerSmartObjectDriver = (kind: string, driver: SmartObjectDrive
 };
 export const smartObjectDriver = (kind: string) => drivers.get(String(kind)) || null;
 
+const turned = new Set<THREE.Mesh>();
+export function unwindTurned(): void {
+  for (const { position, quaternion, userData: { drivenRotation: memo } } of turned) if (memo?.live) {
+    quaternion.copy(memo.base);
+    position.copy(memo.at);
+    memo.live = false;
+  }
+  turned.clear();
+}
+
 export const turnedBy = (instance: SmartObjectInstance, registry = MODEL_STATE.registry): string[] => (instance.drivenRotations?.() ?? []).flatMap(({ key }) => [key, ...registry.get(key)?.turnsWith ?? []]);
 
 export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, registry = MODEL_STATE.registry) {
@@ -68,6 +78,7 @@ export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, r
       memo.written.copy(mesh.quaternion);
       memo.put.copy(mesh.position);
       memo.live = true;
+      turned.add(mesh);
     }
   }
 }
