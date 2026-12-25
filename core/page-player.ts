@@ -12,7 +12,7 @@ import { arrangePages, pageContext, showPartners, stageRevision, type PageContex
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { geometryBox, initSpin } from './meshlib.js';
-import { outlineAt, type Outline } from './outlines.js';
+import { outlineAt, outlineBy, type Outline } from './outlines.js';
 import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
 import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision } from './copies.js';
@@ -37,29 +37,23 @@ interface Row extends Course {
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
 const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, sizesRevision()].join('|');
-const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3; corners: Vec[] | null }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
-const straight = ({ elements: m }: THREE.Matrix4): boolean => [0, 4, 8].every(column => [0, 1, 2].filter(row => Math.abs(m[column + row] ?? 0) > 1e-4).length === 1);
+const outlines = new WeakMap<BuilderRegistryEntry, { revision: string; box: Outline | null }>(), matrix = new THREE.Matrix4();
 
 function boxOf(part: string, state: PartState): Outline | null {
   const entry = MODEL_STATE.registry.get(part);
   if (!entry) return null;
-  let known = seatBoxes.get(entry);
+  let known = outlines.get(entry);
   if (known?.revision !== sceneRevision()) {
-    const box = new THREE.Box3(), corners: Vec[] = [];
-    let tilted = false;
+    const corners: Vec[] = [];
     for (const mesh of entry.meshes) {
-      if (!mesh.geometry) continue;
-      const shape = geometryBox(mesh.geometry);
+      const shape = mesh.geometry && geometryBox(mesh.geometry);
       if (!shape) continue;
       matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale);
-      box.union(meshBox.copy(shape).applyMatrix4(matrix));
-      tilted ||= !straight(matrix);
       for (const x of [shape.min.x, shape.max.x]) for (const y of [shape.min.y, shape.max.y]) for (const z of [shape.min.z, shape.max.z]) corners.push(new THREE.Vector3(x, y, z).applyMatrix4(matrix).toArray());
     }
-    seatBoxes.set(entry, known = { revision: sceneRevision(), box, corners: tilted ? corners : null });
+    outlines.set(entry, known = { revision: sceneRevision(), box: corners.length ? outlineBy(corners) : null });
   }
-  const { box, corners } = known, ends = [box.min.toArray(), box.max.toArray()] as const;
-  return box.isEmpty() ? null : outlineAt(corners ? [...ends, corners] : ends, state);
+  return known.box && outlineAt(known.box, state);
 }
 
 const plans = new WeakMap<BuildPage, { revision: string; registry: typeof MODEL_STATE.registry; plan: PagePlan }>();

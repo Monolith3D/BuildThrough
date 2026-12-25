@@ -1103,7 +1103,8 @@ function indexTeaching(teaching: Teaching | undefined): TeachingIndex {
   return { teaching, batchOf, groupOf, key: `${teaching.magazine === false ? '0' : '1'}${teaching.stops ? '1' : '0'}|${teaching.batches.map(b => b.join(',')).join(';')}|${(teaching.concurrent ?? []).map(g => g.join(',')).join(';')}` };
 }
 
-const opSchedSig = (op: Operation): string => `${op.join}\x00${op.input}\x00${op.order}\x00${op.sub}\x00${op.stack ? 1 : 0}${op.kind === 'unscrew' || op.kind === 'retighten' ? 1 : 0}\x00${op.phases.map(p => p.kind === 'turn' ? 'T' : 'L').join('')}`;
+const sharesPage = ({ kind }: Operation): boolean => kind === 'unscrew' || kind === 'retighten' || kind === 'push';
+const opSchedSig = (op: Operation): string => `${op.join}\x00${op.input}\x00${op.order}\x00${op.sub}\x00${op.stack ? 1 : 0}${sharesPage(op) ? 1 : 0}\x00${op.phases.map(p => p.kind === 'turn' ? 'T' : 'L').join('')}`;
 
 function opsShapeKey(ops: readonly Operation[], opSigs?: Map<Operation, string>, exactMovers = false): string {
   const moverIds = exactMovers ? null : new Map<string, number>(), seenOps = ops.length > 1 ? new Map<Operation, number>() : null;
@@ -1298,8 +1299,7 @@ function computeBeatsFrom(moves: readonly Move[], runs: readonly BatchRun[], ti:
     for (const m of run.moves) inSerial.add(m);
   }
   const beats: Beat[] = [];
-  const stateOnly = (m: Move): boolean => m.ops.every(op => op.kind === 'unscrew' || op.kind === 'retighten');
-  const sameBatch = (a: Move, b: Move): boolean => (batchOf(a.input) >= 0 && batchOf(a.input) === batchOf(b.input)) || (stateOnly(a) && stateOnly(b) && batchOf(a.input) < 0 && batchOf(b.input) < 0);
+  const sameBatch = (a: Move, b: Move): boolean => (batchOf(a.input) >= 0 && batchOf(a.input) === batchOf(b.input)) || ([a, b].every(({ ops, input }) => ops.every(sharesPage) && batchOf(input) < 0));
   let moved = new Set<string>(), segment: { batch: number; at: number } | undefined;
   for (const move of moves) {
     const last = beats[beats.length - 1], parts = move.ops.flatMap(op => op.movers);

@@ -1,6 +1,6 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
-import { admittedOccurrences, bodiesOf, clampedBy, hardwareOf, modelsAt, neededBy, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
-import { GAP_MM, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
+import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
+import { GAP_MM, longest, oneByOne, onOneLine, type Body as Piece } from '../../core/arrivals.ts';
 import { joined } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
@@ -1262,17 +1262,14 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         else fail(ctx, join, 'NOT_SHORT', `${join.id} pushes ${occName(ctx.project, id)} home, which did not go in short of its seat`, { alternatives: ['give its input short: <mm>', 'give its given the approach it waits at: how', 'remove it from parts'] });
       }
       if (!sets.size) continue;
-      const at = bump(inst, 1), now = standingOf(ctx.project, ctx.look(read.past(inst.id)));
-      for (const [a, occ] of sets) {
-        if (!a.short) {
-          inst.arrivals.push({ ...a, input: 0, kind: 'push', occ, order: at, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, occ) });
-          continue;
-        }
+      const now = standingOf(ctx.project, ctx.look(read.past(inst.id))), pushed = [...sets].map(([a, occ]): Arrival => {
+        if (!a.short) return { ...a, input: 0, kind: 'push', occ, order: 0, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, occ) };
         const dir = rawInsertionDir(a) as Vec3;
         const left = now.short.has(occ[0] ?? '') && now.positions.get(occ[0] ?? '');
         const distance = left ? len(left) : a.short ?? 0;
-        inst.arrivals.push(arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: at, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) }));
-      }
+        return arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) });
+      }), pieces = piecesOf(ctx, pushed), all = [...pieces.keys()], holes = oneByOne(all.filter(({ screw, parts }) => screw && parts.length === 1)).map(screw => all.filter(piece => piece === screw || onOneLine(piece, screw)));
+      for (const together of holes.flat().length === all.length ? holes : [all]) { const order = bump(inst, 1); inst.arrivals.push(...together.map(piece => Object.assign(pieces.get(piece) as Arrival, { order }))); }
     }
     pushOut(ctx, instances);
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
@@ -2085,11 +2082,14 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
   }
 }
 
-function piecesInTurn(ctx: Ctx, list: readonly Arrival[]): Arrival[] {
-  const pieces = new Map(list.map((a, listed): [Piece, Arrival] => {
-    const out = insertionDir(a), seat = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf).reduce(joined, null), own = a.screw || a.occ.length === 1 ? a.occ : [];
-    return [{ parts: a.occ, arrives: true, screw: a.screw || a.occ.some(id => headSide(ctx.seat(id))), listed, way: out && scale(out, -1), seat, starts: null, gap: null, holds: own.flatMap(id => clampedBy(ctx.project, id)), needs: own.flatMap(id => neededBy(ctx.project, id)) }, a];
+function piecesOf(ctx: Ctx, list: readonly Arrival[]): Map<Piece, Arrival> {
+  return new Map(list.map((a, listed): [Piece, Arrival] => {
+    const out = insertionDir(a), way = out && scale(out, -1), seats = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf), parts = a.occ.map(id => `occ|${id}`), screw = a.screw || a.occ.some(id => headSide(ctx.seat(id)));
+    return [{ parts, arrives: true, screw, listed, way, seat: seats.reduce(joined, null), head: longest(seats, way), starts: null, gap: null, ...cadOf(ctx.project, parts, a.screw || (screw && parts.length === 1)) }, a];
   }));
+}
+function piecesInTurn(ctx: Ctx, list: readonly Arrival[]): Arrival[] {
+  const pieces = piecesOf(ctx, list);
   return oneByOne([...pieces.keys()]).flatMap(piece => pieces.get(piece) ?? []);
 }
 

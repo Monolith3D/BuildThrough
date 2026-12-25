@@ -86,13 +86,43 @@ test('a plate goes in before the screws that go through it and after the nuts un
   assert.deepEqual([pages([w, s, ['plate']], [...oneByOne(0, 2, 1, 3), ['plate']]), pages([w, s, ['plate'], n], last('plate', ...n, ...oneByOne(0, 2, 1, 3).flat())), pages([w, s, ['plate'], n], last(...n, 'plate', ...oneByOne(0, 2, 1, 3).flat()))], [['GOES_IN_TOO_EARLY p0'], ['GOES_IN_TOO_EARLY p0', 'GOES_IN_TOGETHER p0'], []]);
 });
 
+test('a cover over two screws of a flange that lets the two others through parts them into two pairs', () => {
+  const flange = design([block('cover', [0, 0, 2], [80, 80, 4]), ...corners.map(([x, y], i) => block(`s${i}`, [x, y, i < 2 ? -5 : 0], [6, 6, 10], [0, 0, 1]))]), load = (order?: string[][]): string[] => faults([{ moves: [[['cover']], [s, up, { screw: true }]], ...(order ? { order } : {}) }], flange);
+  assert.deepEqual([load(), load([['s0'], ['s1'], ['cover'], ['s2'], ['s3']]), load([['cover'], ['s0'], ['s1'], ['s2'], ['s3']])], [[], [], ['GOES_IN_TOO_EARLY p0']]);
+});
+
 test('a screw waits for the part the CAD says it goes into, from whatever side that part comes', () => {
   const machine = (): typeof project => design([plate, ...screws.map(screw => ({ ...screw, name: screw.id }))]), asked = (order?: string[][]): Asked[] => [{ moves: [[s, up, { screw: true }], [['plate'], [90, 0, 0]]], ...(order ? { order } : {}) }];
   assert.deepEqual(faults(asked(), machine()), [], 'nothing tells');
   for (const role of ['clamped', 'threaded-into']) {
+    const full = connect(design([plate, ...washers, ...screws].map(part => ({ ...part, name: part.id }))), ...s.map(id => ({ kind: 'fastens', roles: { [id]: 'fastener', plate: role } }))), all = (order?: string[][]): Asked[] => [{ moves: [[w], [s, up, { screw: true }], [['plate'], [90, 0, 0]]], ...(order ? { order } : {}) }], [first] = arrivalFaults(guideOf(all()), full, full.samples);
+    assert.deepEqual([first?.code, faults(all(told(first)), full)], ['GOES_IN_TOO_EARLY', []], 'the told order puts the washers after it too');
     const held = connect(machine(), ...s.map(id => ({ kind: 'fastens', roles: { [id]: 'fastener', plate: role } }))), [wrong] = arrivalFaults(guideOf(asked()), held, held.samples), order = told(wrong);
     assert.deepEqual([wrong?.code, order?.[0], faults(asked(order), held), faults(asked([['plate', 's0'], ['s2'], ['s1'], ['s3']]), held)], ['GOES_IN_TOO_EARLY', ['plate'], [], ['GOES_IN_TOO_EARLY p0']], role);
   }
+});
+
+test('an insert goes in after the part it is pressed into, named in any order', () => {
+  const inserts = corners.map(([x, y], i): Part => ({ id: `i${i}`, name: `i${i}`, at: [x, y, -2], size: [5, 5, 4], axis: [0, 0, 1] })), held = (): typeof project => connect(design([block('bed', [0, 0, -15], [200, 200, 20]), plate, ...inserts]), ...inserts.map(({ id }) => ({ kind: 'fastens', roles: { [id]: 'fastener', plate: 'threaded-into' } }))), own = inserts.map(({ id }) => id), page = (order: string[][]): string[] => faults([{ moves: [[['plate']], [own]], order }], held());
+  assert.deepEqual([page([['plate'], ...own.map(id => [id])]), page([...own.map(id => [id]), ['plate']])], [[], ['GOES_IN_TOO_EARLY p0']]);
+  assert.deepEqual(made([{ id: 'load', chapter: 'Build', base: { part: { occ: ['bed'] } }, inputs: [{ part: { occ: [...own, 'plate'] }, how: place('+z', 30) }] }], {}, held()), { orders: [['plate', ...own]], wrong: [] });
+});
+
+test('a board and a nut go over a stud that stands already, and the stud itself never goes in before the base it ends in', () => {
+  const machine = (post: Partial<Part>): typeof project => design([block('base', [0, 0, -10], [40, 40, 20]), { ...block('post', [0, 0, 2], [5, 5, 24]), ...post }, block('board', [0, 0, 8], [30, 30, 2]), block('nut', [0, 0, 10.5], [6, 6, 3])]);
+  const load = (post: Partial<Part>, ...order: string[]): string[] => faults([{ moves: ['base', 'post', 'board', 'nut'].map(id => [[id], up, id === 'post' || id === 'nut' ? { screw: true } : undefined]), order: order.map(id => [id]) }], machine(post));
+  const stud: Partial<Part> = { axis: [0, 0, 1] }, screw: Partial<Part> = { head: [0, 0, 1] };
+  assert.deepEqual([load(stud, 'base', 'post', 'board', 'nut'), load(stud, 'base', 'board', 'post', 'nut'), load(stud, 'post', 'base', 'board', 'nut')], [[], [], ['GOES_IN_TOO_EARLY p0']]);
+  assert.deepEqual(load(screw, 'base', 'post', 'board', 'nut'), ['GOES_IN_TOO_EARLY p0'], 'nothing goes over the head of a screw');
+  const nameless = design([block('washer', [0, 0, 0.5], [7, 7, 0.5]), block('long', [0, 0, -11], [5.5, 5.5, 30])]), pair = (...order: string[]): string[] => faults([{ moves: [[['long']], [['washer']]], order: order.map(id => [id]) }], nameless);
+  assert.deepEqual([pair('washer', 'long'), pair('long', 'washer')], [[], ['GOES_IN_TOO_EARLY p0']], 'a project that never said which parts are screws');
+});
+
+test('set screws that ride along with their hub and only then turn in have nothing wrong with them', () => {
+  const sides = [[3, 0], [-3, 0]] as const, hub = connect(design([block('hub', [0, 0, 5], [16, 16, 10]), ...sides.map(([x], i) => block(`s${i}`, [x, 0, 5], [2, 4, 4], [Math.sign(x), 0, 0]))]), ...sides.map((_, i) => ({ kind: 'fastens', roles: { [`s${i}`]: 'fastener', hub: 'threaded-into' } })));
+  const guide = guideOf([{ moves: [[['hub'], up, undefined, [0, 0, 2]], ...sides.map(([x], i): NonNullable<Asked['moves']>[number] => [[`s${i}`], [x, 0, 30], undefined, [x, 0, 2]])] }, { moves: [[['hub'], [0, 0, 2]], ...sides.flatMap(([x], i): NonNullable<Asked['moves']> => [[[`s${i}`], [x, 0, 2], undefined, [x, 0, 0]], [[`s${i}`], [x, 0, 0], { screw: true }]])] }]);
+  guide.pages[1]?.moves?.forEach(move => { if (move.how) move.start = 500; });
+  assert.deepEqual(arrivalFaults(guide, hub, hub.samples), []);
 });
 
 test('where only the CAD says that far screws hold one part, the check gives the order to write', () => {
@@ -111,6 +141,10 @@ test('screws that were put on their washers or in their holes before still go in
   assert.deepEqual([faults([first, pairs, { shows: ['plate'], moves: [[all, up, { screw: true }]] }]), faults([first, pairs, { shows: ['plate'], moves: [[all]] }])], [[], ['GOES_IN_TOGETHER p2']]);
   assert.deepEqual([faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5], { screw: true }]] }]), faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5]]] }])], [[], ['GOES_IN_TOGETHER p2']]);
   assert.deepEqual(faults([first, pairs, { moves: [[['plate', ...all]]] }]), [], 'the plate carries its screws along');
+  const home = (...order: string[][]): string[] => faults([first, short, { shows: ['plate', ...w], moves: [[s, [0, 0, 5]]], order }]);
+  assert.deepEqual([home(['s0'], ['s2'], ['s1'], ['s3']), home(['s0'], ['s1'], ['s2'], ['s3']), home(['s0', 's1'], ['s2', 's3'])], [[], ['PATTERN_ORDER p2'], ['GOES_IN_TOGETHER p2']], 'the last few millimetres count too');
+  const three = w.slice(0, 3), mixed = (...order: number[]): string[] => faults([first, { shows: ['plate', ...three, ...s], moves: [[three, [0, 0, 60], undefined, up], [s, [0, 0, 60], { screw: true }, up]] }, { shows: ['plate'], moves: [[[...three, ...s], up, { screw: true }]], order: order.map(i => [...three.filter(id => id === `w${i}`), `s${i}`]) }]);
+  assert.deepEqual([mixed(0, 2, 1, 3), mixed(0, 1, 2, 3)], [[], ['PATTERN_ORDER p2']], 'one screw without a washer belongs to the pattern');
 });
 
 test('a build whose own parts of the page go in wrong is found behind builds that are fine', () => {
@@ -124,6 +158,21 @@ test('a build is judged by what it went through before, and by what stands still
   assert.deepEqual([codesOf(joinedInA, 1), codesOf(joinedInA, 0, 1)], [['GOES_IN_TOGETHER B'], ['GOES_IN_TOGETHER B']]);
   const high: Vec = [0, 0, 40], from: Vec = [0, 0, 70], heldInA: Asked[] = [{ shows: ['plate', ...w, ...s], moves: [[['plate']]] }, { shows: ['plate@A'], lay: [[['plate@A'], high]], moves: [[w, from, undefined, high], [s, from, { screw: true }, high]], order: [w, s] }];
   assert.deepEqual([codesOf(heldInA, 0), codesOf(heldInA, 1, 0)], [['GOES_IN_TOGETHER A'], ['GOES_IN_TOGETHER A']]);
+});
+
+test('two pieces of one kind may go in at once behind each other, never inside each other', () => {
+  const load = (gap: number, from: Vec = up): string[] => faults([{ moves: [[['p0'], from], [['p1']]], order: [['p0', 'p1']] }], design([block('p0', [0, 0, 2.5], [100, 50, 5]), block('p1', [0, 0, 7.5 + gap], [100, 50, 5])]));
+  assert.deepEqual([load(7), load(1), load(7, [0, 0, 40])], [[], ['GOES_IN_TOGETHER p0'], ['GOES_IN_TOGETHER p0']]);
+});
+
+test('washers of two holes that nearly meet are not joined to each other', () => {
+  const near = design([0, 9.2].flatMap((x, i) => [block(`w${i}`, [x, 0, 0.5], [9, 9, 1]), block(`s${i}`, [x, 0, -3], [6, 6, 14], [0, 0, 1])])), both = [['w0', 'w1'], ['s0', 's1']] as [string[], string[]];
+  assert.deepEqual(faults([{ moves: both.map((own, i): NonNullable<Asked['moves']>[number] => [own, [0, 0, 60], i ? { screw: true } : undefined, up]) }, { moves: both.map((own, i): NonNullable<Asked['moves']>[number] => [own, up, i ? { screw: true } : undefined]) }], near), []);
+});
+
+test('joined parts that turn one after the other come apart', () => {
+  const both = design([block('a', [0, 0, 0], [10, 10, 10]), block('b', [10, 0, 0], [10, 10, 10])]), turned = (order?: string[][]): string[] => { const guide = guideOf([{ moves: [[['a']], [['b']]] }, { moves: [[['a', 'b'], [0, 0, 0]]], ...(order ? { order } : {}) }]); must(guide.pages[1], 'the page').moves = [{ of: must(guide.pages[1]?.moves?.[0], 'its move').of, start: 0, ms: 500, turn: [[0, 0, 0, 1], [0, 0, Math.SQRT1_2, Math.SQRT1_2]], about: { at: [0, 0, 0] }, cart: 'm0' }]; return arrivalFaults(guide, both, both.samples).map(({ code }) => code); };
+  assert.deepEqual([turned(), turned([['a'], ['b']])], [[], ['UNIT_APART']]);
 });
 
 test('drawn copies are judged where they stand', () => {
@@ -178,6 +227,12 @@ test('on a unit that lies turned on the bench the pieces load along the axis the
 test('screws put in loose go across, and so they do when they are tightened', () => {
   const load: Json = { id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: s }, how: place('+z', 30), held: true }] }, tight: Json = { id: 'tight', verb: 'retighten', chapter: 'Build', base: { result: 'load' }, parts: [{ occ: s }], distance: 4 };
   assert.deepEqual(made([load, tight], {}, design([plate, ...screws])), { orders: [['s0', 's2', 's1', 's3'], ['s0', 's2', 's1', 's3']], wrong: [] });
+});
+
+test('screws and stacks that went in short are pushed home hole by hole, across', () => {
+  const push = (input: Json, ...parts: string[]): ReturnType<typeof made> => made([{ id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: [{ ...input, short: 5 }] }, { id: 'home', verb: 'push', chapter: 'Build', base: { result: 'load' }, parts: [{ occ: parts }] }]);
+  const loose = push({ part: { occ: s }, how: place('+z', 30) }, ...s), stacks = push(stacked(w, s), ...w, ...s);
+  assert.deepEqual([loose.orders.at(-1), loose.wrong, stacks.orders.at(-1), stacks.wrong], [['s0', 's2', 's1', 's3'], [], [0, 2, 1, 3].map(i => `s${i}+w${i}`), []]);
 });
 
 test('hardware that waits in the air while the part before it goes in was not joined there', () => {
