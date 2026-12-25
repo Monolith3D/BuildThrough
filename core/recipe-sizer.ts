@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BuildProject } from './build-projects.js';
+import { restTurn } from './meshlib.js';
 import { regionMove, sizedBox, sizedScene, sizeRecipeProblems, stretchCut, type SizedPart, type SizedScene, type SizeRecipe } from './size-recipe.js';
 import type { Drawing, Sizer } from './sizing.js';
 import { refreshTransparentEdges } from './transparent-material.js';
@@ -8,8 +9,8 @@ import { occurrenceRegistryKey } from './util.js';
 interface Row { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; geometry: THREE.BufferGeometry; shape: THREE.BufferGeometry }
 
 function stretch(rows: readonly Row[], { lo, hi, stretch: along, regions }: SizedPart): void {
-  const v = new THREE.Vector3(), worlds = rows.map(({ mesh: { scale, quaternion, userData }, from, geometry }) => {
-    const turn = userData.baseQuat ?? quaternion, position = geometry.getAttribute('position'), world = new Float32Array(position.count * 3);
+  const v = new THREE.Vector3(), worlds = rows.map(({ mesh, from, geometry }) => {
+    const { scale } = mesh, turn = restTurn(mesh), position = geometry.getAttribute('position'), world = new Float32Array(position.count * 3);
     for (let i = 0; i < position.count; i++) v.fromBufferAttribute(position, i).multiply(scale).applyQuaternion(turn).add(from).toArray(world, i * 3);
     return { scale, turn, world };
   });

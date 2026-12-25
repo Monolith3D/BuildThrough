@@ -38,6 +38,8 @@ export function guideProblems(doc: unknown): string[] {
     const { approved } = page as { approved?: unknown };
     if (approved !== undefined && !(isObject(approved) && typeof approved.said === 'string' && approved.said.trim() && typeof approved.on === 'string' && /^\d{4}-\d\d-\d\d$/.test(approved.on) && page.order?.length)) bad(`${where} is approved without what was said, the day (2026-01-31) and the order it is about`);
     const legs = new Set((page.moves ?? []).filter(({ from, to, turn, by }) => JSON.stringify([from, by?.[0]]) !== JSON.stringify([to, by?.[1]]) || turn?.some(at => JSON.stringify(at) !== JSON.stringify(turn[0]))).flatMap(({ of, start }) => publishedParts(guide, of).map(name => `${start} ${name}`)));
+    const ends = Math.max(BEAT_MS, ...(page.moves ?? []).map(({ start, ms }) => start + ms));
+    if (page.moves?.length && page.ms !== BEAT_MS && page.ms !== ends && !page.drawn?.some(([, from, to]) => from !== to)) bad(`${where} takes ${page.ms} ms, its moves ${ends}: a page that moves something has a time of its own only while something drawn on it changes`);
     page.moves?.forEach((move, i) => {
       const at = `${where} move ${i}`, timed = [...Object.keys(move).filter(key => key === 'pool' || key === 'slot'), ...Object.keys(move.how ?? {}).filter(key => key === 'queue' || key === 'stagger' || key === 'order')];
       if (timed.length) bad(`${at} says when it goes (${timed.join(', ')}): name the pieces, page.order says what goes after what, the engine does the rest`);

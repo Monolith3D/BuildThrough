@@ -29,6 +29,8 @@ export interface BuilderDrivenRotationMemo {
   made: THREE.Quaternion;
   base: THREE.Quaternion;
   written: THREE.Quaternion;
+  at: THREE.Vector3;
+  put: THREE.Vector3;
   live: boolean;
 }
 

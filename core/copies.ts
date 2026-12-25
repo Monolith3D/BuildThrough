@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BuildGuide, BuildPage, GuideCopy, PartState, Vec } from './guide.js';
 import { dress } from './materials.js';
+import { restTurn } from './meshlib.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 
@@ -38,7 +39,7 @@ function placed(mesh: THREE.Mesh, { at: from, turn, about }: PartState) {
     position.sub(pivot).applyQuaternion(rotation).add(pivot);
   }
   position.add(new THREE.Vector3(...from));
-  return { position, quaternion: rotation.multiply(mesh.userData.baseQuat instanceof THREE.Quaternion ? mesh.userData.baseQuat : mesh.quaternion) };
+  return { position, quaternion: rotation.multiply(restTurn(mesh)) };
 }
 
 function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[]): number {
@@ -54,7 +55,7 @@ function drawCopy(copy: GuideCopy, open: BuildGuide, keys: readonly string[]): n
         mesh.position.copy(position);
         mesh.quaternion.copy(quaternion);
         mesh.visible = false;
-        mesh.userData = { ...source.userData, partKey: target, narrationSourceKey: key, seat: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), faceHighlightOverlays: [], faceAppearanceOverlays: [], spun: false };
+        mesh.userData = { ...source.userData, partKey: target, narrationSourceKey: key, seat: mesh.position.clone(), baseQuat: mesh.quaternion.clone(), faceHighlightOverlays: [], faceAppearanceOverlays: [], spun: false, drivenRotation: undefined };
         source.parent?.add(mesh);
         meshes.push(mesh);
       }

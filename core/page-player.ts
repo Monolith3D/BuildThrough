@@ -11,14 +11,14 @@ import { publishedParts } from './guide-lists.js';
 import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
-import { geometryBox, initSpin } from './meshlib.js';
+import { initSpin, seatedCorners } from './meshlib.js';
 import { outlineAt, outlineBy, type Outline } from './outlines.js';
 import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
 import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision } from './copies.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
-import { applySmartObjectRuntimeRow, entranceOffset, type SmartObjectRuntimeRow } from './smart-objects.js';
+import { applySmartObjectRuntimeRow, entranceOffset, unwindTurned, type SmartObjectRuntimeRow } from './smart-objects.js';
 import { clamp, meshOpacity } from './util.js';
 
 export interface PlayUnit { keys: string[]; win: [number, number] }
@@ -38,20 +38,14 @@ interface Row extends Course {
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
 const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, sizesRevision()].join('|');
-const outlines = new WeakMap<BuilderRegistryEntry, { revision: string; box: Outline | null }>(), matrix = new THREE.Matrix4();
+const outlines = new WeakMap<BuilderRegistryEntry, { revision: string; box: Outline | null }>();
 
 function boxOf(part: string, state: PartState): Outline | null {
   const entry = MODEL_STATE.registry.get(part);
   if (!entry) return null;
   let known = outlines.get(entry);
   if (known?.revision !== sceneRevision()) {
-    const corners: Vec[] = [];
-    for (const mesh of entry.meshes) {
-      const shape = mesh.geometry && geometryBox(mesh.geometry);
-      if (!shape) continue;
-      matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale);
-      for (const x of [shape.min.x, shape.max.x]) for (const y of [shape.min.y, shape.max.y]) for (const z of [shape.min.z, shape.max.z]) corners.push(new THREE.Vector3(x, y, z).applyMatrix4(matrix).toArray());
-    }
+    const corners = seatedCorners(entry.meshes);
     outlines.set(entry, known = { revision: sceneRevision(), box: corners.length ? outlineBy(corners) : null });
   }
   return known.box && outlineAt(known.box, state);
@@ -185,7 +179,10 @@ export function showPage(index: number, progress: number): Scene | undefined {
   arrangePages();
   const scene = sceneOf(page), enters = !ST.fitPass && scene.plan.entrance, frame: Frame = { page, tt: clamp(progress, 0, 1) * scene.plan.span, slideBy: enters ? slideDistance() : 0 };
   const fresh = shown !== scene || shownEpoch !== sceneEpoch() || shownFit !== !!ST.fitPass;
-  if (fresh) lay(scene);
+  if (fresh) {
+    unwindTurned();
+    lay(scene);
+  }
   for (const row of fresh || enters ? scene.rows : scene.moving) drawRow(row, frame);
   return scene;
 }
