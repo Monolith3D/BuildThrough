@@ -34,13 +34,17 @@ test('a washer goes in before its screw, one hole is finished before the next, a
   assert.deepEqual([['f0', 's0'], ['s0', 'f0']].map(([a, b]) => goesIn({ moves: [[[a as string], out, turned], [[b as string], out, turned]] })), [['f0', 's0'], ['s0', 'f0']], 'a foot around the head of its screw goes in where it is named');
   assert.deepEqual(goesIn({ moves: named, order: [['w1', 'w0']] }), ['w0+w1', 's0', 's1', 'w2', 's2', 'w3', 's3'], 'an order of the page comes first, one list together');
   assert.deepEqual(goesIn({ moves: [0, 1, 2, 3].map(i => [[`n${i}`, `s${i}`], out, turned]) }), ['n0', 's0', 'n2', 's2', 'n1', 's1', 'n3', 's3'], 'a hexagonal nut is as round as its screw');
+  const tight = Array.from({ length: 12 }, (_, i): Point => [Math.cos(i * Math.PI / 6) * 16, Math.sin(i * Math.PI / 6) * 16]), order = goesIn({ moves: [[tight.map((_, i) => `s${i}`), out, turned], [tight.map((_, i) => `w${i}`)]] }, tight);
+  assert.deepEqual([order.length, order.slice(0, 4), order.every((id, i) => i % 2 === 1 || order[i + 1] === id.replace('w', 's'))], [24, ['w0', 's0', 'w6', 's6'], true], 'round washers of a tight ring are pieces of their own, though their square outlines overlap');
 });
 
 test('what the page before already showed goes in one hole after another too, and only a push on what stands there goes at once', () => {
   const [ws, ss] = ['w', 's'].map(kind => corners.map((_, i) => kind + String(i))) as [string[], string[]], whole: Asked = { moves: [[['plate']]], shows: [...ws, ...ss] }, turned = { screw: true } as const;
   assert.deepEqual(slots([whole, { moves: [[ws], [ss, out, turned]] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'a picture of the whole is no assembly step');
   assert.deepEqual(slots([whole, { moves: [[ss, [0, 0, 5], turned]] }]), ['s0', 's2', 's1', 's3'], 'screws driven home');
-  assert.deepEqual(slots([whole, { moves: [[ws, [0, 0, 5]]] }]), ['w0+w1+w2+w3']);
+  assert.deepEqual(slots([{ moves: [[ss, out, turned]], held: 5 }, { moves: [[ss, [0, 0, 5], turned]] }]), ['s0', 's2', 's1', 's3'], 'screws put in short on one page and driven home on the next');
+  assert.deepEqual(slots([whole, { moves: [[ss, [0, 0, 12]]] }]), ss, 'screws that start less far out than they are long, though the page does not call them screws');
+  assert.deepEqual(slots([{ moves: [[['plate']], [ws]] }, { moves: [[ws, [0, 0, 5]]] }]), ['w0+w1+w2+w3']);
   assert.deepEqual(slots([whole, { moves: [[ws, [0, 0, 70]], [ss, [0, 0, 70], turned]], held: 40, shows: ['plate'] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'onto a plate that is held up');
   assert.deepEqual(slots([{ moves: [[['f0']], [['s0'], out, turned]] }, { moves: [[['f0'], [0, 0, 5]], [['s0'], [0, 0, 9], turned], [['s0'], [0, 0, 4], turned]] }]), ['f0+s0'], 'a screw that first slides along with its foot, then turns in, goes with it');
 });
@@ -50,6 +54,18 @@ test('a row goes from one end to the other, two diagonal corners of a motor come
   assert.deepEqual(goesIn(screws(4), [[24, 0], [-8, 0], [8, 0], [-24, 0]]), ['s0', 's2', 's1', 's3']);
   assert.deepEqual(goesIn(screws(3), [[0, 0], [31, 0], [0, 31]]), ['s1', 's2', 's0']);
   assert.deepEqual(goesIn(screws(3), [[0, -25], [16, 3], [-16, 3]]), ['s0', 's1', 's2']);
+});
+
+test('a pattern on a tilted plane goes across like one on a flat plate', () => {
+  const page = must(pages([{ moves: [[['s0', 's1', 's2', 's3'], [21, 21, 0], { screw: true }]] }]).at(-1), 'a page'), order = (centres: Vec[], from: Vec = [21, 21, 0]): string[] => { const own = must(pages([{ moves: [[centres.map((_, i) => `s${i}`), from, { screw: true }]] }]).at(-1), 'a page'), cube: BoxOf = (part, { at }) => { const c = must(centres[Number(part.slice(1))], part); return [c.map((v, i) => v - 3 + (at[i] ?? 0)), c.map((v, i) => v + 3 + (at[i] ?? 0))]; }; return slotsOf(own, bodiesOf(own, cube)).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
+  assert.equal(page.moving.length, 4);
+  assert.deepEqual(order([[-10, 10, -20], [10, -10, -20], [10, -10, 20], [-10, 10, 20]]), ['s0', 's2', 's1', 's3']);
+  assert.deepEqual(order([[0, 0, 0], [21.92, 0, -21.92], [0, 31, 0]], [21, 0, 21]), ['s1', 's2', 's0'], 'the diagonal pair of a motor first');
+});
+
+test('screws in two planes are two pairs, however they lie to each other', () => {
+  const own = must(pages([{ moves: [[['s0', 's1', 's2', 's3'], out, { screw: true }]] }]).at(-1), 'a page'), at: Vec[] = [[0, 0, -3], [0, 20, -3], [10, 0, 27], [10, 20, 27]], cube: BoxOf = (part, { at: by }) => { const c = must(at[Number(part.slice(1))], part); return [c.map((v, i) => v - 3 + (by[i] ?? 0)), c.map((v, i) => v + 3 + (by[i] ?? 0))]; };
+  assert.deepEqual(slotsOf(own, bodiesOf(own, cube)).map(slot => slot.flatMap(({ parts }) => parts).join('+')), ['s0', 's1', 's2', 's3']);
 });
 
 test('a screw waits 12 mm clear of its washer, and stays where the page puts it when that is clear already', () => {

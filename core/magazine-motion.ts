@@ -3,8 +3,8 @@ import { ease } from './motion-progress.js';
 type Vector3Tuple = readonly [number, number, number];
 const finiteNonNegative = (v: unknown, fallback = 0) => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : fallback;
 
-export const magazineFeed = (timeMs: number, durationMs: number, ahead: readonly number[]) =>
-  ahead.reduce((slots, start) => slots + ease((timeMs - start) / Math.max(1, durationMs)), 0);
+export const magazineFeed = (timeMs: number, durationMs: number, feed: readonly (readonly [start: number, by: number])[]) =>
+  feed.reduce((mm, [start, by]) => mm + by * ease((timeMs - start) / Math.max(1, durationMs)), 0);
 
 export function magazineQueuePose(p0: Vector3Tuple, p1: Vector3Tuple, stagedOffsetMm: unknown, feedDistanceMm: unknown = 0): Vector3Tuple {
   const dx = p1[0] - p0[0];

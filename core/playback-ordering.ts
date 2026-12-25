@@ -9,7 +9,7 @@ export interface OccurrencePart {
   name?: string;
   path?: string
 }
-export type OrderingBox = readonly [readonly number[], readonly number[]];
+export type OrderingBox = readonly [min: readonly number[], max: readonly number[], corners?: readonly (readonly number[])[]];
 
 const slotNumber = (v: unknown) => Number.isFinite(Number(v)) ? Math.round(Number(v) * 1e6) / 1e6 : 0;
 export function occurrenceSlotSignature(part: OccurrencePart | null | undefined) {

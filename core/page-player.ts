@@ -37,23 +37,29 @@ interface Row extends Course {
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
 const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, sizesRevision()].join('|');
-const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3 }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
+const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3; corners: Vec[] | null }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
+const straight = ({ elements: m }: THREE.Matrix4): boolean => [0, 4, 8].every(column => [0, 1, 2].filter(row => Math.abs(m[column + row] ?? 0) > 1e-4).length === 1);
 
 function boxOf(part: string, { at }: PartState): OrderingBox | null {
   const entry = MODEL_STATE.registry.get(part);
   if (!entry) return null;
   let known = seatBoxes.get(entry);
   if (known?.revision !== sceneRevision()) {
-    const box = new THREE.Box3();
+    const box = new THREE.Box3(), corners: Vec[] = [];
+    let tilted = false;
     for (const mesh of entry.meshes) {
       if (!mesh.geometry) continue;
       const shape = geometryBox(mesh.geometry);
-      if (shape) box.union(meshBox.copy(shape).applyMatrix4(matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale)));
+      if (!shape) continue;
+      matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale);
+      box.union(meshBox.copy(shape).applyMatrix4(matrix));
+      tilted ||= !straight(matrix);
+      for (const x of [shape.min.x, shape.max.x]) for (const y of [shape.min.y, shape.max.y]) for (const z of [shape.min.z, shape.max.z]) corners.push(new THREE.Vector3(x, y, z).applyMatrix4(matrix).toArray());
     }
-    seatBoxes.set(entry, known = { revision: sceneRevision(), box });
+    seatBoxes.set(entry, known = { revision: sceneRevision(), box, corners: tilted ? corners : null });
   }
-  const { min, max } = known.box;
-  return known.box.isEmpty() ? null : [[min.x + at[0], min.y + at[1], min.z + at[2]], [max.x + at[0], max.y + at[1], max.z + at[2]]];
+  const { box: { min, max }, corners } = known, by = ([x, y, z]: Vec): Vec => [x + at[0], y + at[1], z + at[2]];
+  return known.box.isEmpty() ? null : corners ? [by(min.toArray()), by(max.toArray()), corners.map(by)] : [by(min.toArray()), by(max.toArray())];
 }
 
 const plans = new WeakMap<BuildPage, { revision: string; registry: typeof MODEL_STATE.registry; plan: PagePlan }>();

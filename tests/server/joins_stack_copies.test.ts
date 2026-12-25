@@ -8,14 +8,14 @@ import { blocking, box, type Config, design, type Json, modelOf, type Part, page
 const shaft = box('shaft', 'shaft', 0, 0, [2, 2, 20]), long: Part = { ...shaft, size: [2, 2, 100] }, piece = (id: string, name: string, z: number): Part => box(id, name, 0, z, [4, 4, 1]);
 const only = (size: string, ...parts: string[]): Config => ({ params: { size }, parts: ['shaft', ...parts] });
 /** Loads one stack per list, the first from above and the others from below, and says when each build puts in what. */
-function loaded(parts: Part[], stacks: string[][], configs: Config[], first = false): { guide: BuildGuide; plan: Record<string, [start: number, queue: [order: number, gap: number, waits: boolean] | null]>; span: number }[] {
+function loaded(parts: Part[], stacks: string[][], configs: Config[], first = false): { guide: BuildGuide; plan: Record<string, [start: number, queue: [feeds: number, waits: boolean] | null]>; span: number }[] {
   const project = design(parts, configs), model = modelOf(project, [...(first ? [{ id: 'seat', verb: 'inspect', parts: [{ occ: ['shaft'] }] }] : []), { id: 'load', base: { part: { occ: ['shaft'] } }, inputs: stacks.map((occ, i): Json => ({ carrier: { occ: ['shaft'] }, stack: [{ occ }], how: { kind: 'stack', dir: i ? '-z' : '+z', distance: 26 } })) }], { load: { teaching: { batches: [stacks.map((_, i) => i)] } } });
   assert.deepEqual(blocking(model), []);
   return model.samples.map(({ sample }) => {
     const guide = played(model, sample.label), page = pageOf(guide, 'js_load'), { parts: plan, span } = planOf(page, project);
     assert.deepEqual(guide.pages.map(own => [own.id, own.follows]), [...(first ? [['js_seat', false]] : []), ['js_load', false]]);
     for (const op of sampleOf(model, sample.label).operations.get('load') ?? []) assert.deepEqual(went(page, op.movers[0] ?? '')[1], round(op.end.offset));
-    return { guide, span, plan: Object.fromEntries([...plan].map(([key, { start, queue }]) => [key.slice(4), [start, queue && [queue.ahead.length, queue.gap, queue.offset > 0]]])) };
+    return { guide, span, plan: Object.fromEntries([...plan].map(([key, { start, queue }]) => [key.slice(4), [start, queue && [queue.feed.length, queue.offset > 0]]])) };
   });
 }
 

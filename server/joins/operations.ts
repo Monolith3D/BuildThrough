@@ -1,15 +1,15 @@
-import { waitsOf, type Body as Piece } from '../../core/arrivals.ts';
+import { joined, shifted, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
 import { at as elemAt, must } from '../checked.ts';
 import { BEAT_MS } from '../guide_file.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { type Join, type Problem, type Teaching, benchInspection, literalOf } from './model.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
-import { admittedOccurrences, type Occurrence, type Project, registrationOf, type Seat } from './project.ts';
+import { admittedOccurrences, type Occurrence, outlineOf, type Project, registrationOf, type Seat } from './project.ts';
 import { isCopy } from './repeat.ts';
 import { type Arrival, type Hinged, type Instance, type NodeModel, type SampleModel, insertionDir, stateMove } from './resolve.ts';
 import { type Fastener, type FastenerState, addTo, fastenerTransition, into, looseFastener, memoWeak, occName, pushTo, realOf, sha256 } from './util.ts';
-import { type Box, type Vec3, add, boxCorners, boxOf, cross, dot, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
+import { type Box, type Vec3, add, boxCorners, cross, dot, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, rotationAt, sameRotation, sameTransform, transformedBox, turnMatrix } from './working.ts';
 import { Snapshot, Timeline } from './timeline.ts';
 
@@ -998,7 +998,7 @@ function waitInLine(ops: Operation[], sm: SeenBuild, problems: Problem[], nameOf
   for (const group of groups.values()) {
     group.sort((a, b) => a.sub - b.sub);
     const first = elemAt(group, 0), pieces = group.map((op, listed): Piece => {
-      const travel = sub(op.end.offset, op.start.offset), boxes = op.movers.flatMap(p => sm.sample.seat(p)?.box ?? []), own = boxes.length === op.movers.length ? boxOf(boxes) : null, at = (offset: Vec3): Piece['seat'] => own && [add(own.min, offset), add(own.max, offset)];
+      const travel = sub(op.end.offset, op.start.offset), seats = op.movers.flatMap(p => sm.sample.seat(p) ?? []), own = seats.length === op.movers.length ? seats.map(outlineOf).reduce(joined, null) : null, at = (offset: Vec3): Piece['seat'] => own && shifted(own, offset);
       return { parts: op.movers, arrives: true, screw: op.screw, listed, way: len(travel) > 1e-3 ? unit(travel) : null, seat: at(op.end.offset), starts: at(op.start.offset), gap: literalOf(join?.inputs?.[first.input]?.how.spread) ?? null };
     }), [{ way } = { way: null }] = pieces;
     if (!way || pieces.some(own => !own.way || !own.seat || dot(own.way, way) < 0.98)) {

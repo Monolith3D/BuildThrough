@@ -34,7 +34,7 @@ for (const count of [3, 7]) test(`${count} parts in line go in one by one, check
   assert.equal(guide.pages.filter(own => own.id.startsWith('js_load')).length, 1);
   ops.forEach((op, i) => {
     const id = must(op.movers[0], 'the part'), { start, queue } = must(plan.get(`occ|${id}`), id), [from, to] = went(page, id);
-    assert.deepEqual([start, queue?.ahead.length, queue?.gap, to], [i * 500, i, 12, round(op.end.offset)]);
+    assert.deepEqual([start, queue?.feed.length, to], [i * 500, i, round(op.end.offset)]);
     assert.deepEqual(round(op.start.offset), round(add(from, [0, 0, queue?.offset ?? 0])), 'it is checked where the reader sees it wait');
     if (i) assert.ok(op.start.offset[2] - must(ops[i - 1], 'before').start.offset[2] + 2 >= 12 - 1e-6, '12 mm clear of the one before');
     for (const later of ops.slice(i + 1)) assert.deepEqual([presentOf(op).includes(must(later.movers[0], 'later')), round(waitsAt(op, must(later.movers[0], 'later')))], [true, round(later.start.offset)], 'and checked against those behind it');

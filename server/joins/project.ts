@@ -10,13 +10,14 @@ import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf } f
 import { folderName, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences } from '../../core/placement.js';
+import type { OrderingBox } from '../../core/playback-ordering.ts';
 import { sceneTarget } from '../../core/scene-assets.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, readDeclarations } from './declarations.ts';
 import { storePaths } from './store.ts';
 import { into, isRecord, memoWeak, pushTo, sha256 as sha } from './util.ts';
-import { type Box, type Vec3, asVec3, boxCenter, boxVolume, dot, invertRigid, len, scale, sub, transformBox, transformDir, unit } from './vec.ts';
+import { type Box, type Vec3, asVec3, boxCenter, boxCorners, boxVolume, dot, invertRigid, len, scale, sub, transformBox, transformDir, transformPoint, unit } from './vec.ts';
 
 export const BUILDER_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
@@ -68,6 +69,8 @@ export interface Seat {
   fastener: FastenerFact | null;
   directional?: DirectionalFact | null
 }
+const outlines = new WeakMap<Seat, OrderingBox>(), straight = (world: Mat): boolean => [0, 1, 2].every(column => world.slice(0, 3).filter(row => Math.abs(row[column] ?? 0) > 1e-4).length === 1);
+export const outlineOf = (seat: Seat): OrderingBox => memoWeak(outlines, seat, () => { const { box: { min, max }, local, world } = seat; return local && !straight(world) ? [min, max, boxCorners(local).map(corner => transformPoint(world, corner))] : [min, max]; });
 export function resizedSeat(base: Seat, box: Box, shift: Vec3): Seat {
   const world = base.world.map((row, i) => i < 3 ? [...row.slice(0, 3), numAt(row, 3) + numAt(shift, i)] : row);
   return { ...base, world, box, center: boxCenter(box), local: movedOnly(base.box, box, shift) ? localOf(base) : stretched(base, world, box) };

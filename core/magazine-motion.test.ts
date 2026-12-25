@@ -8,13 +8,13 @@ import {
 const eq=(actual: unknown,expected: unknown,message: string)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),message);
 
 test('the feed of a waiting row',()=>{
-  eq(magazineFeed(300,600,[0,600]),0.5,'queue advances through the active install');
-  eq(magazineFeed(150,600,[0,600]),0.15625,'queued train shares the active install ease-in instead of jumping into linear motion');
-  eq(magazineFeed(450,600,[0,600]),0.84375,'queued train shares the active install ease-out before the slot handoff');
-  eq(magazineFeed(600,600,[0,600]),1,'one landing completes exactly one queue pitch');
-  eq(magazineFeed(700,600,[0,800]),1,'queue holds after landing when an intentional inter-slot gap remains');
-  eq(magazineFeed(1100,600,[0]),1,'the next one stops at its contact pose');
-  eq(magazineFeed(1100,600,[0,800]),1.5,'next install advances the train from the next magazine pitch');
+  eq(magazineFeed(300,600,[[0,1],[600,1]]),0.5,'queue advances through the active install');
+  eq(magazineFeed(150,600,[[0,1],[600,1]]),0.15625,'queued train shares the active install ease-in instead of jumping into linear motion');
+  eq(magazineFeed(450,600,[[0,1],[600,1]]),0.84375,'queued train shares the active install ease-out before the slot handoff');
+  eq(magazineFeed(600,600,[[0,12],[600,4]]),12,'one landing gives exactly what it frees');
+  eq(magazineFeed(700,600,[[0,12],[800,4]]),12,'queue holds after landing when an intentional inter-slot gap remains');
+  eq(magazineFeed(1100,600,[[0,12]]),12,'the next one stops at its contact pose');
+  eq(magazineFeed(1100,600,[[0,12],[800,4]]),14,'next install advances the train by its own share');
 });
 
 test('the queue pose',()=>{

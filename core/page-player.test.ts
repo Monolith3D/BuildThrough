@@ -55,6 +55,14 @@ test('a waiting row moves up by one gap with every screw that goes in, forward a
   assert.deepEqual([0, 500, 1000, 1500, 1000, 0].map(heights), [[40, 56, 72], [0, 50, 66], [0, 0, 60], [0, 0, 0], [0, 0, 60], [40, 56, 72]]);
 });
 
+test('pieces on a slanted axis wait behind each other along it, clear by their own shape', () => {
+  const lies = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.35), way = new THREE.Vector3(0, 0, 1).applyQuaternion(lies), meshes = model({ a: HOME, b: way.clone().multiplyScalar(10).toArray() }), from = way.clone().multiplyScalar(40).toArray();
+  for (const mesh of Object.values(meshes)) { mesh.quaternion.copy(lies); mesh.userData['baseQuat'] = lies.clone(); }
+  open([{ id: 'slant', shows: ['a', 'b'], moves: [go(['a', 'b'], from)] }]);
+  const far = (progress: number): number[] => at(0, progress, meshes.a, meshes.b).map(([x = 0, y = 0, z = 0]) => Math.round(new THREE.Vector3(x, y, z).dot(way) * 100) / 100);
+  assert.deepEqual([far(0), far(0.5), far(1)], [[40, 62], [0, 50], [0, 10]], 'the second starts 10 further out and waits 12 mm behind the first');
+});
+
 test('every screw of a row takes half of its time for the last 5 mm', () => {
   const heights = queue();
   assert.deepEqual([heights(250)[0], heights(750)[1], heights(1250)[2], heights(750)[1]], [5, 5, 5, 5]);

@@ -160,7 +160,7 @@ test('a washer and its screw on one axis wait behind each other and go in one at
   const pair = [box('plate', 'plate', 0, 0, [40, 40, 4]), box('washer', 'washer', 0, 2.5, [8, 8, 1]), { ...box('screw', 'screw', 0, 5, [3, 3, 4]), head: [0, 0, 1] } as Part];
   const fit = (own: Part[], stack: Json[]): GraphModel => modelOf(design(own), [load([{ stack, how: { kind: 'stack', dir: '+z', distance: 20 } }])]);
   const plan = planOf(pageOf(played(fit(pair, [{ occ: ['washer'] }, { occ: ['screw'] }])), 'js_load'), design(pair)).parts;
-  assert.deepEqual(['occ|washer', 'occ|screw'].map(part => [plan.get(part)?.start, plan.get(part)?.queue?.ahead.length]), [[0, 0], [500, 1]]);
+  assert.deepEqual(['occ|washer', 'occ|screw'].map(part => [plan.get(part)?.start, plan.get(part)?.queue?.feed.length]), [[0, 0], [500, 1]]);
   assert.ok((plan.get('occ|screw')?.queue?.offset ?? 0) > 0, 'the screw waits further out');
   // A shim off the axis loads with the stack as written. A stud with no head side has no direction to load along.
   const loose = fit([...pair, box('shim', 'shim', 12, 3.5, [8, 8, 1]), box('stud', 'stud', -15, 5, [3, 3, 4])], [{ occ: ['washer', 'shim'] }, { occ: ['screw', 'stud'] }]), sm = sampleOf(loose);

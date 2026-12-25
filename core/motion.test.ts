@@ -45,6 +45,13 @@ test('a part never gets nearer than its own start while others go in before it',
   for (const part of ['a', 'b', 'c']) { const own2 = heights(own, flat, part, ...Array.from({ length: 31 }, (_, i) => i * 50)), begin = planPage(own, flat).parts.get(part)?.begin ?? 0; assert.ok(own2.every((height, i) => height >= 0 && (i * 50 > begin || height >= 15)), `${part}: ${own2.join()}`); }
 });
 
+test('a part moves up only by what the ones before it free, never into one that still stands there', () => {
+  const reach: Record<string, [number, number]> = { a: [0, 1], b: [4, 5], c: [-10, 8] }, rod: typeof boxOf = (part, { at }) => { const [low, high] = reach[part] ?? [0, 0]; return [[at[0], at[1], at[2] + low], [at[0] + 8, at[1] + 8, at[2] + high]]; };
+  const own = page([{ ...down(3, undefined), from: [0, 0, 20] }], [{ of: 3, at: [0, 0, 20] }], { order: [0, 1, 2] }), times = Array.from({ length: 21 }, (_, i) => i * 50), [b, c] = ['b', 'c'].map(part => heights(own, rod, part, ...times)) as [number[], number[]];
+  assert.ok(times.every((ms, i) => ms > 500 || (c[i] ?? 0) - 10 - ((b[i] ?? 0) + 5) > 1.95), 'both rings stand clear, the rod waits behind the outer one until that goes in');
+  assert.deepEqual([c[0], c[10], c[20]], [47, 47, 35]);
+});
+
 test('a screw turns, a part that stays where it is does not', () => {
   const plan = planPage(page([down(0, { screw: true }), { ...down(1, { screw: true }), from: [0, 0, 0] }], [{ of: 0, at: [0, 0, 30] }], { moving: 3 }), boxOf);
   assert.equal(plan.parts.get('a')?.screw, true);

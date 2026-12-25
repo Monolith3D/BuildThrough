@@ -4,6 +4,8 @@ import { COPY_PREFIX, spotOfCopy } from '../../core/copies.js';
 import { qrotate, viewTurn } from '../../core/gizmo-views.ts';
 import { cellsSelected } from '../../core/matrix-selection-domain.js';
 import { courseOf, planPage, standsAt } from '../../core/motion.ts';
+import { cornersOf, shifted } from '../../core/arrivals.ts';
+import type { OrderingBox } from '../../core/playback-ordering.ts';
 import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, solidBoxes, type CameraFit } from './framing.ts';
 import type { Problem } from './model.ts';
 import type { Project, Seat } from './project.ts';
@@ -39,7 +41,7 @@ class PagePlaces {
     this.page = page;
     this.seatOf = seatOf;
     this.moving = new Set(page.moving);
-    this.plan = planPage(page, (part, { at }) => { const box = seatOf(part)?.box; return box ? [add(box.min, at), add(box.max, at)] : null; });
+    this.plan = planPage(page, (part, { at }) => { const { box, corners } = seatOf(part) ?? {}; return box && corners ? shifted([box.min, box.max, corners], at) : null; });
   }
   at(part: string, moment: 0 | 1 | 2): Place | null {
     const plan = this.moving.has(part) ? this.plan.parts.get(part) : undefined;
@@ -62,7 +64,7 @@ class PagePlaces {
   }
 }
 
-export const copyOutline = (open: BuildGuide, key: string, seatOf: (part: string) => Box | null): Box | null => { const corners = copiedCorners(open, key, part => { const box = seatOf(part); return box && placeOf(boxCorners(box)); }); return corners.length ? placeOf(corners).box : null; };
+export const copyOutline = (open: BuildGuide, key: string, seatOf: (part: string) => OrderingBox | null): OrderingBox | null => { const corners = copiedCorners(open, key, part => { const box = seatOf(part); return box && placeOf([...cornersOf(box)] as Vec3[]); }), { box: { min, max } } = placeOf(corners); return corners.length ? [min, max, corners] : null; };
 function copiedCorners(open: BuildGuide, key: string, seatOf: (part: string) => Place | null): Vec3[] {
   const copy = open.guide.copies.find(({ id }) => COPY_PREFIX + id === key), lay = open.lays(copy?.lay);
   if (!copy) return [];
