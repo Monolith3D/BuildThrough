@@ -7,10 +7,10 @@ import { deflectionMaxMm, deflectionPattern, type DeflectionFact } from '../part
 import { familyLabel, modelsAt, withNarrationParticipants, type Project, type Seat } from './project.ts';
 import { partsText, type GraphModel, type SampleModel } from './resolve.ts';
 import { playedOperations } from './guide.ts';
-import { checkPhases, displacedOf, ownRotations, presentOf, type Operation, type Phase, type Pose } from './operations.ts';
+import { checkPhases, displacedOf, ownRotations, presentOf, threadSide, type Operation, type Phase, type Pose } from './operations.ts';
 import { BitBuilder, partsListed, PartSet } from './part_set.ts';
 import { IDENTITY, standingBox, transformedBox, type FrameRotation } from './working.ts';
-import { boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
+import { add, boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round, roundVec, scale, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
 import type { Mat } from '../numeric.ts';
 import { GeometryUnavailable, createMover, distanceAdvance, distanceBounds, distanceCommon, distanceDepth, distances, ensureMeshes, inLane, invalidateDesign, knownCatalog, laneCount, lanesFor, placementBounds, pointToSource, remainingMs, sessionInfo, solidCatalog, toSource, withGeometry, type BuildGeometry, type Catalog, type GeometryLane, type GeometryMover, type SolidRef } from './engine.ts';
 export { closeSession, killSession, sessionInfo } from './engine.ts';
@@ -507,6 +507,16 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
     settle();
   }
   return started(swept, swept.status === 'unchecked' ? null : keptNow());
+}
+
+export function checkFromSeat(project: Project, sm: SampleModel, op: Operation, movers: string[], touched: string[], offsets: ReadonlyMap<string, Vec3>, out: Vec3, until: number): Promise<PieceResult> {
+  return withProofScope(async () => {
+    const catalog = await solidCatalog(project, geometrySample(sm), until), side = threadSide(op, sm, movers, part => threadPartners(project, part).filter(id => touched.includes(id)), out), end: Pose = { offset: op.frame, angle: 0 }, start: Pose = { offset: add(op.frame, out), angle: 0 };
+    const phase: Phase = { kind: 'line', from: start, to: end, permits: { seat: true, deflection: true, thread: side === 'open' || side === 'far' }, label: 'into the seat', weight: 1 };
+    const way: Operation = { ...op, kind: 'leave', movers, present: touched, displaced: touched.flatMap(id => { const at = offsets.get(id); return at ? [[id, at] as [string, Vec3]] : []; }), hinge: null, start, end, phases: [phase], returns: false };
+    const result = await runPiece(project, sm, catalog, { op: way, movers, phases: checkPhases(way) }, until);
+    return side === 'far' && result.status === 'clear' && result.threadExcused.length ? { ...result, status: 'unchecked' as const, reason: 'the thread hides what stands behind it on this side' } : result;
+  });
 }
 
 const sweeping = new Map<string, Promise<void>>();

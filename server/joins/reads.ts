@@ -13,7 +13,7 @@ import { type GraphModel, type SampleModel, closeNames, dirText, directionsWithH
 import { type RequestedPart, placementsFrame, seatOffset, sourceOf, sourcePartsRequest, sourcePosesFor } from './solidcraft.ts';
 import { errMsg, into, isRecord, occName as nameOf, pushTo, realOf, sha256 } from './util.ts';
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
-import { declaredFlex } from './geometry.ts';
+import { checkFromSeat, declaredFlex } from './geometry.ts';
 import { type FrameRotation, sameTransform, standingBox } from './working.ts';
 export { closeReads, killReads } from './engine.ts';
 export { ReadsWorker, ReadsWorkerGone, placementsFrame, seatOffset } from './solidcraft.ts';
@@ -623,7 +623,8 @@ async function obstructionRead(ctx: Ctx): Promise<Json> {
   };
 }
 
-async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<{ rows: Json[]; cast: CastOut }> {
+interface Ways { rows: Json[]; cast: CastOut; along: Vec3[] }
+async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<Ways> {
   const only = movers.length === 1 ? movers[0] : undefined, fastener = only === undefined ? undefined : ctx.sample.seat(only)?.fastener, turn = only === undefined ? undefined : scene.rotations.get(only);
   const side = fastener?.head ?? fastener?.inferredHead ?? null, headSide = side && turn ? unit(transformDir(turn.matrix, side)) : side;
   const ways = directionsWithHead(headSide, 4).map(([label, d]) => ({ label, d, ...reachAlong(scene, movers, d) }));
@@ -635,11 +636,24 @@ async function directionsOut(ctx: Ctx, scene: Scene, movers: string[]): Promise<
     if (out.unproven) return { ...base, clear: false, unproven: true, attemptedMm: round(out.length, 2), ...(hit ? { ...blocked, loadedAtMm: hit['atMm'] } : {}) };
     return hit ? { ...base, clear: false, freeMm: hit['atMm'], ...blocked } : { ...base, clear: true, clearAfterMm: round(out.length, 2) };
   });
-  return { rows, cast };
+  return { rows, cast, along: ways.map(({ d }) => d) };
+}
+
+async function confirmFromSeat({ project, model, sample, until = 0 }: Ctx, scene: Scene, movers: string[], { rows, cast, along }: Ways): Promise<void> {
+  const touched = cast.seat.map(t => String(t['occ'])), beside: Scene = { ...scene, parts: new Set([...touched, ...movers]) }, sm = scene.op && touched.length ? modelsAt(model().samples, [sample])[0] : undefined;
+  for (const [k, row] of rows.entries()) {
+    const d = along[k] as Vec3, { reach, clearByBoxes } = reachAlong(beside, movers, d);
+    if (row['clear'] !== true || clearByBoxes) continue;
+    let checked: Awaited<ReturnType<typeof checkFromSeat>> | null = null;
+    try { if (sm && scene.op) checked = await checkFromSeat(project, sm, scene.op, movers, touched, scene.offsets, scale(d, reach), until); } catch (error) { if (!(error instanceof GeometryUnavailable)) throw error; }
+    const hit = checked?.status === 'collision' ? checked.findings[0] : undefined;
+    if (hit) rows[k] = { dir: row['dir'], ...(row['headSide'] ? { headSide: true } : {}), clear: false, freeMm: hit.atMm, blockedBy: occName(project, hit.blocker), occ: hit.blocker, by: 'the movement check, from the seat' };
+    else if (checked?.status !== 'clear') row['seatConfirmed'] = false;
+  }
 }
 
 export async function freeDirections(project: Project, model: GraphModel, sm: SampleModel, join: string, { bench = false, timeoutMs = 300000 }: { bench?: boolean; timeoutMs?: number } = {}): Promise<Json[]> {
-  const inst = sm.nodes.get(join)?.instances[0], out: Json[] = [], until = clock() + timeoutMs;
+  const inst = sm.nodes.get(join)?.instances[0], out: Json[] = [], until = clock() + timeoutMs, ctx: Ctx = { project, model: () => model, req: {}, timings: {}, sample: sm.sample, until }, confirms: (() => Promise<void>)[] = [];
   if (!inst) return out;
   for (const op of (sm.operations.get(join) ?? []).filter(o => o.instance === inst.id && o.kind !== 'unit' && o.kind !== 'actuate').sort((a, b) => a.order - b.order)) {
     const own = [...inst.baseParts, ...inst.startParts, ...inst.arrivals.filter(o => o.order < op.order).flatMap(o => o.occ)];
@@ -647,20 +661,26 @@ export async function freeDirections(project: Project, model: GraphModel, sm: Sa
     const about = { input: op.input, order: op.order, parts: partsText(project, op.movers), current: op.phases.map(ph => ph.label).join(', ') };
     try {
       remainingMs(until);
-      const { rows, cast } = await directionsOut({ project, model: () => model, req: {}, timings: {}, sample: sm.sample, until }, scene, op.movers), driver = rows.find(row => row['headSide']);
-      out.push({ ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) });
+      const ways = await directionsOut(ctx, scene, op.movers), at = out.push(about) - 1;
+      confirms.push(async () => {
+        try { await confirmFromSeat(ctx, scene, op.movers, ways); } catch (error) { out[at] = { ...about, directions: [], status: 'unchecked', reason: errMsg(error) }; return; }
+        const { rows, cast } = ways, driver = rows.find(row => row['headSide']);
+        out[at] = { ...about, directions: rows, ...(driver ? { driverAccess: driver } : {}), ...(cast.notRead.length ? { notRead: cast.notRead } : {}) };
+      });
     } catch (error) { out.push({ ...about, directions: [], status: 'unchecked', reason: errMsg(error) }); }
   }
+  for (const confirm of confirms) await confirm();
   return out;
 }
 
-async function freeDirectionsRead(ctx: Ctx): Promise<Json> {
-  const { project, model, req, sample } = ctx, t0 = clock();
+async function freeDirectionsRead(asked: Ctx): Promise<Json> {
+  const { project, model, req, sample } = asked, t0 = clock(), ctx: Ctx = { ...asked, until: t0 + Number(req['timeoutMs'] ?? 600000) };
   const movers = moversOf(ctx, namesScene(model, sample, req));
   const scene = sceneOf(project, model, sample, req, movers);
   const seat = movers.length === 1 ? sample.seat(movers[0] ?? '') : undefined;
   ctx.timings['scene'] = msSince(t0);
-  const { rows, cast } = await directionsOut(ctx, scene, movers);
+  const ways = await directionsOut(ctx, scene, movers), { rows, cast } = ways;
+  await confirmFromSeat(ctx, scene, movers, ways);
   const who = whoText(project, movers);
   const free = rows.filter(r => r['clear'] === true).map(r => String(r['dir']));
   const overlapping = cast.seat.filter(t => t['overlap'] === true).map(t => String(t['part']));

@@ -8,7 +8,7 @@ import { admittedOccurrences, type Occurrence, type Project, registrationOf, typ
 import { isCopy } from './repeat.ts';
 import { type Arrival, type Hinged, type Instance, type NodeModel, type SampleModel, insertionDir, stateMove } from './resolve.ts';
 import { type Fastener, type FastenerState, addTo, fastenerTransition, into, looseFastener, memoWeak, occName, pushTo, realOf, sha256 } from './util.ts';
-import { type Box, type Vec3, add, boxCorners, cross, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
+import { type Box, type Vec3, add, boxCorners, cross, dot, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, rotationAt, sameRotation, sameTransform, transformedBox, turnMatrix } from './working.ts';
 import { Snapshot, Timeline } from './timeline.ts';
 
@@ -208,16 +208,31 @@ function arrivalPhases(a: Arrival, frame: Vec3, start: Pose, inSight = false): P
 const shortUnitPush = (a: Pick<Arrival, 'kind' | 'unit'>): boolean => a.kind === 'push' && !!a.unit;
 export const carries = (a: Pick<Arrival, 'kind' | 'unit'>): boolean => a.kind === 'unit' || a.kind === 'actuate' || shortUnitPush(a);
 
+function alongThread(op: Operation, sm: { sample: Pick<SeenBuild['sample'], 'seat'> }, part: string, way: Vec3, axis = sm.sample.seat(part)?.fastener?.axis): boolean {
+  if (!axis) return false;
+  const travel = unit(way), along = unit(transformDir(op.rotations?.get(part)?.matrix ?? IDENTITY, axis));
+  return Math.min(len(sub(travel, along)), len(add(travel, along))) < 1e-6;
+}
+export function threadSide(op: Operation, sm: { sample: Pick<SeenBuild['sample'], 'seat'> }, movers: string[], partnersOf: (part: string) => string[], out: Vec3): 'open' | 'far' | 'shut' | null {
+  if (!(op.screw || looseFastener(op.fastenerState))) return null;
+  const lead = op.threadDriver ?? op.movers[0];
+  const sides = movers.flatMap((part): ('open' | 'far' | 'shut')[] => {
+    const onto = [...(op.threadDriver ? [] : partnersOf(part)), ...(part === lead && op.threadedOnto ? [op.threadedOnto] : [])];
+    if (!onto.length) return [];
+    if (!alongThread(op, sm, part, out, part === lead ? op.threadAxis : undefined)) return ['shut'];
+    const head = sm.sample.seat(part)?.fastener?.head;
+    if (head) return [dot(transformDir(op.rotations?.get(part)?.matrix ?? IDENTITY, head), out) > 0 ? 'open' : 'shut'];
+    const run = op.phases.find(ph => ph.kind === 'line' && ph.permits.thread);
+    if (!run || onto.some(p => op.movers.includes(p))) return ['far'];
+    const [a, b] = [run.from, run.to].map(p => sub(p.offset, op.frame)) as [Vec3, Vec3];
+    return [dot(len(a) > len(b) ? sub(a, b) : sub(b, a), out) > 0 ? 'open' : 'far'];
+  });
+  return (['shut', 'far', 'open'] as const).find(side => sides.includes(side)) ?? null;
+}
 function retainedThreadContact(op: Operation, sm: SeenBuild): void {
   if (!looseFastener(op.fastenerState) || op.screw) return;
   const last = op.phases.at(-1);
-  const axial = last?.kind === 'line' && op.movers.every(p => {
-    const axis = sm.sample.seat(p)?.fastener?.axis;
-    if (!axis) return false;
-    const travel = unit(sub(last.to.offset, last.from.offset));
-    const along = unit(transformDir(op.rotations?.get(p)?.matrix ?? IDENTITY, axis));
-    return Math.min(len(sub(travel, along)), len(add(travel, along))) < 1e-6;
-  });
+  const axial = last?.kind === 'line' && op.movers.every(p => alongThread(op, sm, p, sub(last.to.offset, last.from.offset)));
   for (const ph of op.phases) ph.permits = { ...ph.permits, thread: ph === last && axial === true };
 }
 
