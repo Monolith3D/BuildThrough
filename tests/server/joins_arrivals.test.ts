@@ -244,9 +244,9 @@ test('screws and stacks that went in short are pushed home hole by hole, across'
 
 test('a T-nut goes in and is pushed home with its own screw, and what stands beside the screws before them', () => {
   const nuts = corners.map(([x, y], i) => block(`n${i}`, [x, y, -8.5], [10, 6, 3])), n = nuts.map(({ id }) => id), short = (input: Json, of: typeof project, ...parts: string[]): ReturnType<typeof made> => made([{ id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs: [{ ...input, short: 5 }] }, { id: 'home', verb: 'push', chapter: 'Build', base: { result: 'load' }, parts: [{ occ: parts }] }], {}, of);
-  const loaded = short(stacked(n, s), design([plate, ...nuts, ...screws]), ...n, ...s), beside = short({ part: { occ: ['pin', ...s] }, how: place('+z', 30) }, design([plate, pin, ...screws]), 'pin', ...s);
+  const loaded = short(stacked(n, s), design([plate, ...nuts, ...screws]), ...n, ...s), [beside, touching] = [pin, block('pin', [-14, -20, 1], [6, 6, 6])].map(own => short({ part: { occ: ['pin', ...s] }, how: place('+z', 30) }, design([plate, own, ...screws]), 'pin', ...s));
   assert.deepEqual([loaded.orders, loaded.wrong], [[[0, 2, 1, 3].flatMap(i => [`n${i}`, `s${i}`]), [0, 2, 1, 3].map(i => `n${i}+s${i}`)], []]);
-  assert.deepEqual([beside.orders.at(-1), beside.wrong], [['pin', 's0', 's2', 's1', 's3'], []]);
+  assert.deepEqual([beside?.orders.at(-1), beside?.wrong, touching?.orders.at(-1), touching?.wrong], [['pin', 's0', 's2', 's1', 's3'], [], ['pin+s0', 's2', 's1', 's3'], []]);
 });
 
 test('what covers some screws of a pattern goes on after all of them, and a pin among them is no screw', () => {

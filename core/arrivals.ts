@@ -192,7 +192,7 @@ const joinedBy = (body: Body, screw: Body): boolean => !!body.seat && !!screw.se
 export function boltsOf(bodies: readonly Body[]): Body[][] {
   const bolts = bodies.filter(({ screw, parts }) => screw && parts.length === 1).map(screw => [screw] as [Body, ...Body[]]);
   for (const body of bodies) if (!bolts.some(([screw]) => screw === body)) {
-    const near = bolts.filter(([screw]) => joinedBy(body, screw)), [own, more] = near.filter(([screw]) => inTheWay(body, screw));
+    const near = bolts.filter(([screw]) => joinedBy(body, screw)), [own, more] = near.length > 1 ? near.filter(([screw]) => inTheWay(body, screw)) : near;
     if (own && !more) own.push(body); else if (near.length) return [];
   }
   return bolts;
