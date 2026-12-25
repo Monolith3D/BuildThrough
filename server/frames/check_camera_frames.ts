@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Guide } from '../../core/guide.ts';
-import { matrixAxes, parseConfigCode } from '../../core/build-lanes.js';
+import { matrixAxes } from '../../core/build-lanes.js';
 import { bounded, FullOutputError, fullOutputCap, fullOutputPath, STEP_LIMIT, writeCappedJson } from '../check_output.ts';
 import { CliParser, runCli } from '../cli_args.ts';
 import { InputError } from '../errors.ts';
@@ -42,11 +42,11 @@ const projectIds = (): string[] => projectFolders().map(({ id }) => id).sort();
 export async function checkCameras(dataset: string, options: CameraFloors & { sequence?: string | null; config?: Readonly<Record<string, string>>; stage?: string | null; step?: string | null } = {}): Promise<CameraReport> {
   if (!projectIds().includes(dataset)) throw new InputError(`no project ${dataset}: ${projectIds().join(', ')}`);
   const file = options.sequence ? path.resolve(options.sequence) : projectFile(BUILDER_ROOT, dataset, 'sequence'), guide = readGuide(fs.readFileSync(file, 'utf8'), file), project = await loadProject(dataset);
-  const matrix = JSON.parse(fs.readFileSync(matrixFileOf(registryRow(dataset)), 'utf8')) as Parameters<typeof parseConfigCode>[0], axes = matrixAxes(matrix).map(({ id }) => id), wanted = Object.entries(options.config ?? {});
+  const matrix = JSON.parse(fs.readFileSync(matrixFileOf(registryRow(dataset)), 'utf8')) as Parameters<typeof matrixAxes>[0], axes = matrixAxes(matrix).map(({ id }) => id), wanted = Object.entries(options.config ?? {});
   for (const [axis] of wanted) if (!axes.includes(axis)) throw new InputError(`no option ${axis}: ${axes.join(', ')}`);
   const pages = selectPages(guide, options.stage ?? null, options.step ?? null), calibrating = options.moverStage ? selectPages(guide, options.moverStage, null) : null;
-  const { codes, steps } = await checkGuide(project, guide, all => {
-    const own = all.filter(code => { const config = parseConfigCode(matrix, code); return wanted.every(([axis, value]) => config?.[axis] === value); });
+  const { codes, steps } = await checkGuide(project, guide, builds => {
+    const own = [...builds].flatMap(([code, config]) => wanted.every(([axis, value]) => config[axis] === value) ? [code] : []);
     if (!own.length) throw new InputError('no build has these options');
     return { codes: own, keys: new Set([...pages, ...calibrating ?? []]) };
   });

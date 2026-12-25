@@ -135,17 +135,10 @@ interface Descriptor {
   extends?: string;
   states?: Record<string, unknown>
 }
-const smartCache = new Map<string, Record<string, Descriptor>>();
-export function smartDescriptors(project: Pick<Project, 'dataset' | 'root'>): Record<string, Descriptor> {
-  const key = `${project.root}|${project.dataset}`, known = smartCache.get(key);
-  if (known) return known;
-  let out: Record<string, Descriptor> = {};
-  try {
-    out = (JSON.parse(fs.readFileSync(projectFile(project.root, project.dataset, 'smartObjects'), 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {};
-  } catch {}
-  smartCache.set(key, out);
-  return out;
-}
+const smartCache = new WeakMap<Pick<Project, 'dataset' | 'root'>, Record<string, Descriptor>>();
+export const smartDescriptors = (project: Pick<Project, 'dataset' | 'root'>): Record<string, Descriptor> => memoWeak(smartCache, project, () => {
+  try { return (JSON.parse(fs.readFileSync(projectFile(project.root, project.dataset, 'smartObjects'), 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {}; } catch { return {}; }
+});
 export function smartDescriptor(project: Pick<Project, 'dataset' | 'root'>, id: string): Descriptor | null {
   return descriptorFields(smartDescriptors(project), id);
 }

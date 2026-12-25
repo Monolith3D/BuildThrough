@@ -7,7 +7,7 @@ import { numAt, present } from '../checked.ts';
 import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf } from '../part_facts.ts';
-import { folderName, sourceFile } from '../project_files.ts';
+import { folderName, projectFile, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences } from '../../core/placement.js';
 import type { Body } from '../../core/arrivals.ts';
@@ -168,6 +168,7 @@ export interface Project {
   connections: Connection[];
   connectionsOf: Map<string, Connection[]>
   contentHash: string;
+  inputs: readonly string[];
   directionalHash?: string;
   background: Set<string>
 }
@@ -358,8 +359,8 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const declarationsFile = path.join(storePaths(dataset, root).dir, 'deflections.json');
   const sceneAssets = projectSceneAssets(root, base);
   if (sceneAssets.references.some(reference => reference.descriptor.placement)) await (await import('../plugin_runtime.ts')).ensureNodePluginsLoaded();
-  const files = [manifestFile, matrixFile, factsFile, declarationsFile, bboxFile, ...(recipeFile ? [recipeFile] : []), ...sceneAssets.files, ...sceneAssets.partnerFiles];
-  const stamp = stampOf([...files, directionalFile]);
+  const files = [...new Set([manifestFile, matrixFile, factsFile, declarationsFile, bboxFile, ...(recipeFile ? [recipeFile] : []), projectFile(root, dataset, 'smartObjects'), ...sceneAssets.files, ...sceneAssets.partnerFiles])], inputs = [...files, directionalFile];
+  const stamp = stampOf(inputs);
   const cacheKey = dataset + '@' + root;
   const known = projects.get(cacheKey);
   if (known && known.stamp === stamp) return known.project;
@@ -432,7 +433,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   for (let i = 0; i < samples.length; i++) samples[i] = narrationSample(present(samples[i], 'sample'), sceneAssets.references, occ);
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(id, root));
-  const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, inputs, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }

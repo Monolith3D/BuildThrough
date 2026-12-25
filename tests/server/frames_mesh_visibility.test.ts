@@ -316,3 +316,11 @@ test('the frame, its rays and what is behind it', () => {
     if (camera.orthographic) { close(t, depth); close(origin[2], 200 + FAR); }
   }
 });
+
+test('a part that reaches behind the camera is cut off, and is hidden or hides like any other', () => {
+  const camera = new CameraFrame({ target: [0, 0, 0], position: [0, 0, 200], right: [1, 0, 0], up: [0, 1, 0], outward: [0, 0, 1], distance: 200 });
+  const boxes = { long: [[60, -5, 0], [70, 5, 500]], short: [[60, -5, 0], [70, 5, 20]], wall: [[-500, -500, 100], [500, 500, 110]], beam: [[-500, -500, 100], [500, 500, 900]], behind: [[-500, -500, 300], [500, 500, 310]] } satisfies Record<string, [Vec3, Vec3]>;
+  const made = scene(Object.fromEntries(Object.entries(boxes).map(([key, [lo, hi]]) => [key, { tris: box(lo, hi), box: [lo, hi] }]))), hidden = (part: string, by: string): number | undefined => meshHiddenShare(camera, part, [by], made)?.share;
+  assert.deepEqual(['short', 'long', 'behind'].map(part => framed(camera, part, made)?.share), [1, 0, undefined]);
+  assert.deepEqual([hidden('long', 'wall'), hidden('long', 'behind'), hidden('short', 'beam'), hidden('short', 'behind')], [1, 0, 1, 0]);
+});

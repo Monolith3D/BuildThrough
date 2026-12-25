@@ -84,7 +84,7 @@ export function framedPoints(points: Vec3[], camera: CameraFrame): Framed | null
   if (!seen.length) return null;
   const [x0, x1, y0, y1] = [Math.min(...seen.map(p => p[0])), Math.max(...seen.map(p => p[0])), Math.min(...seen.map(p => p[1])), Math.max(...seen.map(p => p[1]))];
   const along = (low: number, high: number): number => high - low > 1e-12 ? Math.max(0, Math.min(1, high) - Math.max(0, low)) / (high - low) : low >= 0 && high <= 1 ? 1 : 0;
-  return { share: along(x0, x1) * along(y0, y1), offCentre: Math.hypot((x0 + x1) / 2 - 0.5, (y0 + y1) / 2 - 0.5) };
+  return { share: points.length > seen.length ? 0 : along(x0, x1) * along(y0, y1), offCentre: Math.hypot((x0 + x1) / 2 - 0.5, (y0 + y1) / 2 - 0.5) };
 }
 
 export function rayTriangleDistance(origin: Vec3, direction: Vec3, tris: ArrayLike<number>, from = 0, to = tris.length / 9): number | null {

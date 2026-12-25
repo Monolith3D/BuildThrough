@@ -93,7 +93,7 @@ export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, build
     const repeats = new Map<string, Place | null>(), seatOf = (key: string): Place | null => key.startsWith(COPY_PREFIX) ? into(repeats, key, () => { const corners = copiedCorners(own, key, seat); return corners.length ? placeOf(corners) : null; }) : seat(key);
     return { own, id, seat: seatOf, label: sample.label, tiles: own.tiles, held: null as Look | null };
   });
-  const found: Problem[] = [], copied = new Set(guide.copies.map(({ page }) => guide.pages[page]?.id));
+  const found: Problem[] = [], copied = new Set(guide.pages.filter(({ shows }) => readList(guide.lists[shows] ?? []).some(at => names[at]?.startsWith(COPY_PREFIX))).map(({ id }) => id));
   for (const { id, shows, tile } of guide.pages) {
     const parts = readList(guide.lists[shows] ?? []), pages = new Map<string, PagePlaces>(), looks = new Map<string, Look>(), answers = new Map<string, Inside | null>();
     let asked = !only || only.has(id);

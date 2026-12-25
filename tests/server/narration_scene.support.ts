@@ -10,7 +10,7 @@ export function sceneFixture(root:string):{project:Project;graph:(joins:Record<s
   const donor=occ.get('donor');if(!donor)throw Error('missing fixture donor');
   donor.narration={descriptor:'donor',source:{file:'source.step',sha256:'0'.repeat(64)},path:'source',transform:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]};
   const sample:Sample={key:'one',params:{size:'one'},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set([...occ.keys()].filter(id=>id!=='donor')),narration:new Map([['donor',donor]]),seatsHash:'one',seat:id=>occ.get(id)};
-  const project:Project={dataset:'narration-test',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[{id:'size',values:['one']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',background:new Set()};
+  const project:Project={dataset:'narration-test',root,occ,samples:[sample],checkSamples:new Map([['one',sample]]),space:{axes:[{id:'size',values:['one']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',inputs:[],background:new Set()};
   configureProjects([writeProject(root,'narration-test',{'model/smart_objects.json':{format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}})]);
   return {project,graph:joins=>{
     const graph=emptyGraph(project.dataset),problems:Problem[]=[];
