@@ -440,8 +440,8 @@ const settingsSkeleton = (): Dict => ({ version: 1, _rev: 0, projectAvailability
 
 export async function shippedGuide(datasetId: string, registry: Registry, released: ((stageId: string) => boolean) | null): Promise<ReleasedGuide> {
   const [{ NO_GUIDE, readGuide }, { releaseStages }] = await Promise.all([import('../server/guide_file.ts'), import('./builder_stage_release.ts')]);
-  const row = datasetRow(registry, datasetId), file = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'sequence'));
-  try { return releaseStages(fs.existsSync(file) ? readGuide(fs.readFileSync(file, 'utf8'), String(row.seq)) : NO_GUIDE, released ?? (() => true)); }
+  const row = datasetRow(registry, datasetId), file = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'sequence')), matrix = released && packagerHooks.datasetPaths(datasetId, registry).matrix;
+  try { return releaseStages(fs.existsSync(file) ? readGuide(fs.readFileSync(file, 'utf8'), String(row.seq)) : NO_GUIDE, released ?? (() => true), matrix && fs.existsSync(matrix) ? readJsonText(matrix) as MatrixDocument : undefined); }
   catch (error) { throw new OperationError(`${String(row.seq)}: the guide is invalid: ${errorText(error)}`); }
 }
 
