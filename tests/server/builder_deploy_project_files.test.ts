@@ -174,9 +174,12 @@ test('provenance checks the source before rebinding to the shipped bytes', tempo
     // The rules of the parts list changed, and the list was not made again.
     const rules = path.join(project, 'bom_rules.json');
     writeJson(rules, { version: 1, ignoreComponents: ['two'], aliases: {} });
-    assert.throws(() => packager.validateSourceProvenance(registry), /invalid source provenance.*BOM does not match manifest/);
+    const listOnly = { datasets: { [DATASET]: { ...row, derived: { bom: true, provenance: false } } } } as unknown as dsreg.Registry;
+    for (const asked of [registry, listOnly]) assert.throws(() => packager.validateSourceProvenance(asked), /invalid source provenance.*BOM does not match manifest/, 'also when the site ships no provenance');
     fs.unlinkSync(rules);
     packager.validateSourceProvenance(registry);
+    const pinned = packager.validateSourceProvenance(listOnly).get(paths.derivedFile('bom'));
+    assert.equal(pinned, refreshDerivedData.sha256(paths.derivedFile('bom')), 'the list that was checked is the one that ships');
     fs.writeFileSync(got(artifacts, 'bom'), '{}\n');
     assert.throws(() => packager.validateSourceProvenance(registry), /invalid source provenance.*hash missing for bom/);
   });

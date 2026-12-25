@@ -1,14 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FileSystemError, InputError, NotAnObjectError, OperationError, errorText } from '../server/errors.ts';
+import { InputError, NotAnObjectError, OperationError, errorText } from '../server/errors.ts';
 import { copyWithTimes, createTempFolder, isInside, makeFolders, readText, removeFile, removeTree, replaceFile, resolvePath, samePath, sha256File as sha256, slashRelative } from '../server/files.ts';
 import { compareCodePoints, isFilled, isObject, jsonEquals, kindOf, manifestParts as readManifestParts, show, storedText } from '../server/json_value.ts';
 import { trimText } from '../server/text.ts';
 import { runtime, strftime } from '../server/runtime.ts';
 import { dumps, parse } from '../server/storage_json.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
-import { BomRules, BomRulesError, bomItemsDocument, loadRules, rulesFromBomDocument, rulesPathFor } from './bom_items.ts';
+import { BomRules, BomRulesError, bomItemsDocument, loadRules, rulesFromBomDocument } from './bom_items.ts';
 import * as dsreg from './dataset_registry.ts';
 import { got, must } from '../server/checked.ts';
 import { dataFolder, projectAddress } from '../server/project_files.ts';
@@ -59,18 +59,6 @@ export const bomDocument = (manifest: unknown, rules: BomRules = new BomRules(),
 function drawnTwice(manifestPath: string): ReadonlySet<string> {
   const matrix = path.join(path.dirname(manifestPath), PROJECT_BASE_FILES.matrix);
   return duplicateParts(fs.existsSync(matrix) ? readJson(matrix) as { rows?: MatrixRow[] } : null);
-}
-
-function bomRulesFor(manifestPath: string, bomPath: string | null = null): BomRules {
-  if (fs.existsSync(rulesPathFor(manifestPath))) return loadRules(manifestPath);
-  if (bomPath !== null && fs.existsSync(bomPath)) {
-    try { return rulesFromBomDocument(readJson(bomPath)); }
-    catch (e) {
-      if (e instanceof InputError || e instanceof FileSystemError) return new BomRules();
-      throw e;
-    }
-  }
-  return new BomRules();
 }
 
 export function provenanceDocument(datasetId: string, options: { manifestPath: string; glbPath: string; artifacts: Map<string, string>; sourcePaths?: Map<string, string> | null }): Dict {
@@ -127,14 +115,15 @@ function recordedHash(record: unknown, key: string): unknown {
   return Object.hasOwn(entry, 'sha256') ? entry.sha256 : null;
 }
 
-export function validateGenerated(datasetId: string, options: { manifestPath: string; glbPath: string; artifacts: Map<string, string>; validateContent?: Set<string> | null }): string[] {
+export function validateGenerated(datasetId: string, options: { manifestPath: string; glbPath: string; artifacts: Map<string, string>; validateContent?: Set<string> | null; packaged?: boolean }): string[] {
   const issues: string[] = [];
-  const { manifestPath, glbPath, artifacts } = options;
+  const { manifestPath, glbPath, artifacts, packaged = false } = options;
   const contentNames = options.validateContent ?? new Set(artifacts.keys());
   const bomPath = artifacts.get('bom');
   if (bomPath !== undefined && contentNames.has('bom')) {
     try {
-      if (!jsonEquals(readJson(bomPath), bomDocument(readJson(manifestPath), bomRulesFor(manifestPath, bomPath), drawnTwice(manifestPath)))) issues.push(`${datasetId}: BOM does not match manifest`);
+      const listed = readJson(bomPath), rules = packaged ? rulesFromBomDocument(listed) : loadRules(manifestPath);
+      if (!jsonEquals(listed, bomDocument(readJson(manifestPath), rules, drawnTwice(manifestPath)))) issues.push(`${datasetId}: BOM does not match manifest`);
     }
     catch (e) {
       if (!(e instanceof BomRulesError)) throw e;
