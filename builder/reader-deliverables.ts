@@ -34,7 +34,7 @@ interface FailureLike {
   status: string | number;
   message: string;
   name?: string;
-  category?: string
+  folder?: string
 }
 interface ErrorWithStatus extends Error { status?: number }
 interface FailureDetailsOptions {
@@ -53,7 +53,8 @@ interface PackageReport {
   dataset: typeof PROJECT_STATE.DS;
   build: string;
   failures: FailureLike[];
-  stepNote: string
+  stepNote: string;
+  stepMade: boolean
 }
 interface BomRowDetail {
   units: string[];
@@ -607,8 +608,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const ordered = [...folders.entries()].sort((a, b) => a[0].localeCompare(b[0]));
     const report = currentPackageReport(), missing = new Map<string, number>();
     if (report) {
-      report.failures.forEach(f => bumpCount(missing, packageFolder({ category: String(f.category || ''), url: String(f.url || '') })));
-      if (wholeBuild && report.stepNote) bumpCount(missing, STEP_FOLDER);
+      report.failures.forEach(({ folder = '' }) => bumpCount(missing, folder));
+      if (wholeBuild && !report.stepMade) bumpCount(missing, STEP_FOLDER);
     }
     list.replaceChildren(htmlFragmentEl(
       '<div class="pkgrow">' + esc(PACKAGE_SHEET_NAME) + '<span>open this first</span></div>'
@@ -702,8 +703,11 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (wholeBuild) {
         try {
           const made = await assembleBuildStep(p => setProg(p.text + '…', DL_LIB + (DL_STEP_TO - DL_LIB) * p.fraction), { fileName: snapshot.stepFileName, snapshot: snapshot.stepContext });
+          const { sources, placedFromFiles, generated: drawn } = made.stats, lost = sources.filter(({ error }) => error);
+          if (lost.length && !placedFromFiles && !drawn.length) throw new Error('Its part files could not be read.');
           zip.folder(STEP_FOLDER).file(made.fileName, made.step.slice().buffer);
           stepMade = true;
+          if (lost.length) stepNote = 'The whole-build STEP is not complete: ' + lost.length + ' of its ' + plural(sources.length, 'part file') + ' could not be read.';
         } catch (error) {
           console.error('[package] the whole-build STEP could not be made', error);
           stepNote = 'The whole-build STEP could not be made, so it is not in the zip. ' + stepFailureReason(error);
@@ -717,7 +721,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
           zip.folder(packageFolder(row)).file(packagedFileName(row), await fetchWithTimeout(signal => fetch(rawFileUrl(row.url), { signal }), r => r.arrayBuffer()));
         }
         catch (e) {
-          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || fileName(row.url), category: row.category || '' }));
+          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || fileName(row.url), folder: packageFolder(row) }));
         }
         finally {
           done++;
@@ -734,8 +738,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
       zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, link, qrSvg, checklist, new Set(failed.map(m => String(m.url || ''))), stepNote));
       setProg('Packing the files…', DL_ZIP_CREEP, true);
       clickDownloadBlob(await zip.generateAsync({ type: 'blob' }), snapshot.zipFileName);
-      setProg('Downloaded \u00b7 the build sheet, the BOM and ' + plural((total - failed.length) + (stepMade ? 1 : 0) + generated.length, 'file') + '.', 1, false, failed.length > 0);
-      packageReport = { dataset: snapshot.dataset, build: snapshot.buildId, failures: failed, stepNote };
+      setProg('Downloaded \u00b7 the build sheet, the BOM and ' + plural((total - failed.length) + (stepMade ? 1 : 0) + generated.length, 'file') + '.', 1, false, failed.length > 0 || !!stepNote);
+      packageReport = { dataset: snapshot.dataset, build: snapshot.buildId, failures: failed, stepNote, stepMade };
       renderFilesFailures();
       buildPackageCard();
     } catch (e) {

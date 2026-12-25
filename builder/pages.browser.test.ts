@@ -11,7 +11,7 @@ import { builderShellHTML } from './shell.js';
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out. */
 interface Given {
   axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
-  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; later?: string;
+  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; later?: string;
 }
 const BOOT = `
   const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
@@ -19,7 +19,7 @@ const BOOT = `
   const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
   Object.assign(window, { log: [], leave: state.supersedeRoute });
   window.openProject = given => {
-    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, later } = given;
+    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, folders = {}, later } = given;
     const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
     for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'builderPreview']) state.setSurfaces(key, false);
     document.body.className = 'm-ui-root';
@@ -36,7 +36,7 @@ const BOOT = `
     conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
     model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
     docs.setBuilderDocs('_delivFailures', {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl' })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' } } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', url: 'files/' + name + '.stl', ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
     docs.setBuilderDocs('PRIMER', primer ? { title: 'Before you build', lead: 'Read this', sections: [] } : null);
     names.setPartNames(table);
@@ -221,22 +221,25 @@ test('a parts list has one group per shop after the rows of no shop, and keeps w
   assert.deepEqual(await list(), { ...rest, shut: ['Linear motion'], focus: 'Fasteners' });
 });
 const JSZip = zipReader as { loadAsync(data: Buffer): Promise<{ files: Record<string, { async(type: 'string'): Promise<string> }> }> };
+/** Stands in for the worker that makes the STEP file of the whole build: it keeps which files it is asked for, and is done with `stats` when the test lets it finish. */
+const stepMaker = async (): Promise<unknown> => (await page()).evaluate(() => {
+  const w = window as unknown as { asked: string[]; stats: object; made(): void; finish(): void; Worker: unknown };
+  w.asked = [];
+  w.stats = {};
+  w.Worker = class {
+    onmessage?: (event: { data: object }) => void;
+    postMessage({ id, input }: { id: number; input: { sources: { url: string }[] } }) {
+      w.asked.push(...input.sources.map(({ url }) => url.split('/').at(-1) ?? ''));
+      w.finish = () => this.onmessage?.({ data: { type: 'done', id, step: new TextEncoder().encode('ISO-10303-21;'), stats: { sources: [], placedFromFiles: 1, placedReused: 0, unplaced: [], generated: [], ...w.stats }, kernel: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: true, wasmBytes: 0, cold: false, instanceMs: 0 } } });
+      w.made();
+    }
+    terminate() { /* nothing runs */ }
+  };
+});
 test('a download is the build it was asked for, whatever the reader changes meanwhile, and its sheet has nothing that only works here', async () => {
   const own = await page(), files = [['alpha.step', 'A'], ['beta.step', 'B'], ['gone.step', 'A']];
   await own.route('**/files/*', route => route.request().url().includes('gone') ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
-  await own.evaluate(() => {
-    const w = window as unknown as { asked: string[]; made(): void; finish(): void; Worker: unknown };
-    w.asked = [];
-    w.Worker = class {
-      onmessage?: (event: { data: object }) => void;
-      postMessage({ id, input }: { id: number; input: { sources: { url: string }[] } }) {
-        w.asked.push(...input.sources.map(({ url }) => url.split('/').at(-1) ?? ''));
-        w.finish = () => this.onmessage?.({ data: { type: 'done', id, step: new TextEncoder().encode('ISO-10303-21;'), stats: { sources: [], placedFromFiles: 1, placedReused: 0, unplaced: [], generated: [] }, kernel: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: true, wasmBytes: 0, cold: false, instanceMs: 0 } } });
-        w.made();
-      }
-      terminate() { /* nothing runs */ }
-    };
-  });
+  await stepMaker();
   const rows = files.map(([name = '', size = '']) => ({ id: name, name, section: 'Frame', cells: { size: { A: size === 'A' ? 'need' : 'out', B: size === 'B' ? 'need' : 'out' } }, occurrences: ['occ|' + name], files: [{ url: 'files/' + name }] }));
   const build = (size: string, bom: Given['bom'] = files.flatMap(([name = '', of]) => of === size ? [name] : [])): Given => ({ rows, bom, axes: [{ id: 'size', label: 'Size', values: [{ code: 'A', label: 'Build A', default: true }, { code: 'B', label: 'Build B' }] }], config: { size },
     names: { version: 1, names: {}, donors: [{ id: 'old', label: 'Old machine', parts: [{ name: 'Screw', quantity: 1 }] }] } });
@@ -269,4 +272,23 @@ test('a download is the build it was asked for, whatever the reader changes mean
   await does(build('A', 'failed'), ['enterDeliverables']);
   await own.locator('#bomTable .action-details').waitFor();
   assert.deepEqual((await download(build('B'))).live, []);
+});
+test('a download says what did not arrive: in the folder it belongs to, and in the STEP file of the whole build', async () => {
+  const own = await page(), given: Given = { rows: [...parts('Rail', 'Plate', 'Cover'), { id: 'cad', name: 'CAD', section: 'Frame', cells: {}, files: [{ url: 'files/frame.step' }] }], bom: ['Rail', 'Plate', 'Cover'], folders: { Plate: 'STLs/Sides', Cover: 'STLs/Sides' } };
+  await own.route('**/files/*', route => /Plate/.test(route.request().url()) ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
+  await stepMaker();
+  const download = async (sources: { error?: string }[], placedFromFiles: number) => {
+    await does(given, ['enterDeliverables']);
+    const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(async stats => {
+      const w = window as unknown as InPage & { stats: object; made(): void; finish(): void };
+      Object.assign(w, { stats, made: () => { w.finish(); } });
+      await w.api.downloadPackage?.();
+    }, { sources, placedFromFiles })]);
+    const { files } = await JSZip.loadAsync(readFileSync(await saved.path()));
+    return own.evaluate(step => ({ step, warns: document.querySelector('#dlProg')?.classList.contains('warn'), says: [...document.querySelectorAll('#filesFailures .delivmiss')].map(line => line.textContent).slice(1), folders: [...document.querySelectorAll('#pkgList .pkgfolder')].map(row => row.textContent).filter(row => /CAD|STLs/.test(row ?? '')) }), Object.keys(files).some(name => name.endsWith('.step')));
+  };
+  const sides = ['STLs1 file', 'STLs/Sides1 of 2 files'];
+  assert.deepEqual(await download([{}, {}], 2), { step: true, warns: true, says: [], folders: ['CADthe whole build, one STEP file', ...sides] });
+  assert.deepEqual(await download([{}, { error: 'it could not be downloaded (HTTP 500)' }], 1), { step: true, warns: true, says: ['The whole-build STEP is not complete: 1 of its 2 part files could not be read.'], folders: ['CADthe whole build, one STEP file', ...sides] });
+  assert.deepEqual(await download([{ error: 'it is not published (HTTP 404)' }], 0), { step: false, warns: true, says: ['The whole-build STEP could not be made, so it is not in the zip. Its part files could not be read.'], folders: ['CADnot downloaded', ...sides] });
 });
