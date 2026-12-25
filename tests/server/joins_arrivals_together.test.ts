@@ -263,3 +263,9 @@ test('a stack that is in no batch keeps to itself beside a batch', () => {
     assert.deepEqual([orders.filter(order => order.length > 2), wrong], [[['w0', 's0', 'w1', 's1'], ['w2', 's2', 'w3', 's3']], []]);
   }
 });
+
+test('what waits as one thing is measured piece by piece, not by the box around it', () => {
+  const nuts = four('n', -7.5, [10, 6, 3]), caps = four('s', 1.5, [12, 12, 5], [0, 0, 1]), n = nuts.map(({ id }) => id), high: [string[], number][] = [[['n0', 'n1', 'n3'], 2], [['plate', 'n2', 's2'], 5], [['s1'], 8], [['s0', 's3'], 10]];
+  const { orders, wrong } = pushed(high, [plate, ...nuts, ...caps]);
+  assert.deepEqual([wrong, orders.at(-1)?.indexOf('n2+plate+s2'), n.length], [[], 3, 4]);
+});

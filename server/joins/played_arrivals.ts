@@ -44,21 +44,25 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: BoxOf, cad: CadOf, nam
   if (going.length < 2) return null;
   const all = going.map(({ body }) => body), told: string[] = [], order = (): string => told[0] ??= `or give the page this order: ${oneByOne([...all].sort((a, b) => a.listed - b.listed)).map(({ parts }) => name(parts)).join(' | ')}`;
   const unmarked = ({ screw, parts }: Body): boolean => screw && !parts.some(marked), advice = (own: readonly Body[]): string => own.some(unmarked) ? MARK : WAY;
-  const during = (a: Going, b: Going): boolean => Math.min(a.end, b.end) - Math.max(a.begin, b.begin) > 1, back = ({ body: { seat } }: Going, way: Vec): number => seat ? reach(seat, way)[0] : 0, front = ({ body: { seat } }: Going, way: Vec): number => seat ? reach(seat, way)[1] : 0;
-  const before = (one: Going, other: Going, at: number, way: Vec | null | undefined): number => way ? back(one, way) + dot(one.at(at), way) - front(other, way) - dot(other.at(at), way) : 0;
+  const during = (a: Going, b: Going): boolean => Math.min(a.end, b.end) - Math.max(a.begin, b.begin) > 1;
+  const clearance = (one: Going, other: Going, way: Vec | null | undefined): ((at: number) => number) => {
+    const gap = way ? Math.min(...(one.body.own ?? [one.body]).flatMap(p => (other.body.own ?? [other.body]).flatMap(q => inTheWay(p, q) ? [reach(p.seat as Outline, way)[0] - reach(q.seat as Outline, way)[1]] : []))) : 0;
+    return at => way ? gap + dot(one.at(at), way) - dot(other.at(at), way) : 0;
+  };
   const moments = [...new Set(going.flatMap(({ from, begin, end }) => [from, ...[0, 0.25, 0.5, 0.75, 1].map(part => begin + (end - begin) * part)]))];
   going.forEach((a, i) => { for (const b of going.slice(i + 1)) {
     if (!a.body.seat || !b.body.seat) continue;
     const aside = !touch(a.body.seat, b.body.seat) ? null : fromAside(a.body, b.body) ? [a, b] : fromAside(b.body, a.body) ? [b, a] : null;
     if (aside) note('COMES_FROM_ASIDE', `${name(aside[1]?.body.parts ?? [])} comes from another side than ${name(aside[0]?.body.parts ?? [])}, which goes through it`, ['let it wait on the axis of its screw, in front of it']);
-    const lined = onOneLine(a.body, b.body), inWay = inTheWay(a.body, b.body), clear = (one: Going, other: Going): boolean => (!lined || before(one, other, plan.span, one.body.way) >= GAP_MM) && moments.every(at => standsClear(before(one, other, at, one.body.way)));
+    const lined = onOneLine(a.body, b.body), inWay = inTheWay(a.body, b.body), clear = (one: Going, other: Going): boolean => { const off = clearance(one, other, one.body.way); return (!lined || off(plan.span) >= GAP_MM) && moments.every(at => standsClear(off(at))); };
     const beside = !touch(a.body.seat, b.body.seat) && sizeOf(a.body.seat) === sizeOf(b.body.seat) && (!inWay || clear(a, b) || clear(b, a));
     const [ahead, behind] = a.begin <= b.begin ? [a, b] : [b, a], together = during(a, b) && !beside, screw = isNeeded(a.body, b.body) ? b : isNeeded(b.body, a.body) ? a : null, holder = screw === a ? b : a;
     if (screw && screw.begin < holder.end - 1) note('GOES_IN_TOO_EARLY', `${name(screw.body.parts)} starts to go in before ${name(holder.body.parts)} is in place, which it goes into`, [advice([a.body, b.body]), order()]);
     else if (lined && together) { const [inner, outer] = mustGoFirst(b.body, a.body) ? [b, a] : [a, b]; note('GOES_IN_TOGETHER', `${name(outer.body.parts)} goes in while ${name(inner.body.parts)} on the same axis is still on its way`, [advice([a.body, b.body])]); }
     else if (inWay && together) note('GOES_IN_TOGETHER', `${name(behind.body.parts)} and ${name(ahead.body.parts)} go in at the same moment on the same way, one into the other`, [advice([a.body, b.body])]);
     else if (!during(a, b) && mustGoFirst(behind.body, ahead.body)) note('GOES_IN_TOO_EARLY', `${name(ahead.body.parts)} goes in before ${name(behind.body.parts)}, which ${lined ? 'sits under it on the same axis' : 'lies under it or lets it through'}`, [advice([a.body, b.body]), order()]);
-    if (inWay && !during(a, b) && !ahead.body.rides?.includes(behind.body) && moments.some(at => at < ahead.end && ![ahead.body.way, ahead.body.aim, behind.body.aim].some(way => standsClear(before(ahead, behind, at, way))))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [advice([a.body, b.body])]);
+    const offs = inWay && !during(a, b) && !ahead.body.rides?.includes(behind.body) ? [ahead.body.way, ahead.body.aim, behind.body.aim].map(way => clearance(ahead, behind, way)) : [];
+    if (offs.length && moments.some(at => at < ahead.end && !offs.some(off => standsClear(off(at))))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [advice([a.body, b.body])]);
   } });
   for (const { begin, body: { way } } of going) {
     const same = going.filter(own => own.begin <= begin + 1 && own.end > begin + 1 && way && own.body.way && dot(own.body.way, way) > 0.98).map(({ body }) => body);
