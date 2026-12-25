@@ -345,8 +345,9 @@ export function dropTransition(): void {
   setPlayer('camTween', null);
   if (!pvTrans || pvTrans.mode === 'hold') return;
   cellGroup()?.position.copy(pvTrans.cellBasePosition);
-  restoreLiveState();
   fitStagePreview();
+  restoreLiveState();
+  invalidate();
 }
 
 export function renderTransition(T: PageTransition, p: number): void {

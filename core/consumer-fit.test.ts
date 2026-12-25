@@ -137,6 +137,28 @@ test('a page change that is stopped on its way leaves the page the reader is on 
   }
 });
 
+test('a stopped page change is drawn at once, in the middle of a page as well, and nothing keeps the pose of the way there', () => {
+  const { a } = model({ a: [120, 0, 0], b: [200, 0, 0] }), stands = (): number[] => new THREE.Vector3().setFromMatrixPosition(a.matrixWorld).toArray().map(n => Math.round(n * 1e4) / 1e4 + 0);
+  open([{ id: 'one', shows: ['a'], acts: ['a'], view: view() }, { id: 'two', shows: ['a', 'b'], view: view(90, { z: 2 }) }]);
+  for (const t of [1, 0.5]) for (const forgotten of [false, true]) {
+    setCursor('cur', 0);
+    setCursor('t', t);
+    fitStagePreview();
+    showPage(0, t);
+    ST.spreadRoot.updateMatrixWorld(true);
+    const before = [stands(), a.position.toArray(), cell().position.toArray()];
+    startPreviewTransition(1, () => undefined, false);
+    const { pvTrans } = PLAYER_STATE;
+    if (!pvTrans || pvTrans.mode === 'hold') throw new Error('no transition');
+    renderTransition(pvTrans, 0.5);
+    if (forgotten) forgetFits();
+    ST.needsRender = 0;
+    dropTransition();
+    assert.deepEqual([stands(), a.position.toArray(), cell().position.toArray()], before, `${t}`);
+    assert.ok(ST.needsRender > 0, 'the canvas is drawn again');
+  }
+});
+
 test('a page reached by a transition keeps the view it arrived in and is not fitted again', () => {
   model({ a: HOME });
   open([{ id: 'one', shows: ['a'], view: view() }, { id: 'two', shows: ['a'], view: view(90) }]);
