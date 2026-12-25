@@ -72,8 +72,7 @@ function syncStageEndBlock(end: boolean): void {
   host.replaceChildren(kicker, next.tile);
   setStageEndDrawer(host, true, stageEndDrawerAnimate());
   stageEndShown = next.name;
-  openIslandStageEnd();
-  revealDrawerBlock(host, stageEndDrawerAnimate());
+  showStageEnd(stageEndDrawerAnimate(), false, true);
 }
 function settleStageEnd(): void {
   const pending = _stageEndPending;
@@ -135,16 +134,37 @@ export function revealTrackerRows(names: readonly string[], duration: number): v
   const bottom = Math.max(...rows.map(el => el.offsetTop + el.offsetHeight));
   revealIslandSpan(list, top, bottom - top, duration);
 }
-function openIslandStageEnd(): void {
-  const island = $('pvIsland'), body = islandBodyEl();
-  if (island && body && !island.classList.contains('nextopen')) {
-    islandStageEndAt = body.scrollTop;
-    island.classList.add('nextopen');
+const STAGE_END_LIST_PX = 84;
+const stageEndSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { showStageEnd(false, true); }) : null;
+const heightWith = (el: HTMLElement | null, inner = el?.scrollHeight ?? 0): number => {
+  if (!el) return 0;
+  const { marginTop, marginBottom, borderTopWidth, borderBottomWidth } = getComputedStyle(el);
+  return [marginTop, marginBottom, borderTopWidth, borderBottomWidth].reduce((sum, own) => sum + (parseFloat(own) || 0), inner);
+};
+function giveListRoom(island: HTMLElement, fits: boolean, gap: string): void {
+  island.classList.toggle('nextroom', fits);
+  island.style.setProperty('--stage-end-gap', gap);
+}
+function showStageEnd(animate: boolean, resized = false, fresh = false): void {
+  const island = $('pvIsland'), body = islandBodyEl(), host = $('pvNext'), list = $('pvTracker'), drawer = $('pvDrawer');
+  if (!island || !body || !host || !stageEndShown) return;
+  for (const el of [body, trackerListEl()]) if (el) stageEndSizes?.observe(el);
+  if (!island.classList.contains('nextopen')) islandStageEndAt = body.scrollTop;
+  const had = island.classList.contains('nextroom'), below = body.scrollHeight - body.clientHeight - body.scrollTop;
+  island.classList.add('nextopen');
+  if (fresh && list) {
+    giveListRoom(island, true, '');
+    list.scrollTop = 0;
   }
+  giveListRoom(island, false, '0px');
+  const more = playMoreOpen(), room = body.clientHeight - heightWith(host) - (more ? heightWith(drawer) : 0), fits = room - heightWith(list, 0) >= Math.min(STAGE_END_LIST_PX, list?.scrollHeight ?? 0);
+  giveListRoom(island, fits, fits ? '' : Math.max(0, room) + 'px');
+  if (!resized || (had && !fits) || below < 2) revealDrawerBlock(more && drawer ? drawer : host, animate);
 }
 function closeIslandStageEnd(animate: boolean): boolean {
   const island = $('pvIsland'), body = islandBodyEl();
   if (!island || !body || !island.classList.contains('nextopen')) return false;
+  giveListRoom(island, false, '');
   islandScrollTo(body, Math.max(0, islandStageEndAt ?? 0), animate ? STAGE_END_DRAWER_MS : 0);
   return true;
 }
@@ -173,6 +193,6 @@ export function setPlayMore(open: boolean, animate = true): void {
   if (!drawer) return;
   const move = animate && stageEndDrawerAnimate();
   setStageEndDrawer(drawer, open, move);
-  if (open) revealDrawerBlock(drawer, move); else islandFollowToken++;
+  if (stageEndShown) showStageEnd(move); else if (open) revealDrawerBlock(drawer, move); else islandFollowToken++;
 }
 export const togglePlayMore = (): void => { setPlayMore(!playMoreOpen()); };

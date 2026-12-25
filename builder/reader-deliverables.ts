@@ -746,6 +746,13 @@ export function createDeliverablesScreen(R: ReaderContext) {
     finally { setBusy(false); }
   }
 
+  function showLoaded(): void {
+    buildBomTable();
+    buildFilesSection();
+    if (!SURFACES_STATE.delivOn) return;
+    R.markDownloadOpened();
+    R.setJourney(projectSurfacePhase('builder.download'));
+  }
   function bindResilienceActions(): void {
     const root = document.body as HTMLBodyElement & { _builderResilienceBound?: boolean };
     if (!root || root._builderResilienceBound) return;
@@ -755,8 +762,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       e.preventDefault();
       $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Retrying the BOM…'));
       void loadDeliverables({ force: true }).then(() => {
-        buildBomTable();
-        buildFilesSection();
+        showLoaded();
         if (SURFACES_STATE.builderOn) R.buildBuildTiles();
       });
     });
@@ -772,7 +778,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
     R.exitBuilder();
     setSurfaces('guideOn', false);
     setSurfaces('delivOn', true);
-    R.markDownloadOpened();
     enterSurface('deliverables', escapeKey(() => onDeliverablesEscape(R.api)));
     bomFresh = true;
     void loadCatalogue().then(s => {
@@ -793,6 +798,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       ]);
     }
     forgetFailedLoad();
+    R.markDownloadOpened();
     if (!BUILDER_DOCS_STATE._deliv) {
       $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Loading the bill of materials…'));
       $('pkgList')?.replaceChildren();
@@ -805,12 +811,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     }
     setDocTitle();
     void loadDeliverables().then(() => {
-      if (!SURFACES_STATE.delivOn) return;
-      buildBomTable();
-      buildFilesSection();
-      const phase = projectSurfacePhase('builder.download');
-      R.setJourney(phase);
-      setPageIntro('delivHd', phase || 'Download', deliverableIntro);
+      if (SURFACES_STATE.delivOn) showLoaded();
     });
   }
 

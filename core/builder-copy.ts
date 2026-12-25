@@ -23,6 +23,8 @@ const DEFAULT_COPY: Readonly<Record<string, Partial<Record<BuilderCopyField, str
   'builder.tile.prepare': { title: 'Download', note: 'Files, BOM & your config' },
   'builder.tile.withheld-path': { title: 'Assembly guide', note: 'This build has no assembly guide' },
   'builder.page.configure': { intro: 'Start by configuring your build. Your choices generate the stages, the files and the BOM.' },
+  'builder.page.prepare': { intro: 'Get the parts ready first. Each tile plays that part of the build.' },
+  'builder.page.verify': { intro: 'You have played every stage. Replay any of them to check your build.' },
   'builder.page.assemble': { intro: 'Pick a stage to preview. Each tile plays that part of the build.' },
   'builder.page.download-bom': { intro: 'The parts list for your selected configuration.' },
   'builder.page.bom-first': { intro: 'Review your parts list in Download first. The stages open after it.' },
