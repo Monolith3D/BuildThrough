@@ -12,7 +12,7 @@ import * as quantizeGlb from './quantize_glb.ts';
 import { geometryGroups, isPacked, joinGeometry, packModel, splitGeometry } from './geometry_files.ts';
 import * as deployPolicy from './builder_deploy_policy.ts';
 import * as deployScope from './builder_deploy_scope.ts';
-import { CARD_FILMS_DIR, CARD_FILMS_INDEX, cardFilmPath, cardFilmsProblem, type CardFilm } from '../core/card-films.ts';
+import { CARD_FILMS_DIR, CARD_FILMS_INDEX, cardFilmSources, cardFilmsProblem, type CardFilm } from '../core/card-films.ts';
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
@@ -731,12 +731,12 @@ export function selectCardFilms(folder: string, projects: readonly string[]): Re
   return Object.fromEntries(Object.entries(films as Record<string, CardFilm>).filter(([project]) => projects.includes(project)));
 }
 export function copyCardFilms(outDir: string, folder: string, films: Record<string, CardFilm>): string[] {
-  return objectKeys(films).map(project => {
-    const relative = cardFilmPath(project), from = path.join(folder, path.basename(relative));
+  return objectKeys(films).flatMap(project => cardFilmSources(project).map(({ path: relative }) => {
+    const from = path.join(folder, path.basename(relative));
     if (!isRegularFile(from) || isLink(from)) throw new OperationError(`card film ${project}: ${from} is missing`);
     copyTo(from, path.join(outDir, relative));
     return relative;
-  });
+  }));
 }
 
 export function downloadPageFileProblem(outDir: string, relative: string, pages: readonly string[]): string | null {
@@ -1718,7 +1718,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const FORMS_AREA = dataArea(areaFolderRel('form'));
   const BY_SEQUENCE = shippedAreas('seq');
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
-  const films = Object.keys(isObject(bundleSettings.cardFilms) ? bundleSettings.cardFilms : {}).filter(id => projects.has(id) || pages.includes(id)).map(cardFilmPath);
+  const films = Object.keys(isObject(bundleSettings.cardFilms) ? bundleSettings.cardFilms : {}).filter(id => projects.has(id) || pages.includes(id)).flatMap(id => cardFilmSources(id).map(source => source.path));
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
     if (!isRegularFile(item)) continue;
     const relative = posixRelative(item, outDir);
@@ -2232,7 +2232,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the site wears (server/theme.ts); without it the site is neutral' })
     .option('--pages', { help: 'a pages folder: the projects this site offers with no 3D model (core/download-page.ts)' })
     .option('--cards', { help: 'a capture store the projects\' cards may come from (scripts/site.ts fills it)' })
-    .option('--card-films', { help: 'a folder of <project>.mp4 films the project cards play, listed in its films.json (core/card-films.ts)' });
+    .option('--card-films', { help: 'a folder of <project>.webm and <project>.mp4 films the project cards play, listed in its films.json (core/card-films.ts)' });
   if (hasLegacyBrandOption(argv)) return usageError(parser, LEGACY_BRAND_OPTION_ERROR);
   const args = parser.parse(argv);
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
