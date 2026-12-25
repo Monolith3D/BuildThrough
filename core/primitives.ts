@@ -184,17 +184,17 @@ export function setCrumbs(hostOrId: string | Element, segs: Crumb[]) {
 export const PHASES = ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', 'Verify'] as const;
 export type PhaseName = (typeof PHASES)[number];
 export const isPhaseName = (value: unknown): value is PhaseName => typeof value === 'string' && (PHASES as readonly string[]).includes(value);
-export function journeyHTML(active: string, phases: readonly string[] = PHASES, stands = active) {
+export function journeyHTML(active: string, phases: readonly string[] = PHASES, passed: readonly string[] = []) {
   const ordered: readonly string[] = Array.isArray(phases) ? PHASES.filter(p => phases.includes(p)) : PHASES;
-  const place = (phase: string): number => (PHASES as readonly string[]).indexOf(phase), reached = Math.max(place(active), place(stands));
+  const at = ordered.indexOf(active);
   return ordered.map((lbl, i) => {
-    const now = lbl === active, done = !now && place(lbl) < reached, cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
+    const now = lbl === active, done = !now && (i < at || passed.includes(lbl)), cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
     return `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : (i + 1)}</span><span class="jlbl">${lbl}</span></span>`;
   }).join('<span class="jsep"></span>');
 }
-export function setJourney(active: string, phases: readonly string[] = PHASES, stands = active) {
+export function setJourney(active: string, phases: readonly string[] = PHASES, passed: readonly string[] = []) {
   document.querySelectorAll<HTMLElement>('.journey').forEach(el => {
-    el.innerHTML = journeyHTML(active, phases, stands);
+    el.innerHTML = journeyHTML(active, phases, passed);
   });
 }
 

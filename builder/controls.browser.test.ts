@@ -288,14 +288,28 @@ test('at the end of a stage no line of the parts list is cut, in any height and 
     guide.setGuide?.('OPEN', { pages: [{ stage: 'Frame', moving: ['a'] }, { stage: 'Panel', moving: ['b'] }] });
     cursor.setCursor?.('cur', 0);
     el('pvTracker').classList.add('on');
-    for (const [rows, height, opens] of [2, 30].flatMap(rows => Array.from({ length: 20 }, (_, i) => [rows, 480 + i * 27, i % 2 === 0] as const))) {
-      el('pvTrackList').innerHTML = Array.from({ length: rows }, (_, i) => `<li class="pvtrack-row" data-part="${i}"><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Part ${i}</span></li>`).join('');
+    const fill = (rows: number) => { el('pvTrackList').innerHTML = Array.from({ length: rows }, (_, i) => `<li class="pvtrack-row" data-part="${i}"><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Part ${i}</span></li>`).join(''); };
+    for (const [rows, more, height, opens] of [2, 30].flatMap(rows => [false, true].flatMap(more => Array.from({ length: 30 }, (_, i) => [rows, more, 480 + i * 27, i % 2 === 0] as const)))) {
+      if (!opens) fill(2);
+      el('pvInstalls').classList.toggle('on', height % 2 === 0);
       el('pvIsland').style.cssText = `display:flex;position:fixed;top:0;right:16px;left:auto;bottom:auto;width:380px;height:${height}px;max-height:none`;
+      await frame();
+      document.getAnimations().forEach(own => { own.finish(); });
+      if (opens) fill(rows);
       for (const t of opens ? [0, 1] : [1]) { cursor.setCursor?.('t', t); panel.syncTransportEnd?.(); await frame(); await frame(); }
+      panel.setPlayMore?.(more, false);
+      if (!opens) fill(rows);
+      await frame(); await frame();
       const body = box(el('pvBody')), list = box(el('pvTracker')), next = box(el('pvNext')), lines = [el('pvTrackKicker'), ...el('pvTrackList').children].map(box), top = Math.max(body.top, list.top), away = list.bottom <= body.top + 1;
-      const cut = !away && lines.some(line => line.top < top - 1 && line.bottom > top + 1), whole = next.height > body.height ? Math.abs(next.top - body.top) <= 1 : next.top >= body.top - 1 && next.bottom <= body.bottom + 1;
-      shown.push(cut || !whole ? `${rows} rows at ${height}: ${cut ? 'a line is cut' : 'the next stage is cut'}` : away ? 'away' : lines[0] && lines[0].top >= body.top ? 'there' : 'no heading');
+      const cut = !away && lines.some(line => line.top < top - 1 && line.bottom > top + 1), drawer = box(el('pvDrawer')), last = more ? drawer : next, whole = last.height > body.height ? Math.abs(last.top - body.top) <= 1 : last.top >= body.top - 1 && last.bottom <= body.bottom + 1;
+      shown.push(cut || !whole ? `${rows} rows${more ? ' and the drawer' : ''} at ${height}: ${cut ? 'a line is cut' : 'what comes next is cut'}` : away ? 'away' : lines[0] && lines[0].top >= body.top ? 'there' : `${rows} rows${more ? ' and the drawer' : ''} at ${height}: no heading`);
     }
+    panel.setPlayMore?.(true, false); el('pvIsland').style.height = '560px'; await frame(); await frame(); panel.setPlayMore?.(false, false);
+    const closed = box(el('pvNext')), held = box(el('pvBody'));
+    if (closed.top > held.bottom - 60 || closed.bottom < held.top + 60) shown.push('closing the drawer hides the next stage');
+    cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); await frame(); await frame(); fill(30); el('pvBody').scrollTop = 120;
+    cursor.setCursor?.('t', 1); panel.syncTransportEnd?.(); await frame(); await frame(); cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); await frame(); await frame();
+    if (Math.abs(el('pvBody').scrollTop - 120) > 1) shown.push(`the list comes back at ${el('pvBody').scrollTop} and not where it was`);
     return shown;
   }, at.base);
   assert.deepEqual([...new Set(seen)].sort(), ['away', 'there'], seen.join(', '));

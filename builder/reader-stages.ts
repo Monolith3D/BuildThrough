@@ -270,7 +270,7 @@ export function createStagesScreen(R: ReaderContext) {
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + n + ' step' + (n === 1 ? '' : 's'),
-      meta: (n > 1 ? 'First step: ' : '') + esc(at(shown, i).title), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
+      meta: (n > 1 && at(shown, i).title ? 'First step: ' : '') + esc(at(shown, i).title), facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
     wireTile(tile, () => {
       void (async () => {
@@ -311,20 +311,23 @@ export function createStagesScreen(R: ReaderContext) {
     const guided = guideSections().some(({ state, runs, part, partner }) => state === 'open' && (runs.length > 0 || (part?.guide === false && !partner)));
     return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : guided);
   }
-  function standsAt(): { phase: string; page: string } {
-    if (hasProjectConfig() && !CONFIGURATION_STATE.configured) return { phase: projectSurfacePhase('builder.configure'), page: 'configure' };
+  function standsAt(): { phase: string; page: string; passed: PhaseName[] } {
+    const at = (phase: string, page: string, prepares = true) => ({ phase, page, passed: PHASES.filter((own, i) => i < PHASES.findIndex(other => other === phase) && (own !== 'Prepare' || prepares)) });
+    if (hasProjectConfig() && !CONFIGURATION_STATE.configured) return at(projectSurfacePhase('builder.configure'), 'configure');
+    const waiting = at(projectSurfacePhase('builder.download'), packageWithheld() ? 'bom-first' : 'download-first'), tiles = projectSurfacePhase('builder.stage-tiles'), download = downloadState();
+    if ((hasProjectConfig() && !hasResolvedBuild()) || (!GUIDE_STATE.GUIDE && !buildParts())) return { ...waiting, phase: tiles, page: 'assemble' };
     const sections = guideSections().filter(({ state }) => state !== 'unwritten');
     const stages = sections.filter(({ state }) => state === 'open').flatMap(({ project, partner, runs }) => {
       const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
-      return runs.map(run => ({ phase: pagePhase(at(partner?.open.pages ?? pages(), run.start)), left: run.steps.length - 1 - (groups[run.g]?.r ?? -1), played: !!groups[run.g] }));
+      return runs.map(run => ({ phase: pagePhase((partner?.open.pages ?? pages())[run.start] as BuildPage), left: run.steps.length - 1 - (groups[run.g]?.r ?? -1), played: !!groups[run.g] }));
     });
-    const last = stages.filter(({ played }) => played).at(-1);
-    if (!last && downloadState() === 'open' && !downloadOpened()) return { phase: projectSurfacePhase('builder.download'), page: packageWithheld() ? 'bom-first' : 'download-first' };
-    if (stages.length && stages.every(({ left }) => left <= 0) && sections.every(({ state, soon }) => state === 'open' && !soon)) return { phase: 'Verify', page: 'verify' };
-    const phase = (last ?? stages[0])?.phase ?? projectSurfacePhase('builder.stage-tiles');
-    return { phase, page: phase === 'Prepare' ? 'prepare' : 'assemble' };
+    const last = stages.filter(({ played }) => played).at(-1), prepares = stages.some(({ phase }) => phase === 'Prepare');
+    if (!last && !downloadOpened() && download && (download === 'open' || !stages.length)) return download === 'open' ? waiting : { ...waiting, page: 'assemble' };
+    if (stages.length && stages.every(({ left }) => left <= 0) && sections.every(({ state, soon }) => state === 'open' && !soon)) return at('Verify', 'verify', prepares);
+    const phase = (last ?? stages[0])?.phase ?? tiles;
+    return at(phase, phase === 'Prepare' ? 'prepare' : 'assemble', prepares);
   }
-  const setJourney = (active: string): void => { showJourney(active, journeyPhases(), standsAt().phase); };
+  const setJourney = (active: string): void => { showJourney(active, journeyPhases(), standsAt().passed); };
   function openProject(): void {
     R.takeOnlyBuild();
     const way = onlyWayOn();
