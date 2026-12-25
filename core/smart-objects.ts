@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { allPartners, openProject, ownerOf, type LoadedProject, type Owner } from './build-projects.js';
 import { dress } from './materials.js';
+import { restTurn } from './meshlib.js';
 import { GUIDE_STATE } from './state-guide.js';
 import { MODEL_STATE } from './state-model.js';
 import type { BuildGuide, DrawnThing } from './guide.js';
@@ -62,7 +63,7 @@ export function applySmartObjectDrivenRotations(instance: SmartObjectInstance, r
   for (const row of rows) {
     const pulley = registry.get(row.key);
     for (const mesh of [pulley, ...(pulley?.turnsWith ?? []).map(key => registry.get(key))].flatMap(entry => entry?.meshes ?? [])) {
-      const hub = pulley?.meshes[0]?.position ?? mesh.position, memo = mesh.userData.drivenRotation ??= { made: (mesh.userData.baseQuat ?? mesh.quaternion).clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), at: new THREE.Vector3(), put: new THREE.Vector3(), live: false };
+      const hub = pulley?.meshes[0]?.position ?? mesh.position, memo = mesh.userData.drivenRotation ??= { made: restTurn(mesh).clone(), base: new THREE.Quaternion(), written: new THREE.Quaternion(), at: new THREE.Vector3(), put: new THREE.Vector3(), live: false };
       if (!memo.live || !memo.written.equals(mesh.quaternion)) memo.base.copy(mesh.quaternion);
       if (!memo.live || !memo.put.equals(mesh.position)) memo.at.copy(mesh.position);
       if (!row.angle) {
