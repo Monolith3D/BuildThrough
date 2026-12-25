@@ -39,6 +39,7 @@ export interface AssembledStep {
   fileName: string;
   size: { x: number; y: number } | null;
   missing: MissingSource[];
+  unread: { files: number; of: number };
   stats: AssemblyStats;
   kernel: KernelTimings & { cold: boolean; instanceMs: number };
   wallMs: number
@@ -330,7 +331,7 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   });
   return Object.freeze({ ...lead, members: Object.freeze(members), ...(misplaced ? { misplaced } : {}) });
 }
-const runAdapterManifest = async (mc: StepAssemblyContext): Promise<StepManifest> => mc.adapter.manifest({ ...mc, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await fetchSmartObjects(mc.base), fetchJson: path => fetchJson(path, true) });
+const runAdapterManifest = async (mc: StepAssemblyContext, unread: Set<string>): Promise<StepManifest> => mc.adapter.manifest({ ...mc, unread, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await fetchSmartObjects(mc.base), fetchJson: path => fetchJson(path, true) });
 
 export async function assembleBuildStep(onProgress: (progress: StepDownloadProgress) => void = () => {}, options: StepAssemblyOptions = {}): Promise<AssembledStep> {
   if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
@@ -340,11 +341,11 @@ export async function assembleBuildStep(onProgress: (progress: StepDownloadProgr
   if (!context) throw new Error('Open a build first.');
   if (context.misplaced) throw context.misplaced;
   const fileName = options.fileName || context.fileName;
-  const manifest = context.members?.length
-    ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context) }))))
-    : await runAdapterManifest(context);
-  const { sources, parts, extrusions, rails } = manifest.input;
-  if (!sources.length && !parts.length && !extrusions.length && !rails.length) throw new Error('This build links no published subassembly files to read.');
+  const unread = new Set<string>(), manifest = context.members?.length
+    ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context, unread) }))))
+    : await runAdapterManifest(context, unread);
+  const { sources, parts, extrusions, rails, belts } = manifest.input;
+  if (![sources, parts, extrusions, rails, belts].some(list => list.length)) throw new Error(unread.size ? 'Its part files could not be read.' : 'This build links no published subassembly files to read.');
   if (!context.members?.length && context.groupNames) manifest.input.groupNames = { ...context.groupNames };
   if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
   const id = nextId++, timeoutMs = options.timeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
@@ -380,7 +381,10 @@ resolve, reject, cleanup, progress: message => {
     }
   });
   const stats = done.stats as AssemblyStats, kitRepo = context.members?.find(m => m.context.dataset?.kitRepository)?.context.dataset?.kitRepository ?? context.dataset?.kitRepository;
+  const files = new Set(stats.sources.map(({ url }) => url)), lost = new Set(stats.sources.flatMap(({ url, error }) => error ? [url] : [])).size + unread.size;
+  if (!stats.placedFromFiles && !stats.placedReused && !stats.generated.length) throw new Error(lost ? 'Its part files could not be read.' : 'No published file carries any of its parts.');
   return {
+    unread: { files: lost, of: files.size + unread.size },
 step: done.step as Uint8Array, fileName, size: manifest.size, missing: [...manifest.missing, ...missingFromStats(stats, manifest.input.parts, kitRepo)], stats,
     kernel: done.kernel as AssembledStep['kernel'], wallMs: Math.round(performance.now() - t0)
 };

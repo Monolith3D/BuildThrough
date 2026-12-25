@@ -113,6 +113,7 @@ export interface StepAdapterContext {
   of?: PluginContext | undefined;
   recipeVersion?: string | undefined;
   recipeOverlays?: readonly RecipeVersionOverlay[] | undefined;
+  unread?: Set<string> | undefined;
   sourceUrl: (url: string) => string | null;
   nameOf: (comp: string, occId?: string) => string;
   fetchJson: (path: string) => Promise<unknown>;
@@ -352,7 +353,7 @@ export function rowsInBuild(matrix: StepAdapterContext['matrix'], build: Resolve
 }
 
 export async function fetchRowRecipes(
-  context: Pick<StepAdapterContext, 'matrix' | 'sourceUrl' | 'fetchJson' | 'recipeVersion' | 'recipeOverlays'>,
+  context: Pick<StepAdapterContext, 'matrix' | 'sourceUrl' | 'fetchJson' | 'recipeVersion' | 'recipeOverlays' | 'unread'>,
   build: ResolvedStepBuild, overlays: readonly RecipeVersionOverlay[] = []
 ): Promise<Map<string, CadRecipe>> {
   const matrix = context.matrix !== undefined ? context.matrix : MATRIX_STATE.MAT;
@@ -382,7 +383,10 @@ export async function fetchRowRecipes(
   await Promise.all([...links].map(async link => {
     const url = context.sourceUrl(link);
     const recipe = url ? await context.fetchJson(url).catch(() => null) : null;
-    if (!isCadRecipe(recipe)) return;
+    if (!isCadRecipe(recipe)) {
+      if (url) context.unread?.add(url);
+      return;
+    }
     const active = direct || rootOverlays.get(recipeRoot(link)) || [];
     recipes.set(link, active.length ? applyRecipeOverlay(recipe, active) : recipe);
   }));

@@ -199,14 +199,14 @@ export function scanStepEntities(text: string, visit: (entity: StepEntityHeader)
   for (; ;) {
     if (text[from] !== '#') {
       closing.lastIndex = from;
-      if (!closing.test(text)) break;
+      if (!closing.test(text)) throw new Error('it ends in the middle');
       opening.lastIndex = afterBlanks(text, closing.lastIndex);
       if (!opening.test(text)) break;
       from = afterBlanks(text, opening.lastIndex);
       continue;
     }
     const equals = text.indexOf('=', from), id = Number(text.slice(from + 1, equals)), begin = afterBlanks(text, equals + 1), start = text.indexOf('(', begin);
-    if (equals < 0 || start < 0 || !Number.isInteger(id)) break;
+    if (equals < 0 || start < 0 || !Number.isInteger(id)) throw new Error('it ends in the middle');
     const end = endOf(start);
     rank += 1;
     visit({ id, rank, type: /^[^\s/]*/.exec(text.slice(begin, start))?.[0] ?? '', from, start, end });
