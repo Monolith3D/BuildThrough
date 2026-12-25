@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const CLEAR_OPACITY_FLOOR = 0.22;
-const clearTint = new THREE.Color(0x96bec8), edgeTint = new THREE.Color(0xe2f1f5);
+const edgeColor = new THREE.Color(0xeeeeee);
 const edgesByGeometry = new WeakMap<THREE.BufferGeometry, THREE.EdgesGeometry>();
 const overlays = new WeakMap<THREE.Mesh, THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>>();
 const originalSides = new WeakMap<THREE.Material, THREE.Side>();
@@ -37,7 +37,6 @@ export function readableTransparentMaterial(material: THREE.MeshStandardMaterial
   }
   if (!originalSides.has(material)) originalSides.set(material, material.side);
   material.opacity = Math.max(CLEAR_OPACITY_FLOOR, material.opacity);
-  material.color.lerp(clearTint, 0.35);
   material.side = THREE.DoubleSide;
   material.transparent = true;
   material.depthWrite = false;
@@ -56,7 +55,7 @@ export function syncTransparentEdges(mesh: THREE.Mesh): void {
     return;
   }
   if (!edges) {
-    edges = new THREE.LineSegments(edgeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: edgeTint, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }));
+    edges = new THREE.LineSegments(edgeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: edgeColor, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }));
     edges.name = 'transparent-feature-edges';
     edges.raycast = () => {};
     mesh.add(edges);
