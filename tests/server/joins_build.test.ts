@@ -95,6 +95,8 @@ test('a guide whose pieces go in wrong is refused with the join, the page and th
   const refused = await ask({ op: 'build', expectedRev: revision() });
   assert.deepEqual([refused.ok, codes(refused), refused.problems?.map(({ join, subject, alternatives }) => [join, subject, alternatives?.length])], [false, ['GOES_IN_TOGETHER'], [['bars', 'js_bars', 1]]]);
   assert.equal(sha(), at);
+  const gate = await ask({ op: 'gate' }) as unknown as { admitted: boolean; findings: Counted };
+  assert.deepEqual([gate.admitted, gate.findings.byCode['GOES_IN_TOGETHER']], [false, 1], 'the gate knows what a build refuses');
   await write({ op: 'set-teaching', id: 'bars', teaching: { batches } });
   await build();
   assert.equal(guideInPlace(), revision());

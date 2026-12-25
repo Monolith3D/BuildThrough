@@ -37,12 +37,12 @@ export function guideProblems(doc: unknown): string[] {
     page.order?.forEach(list => { listed(list, where); });
     const { approved } = page as { approved?: unknown };
     if (approved !== undefined && !(isObject(approved) && typeof approved.said === 'string' && approved.said.trim() && typeof approved.on === 'string' && /^\d{4}-\d\d-\d\d$/.test(approved.on) && page.order?.length)) bad(`${where} is approved without what was said, the day (2026-01-31) and the order it is about`);
-    const legs = new Set((page.moves ?? []).flatMap(({ of, start }) => publishedParts(guide, of).map(name => `${start} ${name}`)));
+    const legs = new Set((page.moves ?? []).filter(({ from, to, turn, by }) => JSON.stringify([from, by?.[0]]) !== JSON.stringify([to, by?.[1]]) || turn?.some(at => JSON.stringify(at) !== JSON.stringify(turn[0]))).flatMap(({ of, start }) => publishedParts(guide, of).map(name => `${start} ${name}`)));
     page.moves?.forEach((move, i) => {
       const at = `${where} move ${i}`, timed = [...Object.keys(move).filter(key => key === 'pool' || key === 'slot'), ...Object.keys(move.how ?? {}).filter(key => key === 'queue' || key === 'stagger' || key === 'order')];
       if (timed.length) bad(`${at} says when it goes (${timed.join(', ')}): name the pieces, page.order says what goes after what, the engine does the rest`);
       if (move.ms !== BEAT_MS) bad(`${at} takes ${move.ms} ms: every move takes ${BEAT_MS}, the engine gives a screw the time its turns need`);
-      if (move.start !== 0 && !(move.start > 0 && move.start % BEAT_MS === 0 && publishedParts(guide, move.of).every(name => legs.has(`${move.start - BEAT_MS} ${name}`)))) bad(`${at} starts at ${move.start} ms: a piece starts at 0, and only its own later legs follow in steps of ${BEAT_MS}`);
+      if (move.start !== 0 && !(move.start > 0 && move.start % BEAT_MS === 0 && publishedParts(guide, move.of).every(name => legs.has(`${move.start - BEAT_MS} ${name}`)))) bad(`${at} starts at ${move.start} ms: a piece starts at 0, and only its own later legs follow in steps of ${BEAT_MS}, each after one that moves it`);
       listed(move.of, at);
       part(move.about?.on, at);
       vector(move.from, 3, at);

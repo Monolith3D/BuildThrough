@@ -1,15 +1,15 @@
-import { magazineQueuePlan } from '../../core/magazine-motion.js';
+import { waitsOf, type Body as Piece } from '../../core/arrivals.ts';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
-import { at as elemAt, must, numAt } from '../checked.ts';
+import { at as elemAt, must } from '../checked.ts';
 import { BEAT_MS } from '../guide_file.ts';
 import type { GuideStep, StepState } from './guide.ts';
-import { type Join, type Problem, type Teaching, STACK_SPREAD_MM, benchInspection, literalOf } from './model.ts';
+import { type Join, type Problem, type Teaching, benchInspection, literalOf } from './model.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
 import { admittedOccurrences, type Occurrence, type Project, registrationOf, type Seat } from './project.ts';
 import { isCopy } from './repeat.ts';
 import { type Arrival, type Hinged, type Instance, type NodeModel, type SampleModel, insertionDir, stateMove } from './resolve.ts';
 import { type Fastener, type FastenerState, addTo, fastenerTransition, into, looseFastener, memoWeak, occName, pushTo, realOf, sha256 } from './util.ts';
-import { type Box, type Vec3, add, boxCorners, cross, dot, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
+import { type Box, type Vec3, add, boxCorners, boxOf, cross, dot, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, rotationAt, sameRotation, sameTransform, transformedBox, turnMatrix } from './working.ts';
 import { Snapshot, Timeline } from './timeline.ts';
 
@@ -59,7 +59,7 @@ export interface Operation {
   threadAxis?: Vec3;
   threadDriver?: string;
   fastenerState?: FastenerState
-  stack: { screw: string; order: string[]; checkedQueue?: true; unstaged?: Vec3 } | null
+  stack: { screw: string; order: string[]; unstaged?: Vec3 } | null
   unit: string | null;
   returns: boolean;
   present: readonly string[] | PartSet;
@@ -689,7 +689,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
   concurrentThreads(list, teaching);
   const played = list.filter(op => !op.copy);
   if (played.length) {
-    resolveMagazineQueues(played, sm, problems, nameOf, join);
+    waitInLine(played, sm, problems, nameOf, join);
     const groups = [...new Set(played.map(op => op.instance))].map((inst): InstanceBeats => {
       const group = played.filter(op => op.instance === inst);
       return { group, beats: must(open.planner, 'the planner').sampleBeats(group, teaching) };
@@ -992,37 +992,23 @@ function parallelStacksApart(list: Operation[], groups: readonly InstanceBeats[]
   }
 }
 
-function resolveMagazineQueues(ops: Operation[], sm: SeenBuild, problems: Problem[], nameOf: (p: string) => string, join?: Join): void {
+function waitInLine(ops: Operation[], sm: SeenBuild, problems: Problem[], nameOf: (p: string) => string, join?: Join): void {
   const groups = new Map<string, Operation[]>();
   for (const op of ops) if (op.stack) pushTo(groups, `${op.instance}|${op.input}|${op.stack.screw}|${op.order}`, op);
   for (const group of groups.values()) {
     group.sort((a, b) => a.sub - b.sub);
-    const rows = group.map(op => ({
-      travel: sub(op.end.offset, op.start.offset), boxes: op.movers.flatMap(p => {
-        const b = sm.sample.seat(p)?.box;
-        return b ? [[add(b.min, op.start.offset), add(b.max, op.start.offset)] as const] : [];
-      })
-    }));
-    const first = elemAt(group, 0);
-    const spread = literalOf(join?.inputs?.[first.input]?.how.spread) ?? STACK_SPREAD_MM;
-    const queue = magazineQueuePlan(rows, spread);
-    if (!queue) {
+    const first = elemAt(group, 0), pieces = group.map((op, listed): Piece => {
+      const travel = sub(op.end.offset, op.start.offset), boxes = op.movers.flatMap(p => sm.sample.seat(p)?.box ?? []), own = boxes.length === op.movers.length ? boxOf(boxes) : null, at = (offset: Vec3): Piece['seat'] => own && [add(own.min, offset), add(own.max, offset)];
+      return { parts: op.movers, arrives: true, screw: op.screw, listed, way: len(travel) > 1e-3 ? unit(travel) : null, seat: at(op.end.offset), starts: at(op.start.offset), gap: literalOf(join?.inputs?.[first.input]?.how.spread) ?? null };
+    }), [{ way } = { way: null }] = pieces;
+    if (!way || pieces.some(own => !own.way || !own.seat || dot(own.way, way) < 0.98)) {
       problems.push({ code: 'STACK_UNSWEEPABLE', join: first.join, sample: sm.sample.label, message: `${group.flatMap(op => op.movers).map(nameOf).join(', ')}: a magazine needs nonzero parallel travel and every CAD box` });
       continue;
     }
-    const staged = queue.map(entry => entry.offset);
-    const over = group.findIndex((op, n) => n * spread - (staged[n] ?? 0) > len(sub(op.end.offset, op.start.offset)) + 1e-6);
-    if (over >= 0) {
-      problems.push({ code: 'STACK_FEED_OVERSHOOT', join: first.join, sample: sm.sample.label, message: `${group.flatMap(op => op.movers).map(nameOf).join(', ')}: the Builder would feed ${nameOf(group[over]?.movers[0] ?? '')} past its seat while the pieces before it go in (its queue spacing is under the spread over its approach)`, alternatives: ['give the stack a longer approach (distance)', 'a smaller spread'] });
-      continue;
-    }
+    const waits = waitsOf(pieces.map(piece => [piece]));
     group.forEach((op, n) => {
-      const direction = unit(sub(op.start.offset, op.end.offset));
-      if (op.stack) {
-        op.stack.unstaged = [...op.start.offset] as Vec3;
-        op.stack.checkedQueue = true;
-      }
-      op.start = { ...op.start, offset: add(op.start.offset, scale(direction, numAt(staged, n))) };
+      if (op.stack) op.stack.unstaged = [...op.start.offset] as Vec3;
+      op.start = { ...op.start, offset: add(op.start.offset, scale(unit(sub(op.start.offset, op.end.offset)), waits.get(elemAt(pieces, n))?.offset ?? 0)) };
       elemAt(op.phases, 0).from = op.start;
     });
   }

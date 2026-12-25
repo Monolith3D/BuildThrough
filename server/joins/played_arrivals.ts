@@ -1,9 +1,10 @@
-import { bodiesOf, fastened, fromAside, goesAcross, goesFirst, holesOf, inTheWay, onOneLine, patternOrder, patternsOf, reach, standsClear, type Body, type Hole } from '../../core/arrivals.ts';
+import { bodiesOf, fastened, fromAside, GAP_MM, goesAcross, goesFirst, holesOf, inTheWay, onOneLine, patternOrder, patternsOf, reach, standsClear, type Body, type Hole } from '../../core/arrivals.ts';
 import type { BuildGuide, BuildPage, Guide, PartState } from '../../core/guide.ts';
 import { markList, readList } from '../../core/guide-lists.ts';
+import { beforePage } from '../../core/guide-past.ts';
 import { courseOf, planPage, standsAt, type PartPlan } from '../../core/motion.ts';
 import type { OrderingBox } from '../../core/playback-ordering.ts';
-import { openBuild } from './camera_check.ts';
+import { copyOutline, openBuild } from './camera_check.ts';
 import type { Problem } from './model.ts';
 import { clampedBy, type Project, type Sample } from './project.ts';
 import { into, occName } from './util.ts';
@@ -12,39 +13,47 @@ import { add, type Box } from './vec.ts';
 export type ArrivalCode = 'GOES_IN_TOGETHER' | 'GOES_IN_TOO_EARLY' | 'WAITS_IN_THE_WAY' | 'COMES_FROM_ASIDE' | 'PATTERN_ORDER' | 'UNIT_APART' | 'PART_FLICKERS';
 export interface ArrivalFault { code: ArrivalCode; page: string; title: string; builds: number; sample: string; message: string; alternatives: string[] }
 
-const AT_ONCE = 2, MOTOR_MM = 31, APART_MM = 1, TOUCH_MM = 0.6, STEPS = 20;
+const AT_ONCE = 2, MOTORS_MM = [26, 31, 47.14], APART_MM = 1, TOUCH_MM = 0.6, STEPS = 20;
 const WAY = 'name them together, in one input of a join or without an order on the page: the engine loads them from the seat outwards, one hole after another, a pattern across';
 const boxed = ({ min, max }: Box, { at }: PartState): OrderingBox => [add(min, at), add(max, at)];
 const touches = (a: OrderingBox, b: OrderingBox): boolean => [0, 1, 2].every(i => (a[0][i] ?? 0) <= (b[1][i] ?? 0) + TOUCH_MM && (b[0][i] ?? 0) <= (a[1][i] ?? 0) + TOUCH_MM);
 const upright = (state: PartState): string => { const turned = state.turn && Math.abs(state.turn[3]) < 0.99999; return JSON.stringify([state.at.map(v => Math.round(v * 20) / 20 + 0), turned ? state.turn?.map(v => Math.round(v * 1e3) / 1e3 + 0) : null, turned ? state.about.map(v => Math.round(v * 20) / 20 + 0) : null]); };
 
-const motor = (pattern: readonly Hole[]): boolean => pattern.some((a, i) => pattern.some((b, k) => k > i && Math.abs(Math.hypot(...a.at.map((v, axis) => v - (b.at[axis] ?? 0))) - MOTOR_MM) < 0.5));
+const motor = (pattern: readonly Hole[]): boolean => pattern.some((a, i) => pattern.some((b, k) => k > i && MOTORS_MM.some(mm => Math.abs(Math.hypot(...a.at.map((v, axis) => v - (b.at[axis] ?? 0))) - mm) < 0.5)));
 
+const sizeOf = (box: OrderingBox): string => [0, 1, 2].map(i => ((box[1][i] ?? 0) - (box[0][i] ?? 0)).toFixed(1)).sort().join();
+const builtBefore = ({ guide, page }: BuildPage, a: string, b: string): boolean => { const at = guide.guide.pages.indexOf(page); return guide.guide.carts.some(cart => cart.at.some(([from, list]) => { if (from >= at) return false; const parts = guide.parts(list); return parts.includes(a) && parts.includes(b); })); };
 type Note = (code: ArrivalCode, message: string, alternatives: string[]) => void;
 interface Going { body: Body; begin: number; end: number; out: (ms: number) => number }
 
-function arrivals(page: BuildPage, boxOf: (part: string, at: PartState) => OrderingBox | null, headed: (body: Body) => boolean, holds: (body: Body) => string, name: (parts: readonly string[]) => string, note: Note): void {
+function arrivals(page: BuildPage, boxOf: (part: string, at: PartState) => OrderingBox | null, heads: (part: string) => boolean, holds: (body: Body) => string, name: (parts: readonly string[]) => string, note: Note): void {
   const plan = planPage(page, boxOf), said = new Set(page.page.approved ? page.order.flat() : []), going: Going[] = bodiesOf(page, boxOf).flatMap(body => {
     const [first] = body.parts, own = first === undefined ? undefined : plan.parts.get(first), { way } = body;
     if (!body.arrives || body.parts.some(part => said.has(part)) || !first || !own || !way || !body.seat) return [];
     const course = courseOf(page, first, own), seat = page.end(first).at;
-    return [{ body: { ...body, screw: body.screw || headed(body), holds: holds(body) }, begin: own.begin, end: own.end, out: ms => { const { at } = standsAt(page, first, course, ms); return way.reduce((sum, v, i) => sum + v * ((seat[i] ?? 0) - (at[i] ?? 0)), 0); } }];
+    return [{ body: { ...body, screw: body.screw || (body.parts.length === 1 && body.parts.some(heads)), holds: holds(body) }, begin: own.begin, end: own.end, out: ms => { const { at } = standsAt(page, first, course, ms); return way.reduce((sum, v, i) => sum + v * ((seat[i] ?? 0) - (at[i] ?? 0)), 0); } }];
   });
+  const { went, units } = beforePage(page), loose = (part: string): boolean => !went.has(part) && !units.has(part), alone = (body: Body, part: string): Body => ({ ...body, parts: [part], screw: heads(part), seat: boxOf(part, page.end(part)), starts: boxOf(part, page.start(part)) });
+  for (const { body } of going) for (const screw of body.parts.length > 1 ? body.parts.filter(part => loose(part) && heads(part)) : []) {
+    const under = body.parts.find(part => part !== screw && loose(part) && !heads(part) && onOneLine(alone(body, part), alone(body, screw)) && goesFirst(alone(body, part), alone(body, screw)) === 'surely');
+    if (under && !builtBefore(page, under, screw)) note('GOES_IN_TOGETHER', `${name([under])} goes in as one thing with ${name([screw])}, which goes through it`, ['give each a move of its own, then they load one after the other']);
+  }
   if (going.length < 2) return;
   const during = (a: Going, b: Going): boolean => Math.min(a.end, b.end) - Math.max(a.begin, b.begin) > 1, back = ({ body: { seat, way } }: Going): number => seat && way ? reach(seat, way)[0] : 0, front = ({ body: { seat, way } }: Going): number => seat && way ? reach(seat, way)[1] : 0;
   going.forEach((a, i) => { for (const b of going.slice(i + 1)) {
-    if (!a.body.seat || !b.body.seat || !touches(a.body.seat, b.body.seat)) continue;
-    const aside = fromAside(a.body, b.body) ? [a, b] : fromAside(b.body, a.body) ? [b, a] : null;
+    if (!a.body.seat || !b.body.seat) continue;
+    const aside = !touches(a.body.seat, b.body.seat) ? null : fromAside(a.body, b.body) ? [a, b] : fromAside(b.body, a.body) ? [b, a] : null;
     if (aside) note('COMES_FROM_ASIDE', `${name(aside[1]?.body.parts ?? [])} comes from another side than ${name(aside[0]?.body.parts ?? [])}, which goes through it`, ['let it wait on the axis of its screw, in front of it']);
-    if (onOneLine(a.body, b.body)) {
+    const pair = !touches(a.body.seat, b.body.seat) && sizeOf(a.body.seat) === sizeOf(b.body.seat), lined = onOneLine(a.body, b.body), beside = pair && (!lined || Math.max(back(a) - front(b), back(b) - front(a)) >= GAP_MM);
+    if (lined) {
       const [inner, outer] = goesFirst(b.body, a.body) === 'surely' ? [b, a] : [a, b];
-      if (during(a, b)) note('GOES_IN_TOGETHER', `${name(outer.body.parts)} goes in while ${name(inner.body.parts)} on the same axis is still on its way`, [WAY]);
-      else if (goesFirst(inner.body, outer.body) === 'surely' && outer.begin < inner.begin) note('GOES_IN_TOO_EARLY', `${name(outer.body.parts)} goes in before ${name(inner.body.parts)}, which sits under it on the same axis`, [WAY]);
+      if (during(a, b) && !beside) note('GOES_IN_TOGETHER', `${name(outer.body.parts)} goes in while ${name(inner.body.parts)} on the same axis is still on its way`, [WAY]);
+      else if (!during(a, b) && goesFirst(inner.body, outer.body) === 'surely' && outer.begin < inner.begin) note('GOES_IN_TOO_EARLY', `${name(outer.body.parts)} goes in before ${name(inner.body.parts)}, which sits under it on the same axis`, [WAY]);
     }
     if (inTheWay(a.body, b.body)) {
       const [ahead, behind] = a.begin <= b.begin ? [a, b] : [b, a];
-      if (during(a, b)) note('GOES_IN_TOGETHER', `${name(behind.body.parts)} and ${name(ahead.body.parts)} go in at the same moment on the same way, one into the other`, [WAY]);
-      else if (!standsClear(back(ahead) - ahead.out(0) - (front(behind) - behind.out(0)))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [WAY]);
+      if (during(a, b) && !beside) note('GOES_IN_TOGETHER', `${name(behind.body.parts)} and ${name(ahead.body.parts)} go in at the same moment on the same way, one into the other`, [WAY]);
+      else if (!during(a, b) && !standsClear(back(ahead) - ahead.out(0) - (front(behind) - behind.out(0)))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [WAY]);
     }
   } });
   for (const at of new Set(going.map(({ begin }) => begin))) {
@@ -56,15 +65,16 @@ function arrivals(page: BuildPage, boxOf: (part: string, at: PartState) => Order
   }
   const whenOf = new Map(going.map(own => [own.body, own]));
   for (const pattern of patternsOf(holesOf(going.map(({ body }) => body)))) {
-    if (pattern.length < 3 || !fastened(pattern) || patternOrder(pattern).row || (pattern.length === 3 && !motor(pattern))) continue;
+    if (pattern.length < 3 || !fastened(pattern)) continue;
     const holes = pattern.map(hole => { const own = hole.bodies.map(body => whenOf.get(body) as Going); return { hole, begin: Math.min(...own.map(({ begin }) => begin)), end: Math.max(...own.map(({ end }) => end)) }; }).sort((a, b) => a.begin - b.begin), names = (): string => name(pattern.flatMap(({ bodies }) => bodies.flatMap(({ parts }) => parts)));
-    if (holes.some((own, i) => i > 0 && own.begin < (holes[i - 1]?.end ?? 0) - 1)) note('GOES_IN_TOGETHER', `the ${pattern.length} holes of one pattern are not finished one after another (${names()})`, [WAY]);
-    else if (!goesAcross(holes.map(({ hole }) => hole))) note('PATTERN_ORDER', `the ${pattern.length} holes of one pattern do not go across, opposite ones in pairs (${names()})`, [WAY]);
+    const line = patternOrder(pattern).row || (pattern.length === 3 && !motor(pattern)), open = Math.max(...holes.map(({ begin }) => holes.filter(own => own.begin <= begin + 1 && own.end > begin + 1).length));
+    if (open > (line ? AT_ONCE : 1)) note('GOES_IN_TOGETHER', `the ${pattern.length} holes of one ${line ? 'row' : 'pattern'} are not finished one after another (${names()})`, [WAY]);
+    else if (!line && !goesAcross(holes.map(({ hole }) => hole))) note('PATTERN_ORDER', `the ${pattern.length} holes of one pattern do not go across, opposite ones in pairs (${names()})`, pattern.every(({ bodies }) => bodies.some(({ parts }) => parts.some(part => page.movesOf(part).some(({ how }) => how.screw)))) ? [WAY] : ['say on their move that they are screws (how.screw), then the engine takes them across']);
   }
 }
 
-function units(page: BuildPage, stood: (part: string) => string | null, boxOf: (part: string, at: PartState) => OrderingBox | null, name: (parts: readonly string[]) => string, note: Note): void {
-  const plan = planPage(page, boxOf), groups = new Map<string, string[]>();
+function joinedApart(page: BuildPage, stood: (part: string) => string | null, boxOf: (part: string, at: PartState) => OrderingBox | null, name: (parts: readonly string[]) => string, note: Note): void {
+  const plan = planPage(page, boxOf), groups = new Map<string, string[]>(), { went } = beforePage(page);
   for (const part of page.moving) { const last = stood(part); if (last !== null && plan.parts.has(part)) into(groups, `${last}>${upright(page.end(part))}`, () => []).push(part); }
   for (const parts of groups.values()) {
     const tracks = new Map<string, string[]>();
@@ -72,7 +82,7 @@ function units(page: BuildPage, stood: (part: string) => string | null, boxOf: (
     if (tracks.size < 2) continue;
     const ways = [...tracks.values()].map(own => { const [part] = own as [string], course = courseOf(page, part, plan.parts.get(part) as PartPlan); return { own: own.flatMap(one => { const box = boxOf(one, page.start(one)); return box ? [{ one, box }] : []; }), at: Array.from({ length: STEPS + 1 }, (_, i) => standsAt(page, part, course, plan.span * i / STEPS).at) }; });
     for (const [i, a] of ways.entries()) for (const b of ways.slice(i + 1)) {
-      const far = Math.max(...a.at.map((at, k) => Math.hypot(...at.map((v, axis) => v - (b.at[k]?.[axis] ?? 0))))), pair = far > APART_MM ? a.own.flatMap(({ one, box }) => { const other = b.own.find(own => touches(box, own.box)); return other ? [[one, other.one]] : []; })[0] : undefined;
+      const far = Math.max(...a.at.map((at, k) => Math.hypot(...at.map((v, axis) => v - (b.at[k]?.[axis] ?? 0))))), pair = far > APART_MM ? a.own.flatMap(({ one, box }) => { const other = b.own.find(own => (went.has(one) || went.has(own.one)) && touches(box, own.box)); return other ? [[one, other.one]] : []; })[0] : undefined;
       if (pair) { note('UNIT_APART', `${name(pair.slice(0, 1))} and ${name(pair.slice(1))} were joined on an earlier page and move ${far.toFixed(0)} mm apart here`, ['move them as one thing: one move, the same way']); return; }
     }
   }
@@ -83,16 +93,17 @@ export const arrivalProblems = (guide: Guide, project: Project, samples: readonl
 
 export function arrivalFaults(guide: Guide, project: Project, samples: readonly Sample[]): ArrivalFault[] {
   type Found = { code: ArrivalCode; message: string; alternatives: string[] };
-  const found = new Map<string, ArrivalFault>(), looked = new Map<string, Found[]>(), spots = new Map<object, number>(), heads = (part: string): boolean => part.startsWith('occ|') && !!project.occ.get(part.slice(4))?.fastener?.head, headed = ({ parts }: Body): boolean => parts.length === 1 && parts.some(heads), holds = ({ parts, screw }: Body): string => screw || parts.some(heads) ? parts.flatMap(part => part.startsWith('occ|') ? clampedBy(project, part.slice(4)) : []).join() : '', name = (parts: readonly string[]): string => { const all = [...new Set(parts.map(part => part.startsWith('occ|') ? occName(project, part.slice(4)) : part))]; return all.slice(0, 4).join(', ') + (all.length > 4 ? ` and ${all.length - 4} more` : ''); };
+  const found = new Map<string, ArrivalFault>(), looked = new Map<string, Found[]>(), spots = new Map<object, number>(), heads = (part: string): boolean => part.startsWith('occ|') && !!project.occ.get(part.slice(4))?.fastener?.head, holds = ({ parts, screw }: Body): string => screw || parts.some(heads) ? parts.flatMap(part => part.startsWith('occ|') ? clampedBy(project, part.slice(4)) : []).join() : '', name = (parts: readonly string[]): string => { const all = [...new Set(parts.map(part => part.startsWith('occ|') ? occName(project, part.slice(4)) : part))]; return all.slice(0, 4).join(', ') + (all.length > 4 ? ` and ${all.length - 4} more` : ''); };
   const leaving = new Map<string, number[]>(), leaves = (before: BuildPage, page: BuildPage): number[] => into(leaving, `${before.id}>${page.id}`, () => { const on = new Uint8Array(guide.parts.length); markList(guide.lists[page.page.shows] ?? [], on); return readList(guide.lists[before.page.shows] ?? []).filter(at => !on[at]); });
   for (const sample of samples) {
-    const open: BuildGuide = openBuild(guide, { sample } as Parameters<typeof openBuild>[1]), { pages } = open, seatOf = (part: string): { box: Box } | undefined => part.startsWith('occ|') ? sample.seat(part.slice(4)) : undefined, boxOf = (part: string, at: PartState): OrderingBox | null => { const seat = seatOf(part); return seat ? boxed(seat.box, at) : null; };
+    const open: BuildGuide = openBuild(guide, { sample } as Parameters<typeof openBuild>[1]), { pages } = open, copies = new Map<string, Box | null>();
+    const outline = (part: string): Box | null => part.startsWith('occ|') ? sample.seat(part.slice(4))?.box ?? null : into(copies, part, () => copyOutline(open, part, outline)), boxOf = (part: string, at: PartState): OrderingBox | null => { const box = outline(part); return box && boxed(box, at); };
     pages.forEach((page, i) => {
       const faults: Found[] = [], before = pages[i - 1];
       if (page.moving.length > 1) {
-        const { last, there } = open.lastShown(page), stood = (part: string): string | null => { const at = last.get(part), own = at === undefined ? undefined : pages[at]; return own ? `${at} ${upright(own.end(part))}` : null; };
-        const look = [page.id, page.order.join(';'), ...page.moving.map(part => { const seat = seatOf(part); return `${part} ${seat ? into(spots, seat, () => spots.size) : ''} ${there.has(part)} ${stood(part)}`; })].join('|');
-        faults.push(...into(looked, look, () => { const own: Found[] = [], note: Note = (code, message, alternatives) => { if (!own.some(fault => fault.code === code)) own.push({ code, message, alternatives }); }; arrivals(page, boxOf, headed, holds, name, note); units(page, stood, boxOf, name, note); return own; }));
+        const { last, there, units } = beforePage(page), stood = (part: string): string | null => { const at = last.get(part), own = at === undefined ? undefined : pages[at]; return own ? `${at} ${upright(own.end(part))}` : null; };
+        const look = JSON.stringify([page.id, page.order, page.moves.map(({ parts, from, to, turn, about, start, cart, how }) => [parts, from, to, turn, about, start, cart, how]), page.moving.map(part => { const box = outline(part); return [part, box ? into(spots, box, () => spots.size) : '', page.start(part), there.has(part), stood(part), units.get(part)]; })]);
+        faults.push(...into(looked, look, () => { const own: Found[] = [], note: Note = (code, message, alternatives) => { if (!own.some(fault => fault.code === code)) own.push({ code, message, alternatives }); }; arrivals(page, boxOf, heads, holds, name, note); joinedApart(page, stood, boxOf, name, note); return own; }));
       }
       if (before?.stage === page.stage) {
         const gone = leaves(before, page).flatMap(at => open.part(at) ?? []), own = gone.length ? new Set(page.shows) : null;

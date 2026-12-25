@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { placeAt } from '../../core/motion.ts';
 import { must } from '../../server/checked.ts';
 import { placed } from '../../server/joins/camera_check.ts';
-import { type Problem, STACK_SPREAD_MM } from '../../server/joins/model.ts';
+import { GAP_MM } from '../../core/arrivals.ts';
+import type { Problem } from '../../server/joins/model.ts';
 import type { SampleModel } from '../../server/joins/resolve.ts';
 import { len, sub, type Vec3 } from '../../server/joins/vec.ts';
 import { bare, blocking, box, design, type Json, modelOf, type Part, pageOf, place, planOf, played, sampleOf, shapeProblems, went } from './joins_boxes.support.ts';
@@ -33,7 +34,7 @@ test('parts load along an authored axis one behind the other, and only a last sc
   for (const screw of [false, true]) {
     const model = modelOf(project, [{ id: 'pin', verb: 'given', parts: [{ occ: ['pin'] }] }, { id: 'load', base: { result: 'pin' }, inputs: [{ stack: [{ occ: ['bearing'] }, { occ: ['shim'] }], axis: { dir: '+z', through: { part: { occ: ['pin'] }, point: [0, 0, 5] } }, ...(screw ? { screw: { occ: ['screw'] } } : {}), how: { kind: 'stack', distance: 12 } }] }]);
     const page = pageOf(played(model), 'js_load'), ops = must(sampleOf(model).operations.get('load'), 'the load'), plan = planOf(page, project).parts, order = ['bearing', 'shim', ...(screw ? ['screw'] : [])];
-    assert.deepEqual(order.map(id => [plan.get(`occ|${id}`)?.start, plan.get(`occ|${id}`)?.queue?.ahead.length, plan.get(`occ|${id}`)?.queue?.gap, plan.get(`occ|${id}`)?.screw]), order.map((id, i) => [i * 500, i, STACK_SPREAD_MM, id === 'screw']));
+    assert.deepEqual(order.map(id => [plan.get(`occ|${id}`)?.start, plan.get(`occ|${id}`)?.queue?.ahead.length, plan.get(`occ|${id}`)?.queue?.gap, plan.get(`occ|${id}`)?.screw]), order.map((id, i) => [i * 500, i, GAP_MM, id === 'screw']));
     order.forEach((id, i) => {
       const op = must(ops[i], id), [from, to] = went(page, id), waits = (plan.get(`occ|${id}`)?.queue?.offset ?? 0) + from[2];
       assert.deepEqual([op.movers, op.start.offset[2], to], [[id], waits, [0, 0, 0]], 'checked where the reader sees it wait');

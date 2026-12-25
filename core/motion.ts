@@ -34,7 +34,7 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
     let next = from;
     startOf.set(n, from);
     for (const body of slot) {
-      const wait = waits.get(body) as NonNullable<ReturnType<typeof waits.get>>, before = [...new Set(wait.ahead.map(other => slots.findIndex(own => own.includes(other))))].sort((a, b) => a - b), behind = wait.offset - before.length * wait.gap;
+      const wait = waits.get(body) as NonNullable<ReturnType<typeof waits.get>>, before = [...new Set(wait.ahead.map(other => slots.findIndex(own => own.includes(other))))].sort((a, b) => a - b), behind = Math.max(0, wait.offset - before.length * wait.gap);
       const rows = body.parts.map(part => {
         const moves = page.movesOf(part), own = moves.find(move => !turns(move)) ?? moves[0], start = own?.start ?? 0, ms = Math.max(own?.ms ?? page.ms, ...moves.filter(move => move.how.thread).map(move => runMs(move, wait.offset ? behind : 0))), legs = legsOf(part);
         return { part, moves, start, ms, lo: Math.min(start, ...legs.map(move => move.start)), hi: Math.max(start + ms, ...legs.map(move => move.start + runMs(move))) };

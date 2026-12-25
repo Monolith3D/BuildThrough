@@ -25,7 +25,7 @@ import { BUILDER_ROOT, fileStamp, loadProject, type Project, registryRow, sizeRe
 import { proofQueue } from './proof.ts';
 import { looseInstanceProblems, suppliedFormOf } from './resolve.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
-import { Sizes } from './sizes.ts';
+import { everyBuild, Sizes } from './sizes.ts';
 import { graphAt, raiseRevisionMark, readGraph, readGuideRevision, storePaths, storedGraphSha, withStoreLock, writeOutput } from './store.ts';
 import { atomicWriteFile, countByCode, errMsg, into, memoWeak, pushTo, sha256 } from './util.ts';
 import { referenceProblems } from './vars.ts';
@@ -74,7 +74,7 @@ export function compileNow(project: Project, graph: Graph, timings: Record<strin
 const goingIn = new WeakMap<Compiled, Finding[]>();
 const arrivalFindings = (compiled: Compiled): Finding[] => memoWeak(goingIn, compiled, () => {
   const { made, project, checked: { model } } = compiled;
-  return arrivalProblems(made.guide, project, model.samples.map(({ sample }) => sample), joinsOf(made)).map(problem => findingOf(problem, 'compile', model));
+  return arrivalProblems(made.guide, project, everyBuild(project), joinsOf(made)).map(problem => findingOf(problem, 'compile', model));
 });
 
 type Physical = { status: string; findings: PhysicalIssue[]; accepted: { identity: string; projectWide?: unknown }[] };
@@ -126,7 +126,7 @@ export const invariantsOf = (checked: Checked, graph: Graph): InvariantReport =>
 
 export async function verifyGuide(project: Project, graph: Graph, graphSha: string | null, req: Json, timings: Record<string, number>, onProgress?: OnProgress): Promise<Json> {
   const { dataset } = graph, limit = Math.max(0, Number(req['limit'] ?? 50)), compiled = compileNow(project, graph, timings, { sizes: true, onProgress }), report = await reportOf(compiled, timings, { onProgress });
-  const ti = clock(), invariants = invariantsOf(compiled.checked, graph), { findings, physical } = report;
+  const ti = clock(), invariants = invariantsOf(compiled.checked, graph), { physical } = report, findings = [...report.findings, ...arrivalFindings(compiled)];
   timings['invariants'] = ms(ti);
   const acceptedIds = new Set(physical.accepted.map(({ identity }) => identity)), issues = physical.findings.filter(issue => !acceptedIds.has(issue.identity));
   const answer: Json = {

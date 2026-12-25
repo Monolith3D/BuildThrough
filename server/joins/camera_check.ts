@@ -14,6 +14,7 @@ import { add, type Box, sub, type Vec3 } from './vec.ts';
 export const openBuild = (guide: Guide, { sample }: SampleModel): BuildGuide => new BuildGuide(guide, {
   config: Object.fromEntries(Object.entries(sample.params).map(([axis, value]) => [axis, String(value)])),
   has: key => key.startsWith('occ|') ? sample.occIds.has(key.slice(4)) || !!sample.narration?.has(key.slice(4)) : !sample.without?.has(key),
+  ...(guide.sizes ? { size: Object.fromEntries(Object.keys(guide.sizes.grid).map(dim => [dim, Number(sample.params[dim])])) } : {}),
 });
 
 export const placed = (corners: readonly Vec3[], { at, turn, about }: PartState): Vec3[] => corners.map(p => add(turn ? add(qrotate(turn, sub(p, about)), about) : p, at));
@@ -61,6 +62,7 @@ class PagePlaces {
   }
 }
 
+export const copyOutline = (open: BuildGuide, key: string, seatOf: (part: string) => Box | null): Box | null => { const corners = copiedCorners(open, key, part => { const box = seatOf(part); return box && placeOf(boxCorners(box)); }); return corners.length ? placeOf(corners).box : null; };
 function copiedCorners(open: BuildGuide, key: string, seatOf: (part: string) => Place | null): Vec3[] {
   const copy = open.guide.copies.find(({ id }) => COPY_PREFIX + id === key), lay = open.lays(copy?.lay);
   if (!copy) return [];

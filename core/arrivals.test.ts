@@ -8,19 +8,22 @@ import { BuildGuide, GUIDE_FORMAT, type GuidePage, type PageMove, type Vec } fro
 
 type Point = [number, number];
 const corners: Point[] = [[-20, -20], [20, -20], [20, 20], [-20, 20]], out: Vec = [0, 0, 30];
-/** Washers w0, w1.., screws s0, s1.. and feet f0, f1.. at holes of a plate, and the plate itself. A washer is 8 wide and 1 high, a screw 6 wide with its tip 10 under the plate's face, a foot 20 wide and higher than the head of its screw. */
+/** Washers w0, w1.., hexagonal nuts n0.., screws s0.. and feet f0.. at holes of a plate, and the plate itself: how far each reaches from its hole in x and y, and from where to where in z. The tip of a screw is 10 under the plate's face, a foot is higher than the head of its screw. */
+const SHAPES: Record<string, readonly [x: number, y: number, low: number, high: number]> = { p: [40, 40, -5, 0], w: [4, 4, 0, 1], n: [3.175, 2.75, 0, 2.4], f: [10, 10, -2, 8], s: [2.75, 2.75, -10, 4] };
 const boxOf = (holes: readonly Point[]): BoxOf => (part, { at }) => {
-  const [x, y] = part === 'plate' ? [0, 0] as Point : must(holes[Number(part.slice(1))], part), [half, low, high] = part === 'plate' ? [40, -5, 0] as const : part.startsWith('w') ? [4, 0, 1] as const : part.startsWith('f') ? [10, -2, 8] as const : [3, -10, 4] as const;
-  return [[x - half + at[0], y - half + at[1], low + at[2]], [x + half + at[0], y + half + at[1], high + at[2]]];
+  const [x, y] = part === 'plate' ? [0, 0] as Point : must(holes[Number(part.slice(1))], part), [halfX, halfY, low, high] = must(SHAPES[part.charAt(0)], part);
+  return [[x - halfX + at[0], y - halfY + at[1], low + at[2]], [x + halfX + at[0], y + halfY + at[1], high + at[2]]];
 };
-interface Asked { moves: [parts: string[], from?: Vec, how?: PageMove['how']][]; order?: string[][]; shows?: string[]; follows?: true }
+/** `held`: how high everything stands on the page, and where its moves end. */
+interface Asked { moves: [parts: string[], from?: Vec, how?: PageMove['how']][]; order?: string[][]; shows?: string[]; follows?: true; held?: number }
 function pages(asked: readonly Asked[], units: Record<string, string[]> = {}) {
   const parts = [...new Set([...asked.flatMap(({ moves, shows = [] }) => [...moves.flatMap(([own]) => own), ...shows]), ...Object.values(units).flat()])], lists: number[][] = [], list = (own: readonly string[]): number => lists.push(own.map(part => parts.indexOf(part))) - 1;
-  const own = asked.map(({ moves, order, shows = [], follows }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: '', ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([of]) => of)])]), moving: list(moves.flatMap(([of]) => of)), lay: moves.map(([of, from = out]) => ({ of: list(of), at: from })),
-    moves: moves.map(([of, from = out, how]) => ({ of: list(of), start: 0, ms: 500, from, to: [0, 0, 0], ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(follows ? { follows } : {}) }));
+  const own = asked.map(({ moves, order, shows = [], follows, held = 0 }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: '', ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([of]) => of)])]), moving: list(moves.flatMap(([of]) => of)), lay: [...(held ? [{ of: list(shows), at: [0, 0, held] as Vec }] : []), ...moves.map(([of, from = out]) => ({ of: list(of), at: from }))],
+    moves: moves.map(([of, from = out, how]) => ({ of: list(of), start: 0, ms: 500, from, to: [0, 0, held], ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(follows ? { follows } : {}) }));
   return new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages: own, carts: Object.entries(units).map(([id, of]) => ({ id, unit: true, at: [[0, list(of), null]] })) }, { config: {}, has: () => true }).pages;
 }
-const goesIn = (asked: Asked, holes = corners): string[] => { const [page] = pages([asked]), own = must(page, 'a page'); return slotsOf(own, bodiesOf(own, boxOf(holes))).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
+const slots = (asked: readonly Asked[], holes = corners): string[] => { const own = must(pages(asked).at(-1), 'a page'); return slotsOf(own, bodiesOf(own, boxOf(holes))).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
+const goesIn = (asked: Asked, holes = corners): string[] => slots([asked], holes);
 const waits = (screw: Vec, gap?: number): number => { const [page] = pages([{ moves: [[['w0']], [['s0'], screw, { screw: true, ...(gap === undefined ? {} : { gap }) }]] }]), own = must(page, 'a page'), all = waitsOf(slotsOf(own, bodiesOf(own, boxOf(corners)))); return must([...all].find(([{ parts }]) => parts.includes('s0')), 'the screw')[1].offset; };
 
 test('a washer goes in before its screw, one hole is finished before the next, and four holes go across, whatever order they are named in', () => {
@@ -30,6 +33,16 @@ test('a washer goes in before its screw, one hole is finished before the next, a
   assert.deepEqual(goesIn({ moves: [[four]] }), four, 'pins and inserts are no bolt pattern');
   assert.deepEqual([['f0', 's0'], ['s0', 'f0']].map(([a, b]) => goesIn({ moves: [[[a as string], out, turned], [[b as string], out, turned]] })), [['f0', 's0'], ['s0', 'f0']], 'a foot around the head of its screw goes in where it is named');
   assert.deepEqual(goesIn({ moves: named, order: [['w1', 'w0']] }), ['w0+w1', 's0', 's1', 'w2', 's2', 'w3', 's3'], 'an order of the page comes first, one list together');
+  assert.deepEqual(goesIn({ moves: [0, 1, 2, 3].map(i => [[`n${i}`, `s${i}`], out, turned]) }), ['n0', 's0', 'n2', 's2', 'n1', 's1', 'n3', 's3'], 'a hexagonal nut is as round as its screw');
+});
+
+test('what the page before already showed goes in one hole after another too, and only a push on what stands there goes at once', () => {
+  const [ws, ss] = ['w', 's'].map(kind => corners.map((_, i) => kind + String(i))) as [string[], string[]], whole: Asked = { moves: [[['plate']]], shows: [...ws, ...ss] }, turned = { screw: true } as const;
+  assert.deepEqual(slots([whole, { moves: [[ws], [ss, out, turned]] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'a picture of the whole is no assembly step');
+  assert.deepEqual(slots([whole, { moves: [[ss, [0, 0, 5], turned]] }]), ['s0', 's2', 's1', 's3'], 'screws driven home');
+  assert.deepEqual(slots([whole, { moves: [[ws, [0, 0, 5]]] }]), ['w0+w1+w2+w3']);
+  assert.deepEqual(slots([whole, { moves: [[ws, [0, 0, 70]], [ss, [0, 0, 70], turned]], held: 40, shows: ['plate'] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'onto a plate that is held up');
+  assert.deepEqual(slots([{ moves: [[['f0']], [['s0'], out, turned]] }, { moves: [[['f0'], [0, 0, 5]], [['s0'], [0, 0, 9], turned], [['s0'], [0, 0, 4], turned]] }]), ['f0+s0'], 'a screw that first slides along with its foot, then turns in, goes with it');
 });
 
 test('a row goes from one end to the other, two diagonal corners of a motor come first, another triangle stays as named', () => {
@@ -48,8 +61,10 @@ test('what was built or seen together before moves as one thing, a washer and a 
   const both: Asked = { moves: [[['w0', 's0'], out, { screw: true }]] }, bodies = (asked: readonly Asked[], units = {}): number => { const page = must(pages(asked, units).at(-1), 'a page'); return bodiesOf(page, boxOf(corners)).length; };
   assert.equal(bodies([{ moves: [[['plate']]] }, both]), 2);
   assert.equal(bodies([{ moves: [[['plate']]] }, both], { shaft: ['w0', 's0'] }), 1, 'a unit of an earlier page, though a copy of it was shown');
-  assert.equal(bodies([{ moves: [[['plate']]], shows: ['w0', 's0'] }, both]), 1);
-  assert.deepEqual([[[['w0', 's0']]], [[['w0']], [['s0']]], [[['f0', 'w1']]]].map(moves => bodies([{ moves } as Asked])), [1, 2, 2], 'solids of one move that sit inside each other are one part');
+  assert.equal(bodies([{ moves: [[['w0']], [['s0']]] }, both]), 1);
+  assert.equal(bodies([{ moves: [[['plate']]], shows: ['w0', 's0'] }, { ...both, follows: true }]), 2, 'what waited in the air on the page before is not joined yet');
+  assert.deepEqual([[[['f0', 's0']]], [[['f0']], [['s0']]], [[['f0', 'w1']]]].map(moves => bodies([{ moves } as Asked])), [1, 2, 2], 'solids of one move that sit inside each other are one part');
+  assert.deepEqual([undefined, [['w0', 's0']]].map(order => bodies([{ moves: [[['w0', 's0']]], ...(order ? { order } : {}) }])), [2, 1], 'a pin through a ring is a part of its own unless the page names them in one list');
 });
 
 test('the order of a pattern: pairs of opposites, a star from six on, the middle first', () => {

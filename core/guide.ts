@@ -117,7 +117,6 @@ export interface GuideBuild {
 }
 export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: MoveHow }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
-export interface Before { last: ReadonlyMap<string, number>; there: ReadonlySet<string>; units: ReadonlyMap<string, readonly string[]> }
 export interface BuildCart { id: string; name: string; unit: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
 
@@ -211,7 +210,6 @@ export class BuildGuide {
   private readonly shifts: Vec[] = [];
   private readonly byId: Map<string, BuildPage>;
   private shown: ReadonlySet<string> | undefined;
-  private earlier: ReadonlyMap<BuildPage, Before> | undefined;
 
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
@@ -237,31 +235,6 @@ export class BuildGuide {
     const on = new Uint8Array(this.present.length);
     for (const list of new Set(this.pages.flatMap(({ page }) => page.opens === undefined ? page.shows : [page.shows, page.opens]))) markList(this.guide.lists[list] ?? [], on);
     return new Set(this.present.filter((key, at): key is string => on[at] === 1 && key !== null));
-  }
-  lastShown(page: BuildPage): Before {
-    if (!this.earlier) {
-      const last = new Map<string, number>(), settled = new Map<string, number>(), earlier = new Map<BuildPage, Before>(), since = this.unitsSince(), at = new Map(this.guide.pages.map((page, i) => [page, i]));
-      let head = 0;
-      this.pages.forEach((own, i) => {
-        if (!own.follows) { for (const past of this.pages.slice(head, i)) for (const part of past.shows) settled.set(part, past.index); head = i; }
-        const before = this.pages[head - 1]?.stage === own.stage ? head - 1 : null;
-        earlier.set(own, { last: new Map(own.moving.flatMap(part => { const at = last.get(part); return at === undefined ? [] : [[part, at] as const]; })), there: new Set(own.moving.filter(part => before !== null && settled.get(part) === before)), units: this.unitsBefore(own.moving, since, at.get(this.pages[head]?.page as GuidePage) ?? 0) });
-        for (const part of own.shows) last.set(part, i);
-      });
-      this.earlier = earlier;
-    }
-    return this.earlier.get(page) ?? { last: new Map(), there: new Set(), units: new Map() };
-  }
-  private unitsSince(): ReadonlyMap<string, ReadonlyMap<string, number>> {
-    const since = new Map<string, Map<string, number>>();
-    for (const { id, unit, at } of this.guide.carts) if (unit) for (const [page, list] of at) for (const part of this.parts(list)) {
-      const own = since.get(part) ?? new Map<string, number>();
-      if (!own.has(id)) since.set(part, own.set(id, page));
-    }
-    return since;
-  }
-  private unitsBefore(parts: readonly string[], since: ReadonlyMap<string, ReadonlyMap<string, number>>, page: number): ReadonlyMap<string, readonly string[]> {
-    return new Map(parts.flatMap(part => { const own = [...since.get(part) ?? []].flatMap(([id, from]) => from < page ? [id] : []); return own.length ? [[part, own] as const] : []; }));
   }
   drawsItself(key: string): boolean { return this.guide.drawn.some(object => object.key === key); }
   part(at: number): string | null { return this.present[at] ?? null; }

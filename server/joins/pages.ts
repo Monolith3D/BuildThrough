@@ -209,7 +209,7 @@ export class BuildPages {
   }
 
   private legs(step: GuideStep, beat: Beat): Pick<PlayedPage, 'legs' | 'order' | 'callouts'> {
-    const { sm, facts } = this, { teaching, labels, batchOf } = facts.teachingOf(step.join), legs: Leg[] = [], callouts = new Map<string, BitBuilder>(), moments: BitBuilder[] = [], turnOfOp = new Map<Operation, { moment: number; at: number }>(), went = new Map<number, number>();
+    const { sm, facts } = this, { teaching, labels, batchOf } = facts.teachingOf(step.join), legs: Leg[] = [], callouts = new Map<string, BitBuilder>(), moments: BitBuilder[] = [], turnOfOp = new Map<Operation, { moment: number; at: number }>(), went = new Map<number, number>(), holes = new Map<string, number>(), taken = new Map<number, number>();
     const goesAt = (moment: number, parts: PartSet): void => { while (moments.length <= moment) moments.push(this.bits()); moments[moment]?.addAll(parts); };
     const trains = beat.kind === 'magazine' ? facts.trainsOf(step.key, beat) : new Map<string, { pieces: string[] }>();
     const label = ({ kind, input, entry }: Operation): string | undefined => { const own = labels[String(kind === 'push' || kind === 'actuate' ? entry : input)]; return own ? singularName(own) : undefined; };
@@ -233,7 +233,8 @@ export class BuildPages {
         });
         if (stacked(op)) {
           const shared = trains.get(stackKeyOf(op)), id = shared ? `copies ${shared.pieces[0] ?? ''}` : `${op.input} ${op.stack.screw}`, own = label(op), pieces = shared?.pieces ?? op.stack.order, gap = shared ? 0 : literalOf(facts.model.graph.joins.find(j => j.id === op.join)?.inputs?.[op.input]?.how.spread);
-          for (const part of op.movers) goesAt(pieces.indexOf(part), this.listed([part]));
+          const first = shared ? 0 : into(holes, stackKeyOf(op), () => { const at = taken.get(op.input) ?? 0; taken.set(op.input, at + pieces.length); return at; });
+          for (const part of op.movers) goesAt(first + pieces.indexOf(part), this.listed([part]));
           for (const { parts, spot } of placed) legs.push({ parts, start: 0, ms: BEAT_MS, from: spot((shared ? undefined : op.stack.unstaged) ?? ph.from.offset), to: spot(ph.to.offset), cart: `s${id}`, ...(own ? { name: own } : {}), ...howOf({ ...(op.screw ? { screw: true, ...(ph.thread ? { thread: ph.thread } : {}) } : {}), ...(gap === undefined ? {} : { gap }) }) });
           continue;
         }

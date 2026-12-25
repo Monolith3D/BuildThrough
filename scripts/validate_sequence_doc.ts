@@ -5,20 +5,21 @@ import { errorText } from '../server/errors.ts';
 import { guideProblems } from '../server/guide_file.ts';
 import { arrivalFaults } from '../server/joins/played_arrivals.ts';
 import { loadProject } from '../server/joins/project.ts';
+import { everyBuild } from '../server/joins/sizes.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { takePluginsOption } from '../server/plugins.ts';
 import { configureProjects, projectFolders, projectsRoots, takeProjectsOption } from '../server/project_files.ts';
 
 async function playedProblems(source: string, guide: Guide): Promise<string[]> {
   const folder = path.dirname(path.dirname(path.resolve(source)));
-  if (!fs.existsSync(path.join(folder, 'project.json'))) return [];
-  const own = fs.realpathSync(folder), known = (): string | undefined => projectFolders().find(project => project.folder === own)?.id;
+  if (!fs.existsSync(path.join(folder, 'project.json'))) throw new Error(`${source} is not the guide of a project folder, so no build could be played. Give - to check the form alone`);
+  const own = fs.realpathSync(folder);
   if (!projectsRoots().length) configureProjects([own]);
-  const id = known();
+  const id = projectFolders().find(project => project.folder === own)?.id;
   if (id === undefined) throw new Error(`${own} is not one of the projects this check was given`);
   await ensureNodePluginsLoaded();
-  const project = await loadProject(id);
-  return arrivalFaults(guide, project, project.samples).map(({ code, page, title, builds, sample, message, alternatives }) => `${code} on ${page} "${title}" in ${builds} of ${project.samples.length} builds, such as ${sample}: ${message}. ${alternatives.join('. ')}`);
+  const project = await loadProject(id), builds = everyBuild(project);
+  return arrivalFaults(guide, project, builds).map(({ code, page, title, builds: wrong, sample, message, alternatives }) => `${code} on ${page} "${title}" in ${wrong} of ${builds.length} builds, such as ${sample}: ${message}. ${alternatives.join('. ')}`);
 }
 
 async function main(args: string[]): Promise<number> {

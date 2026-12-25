@@ -1,10 +1,10 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
 import { admittedOccurrences, bodiesOf, clampedBy, hardwareOf, modelsAt, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
-import { oneByOne, type Body as Piece } from '../../core/arrivals.ts';
+import { GAP_MM, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
-import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
+import { AXES, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
@@ -1907,7 +1907,7 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
     const distance = literalOf(input.how.distance) ?? 0;
     const emitStack = (targetId: string, stackScrew: string, dir: Vec3, placed: readonly string[], terminal: readonly string[], lead = false): void => {
       const list = bucket.get(targetId);
-      const spread = literalOf(input.how.spread) ?? STACK_SPREAD_MM;
+      const spread = literalOf(input.how.spread) ?? GAP_MM;
       [...placed, ...terminal].forEach((p, n) => {
         const isScrew = terminal.includes(p);
         list?.push(arrival({ ...shared, kind: isScrew ? 'screw' : 'stack', occ: [p], dir, distance: isScrew || !lead ? distance : distance - magazineLead(ctx, placed, p, dir, spread, distance), screw: isScrew, sub: n, stackScrew }));

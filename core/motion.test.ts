@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BuildGuide, GUIDE_FORMAT, type GuidePage, type PageLay, type PageMove, type PartState } from './guide.ts';
-import { followsLegs, placeAt, planPage } from './motion.ts';
+import { courseOf, followsLegs, placeAt, planPage, standsAt } from './motion.ts';
 
 const parts = ['a', 'b', 'c', 'plate'], spots: Record<string, number> = { a: 0, b: 10, c: 20, plate: 0 };
 const boxOf = (part: string, { at }: PartState): [number[], number[]] => { const x = spots[part] ?? 0; return [[x + at[0], at[1], at[2]], [x + 2 + at[0], 2 + at[1], 4 + at[2]]]; };
@@ -29,6 +29,20 @@ test('parts on one line wait behind the first, one gap apart, and side by side e
   assert.deepEqual(rows.map(row => row?.offset), [0, 10, 20], 'each part is 4 long and 6 clear of the one before');
   assert.equal(rows[0]?.group, rows[2]?.group);
   assert.deepEqual([queues({ gap: 0 }, line), queues(undefined, boxOf)], [[null, null, null], [null, null, null]]);
+});
+
+/** How high a part of a page stands at each of these moments. */
+const heights = (own: ReturnType<typeof page>, boxes: typeof boxOf, part: string, ...at: number[]): number[] => { const plan = planPage(own, boxes).parts.get(part) as Parameters<typeof courseOf>[2], course = courseOf(own, part, plan); return at.map(ms => Math.round(standsAt(own, part, course, ms).at[2] * 100) / 100); };
+
+test('a part that comes in two legs waits behind the one in front, and lands where it belongs', () => {
+  const own = page([{ ...down(0, undefined), cart: 'first' }, { of: 1, start: 0, ms: 500, from: [0, 0, 30], to: [0, 0, 10] }, { of: 1, start: 500, ms: 500, from: [0, 0, 10], to: [0, 0, 0] }], [{ of: 3, at: [0, 0, 30] }], { moving: 3, order: [0, 1] }), over: typeof boxOf = (_part, state) => boxOf('a', state), at = heights(own, over, 'b', 0, 500, 1000, 1500);
+  assert.deepEqual(at, [46, 34, 10, 0], '16 further out, one gap nearer once the first is in, then its own two legs');
+});
+
+test('a part never gets nearer than its own start while others go in before it', () => {
+  const low = { a: 0, b: 1, c: 5 } as Record<string, number>, flat: typeof boxOf = (part, { at }) => [[at[0], at[1], at[2] + (low[part] ?? 0)], [at[0] + 8, at[1] + 8, at[2] + (low[part] ?? 0) + 1]];
+  const own = page([{ ...down(3, undefined), from: [0, 0, 15] }], [{ of: 3, at: [0, 0, 15] }], { order: [0, 1, 2] });
+  for (const part of ['a', 'b', 'c']) { const own2 = heights(own, flat, part, ...Array.from({ length: 31 }, (_, i) => i * 50)), begin = planPage(own, flat).parts.get(part)?.begin ?? 0; assert.ok(own2.every((height, i) => height >= 0 && (i * 50 > begin || height >= 15)), `${part}: ${own2.join()}`); }
 });
 
 test('a screw turns, a part that stays where it is does not', () => {
