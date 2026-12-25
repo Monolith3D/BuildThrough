@@ -2670,7 +2670,7 @@ function batchesInTurn(project: Project, models: readonly SampleModel[], teachin
         for (const { arrivals } of node.instances) {
           const lines = new Map<string, Arrival[]>();
           for (const a of inOrder(arrivals)) pushTo(lines, lineOf(a.input), a);
-          for (const line of lines.values()) if (new Set(line.map(({ input }) => input)).size > 1) {
+          for (const line of lines.values()) if (new Set(line.map(({ input }) => input)).size > 1 && !line.some(({ blind }) => blind)) {
             const leads = new Map<number, Arrival>();
             for (const a of line) if (a.screw || !leads.has(a.order)) leads.set(a.order, a);
             const orders = [...leads.keys()], now = new Map(piecesInTurn({ project, seat: part => m.sample.seat(part) }, line).filter(a => leads.get(a.order) === a).map((a, i) => [a.order, orders[i] as number]));

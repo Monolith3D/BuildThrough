@@ -185,6 +185,8 @@ test('all stacks of one batch are one line, across like the holes of one input',
   const own = corners.flatMap(([x, y], i) => fits(`${i}`, x, y, 6, i < 2 ? 14 : 20)), stack = (...at: number[]): Json => ({ stack: [{ occ: at.map(i => `w${i}`) }, { occ: at.map(i => `s${i}`) }], how: { kind: 'stack', dir: '+z', distance: 40 } });
   const load = (parts2: Part[], inputs: Json[], batches: number[][]): { orders: string[][]; wrong: string[] } => made([{ ...bed, parts: ['bed', 'plate'] }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs }], { load: { teaching: { batches } } }, design([base, plate, ...parts2]));
   assert.deepEqual(load(own, [stack(0, 1), stack(2, 3)], [[0, 1]]), { orders: [[...across.flatMap(id => [id.replace('s', 'w'), id])]], wrong: [] });
+  const flat = four('s', -0.8, [6, 6, 11.6], [0, 0, 1]), over = (blind: Json): string[][] => made([{ ...bed, parts: ['plate'] }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs: [{ part: { occ: ['other', ...s] }, how: place('+z', 40) }, { part: { occ: ['slotted'] }, how: place('+z', 40), ...blind }] }], { load: { teaching: { batches: [[0, 1]] } } }, design([plate, block('slotted', [0, 0, 1], [60, 60, 2]), block('other', [0, 0, 20], [6, 6, 30]), ...flat])).orders;
+  assert.deepEqual([over({}), over({ blind: true })].map(([order = []]) => [order.indexOf('slotted') < order.indexOf('s0'), order.at(-1)]), [[true, 's3'], [false, 'slotted']], 'a part that slides over the heads keeps its place after them');
   const three = [0, 1, 2].flatMap(i => fits(`${i}`, 25 * i - 25, 0, 6 + i, 14 + 2 * i));
   assert.deepEqual(load(three, [stack(0), stack(1), stack(2)], [[0, 1, 2]]), { orders: [['w0', 's0', 'w1', 's1', 'w2', 's2']], wrong: [] });
 });
