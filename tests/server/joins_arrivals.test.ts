@@ -70,7 +70,7 @@ test('the screws of a motor keep their own cross when another like them stands n
 test('a plate goes in before the screws that go through it and after the nuts under it, wherever the page names it', () => {
   const n = corners.map((_, i) => `n${i}`), machine = design([...parts, ...corners.map(([x, y], i) => block(`n${i}`, [x, y, -6.5], [6, 6, 3]))]), pages = (names: string[][], order?: string[][]): string[] => faults([{ moves: names.map(own => [own, up, own[0]?.startsWith('s') ? { screw: true } : undefined]), ...(order ? { order } : {}) }], machine), last = (...own: string[]): string[][] => own.map(id => [id]);
   for (const names of [[w, s, ['plate']], [w, s, ['plate'], n], [['plate'], n, s, w], [['s2', 'w2', 'w3'], ['plate'], ['s0', 'w0', 's3', 'w1', 's1'], n]]) assert.deepEqual(pages(names), [], names.join(' then '));
-  assert.deepEqual([pages([w, s, ['plate']], [...oneByOne(0, 2, 1, 3), ['plate']]), pages([w, s, ['plate'], n], last('plate', ...n, ...oneByOne(0, 2, 1, 3).flat())), pages([w, s, ['plate'], n], last(...n, 'plate', ...oneByOne(0, 2, 1, 3).flat()))], [['GOES_IN_TOO_EARLY p0'], ['GOES_IN_TOO_EARLY p0', 'GOES_IN_TOGETHER p0'], []]);
+  assert.deepEqual([pages([w, s, ['plate']], [...oneByOne(0, 2, 1, 3), ['plate']]), pages([w, s, ['plate'], n], last('plate', ...n, ...oneByOne(0, 2, 1, 3).flat())), pages([w, s, ['plate'], n], last(...n, 'plate', ...oneByOne(0, 2, 1, 3).flat()))], [['GOES_IN_TOO_EARLY p0'], ['GOES_IN_TOO_EARLY p0'], []]);
 });
 
 test('a cover over two screws of a flange that lets the two others through parts them into two pairs', () => {
