@@ -2,13 +2,15 @@
 // author about where the line went and what the parts are coaxial with.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { GAP_MM } from '../../core/arrivals.ts';
+import { cornersOf } from '../../core/outlines.ts';
 import { placeAt } from '../../core/motion.ts';
 import { must } from '../../server/checked.ts';
 import { placed } from '../../server/joins/camera_check.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import type { SampleModel } from '../../server/joins/resolve.ts';
-import { len, sub, type Vec3 } from '../../server/joins/vec.ts';
-import { bare, blocking, box, design, type Json, modelOf, type Part, pageOf, place, planOf, played, sampleOf, shapeProblems, went } from './joins_boxes.support.ts';
+import { dot, len, sub, unit as direction, type Vec3 } from '../../server/joins/vec.ts';
+import { bare, blocking, box, boxOf, design, type Json, modelOf, type Part, pageOf, place, planOf, played, sampleOf, shapeProblems, went } from './joins_boxes.support.ts';
 import { standsOf } from './opened_guide.support.ts';
 
 type Bounds = [id: string, name: string, min: Vec3, max: Vec3];
@@ -46,6 +48,11 @@ test('a stack loaded onto a unit that was turned waits and lands where that unit
   const turn = (id: string, base: string, axis: string, through: string): Json => ({ id, verb: 'actuate', chapter: 'Unit', base: { result: base }, parts: unit, motion: { kind: 'hinge', axis, through: { name: through }, angle: 90 } });
   const guide = played(modelOf(project, [{ id: 'start', chapter: 'Unit', base: { part: { name: 'Body' } }, inputs: [{ part: { name: 'Pin' }, how: place('+z', 20) }] }, turn('over', 'start', '+x', 'Body'), turn('round', 'over', '+z', 'Pin'),
     { id: 'load', chapter: 'Unit', base: { result: 'round' }, inputs: [{ stack: [{ name: 'Washer' }, { name: 'M3x12 SHCS' }], how: { kind: 'stack', dir: '+z', distance: 25 } }] }, { id: 'look', verb: 'inspect', chapter: 'Unit', base: { result: 'load' }, parts: [{ name: 'Body' }] }]));
+  const page = pageOf(guide, 'js_load'), { parts } = planOf(page, project), away = (id: string): [number, number] => {
+    const from = page.start(`occ|${id}`), out = direction(sub(from.at, page.end(`occ|${id}`).at)), ends = cornersOf(must(boxOf(project)(`occ|${id}`, from), id)).map(([x = 0, y = 0, z = 0]) => dot([x, y, z], out) + (parts.get(`occ|${id}`)?.queue?.offset ?? 0));
+    return [Math.min(...ends), Math.max(...ends)];
+  };
+  assert.ok(Math.abs(away('screw')[0] - away('washer')[1] - GAP_MM) < 1e-3, 'the screw waits 12 mm clear of the washer, measured where both lie');
   for (const id of ['washer', 'screw']) assert.deepEqual(standsOf(pageOf(guide, 'js_load'), `occ|${id}`)[1], standsOf(pageOf(guide, 'js_look'), `occ|${id}`)[0], id);
 });
 

@@ -12,10 +12,10 @@ import { arrangePages, pageContext, showPartners, stageRevision, type PageContex
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { geometryBox, initSpin } from './meshlib.js';
+import { outlineAt, type Outline } from './outlines.js';
 import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
 import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision } from './copies.js';
-import type { OrderingBox } from './playback-ordering.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
 import { applySmartObjectRuntimeRow, entranceOffset, type SmartObjectRuntimeRow } from './smart-objects.js';
@@ -40,7 +40,7 @@ const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_ST
 const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3; corners: Vec[] | null }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
 const straight = ({ elements: m }: THREE.Matrix4): boolean => [0, 4, 8].every(column => [0, 1, 2].filter(row => Math.abs(m[column + row] ?? 0) > 1e-4).length === 1);
 
-function boxOf(part: string, { at }: PartState): OrderingBox | null {
+function boxOf(part: string, state: PartState): Outline | null {
   const entry = MODEL_STATE.registry.get(part);
   if (!entry) return null;
   let known = seatBoxes.get(entry);
@@ -58,8 +58,8 @@ function boxOf(part: string, { at }: PartState): OrderingBox | null {
     }
     seatBoxes.set(entry, known = { revision: sceneRevision(), box, corners: tilted ? corners : null });
   }
-  const { box: { min, max }, corners } = known, by = ([x, y, z]: Vec): Vec => [x + at[0], y + at[1], z + at[2]];
-  return known.box.isEmpty() ? null : corners ? [by(min.toArray()), by(max.toArray()), corners.map(by)] : [by(min.toArray()), by(max.toArray())];
+  const { box, corners } = known, ends = [box.min.toArray(), box.max.toArray()] as const;
+  return box.isEmpty() ? null : outlineAt(corners ? [...ends, corners] : ends, state);
 }
 
 const plans = new WeakMap<BuildPage, { revision: string; registry: typeof MODEL_STATE.registry; plan: PagePlan }>();

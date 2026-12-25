@@ -10,7 +10,7 @@ import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf } f
 import { folderName, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences } from '../../core/placement.js';
-import type { OrderingBox } from '../../core/playback-ordering.ts';
+import type { Outline } from '../../core/outlines.ts';
 import { sceneTarget } from '../../core/scene-assets.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
@@ -69,8 +69,8 @@ export interface Seat {
   fastener: FastenerFact | null;
   directional?: DirectionalFact | null
 }
-const outlines = new WeakMap<Seat, OrderingBox>(), straight = (world: Mat): boolean => [0, 1, 2].every(column => world.slice(0, 3).filter(row => Math.abs(row[column] ?? 0) > 1e-4).length === 1);
-export const outlineOf = (seat: Seat): OrderingBox => memoWeak(outlines, seat, () => { const { box: { min, max }, local, world } = seat; return local && !straight(world) ? [min, max, boxCorners(local).map(corner => transformPoint(world, corner))] : [min, max]; });
+const outlines = new WeakMap<Seat, Outline>(), straight = (world: Mat): boolean => [0, 1, 2].every(column => world.slice(0, 3).filter(row => Math.abs(row[column] ?? 0) > 1e-4).length === 1);
+export const outlineOf = (seat: Seat): Outline => memoWeak(outlines, seat, () => { const { box: { min, max }, local, world } = seat; return local && !straight(world) ? [min, max, boxCorners(local).map(corner => transformPoint(world, corner))] : [min, max]; });
 export function resizedSeat(base: Seat, box: Box, shift: Vec3): Seat {
   const world = base.world.map((row, i) => i < 3 ? [...row.slice(0, 3), numAt(row, 3) + numAt(shift, i)] : row);
   return { ...base, world, box, center: boxCenter(box), local: movedOnly(base.box, box, shift) ? localOf(base) : stretched(base, world, box) };
@@ -133,10 +133,12 @@ export const hardwareOf = (project: Project): ReadonlySet<string> => memoWeak(ha
   return out;
 });
 const heldBy = new WeakMap<Project, Map<string, string[]>>();
-export const clampedBy = (project: Project, screw: string): string[] => into(memoWeak(heldBy, project, () => new Map<string, string[]>()), screw, () => {
-  const held = (project.connectionsOf?.get(screw) ?? []).filter(({ members }) => members.some(m => m.occId === screw && m.role === 'fastener')).flatMap(({ members }) => members.filter(m => m.role === 'clamped'));
+const partsAt = (project: Project, screw: string, ...roles: string[]): string[] => into(memoWeak(heldBy, project, () => new Map<string, string[]>()), `${screw} ${roles.join()}`, () => {
+  const held = (project.connectionsOf?.get(screw) ?? []).filter(({ members }) => members.some(m => m.occId === screw && m.role === 'fastener')).flatMap(({ members }) => members.filter(m => roles.includes(m.role)));
   return [...new Set(held.flatMap(({ occId }) => hardwareOf(project).has(occId) || project.occ.get(occId)?.fastener ? [] : [occId]))];
 });
+export const clampedBy = (project: Project, screw: string): string[] => partsAt(project, screw, 'clamped');
+export const neededBy = (project: Project, screw: string): string[] => partsAt(project, screw, 'clamped', 'threaded-into');
 export interface ConnectionMember { occId: string; role: string }
 export interface Connection {
   id: string;

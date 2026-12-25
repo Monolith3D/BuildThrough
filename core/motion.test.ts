@@ -39,6 +39,12 @@ test('a part that comes in two legs waits behind the one in front, and lands whe
   assert.deepEqual(at, [46, 34, 10, 0], '16 further out, one gap nearer once the first is in, then its own two legs');
 });
 
+test('a part behind one that first turns in its place moves up when that one goes in', () => {
+  const quarter = [0, 0, Math.SQRT1_2, Math.SQRT1_2] as [number, number, number, number], level = [0, 0, 0, 1] as [number, number, number, number], over: typeof boxOf = (_part, state) => boxOf('a', state);
+  const own = page([{ of: 0, start: 0, ms: 500, turn: [quarter, level], about: { at: [0, 0, 0] } }, { of: 0, start: 500, ms: 500, from: [0, 0, 20], to: [0, 0, 0] }, { ...down(1, undefined), from: [0, 0, 20] }], [{ of: 3, at: [0, 0, 20] }], { moving: 3, order: [0, 1] });
+  assert.deepEqual(heights(own, over, 'b', 0, 500, 750, 1000, 1500), [36, 36, 30, 24, 0]);
+});
+
 test('a part never gets nearer than its own start while others go in before it', () => {
   const low = { a: 0, b: 1, c: 5 } as Record<string, number>, flat: typeof boxOf = (part, { at }) => [[at[0], at[1], at[2] + (low[part] ?? 0)], [at[0] + 8, at[1] + 8, at[2] + (low[part] ?? 0) + 1]];
   const own = page([{ ...down(3, undefined), from: [0, 0, 15] }], [{ of: 3, at: [0, 0, 15] }], { order: [0, 1, 2] });

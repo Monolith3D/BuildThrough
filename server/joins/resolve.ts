@@ -1,6 +1,7 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
-import { admittedOccurrences, bodiesOf, clampedBy, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
-import { GAP_MM, joined, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
+import { admittedOccurrences, bodiesOf, clampedBy, hardwareOf, modelsAt, neededBy, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
+import { GAP_MM, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
+import { joined } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
@@ -2086,8 +2087,8 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
 
 function piecesInTurn(ctx: Ctx, list: readonly Arrival[]): Arrival[] {
   const pieces = new Map(list.map((a, listed): [Piece, Arrival] => {
-    const out = insertionDir(a), seat = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf).reduce(joined, null);
-    return [{ parts: a.occ, arrives: true, screw: a.screw || a.occ.some(id => headSide(ctx.seat(id))), listed, way: out && scale(out, -1), seat, starts: null, gap: null, holds: a.screw ? a.occ.flatMap(id => clampedBy(ctx.project, id)).join() : '' }, a];
+    const out = insertionDir(a), seat = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf).reduce(joined, null), own = a.screw || a.occ.length === 1 ? a.occ : [];
+    return [{ parts: a.occ, arrives: true, screw: a.screw || a.occ.some(id => headSide(ctx.seat(id))), listed, way: out && scale(out, -1), seat, starts: null, gap: null, holds: own.flatMap(id => clampedBy(ctx.project, id)), needs: own.flatMap(id => neededBy(ctx.project, id)) }, a];
   }));
   return oneByOne([...pieces.keys()]).flatMap(piece => pieces.get(piece) ?? []);
 }

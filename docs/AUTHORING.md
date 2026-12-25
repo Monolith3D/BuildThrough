@@ -16,15 +16,15 @@ Core rules:
 | --- | --- |
 | ![One hole is finished before the next, opposite holes in pairs](magazine-right.webp) | ![All washers go in at once, then all screws](magazine-wrong.webp) |
 
-In every build the engine works out from the outlines of the CAD what goes when:
+In every build the engine works out from the CAD:
 
-- On one axis from the seat outwards, one after another, 500 ms each. A piece waits where it is put when that is clear of the one in front, else 12 mm behind it.
-- Hole by hole. Four or more screws go across. Of three that hold a motor, the diagonal pair goes first.
+- From the seat outwards, a plate before its screws, one after another, 500 ms each. A piece waits where it is put if that is clear of the one in front, else 12 mm behind.
+- Hole by hole. Four or more screws go across. Of three on a motor, the diagonal pair goes first.
 - What an earlier page put together moves as one thing.
 
-A join names a stack or a pattern in one input, in any order, and a plate before the screws that go through it. A page has two words for what the CAD cannot say: `order`, lists that go in one after another, the pieces of one list together (two at most from one side), and `how.gap`, another distance (0 to stay).
+A join names a stack, a pattern or a plate with its screws in one input, in any order. A page has two words for what the CAD cannot say: `order`, lists that go in one after another, the pieces of one list together (two at most from one side), and `how.gap`, another distance (0 to stay).
 
-No guide is saved while any build has a page where pieces of one hole or pattern are on their way together, one waits inside another, a washer comes from another side than its screw, a pattern goes round, joined parts move apart, or a part leaves and comes back while the scene goes on. An exception of the owner is the page's `order` with `approved`: what was `said`, and `on` which day.
+No guide is saved while a build has a page where pieces of one hole or pattern are on their way together, one goes in before what lies under it, a screw before its part, one waits inside another, a washer comes from another side than its screw, a pattern goes round, joined parts move apart, or a part leaves and comes back in one scene. The owner's exception is the page's `order` with `approved`: what was `said`, and `on` which day.
 
 ## New project workflow
 

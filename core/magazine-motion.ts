@@ -1,18 +1,10 @@
+import type { Vec } from './guide.js';
 import { ease } from './motion-progress.js';
 
-type Vector3Tuple = readonly [number, number, number];
-const finiteNonNegative = (v: unknown, fallback = 0) => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : fallback;
+export const magazineFeed = (timeMs: number, feed: readonly (readonly [start: number, by: number, ms: number])[]): number =>
+  feed.reduce((mm, [start, by, ms]) => mm + by * ease((timeMs - start) / Math.max(1, ms)), 0);
 
-export const magazineFeed = (timeMs: number, durationMs: number, feed: readonly (readonly [start: number, by: number])[]) =>
-  feed.reduce((mm, [start, by]) => mm + by * ease((timeMs - start) / Math.max(1, durationMs)), 0);
-
-export function magazineQueuePose(p0: Vector3Tuple, p1: Vector3Tuple, stagedOffsetMm: unknown, feedDistanceMm: unknown = 0): Vector3Tuple {
-  const dx = p1[0] - p0[0];
-  const dy = p1[1] - p0[1];
-  const dz = p1[2] - p0[2];
-  const distance = Math.hypot(dx, dy, dz);
-  const q = Math.max(0, finiteNonNegative(stagedOffsetMm) - finiteNonNegative(feedDistanceMm));
-  if (distance <= 1e-3 || q <= 1e-9) return p0;
-  const f = q / distance;
-  return [p0[0] - dx * f, p0[1] - dy * f, p0[2] - dz * f];
+export function magazineQueuePose(from: Vec, to: Vec, offset: number, fed: number): Vec {
+  const go = to.map((v, i) => v - (from[i] ?? 0)), far = Math.hypot(...go), back = Math.max(0, offset - fed) / far;
+  return far > 1e-3 && back * far > 1e-9 ? from.map((v, i) => v - (go[i] ?? 0) * back) as Vec : from;
 }

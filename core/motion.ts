@@ -4,7 +4,7 @@ import { ease, screwProgress, screwRunMs, type ScrewThread } from './motion-prog
 import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
 
 export const REACHED = 0.999;
-export interface Queue { group: number; offset: number; ms: number; feed: (readonly [start: number, by: number])[] }
+export interface Queue { group: number; offset: number; feed: (readonly [start: number, by: number, ms: number])[] }
 export interface PartPlan {
   slot: number;
   start: number;
@@ -27,12 +27,12 @@ export const matters = (move: BuildMove, all: readonly BuildMove[]): boolean => 
 
 export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
   const bodies = bodiesOf(page, boxOf), parts = new Map<string, PartPlan>(), goesFar = (part: string): boolean => travel(page.start(part).at, page.end(part).at) > 1e-3;
-  const legsOf = (part: string): readonly BuildMove[] => { const moves = page.movesOf(part); return moves.filter(move => matters(move, moves)); }, stands = bodies.filter(body => !body.parts.some(part => legsOf(part).length)), slots = slotsOf(page, bodies.filter(body => !stands.includes(body))), waits = waitsOf(slots), startOf = new Map<number, number>();
+  const legsOf = (part: string): readonly BuildMove[] => { const moves = page.movesOf(part); return moves.filter(move => matters(move, moves)); }, stands = bodies.filter(body => !body.parts.some(part => legsOf(part).length)), slots = slotsOf(page, bodies.filter(body => !stands.includes(body))), waits = waitsOf(slots), startOf: number[] = [], goesOf: number[] = [];
   let from = 0, span = page.ms;
   for (const part of stands.flatMap(body => body.parts)) parts.set(part, { slot: 0, start: 0, ms: page.ms, offset: 0, begin: 0, end: page.ms, screw: false, queue: null });
   slots.forEach((slot, n) => {
     let next = from;
-    startOf.set(n, from);
+    startOf[n] = goesOf[n] = from;
     for (const body of slot) {
       const wait = waits.get(body) as NonNullable<ReturnType<typeof waits.get>>, behind = wait.stands[n] ?? 0;
       const rows = body.parts.map(part => {
@@ -41,9 +41,11 @@ export function planPage(page: BuildPage, boxOf: BoxOf): PagePlan {
       }), lo = Math.min(...rows.map(row => row.lo)), offset = from - lo;
       for (const row of rows) parts.set(row.part, {
         slot: n, start: row.start + offset, ms: row.ms, offset, begin: row.lo + offset, end: row.hi + offset, screw: row.moves.some(move => move.how.screw) && goesFar(row.part),
-        queue: wait.offset || slots.some(own => own.some(other => waits.get(other)?.offset && waits.get(other)?.behind.has(body))) ? { group: wait.group, offset: wait.offset, ms: row.moves.find(move => !turns(move))?.ms ?? page.ms, feed: wait.stands.slice(1).flatMap((stands, k) => { const by = (wait.stands[k] ?? 0) - stands; return by > 0 ? [[startOf.get(k) ?? 0, by] as const] : []; }) } : null,
+        queue: wait.offset || slots.some(own => own.some(other => waits.get(other)?.offset && waits.get(other)?.behind.has(body))) ? { group: wait.group, offset: wait.offset, feed: wait.stands.slice(1).flatMap((stands, k) => { const by = (wait.stands[k] ?? 0) - stands, goes = goesOf[k] ?? 0; return by > 0 ? [[goes, by, (startOf[k + 1] ?? from) - goes] as const] : []; }) } : null,
       });
       next = Math.max(next, ...rows.map(row => row.hi + offset));
+      const slides = rows.flatMap(row => row.moves.flatMap(move => turns(move) ? [] : move.start));
+      if (slides.length) goesOf[n] = Math.max(goesOf[n] ?? 0, Math.min(...slides) + offset);
     }
     from = next;
   });
@@ -97,7 +99,7 @@ export function courseOf(page: BuildPage, part: string, plan: PartPlan): Course 
 
 export function standsAt(page: BuildPage, part: string, { p0, p1, plan, legs, turns: turned, screw, thread }: Course, tt: number, together: number | null = null): PartState & { from: Vec; time: number; progress: number } {
   const time = Math.max(0, Math.min(1, (tt - plan.start) / Math.max(1, plan.ms))), state = legs || turned ? placeAt(page, part, tt - Math.max(0, plan.offset)) : SEATED, { queue } = plan;
-  const from = queue ? magazineQueuePose(p0, p1, queue.offset, together === null ? magazineFeed(tt, queue.ms, queue.feed) : 0) as Vec : p0;
+  const from = queue ? magazineQueuePose(p0, p1, queue.offset, together === null ? magazineFeed(tt, queue.feed) : 0) : p0;
   const way = travel(legs ? p0 : from, p1), progress = together ?? (!screw ? ease(time) : way > 1e-9 ? screwProgress(time, way, thread) : 1);
   if (legs && queue?.offset) {
     const first = page.movesOf(part).filter(move => move.from && move.to).sort((a, b) => a.start - b.start)[0], left = first ? 1 - Math.max(0, Math.min(1, (tt - plan.offset - first.start) / runMs(first))) : 0;

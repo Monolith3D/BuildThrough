@@ -1,4 +1,5 @@
-import { joined, shifted, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
+import { waitsOf, type Body as Piece } from '../../core/arrivals.ts';
+import { joined, moved } from '../../core/outlines.ts';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
 import { at as elemAt, must } from '../checked.ts';
 import { BEAT_MS } from '../guide_file.ts';
@@ -974,9 +975,10 @@ function pushedApart(list: Operation[]): void {
 function parallelStacksApart(list: Operation[], groups: readonly InstanceBeats[], sm: SeenBuild, problems: Problem[], nameOf: (p: string) => string): void {
   for (const { beats } of groups) for (const beat of beats) {
     if (beat.kind !== 'magazine') continue;
-    const stacks = new Map<string, Box>();
+    const stacks = new Map<string, Box>(), inputOf = new Map<string, number>();
     for (const op of beat.moves.flatMap(m => m.ops)) {
       const key = op.stack ? `${op.input}|${op.stack.screw}` : op.key;
+      if (op.stack) inputOf.set(key, op.input);
       for (const p of op.movers) {
         const at = orientedBox(sm, op, p);
         if (at) for (const pt of [op.start, op.end, ...op.phases.flatMap(ph => [ph.from, ph.to])]) {
@@ -987,7 +989,7 @@ function parallelStacksApart(list: Operation[], groups: readonly InstanceBeats[]
     }
     const all = [...stacks];
     for (const [i, [ka, a]] of all.entries()) for (const [kb, b] of all.slice(i + 1)) {
-      if (strictBoxesMeet(a, b)) problems.push({ code: 'STACK_PATHS_MEET', join: list[0]?.join ?? '', sample: sm.sample.label, message: `${list[0]?.join ?? ''}: the stacks on ${nameOf(ka.slice(ka.indexOf('|') + 1))} and ${nameOf(kb.slice(kb.indexOf('|') + 1))} load at once and their paths could meet: each is checked on its own`, alternatives: ['load them one after the other (separate teaching batches)'] });
+      if (!(inputOf.has(ka) && inputOf.get(ka) === inputOf.get(kb)) && strictBoxesMeet(a, b)) problems.push({ code: 'STACK_PATHS_MEET', join: list[0]?.join ?? '', sample: sm.sample.label, message: `${list[0]?.join ?? ''}: the stacks on ${nameOf(ka.slice(ka.indexOf('|') + 1))} and ${nameOf(kb.slice(kb.indexOf('|') + 1))} load at once and their paths could meet: each is checked on its own`, alternatives: ['load them one after the other (separate teaching batches)'] });
     }
   }
 }
@@ -998,7 +1000,7 @@ function waitInLine(ops: Operation[], sm: SeenBuild, problems: Problem[], nameOf
   for (const group of groups.values()) {
     group.sort((a, b) => a.sub - b.sub);
     const first = elemAt(group, 0), pieces = group.map((op, listed): Piece => {
-      const travel = sub(op.end.offset, op.start.offset), seats = op.movers.flatMap(p => sm.sample.seat(p) ?? []), own = seats.length === op.movers.length ? seats.map(outlineOf).reduce(joined, null) : null, at = (offset: Vec3): Piece['seat'] => own && shifted(own, offset);
+      const travel = sub(op.end.offset, op.start.offset), seats = op.movers.flatMap(p => { const seat = sm.sample.seat(p), turned = rotationAt(op, p, op.end)?.matrix; return seat ? [turned ? moved(outlineOf(seat), corner => transformPoint(turned, corner)) : outlineOf(seat)] : []; }), own = seats.length === op.movers.length ? seats.reduce(joined, null) : null, at = (offset: Vec3): Piece['seat'] => own && moved(own, corner => add(corner, offset));
       return { parts: op.movers, arrives: true, screw: op.screw, listed, way: len(travel) > 1e-3 ? unit(travel) : null, seat: at(op.end.offset), starts: at(op.start.offset), gap: literalOf(join?.inputs?.[first.input]?.how.spread) ?? null };
     }), [{ way } = { way: null }] = pieces;
     if (!way || pieces.some(own => !own.way || !own.seat || dot(own.way, way) < 0.98)) {

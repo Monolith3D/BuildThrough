@@ -68,10 +68,10 @@ test('every screw of a row takes half of its time for the last 5 mm', () => {
   assert.deepEqual([heights(250)[0], heights(750)[1], heights(1250)[2], heights(750)[1]], [5, 5, 5, 5]);
 });
 
-test('a row that waits for a long thread moves up when the next screw starts', () => {
+test('a row that waits for a long thread moves up at the pace of the screw in front', () => {
   const { b, c } = model({ a: HOME, b: HOME, c: HOME });
   open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 20], { how: { screw: true, gap: 6, thread: { pitchMm: 0.8, travelMm: 4 } } })], order: oneByOne }]);
-  assert.deepEqual([0, 500, 1500, 2000, 3000].map(ms => at(0, ms / 4500, b, c).map(([, , z]) => z)), [[36, 52], [30, 46], [30, 46], [3.2, 40], [0, 40]]);
+  assert.deepEqual([0, 750, 1500, 2250, 3000].map(ms => at(0, ms / 4500, b, c).map(([, , z = 0]) => Math.round(z * 100) / 100)), [[36, 52], [33, 49], [30, 46], [2.4, 43], [0, 40]]);
 });
 
 test('a part that only turns needs no point of its own to turn about', () => {
