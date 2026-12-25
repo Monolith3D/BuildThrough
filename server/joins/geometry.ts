@@ -511,7 +511,7 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
 
 export function checkFromSeat(project: Project, sm: SampleModel, op: Operation, movers: string[], touched: string[], offsets: ReadonlyMap<string, Vec3>, out: Vec3, until: number): Promise<PieceResult> {
   return withProofScope(async () => {
-    const catalog = await solidCatalog(project, geometrySample(sm), until), side = threadSide(op, sm, out), end: Pose = { offset: op.frame, angle: 0 }, start: Pose = { offset: add(op.frame, out), angle: 0 };
+    const catalog = await solidCatalog(project, geometrySample(sm), until), side = threadSide(op, sm, movers, part => threadPartners(project, part).filter(id => touched.includes(id)), out), end: Pose = { offset: op.frame, angle: 0 }, start: Pose = { offset: add(op.frame, out), angle: 0 };
     const phase: Phase = { kind: 'line', from: start, to: end, permits: { seat: true, deflection: true, thread: side === 'open' || side === 'far' }, label: 'into the seat', weight: 1 };
     const way: Operation = { ...op, kind: 'leave', movers, present: touched, displaced: touched.flatMap(id => { const at = offsets.get(id); return at ? [[id, at] as [string, Vec3]] : []; }), hinge: null, start, end, phases: [phase], returns: false };
     const result = await runPiece(project, sm, catalog, { op: way, movers, phases: checkPhases(way) }, until);

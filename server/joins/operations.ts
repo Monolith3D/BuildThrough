@@ -213,14 +213,21 @@ function alongThread(op: Operation, sm: { sample: Pick<SeenBuild['sample'], 'sea
   const travel = unit(way), along = unit(transformDir(op.rotations?.get(part)?.matrix ?? IDENTITY, axis));
   return Math.min(len(sub(travel, along)), len(add(travel, along))) < 1e-6;
 }
-export function threadSide(op: Operation, sm: { sample: Pick<SeenBuild['sample'], 'seat'> }, out: Vec3): 'open' | 'far' | 'shut' | null {
-  const lead = op.threadDriver ?? op.movers[0] ?? '', head = sm.sample.seat(lead)?.fastener?.head;
-  if (!(op.screw || looseFastener(op.fastenerState)) || !alongThread(op, sm, lead, out, op.threadAxis)) return null;
-  if (head) return dot(transformDir(op.rotations?.get(lead)?.matrix ?? IDENTITY, head), out) > 0 ? 'open' : 'shut';
-  const run = op.phases.find(ph => ph.kind === 'line' && ph.permits.thread);
-  if (!run) return 'far';
-  const [a, b] = [run.from, run.to].map(p => sub(p.offset, op.frame)) as [Vec3, Vec3];
-  return dot(len(a) > len(b) ? sub(a, b) : sub(b, a), out) > 0 ? 'open' : 'far';
+export function threadSide(op: Operation, sm: { sample: Pick<SeenBuild['sample'], 'seat'> }, movers: string[], partnersOf: (part: string) => string[], out: Vec3): 'open' | 'far' | 'shut' | null {
+  if (!(op.screw || looseFastener(op.fastenerState))) return null;
+  const lead = op.threadDriver ?? op.movers[0];
+  const sides = movers.flatMap((part): ('open' | 'far' | 'shut')[] => {
+    const onto = [...(op.threadDriver ? [] : partnersOf(part)), ...(part === lead && op.threadedOnto ? [op.threadedOnto] : [])];
+    if (!onto.length) return [];
+    if (!alongThread(op, sm, part, out, part === lead ? op.threadAxis : undefined)) return ['shut'];
+    const head = sm.sample.seat(part)?.fastener?.head;
+    if (head) return [dot(transformDir(op.rotations?.get(part)?.matrix ?? IDENTITY, head), out) > 0 ? 'open' : 'shut'];
+    const run = op.phases.find(ph => ph.kind === 'line' && ph.permits.thread);
+    if (!run || onto.some(p => op.movers.includes(p))) return ['far'];
+    const [a, b] = [run.from, run.to].map(p => sub(p.offset, op.frame)) as [Vec3, Vec3];
+    return [dot(len(a) > len(b) ? sub(a, b) : sub(b, a), out) > 0 ? 'open' : 'far'];
+  });
+  return (['shut', 'far', 'open'] as const).find(side => sides.includes(side)) ?? null;
 }
 function retainedThreadContact(op: Operation, sm: SeenBuild): void {
   if (!looseFastener(op.fastenerState) || op.screw) return;
