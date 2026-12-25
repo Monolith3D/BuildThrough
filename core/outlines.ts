@@ -55,7 +55,7 @@ export function sidesOf(box: Outline, way: Vec): [number, number] {
 }
 export const widthOf = (box: Outline, way: Vec): number => Math.max(...sidesOf(box, way));
 const compact = (box: Outline, way: Vec): boolean => { const [x, y] = sidesOf(box, way); return Math.abs(x - y) < COMPACT * Math.max(x, y); };
-const offLine = (a: Outline, b: Outline, way: Vec): number => { const off = minus(middle(b), middle(a)); return Math.hypot(...minus(off, way, dot(off, way))); };
+export const offLine = (a: Outline, b: Outline, way: Vec): number => { const off = minus(middle(b), middle(a)); return Math.hypot(...minus(off, way, dot(off, way))); };
 export const onAxis = (a: Outline, b: Outline, way: Vec): boolean => offLine(a, b, way) < LINE_MM && compact(a, way) && compact(b, way);
 
 const meet = (a: Outline, b: Outline, along: Vec, by: number): boolean => { const [one, two] = [reach(a, along), reach(b, along)]; return Math.min(one[1], two[1]) - Math.max(one[0], two[0]) > by; };

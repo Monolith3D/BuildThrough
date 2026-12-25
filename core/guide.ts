@@ -174,7 +174,7 @@ export class BuildPage {
     });
   }
   movesOf(part: string): readonly BuildMove[] {
-    const byPart = this.memo.byPart ??= this.moves.reduce((map, move) => { for (const key of move.parts) { const list = map.get(key); if (list) list.push(move); else map.set(key, [move]); } return map; }, new Map<string, BuildMove[]>());
+    const byPart = this.memo.byPart ??= [...this.moves].sort((a, b) => a.start - b.start).reduce((map, move) => { for (const key of move.parts) { const list = map.get(key); if (list) list.push(move); else map.set(key, [move]); } return map; }, new Map<string, BuildMove[]>());
     return byPart.get(part) ?? [];
   }
   start(part: string): PartState {
@@ -187,7 +187,7 @@ export class BuildPage {
     let end = ends.get(part);
     if (!end) {
       end = { ...this.start(part) };
-      for (const move of [...moves].sort((a, b) => a.start - b.start)) if (move.turn) { end.turn = move.turn[1]; end.about = move.about ?? ZERO; } else if (move.to) end.at = move.to;
+      for (const move of moves) if (move.turn) { end.turn = move.turn[1]; end.about = move.about ?? ZERO; } else if (move.to) end.at = move.to;
       ends.set(part, end);
     }
     return end;

@@ -1,7 +1,6 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
 import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat, registrationOf } from './project.ts';
-import { boltsOf, GAP_MM, longest, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
-import { joined } from '../../core/outlines.ts';
+import { asOne, boltsOf, GAP_MM, mustGoFirst, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
@@ -1270,9 +1269,12 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         const distance = left ? len(left) : a.short ?? 0;
         return [arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) })];
       });
-      const pieces = piecesOf(ctx, pushed), alike = new Map<number | undefined, Piece[]>(), named = (group: readonly Piece[]): number => Math.min(...group.map(({ listed }) => listed));
-      for (const [piece, { approach, distance }] of pieces) pushTo(alike, approach ? undefined : distance, piece);
-      const groups = [...alike].flatMap(([short, all]) => !all.some(({ screw }) => screw) ? [all] : short === undefined ? all.map(piece => [piece]) : boltsOf(all)).sort((a, b) => named(a) - named(b));
+      const pieces = piecesOf(ctx, pushed), all = [...pieces.keys()], ways = new Map<string, Piece[]>(), named = (group: readonly Piece[]): number => Math.min(...group.map(({ listed }) => listed)), tied = (piece: Piece): boolean => all.some(other => other.screw && (mustGoFirst(piece, other) || mustGoFirst(other, piece)));
+      for (const [piece, { approach, distance }] of pieces) pushTo(ways, approach ? 'air' : JSON.stringify([distance, piece.way?.map(v => v.toFixed(3))]), piece);
+      const groups = [...ways].flatMap(([key, own]): Piece[][] => {
+        const hung = key === 'air' ? own.map(piece => [piece]) : boltsOf(own), free = own.some(({ screw }) => screw) ? [] : hung.filter(group => !group.some(tied));
+        return [...hung.filter(group => !free.includes(group)), ...(free.length ? [free.flat()] : [])];
+      }).sort((a, b) => named(a) - named(b));
       const turns = new Map(groups.map(group => {
         const own = group.map(piece => pieces.get(piece) as Arrival), [first] = own as [Arrival];
         return [own.length > 1 ? { ...first, occ: own.flatMap(({ occ }) => occ), screw: group.filter(({ screw }) => screw).length === 1 } : first, own];
@@ -2092,8 +2094,8 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
 
 function piecesOf(ctx: Ctx, list: readonly Arrival[]): Map<Piece, Arrival> {
   return new Map(list.map((a, listed): [Piece, Arrival] => {
-    const out = insertionDir(a), way = out && scale(out, -1), seats = a.occ.flatMap(id => ctx.seat(id) ?? []).map(outlineOf), parts = a.occ.map(id => `occ|${id}`), screw = a.screw || a.occ.filter(id => headSide(ctx.seat(id))).length === 1;
-    return [{ parts, arrives: true, screw, listed, way, seat: seats.reduce(joined, null), head: longest(seats, way), starts: null, gap: null, ...cadOf(ctx.project, parts, a.screw || (screw && parts.length === 1)) }, a];
+    const out = insertionDir(a), way = out && scale(out, -1), one = asOne(a.occ.map((id): Piece => { const seat = ctx.seat(id), screw = !!headSide(seat) || (a.screw && a.occ.length === 1); return { parts: [`occ|${id}`], arrives: true, screw, listed, way, seat: seat ? outlineOf(seat) : null, starts: null, gap: null, ...cadOf(ctx.project, [`occ|${id}`], screw) }; }));
+    return [{ ...one, screw: a.screw || one.screw }, a];
   }));
 }
 function piecesInTurn(ctx: Ctx, list: readonly Arrival[]): Arrival[] {

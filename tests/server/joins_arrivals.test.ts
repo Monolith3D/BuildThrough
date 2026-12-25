@@ -1,33 +1,13 @@
 // What a reader sees go in, judged on what plays: the compiler gets it right by itself, and a guide that has it wrong is not written.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GUIDE_FORMAT, type Guide, type GuidePage, type Vec } from '../../core/guide.ts';
+import { type Vec } from '../../core/guide.ts';
 import { publishedParts } from '../../core/guide-lists.ts';
 import { must } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { arrivalFaults, arrivalProblems } from '../../server/joins/played_arrivals.ts';
-import { bare, blocking, connect, design, type Json, modelOf, type Part, place } from './joins_boxes.support.ts';
-
-const up: Vec = [0, 0, 30], corners = [[-20, -20], [20, -20], [20, 20], [-20, 20]] as const;
-const plate: Part = { id: 'plate', name: 'plate', at: [0, 0, -2.5], size: [80, 80, 5] };
-const washers = corners.map(([x, y], i): Part => ({ id: `w${i}`, name: 'washer', at: [x, y, 0.5], size: [8, 8, 1] })), screws = corners.map(([x, y], i): Part => ({ id: `s${i}`, name: 'screw', at: [x, y, -3], size: [6, 6, 14], head: [0, 0, 1] }));
-const parts = [plate, ...washers, ...screws], project = design(parts), [w, s] = [washers, screws].map(own => own.map(({ id }) => id)) as [string[], string[]];
-
-type Asked = { shows?: string[]; lay?: [parts: string[], at: Vec][]; moves?: [parts: string[], from?: Vec, how?: Json | undefined, to?: Vec][]; order?: string[][]; approved?: GuidePage['approved'] };
-/** A part `s0@A` is part s0 of build A only, a part `tmpdup|c` a drawn copy. */
-function guideOf(asked: readonly Asked[]): Guide {
-  const ids = [...new Set(asked.flatMap(({ shows = [], moves = [], order = [] }) => [...shows, ...moves.flatMap(([own]) => own), ...order.flat()]))], lists: number[][] = [], list = (own: readonly string[]): number => lists.push(own.map(id => ids.indexOf(id))) - 1;
-  const names = ids.map((id): Guide['parts'][number] => { const [part = '', build] = id.split('@'), key = part.includes('|') ? part : `occ|${part}`; return build ? [key, { v: { [build]: 'need' } }] : key; });
-  const pages = asked.map(({ shows = [], lay = [], moves = [], order, approved }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: `Page ${i}`, ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([own]) => own)])]), moving: list(moves.flatMap(([own]) => own)), lay: [...lay.map(([own, at]) => ({ of: list(own), at })), ...moves.flatMap(([own, from = up], k) => moves.slice(0, k).some(([other]) => other[0] === own[0]) ? [] : [{ of: list(own), at: from }])],
-    moves: moves.map(([own, from = up, how, to = [0, 0, 0]], k) => ({ of: list(own), start: 0, ms: 500, from, to, cart: `m${k}`, ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(approved ? { approved } : {}) }));
-  return { format: GUIDE_FORMAT, rev: 1, parts: names, lists, atoms: [], carts: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages };
-}
-const faults = (asked: readonly Asked[], of = project): string[] => arrivalFaults(guideOf(asked), of, of.samples).map(({ code, page }) => `${code} ${page}`);
-const first: Asked = { shows: ['plate'], moves: [[['plate']]] }, holes = (order?: string[][], how: Json = {}): Asked[] => [first, { shows: ['plate'], moves: [[w], [s, up, { screw: true, ...how }]], ...(order ? { order } : {}) }];
-const oneByOne = (...order: number[]): string[][] => order.flatMap(i => [[`w${i}`], [`s${i}`]]);
-const block = (id: string, [x, y, z]: Vec, size: Vec, head?: Vec): Part => ({ id, name: id.replace(/\d+$/, ''), at: [x, y, z], size, ...(head ? { head } : {}) });
-/** Screws of a machine at these places, and what the gate says of a page that turns them in, in this order or in the engine's own. */
-const screwed = (at: readonly (readonly [number, number])[], order?: number[]): string[] => { const own = at.map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])); return faults([{ moves: [[own.map(({ id }) => id), up, { screw: true }]], ...(order ? { order: order.map(i => [`s${i}`]) } : {}) }], design(own)); };
+import { type Asked, block, corners, faults, first, guideOf, holes, made, oneByOne, parts, plate, project, s, screwed, screws, told, up, w, washers } from './joins_arrivals.support.ts';
+import { bare, blocking, connect, design, modelOf, place, type Json, type Part } from './joins_boxes.support.ts';
 
 test('a page that only names four washers and four screws has nothing wrong with it, and a wrong order of its own has', () => {
   assert.deepEqual(faults(holes()), []);
@@ -78,7 +58,6 @@ test('a row, a motor and a long rectangle are patterns too, and so are screws be
 });
 
 /** The order the check tells the writer to give the page. */
-const told = (wrong?: { alternatives: string[] }): string[][] | undefined => /this order: (.*)$/.exec(wrong?.alternatives.at(-1) ?? '')?.[1]?.split(' | ').map(id => [id]);
 
 test('the screws of a motor keep their own cross when another like them stands nearby, also when the CAD says one part holds all', () => {
   for (const [motor, wrong] of [[[[0, 0], [31, 0], [31, 31], [0, 31]], [0, 1, 2, 3]], [[[0, 0], [31, 0], [0, 31]], [0, 1, 2]]] as [[number, number][], number[]][]) for (const other of [[90, 0], [60, 40], [-60, 0], [80, 80]] as [number, number][]) {
@@ -237,13 +216,6 @@ test('joined parts stay joined, and a part does not leave the picture and come b
   assert.deepEqual(faults([{ shows: ['plate', 'w0'] }, { shows: ['s1'] }, { shows: ['plate', 'w0'] }]), [], 'another scene in between is no flicker');
 });
 
-/** The guide of these joins over the four holes, the order of each page that has one, and what the gate says of it. */
-function made(joins: Json[], steps: Json = {}, of = project): { orders: string[][]; wrong: string[] } {
-  const model = modelOf(of, joins, steps);
-  assert.deepEqual(blocking(model), []);
-  const { guide, pages } = compileGraph(model);
-  return { orders: guide.pages.flatMap(({ order }) => order ? [order.map(at => bare(publishedParts(guide, at)).join('+'))] : []), wrong: arrivalProblems(guide, of, of.samples, new Map([...pages].map(([page, { join }]) => [page, join]))).map(({ code, join }) => `${code} ${join ?? ''}`) };
-}
 const pin = block('pin', [8, 3, 1], [6, 6, 6]), across = [0, 2, 1, 3].flatMap(i => [`w${i}`, `s${i}`]), stacked = (washer: string[], screw: string[]): Json => ({ stack: [{ occ: washer }, { occ: screw }], how: { kind: 'stack', dir: '+z', distance: 30 } });
 
 test('a stack over four holes loads one hole after another, across, also when each hole is its own', () => {
@@ -286,13 +258,13 @@ test('parts that stand at different heights, under a cover or in the air are pus
   assert.deepEqual(pushed(short({ 10: ['plate'], 5: s }, 'plate', ...s), plate, ...screws), [['plate', ...across], []]);
   for (const own of [s, [...w, ...s]]) assert.deepEqual(pushed([{ id: 'air', verb: 'given', parts: [{ occ: own }], how: place('+z', 30), chapter: 'Build' }, home('air', ...own)], ...washers.filter(({ id }) => own.includes(id)), ...screws), [own === s ? across : [0, 2, 1, 3].flatMap(i => [`w${i}`, `s${i}`]), []]);
   const three = w.slice(1), lying = block('cover', [0, -20, 6], [60, 20, 4]), lid = block('lid', [0, -20, 10], [20, 10, 4]), knob = block('knob', [-20, -20, 6], [8, 8, 4]);
-  assert.deepEqual(pushed(short({ 5: three, 10: s }, ...three, ...s), ...washers.slice(1), ...screws), [['w1+w2+w3', ...across], []], 'a screw without a washer waits for its turn');
+  assert.deepEqual(pushed(short({ 5: three, 10: s }, ...three, ...s), ...washers.slice(1), ...screws), [['w1', 's1', 'w3', 's3', 'w2', 's2', 's0'], []], 'washers that hang lower than their screws go in one hole after another');
   assert.deepEqual(pushed(short({ 5: ['lid', 'cover', ...s] }, 'lid', 'cover', ...s), ...screws, lying, lid), [[...across, 'cover+lid'], []], 'what lies on two screws waits for all of them');
   const low = screws.map(part => part.id === 's1' ? { ...part, at: [20, -20, -4] as Vec } : part);
   assert.deepEqual(pushed(short({ 5: ['cover', ...s] }, 'cover', ...s), ...low, lying), [[...across, 'cover'], []], 'also when it touches only one of them');
-  assert.deepEqual(pushed(short({ 5: ['knob', ...s] }, 'knob', ...s), ...screws, knob), [['knob+s0', 's2', 's1', 's3'], []], 'what sits on one screw goes with it');
+  assert.deepEqual(pushed(short({ 5: ['knob', ...s] }, 'knob', ...s), ...screws, knob), [['s0', 's2', 's1', 's3', 'knob'], []], 'what sits on one screw goes on after it');
   const n = corners.map((_, i) => `n${i}`), deep = corners.map(([x, y], i) => block(`n${i}`, [x, y, -17], [10, 6, 3]));
-  assert.deepEqual(pushed(short({ 5: [...n, 'pin', ...s] }, ...n, 'pin', ...s), ...deep, ...screws, block('pin', [-14, -20, 1], [9, 9, 6])), [[...n, 'pin+s0', 's2', 's1', 's3'], []], 'a screw is no plate, whatever hangs on it');
+  assert.deepEqual(pushed(short({ 5: [...n, 'pin', ...s] }, ...n, 'pin', ...s), ...deep, ...screws, block('pin', [-14, -20, 1], [9, 9, 6])), [['n0+pin+s0', 'n2+s2', 'n1+s1', 'n3+s3'], []], 'a screw is no plate, whatever hangs on it, and its nut goes with it');
 });
 
 test('a bracket that hangs on its own two screws goes home as one thing, and the loose screws beside it hole by hole', () => {

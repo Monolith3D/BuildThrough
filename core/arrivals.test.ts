@@ -16,12 +16,12 @@ const boxOf = (holes: readonly Point[]): BoxOf => (part, { at }) => {
   return [[x - halfX + at[0], y - halfY + at[1], low + at[2]], [x + halfX + at[0], y + halfY + at[1], high + at[2]]];
 };
 /** `held`: how high everything stands on the page, and where its moves end. */
-interface Asked { moves: [parts: string[], from?: Vec, how?: PageMove['how']][]; order?: string[][]; shows?: string[]; follows?: true; held?: number }
+interface Asked { moves: [parts: string[], from?: Vec, how?: PageMove['how'], to?: Vec, start?: number][]; order?: string[][]; shows?: string[]; follows?: true; held?: number }
 /** `units`: what each holds from the first page on, from the second, and so on. */
 function pages(asked: readonly Asked[], units: Record<string, string[][]> = {}) {
   const parts = [...new Set([...asked.flatMap(({ moves, shows = [] }) => [...moves.flatMap(([own]) => own), ...shows]), ...Object.values(units).flat(2)])], lists: number[][] = [], list = (own: readonly string[]): number => lists.push(own.map(part => parts.indexOf(part))) - 1;
-  const own = asked.map(({ moves, order, shows = [], follows, held = 0 }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: '', ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([of]) => of)])]), moving: list(moves.flatMap(([of]) => of)), lay: [...(held ? [{ of: list(shows), at: [0, 0, held] as Vec }] : []), ...moves.map(([of, from = out]) => ({ of: list(of), at: from }))],
-    moves: moves.map(([of, from = out, how]) => ({ of: list(of), start: 0, ms: 500, from, to: [0, 0, held], ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(follows ? { follows } : {}) }));
+  const own = asked.map(({ moves, order, shows = [], follows, held = 0 }, i): GuidePage => ({ id: `p${i}`, stage: 0, title: '', ms: 500, lead: 0, shows: list([...new Set([...shows, ...moves.flatMap(([of]) => of)])]), moving: list(moves.flatMap(([of]) => of)), lay: [...(held ? [{ of: list(shows), at: [0, 0, held] as Vec }] : []), ...moves.flatMap(([of, from = out, , , start = 0]) => start ? [] : [{ of: list(of), at: from }])],
+    moves: moves.map(([of, from = out, how, to = [0, 0, held], start = 0]) => ({ of: list(of), start, ms: 500, from, to, ...(how ? { how } : {}) })), ...(order ? { order: order.map(list) } : {}), ...(follows ? { follows } : {}) }));
   return new BuildGuide({ format: GUIDE_FORMAT, rev: 1, parts, lists, atoms: [], copies: [], drawn: [], stages: [{ id: 's', label: 'S' }], pages: own, carts: Object.entries(units).map(([id, of]) => ({ id, unit: true, at: of.map((held, i): [number, number, null] => [i, list(held), null]) })) }, { config: {}, has: () => true }).pages;
 }
 const slots = (asked: readonly Asked[], holes = corners): string[] => { const own = must(pages(asked).at(-1), 'a page'); return slotsOf(own, bodiesOf(own, boxOf(holes))).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
@@ -54,7 +54,7 @@ test('what the page before already showed goes in one hole after another too, an
   assert.deepEqual(slots([whole, { moves: [[ss, [0, 0, 12]]] }]), ss, 'screws that start less far out than they are long, though the page does not call them screws');
   assert.deepEqual(slots([{ moves: [[['plate']], [ws]] }, { moves: [[ws, [0, 0, 5]]] }]), ['w0+w1+w2+w3']);
   assert.deepEqual(slots([whole, { moves: [[ws, [0, 0, 70]], [ss, [0, 0, 70], turned]], held: 40, shows: ['plate'] }]), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'onto a plate that is held up');
-  assert.deepEqual(slots([{ moves: [[['f0']], [['s0'], out, turned]] }, { moves: [[['f0'], [0, 0, 5]], [['s0'], [0, 0, 9], turned], [['s0'], [0, 0, 4], turned]] }]), ['f0+s0'], 'a screw that first slides along with its foot, then turns in, goes with it');
+  assert.deepEqual(slots([{ moves: [[['f0']], [['s0'], out, turned]] }, { moves: [[['f0'], [0, 0, 5]], [['s0'], [0, 0, 4], turned, [0, 0, 0], 500], [['s0'], [0, 0, 9], undefined, [0, 0, 4]]] }]), ['f0+s0'], 'a screw that first slides along with its foot, then turns in, goes with it');
 });
 
 test('screws a finished unit still holds short are driven home one after another, across', () => {

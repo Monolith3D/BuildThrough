@@ -29,6 +29,7 @@ interface Row extends Course {
   mesh: THREE.Mesh;
   seat: THREE.Vector3;
   screwLegs: ScrewLeg[] | null;
+  spins?: boolean;
   about?: Vec | undefined;
   moves: boolean;
   smart?: SmartObjectRuntimeRow;
@@ -94,7 +95,7 @@ function sceneOf(page: BuildPage): Scene {
       }
       if (context.replaced.has(key) || !claimOccurrenceSlot(owners, key)) continue;
       const course = courseOf(page, key, part), moves = page.movesOf(key), lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start));
-      rows.push({ ...course, key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, moves: course.far > 1e-3 || course.legs || moves.some(turns),
+      rows.push({ ...course, key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, moves: course.far > 1e-3 || course.legs || moves.some(turns), spins: moves.some(({ how }) => how.screw),
         screwLegs: course.legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: runMs(move), from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, about: lines.find(move => move.how.thread)?.about });
     }
   });
@@ -130,7 +131,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   let angle = 0;
   if (PLAYER_STATE.unison == null) {
     if (row.screwLegs) { for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread); }
-    else if (row.screw) angle = screwed(time, from, p1, row.thread);
+    else if (row.screw && row.spins) angle = screwed(time, from, p1, row.thread);
   }
   mesh.position.set(seat.x + at[0], seat.y + at[1], seat.z + at[2]);
   if (!angle && slideBy && mesh.parent) { entranceOffset(slide, mesh.parent, slideBy, screenRight, progress); mesh.position.add(slide); }
