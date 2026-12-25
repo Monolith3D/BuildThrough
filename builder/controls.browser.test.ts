@@ -301,6 +301,7 @@ test('at the end of a stage no line of the parts list is cut, in any height and 
       if (!opens) fill(rows);
       await frame(); await frame();
       const body = box(el('pvBody')), list = box(el('pvTracker')), next = box(el('pvNext')), lines = [el('pvTrackKicker'), ...el('pvTrackList').children].map(box), top = Math.max(body.top, list.top), away = list.bottom <= body.top + 1;
+      if (!more && !away && Math.abs(next.bottom - body.bottom) > 1) shown.push(`${rows} rows at ${height}: the next stage does not sit at the foot`);
       const cut = !away && lines.some(line => line.top < top - 1 && line.bottom > top + 1), drawer = box(el('pvDrawer')), last = more ? drawer : next, whole = last.height > body.height ? Math.abs(last.top - body.top) <= 1 : last.top >= body.top - 1 && last.bottom <= body.bottom + 1;
       shown.push(cut || !whole ? `${rows} rows${more ? ' and the drawer' : ''} at ${height}: ${cut ? 'a line is cut' : 'what comes next is cut'}` : away ? 'away' : lines[0] && lines[0].top >= body.top ? 'there' : `${rows} rows${more ? ' and the drawer' : ''} at ${height}: no heading`);
     }

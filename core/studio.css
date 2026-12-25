@@ -683,7 +683,7 @@
   #pvIsland .pvtrack{ display:none; flex:0 0 auto; --island-rule:0 solid transparent; --island-rule-pad:0px; }
   #pvIsland .pvtrack > .pvtrack-kicker{ --island-rule:0 solid transparent; --island-rule-pad:0px; --island-mod-gap:0px; margin:0 0 8px; display:flex; align-items:center; gap:12px; }
   #pvIsland .pvtrack.on{ display:block; }
-  #pvIsland.nextopen .pvnext:not(.pvcollapsed){ margin-top:var(--stage-end-gap, 0px); }
+  #pvIsland.nextopen .pvnext:not(.pvcollapsed){ margin-top:var(--stage-end-gap, auto); }
   #pvIsland.nextroom .pvtrack{ flex-shrink:1; overflow-x:hidden; overflow-y:auto; }
   #pvIsland .pvtrack-list{ position:relative; margin:0; padding:0; list-style:none; --pvtrack-count-w:26px; }
   .pvtrack-row{ display:grid; align-items:baseline; column-gap:9px; color:var(--txt); font-weight:400; font-size:var(--m-ui-type-body); line-height:22px; }
