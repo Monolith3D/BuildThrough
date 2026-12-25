@@ -16,7 +16,7 @@ import { CARD_FILMS_DIR, CARD_FILMS_INDEX, cardFilmSources, cardFilmsProblem, ty
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
-import { DATA_SUFFIXES } from '../core/data-transport.ts';
+import { DATA_SUFFIXES } from '../core/data-files.ts';
 import * as builderVersion from './builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
 import * as builderRuntimeAssets from './builder_runtime_assets.ts';

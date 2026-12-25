@@ -4,7 +4,7 @@ import {
   HTML_PAGES, SHA256_RE, createSealedAssetStore, injectHeadTag, isUnsafeLogicalPath, posixRelative, readLatin1,
   readRetentionReceipt, rglob, writeLatin1,
 } from './builder_bundle_files.ts';
-import { DATA_SUFFIXES } from '../core/data-transport.ts';
+import { DATA_SUFFIXES } from '../core/data-files.ts';
 import { InputError } from '../server/errors.ts';
 import { isFile } from '../server/files.ts';
 import { compareCodePoints, isObject, jsonEquals } from '../server/json_value.ts';
