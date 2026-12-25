@@ -770,7 +770,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
     R.exitBuilder();
     setSurfaces('guideOn', false);
     setSurfaces('delivOn', true);
-    R.markDownloadOpened();
     enterSurface('deliverables', escapeKey(() => onDeliverablesEscape(R.api)));
     bomFresh = true;
     void loadCatalogue().then(s => {
@@ -791,6 +790,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
       ]);
     }
     forgetFailedLoad();
+    const opened = (): void => { const { _deliv: docs } = BUILDER_DOCS_STATE; if (docs && !docs.sourceFailed) R.markDownloadOpened(); };
+    opened();
     if (!BUILDER_DOCS_STATE._deliv) {
       $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Loading the bill of materials…'));
       $('pkgList')?.replaceChildren();
@@ -806,6 +807,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (!SURFACES_STATE.delivOn) return;
       buildBomTable();
       buildFilesSection();
+      opened();
       const phase = projectSurfacePhase('builder.download');
       R.setJourney(phase);
       setPageIntro('delivHd', phase || 'Download', deliverableIntro);

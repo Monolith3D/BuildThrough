@@ -296,7 +296,7 @@ export function createStagesScreen(R: ReaderContext) {
   function downloadState(): 'open' | 'failed' | 'locked' | '' {
     const listed = !!PROJECT_STATE.DS?.derived?.bom, docs = BUILDER_DOCS_STATE._deliv;
     if (!deliverables()) return hasProjectConfig() || listed ? 'locked' : '';
-    if (currentProjectSurfaceIds().has('builder.download') || (listed && !docs)) return 'open';
+    if (!docs?.sourceFailed && (currentProjectSurfaceIds().has('builder.download') || (listed && !docs))) return 'open';
     return docs && (docs.sourceFailed || bomNativeIssue()) ? 'failed' : '';
   }
   function onlyWayOn(): 'config' | 'deliv' | null {
@@ -318,16 +318,16 @@ export function createStagesScreen(R: ReaderContext) {
     if (opened) done.push('Download');
     const tiles = projectSurfacePhase('builder.stage-tiles');
     if ((hasProjectConfig() && !hasResolvedBuild()) || (!GUIDE_STATE.GUIDE && !buildParts())) return at(tiles, 'assemble');
-    const sections = guideSections().filter(({ state }) => state !== 'unwritten');
+    const sections = guideSections().filter(({ state }) => state !== 'unwritten'), all = sections.every(({ state, soon }) => state === 'open' && !soon);
     const stages = sections.filter(({ state }) => state === 'open').flatMap(({ project, partner, runs }) => {
       const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
       return runs.map(run => ({ phase: pagePhase((partner?.open.pages ?? pages())[run.start] as BuildPage), left: run.steps.length - 1 - (groups[run.g]?.r ?? -1), played: !!groups[run.g] }));
     });
-    for (const phase of PHASES) if (stages.some(stage => stage.phase === phase) && stages.every(stage => stage.phase !== phase || stage.left <= 0)) done.push(phase);
+    for (const phase of PHASES) if ((all || phase !== tiles) && stages.some(stage => stage.phase === phase) && stages.every(stage => stage.phase !== phase || stage.left <= 0)) done.push(phase);
     const last = stages.map(({ played }) => played).lastIndexOf(true), current = stages.slice(Math.max(0, last)).find(({ left }) => left > 0) ?? stages.find(({ left }) => left > 0);
     if (last < 0 && !opened && (download === 'open' || (download === 'failed' && !stages.length))) return at(projectSurfacePhase('builder.download'), download === 'failed' ? 'assemble' : packageWithheld() ? 'bom-first' : 'download-first');
-    if (stages.length && !current && sections.every(({ state, soon }) => state === 'open' && !soon)) return at('Verify', 'verify');
-    const phase = (current ?? stages.at(-1))?.phase ?? tiles;
+    if (stages.length && !current && all) return at('Verify', 'verify');
+    const phase = current?.phase ?? tiles;
     return at(phase, phase === 'Prepare' ? 'prepare' : 'assemble');
   }
   const setJourney = (active: string): void => { showJourney(active, journeyPhases(), standsAt().passed); };

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
-import type { Page } from 'playwright';
+import type { Page, Route } from 'playwright';
 import zipReader from '../assets/vendor/jszip-3.10.1.mjs';
 import { guideOf } from '../core/guide.support.ts';
 import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
@@ -167,6 +167,35 @@ test('a parts list that did not load is asked for again when the page opens agai
   await does(null, ['exitBuilder'], ['enterBuilder']);
   await own.waitForFunction(() => !/did not load|Loading/.test(document.querySelector('.delivtile')?.textContent ?? 'Loading'));
   assert.deepEqual(asks, [503, 503, 200]);
+});
+test('a download that failed was not opened, on every page and while it is asked for again', async () => {
+  const own = await page(), bar = async (view: string): Promise<string | undefined> => (await does(null, ['applyView', view])).bar.find(step => step.startsWith('Download')), held: Route[] = [];
+  let holds = false;
+  await own.route('**/projects/demo/bom.json', route => { if (holds) held.push(route); else return route.fulfill({ status: 503 }); return undefined; });
+  for (const given of [{}, { rows: [{ ...ROWS[0], files: [{ url: 'files/bracket.step' }] }] }] as Given[]) {
+    holds = false;
+    await open({ rows: ROWS, guide: ONE, ...CHOSEN, bom: 'failed', primer: true, ...given });
+    await does(null, ['applyView', 'deliv']);
+    await own.waitForFunction(() => !!document.querySelector('#bomTable .deliv-failure'));
+    holds = true;
+    const asked = [await bar('primer'), await bar('builder'), await bar('primer')];
+    holds = false;
+    for (const route of held.splice(0)) await route.fulfill({ status: 503 });
+    await does(null, ['applyView', 'builder']);
+    await own.locator('.delivtile .meta', { hasText: /did not load/ }).waitFor({ state: 'attached' });
+    assert.deepEqual([...asked, await bar('builder'), await bar('primer')].filter(step => step?.includes('done')), []);
+  }
+});
+test('a stage that is not ready to be shown keeps its part of the build open', async () => {
+  const own = await page(), list = [{ id: 'parts', label: 'Parts', phase: 'Prepare' as const }, { id: 'frame', label: 'Frame' }, { id: 'panel', label: 'Panel' }], played = async (first: string, later: string): Promise<string[]> => {
+    await open({ ...CHOSEN, guide: guideOf([{ stage: first, id: 's1', shows: ['occ|a'] }, { stage: later, id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }], { stages: list.filter(({ label }) => [first, later].includes(label)) }), rows: parts('a', 'b'), bom: ['a', 'b'], primer: true, later });
+    await does(null, ['applyView', 'deliv'], ['applyView', 'builder']);
+    await own.locator('.stagetile').first().dispatchEvent('click');
+    const { over, lead, bar } = await does(null, ['buildBuildTiles']), before = (await does(null, ['applyView', 'primer'])).bar;
+    return [over, lead.split('.')[0] ?? '', ...bar.slice(3), ...before.slice(3)];
+  };
+  assert.deepEqual(await played('Frame', 'Panel'), ['Assemble', 'Pick a stage to preview', 'Prepare', 'Assemble active', 'Verify', 'Prepare', 'Assemble', 'Verify']);
+  assert.deepEqual(await played('Parts', 'Frame'), ['Assemble', 'Pick a stage to preview', 'Prepare done', 'Assemble active', 'Verify', 'Prepare done', 'Assemble', 'Verify']);
 });
 test('a stage counts the parts it adds: not those from before, not one the build leaves out, not a copy that only shows a way', async () => {
   const guide = guideOf([
