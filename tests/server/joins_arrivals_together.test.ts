@@ -53,6 +53,8 @@ test('a cover goes on after all screws it lies over, also where it touches what 
     assert.deepEqual([plays(home, machine), last(faults(home, machine), 'p2')], [[...bolts, 'cover'], []]);
     assert.deepEqual(pushed([[ids, 5]], own).orders.at(-1), [...bolts, 'cover']);
   }
+  const shimmed = [block('shim', [0, -20, 1], [60, 20, 2]), ...corners.map(([x, y], i) => block(`s${i}`, [x, y, i < 2 ? -3.8 : -5.8], [6, 6, 12.4], [0, 0, 1])), block('cover', [0, -20, 4.4], [60, 20, 4])];
+  assert.deepEqual(pushed([[shimmed.map(({ id }) => id), 5]], shimmed).orders.at(-1), ['s0+s1+shim', 's2', 's3', 'cover'], 'flat heads leave the cover almost on the shim under them');
 });
 
 test('a bracket on two screws of its own leaves the pattern beside it alone', () => {
@@ -67,6 +69,8 @@ test('two motors side by side are two patterns, one finished before the next', (
   assert.deepEqual([screwed(both), screwed(both, [0, 2, 1, 3, 4, 6, 5, 7]), screwed(both, [0, 1, 2, 3, 4, 6, 5, 7]), screwed(corner), screwed(corner, [0, 2, 1, 4, 5, 3])], [[], [], ['PATTERN_ORDER p0'], [], []]);
   const machine = design(both.map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])));
   assert.deepEqual(plays([{ moves: [[both.map((_, i) => `s${i}`), up, turned]] }], machine), ['s0', 's2', 's1', 's3', 's4', 's6', 's5', 's7']);
+  const fan = (x: number): [number, number][] => [[x, 0], [x + 40, 0], [x + 40, 40], [x, 40]];
+  assert.deepEqual(screwed([...fan(0), ...fan(62), [122, 0], [142, 0], [162, 0]]), [], 'the screws of the one are no strays beside the other');
   const planes = [...([[-20, -10], [20, -10], [20, 10], [-20, 10]] as const).map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), ...[-22.36, 22.36].map((y, i) => block(`b${i}`, [0, y, 17], [6, 6, 14], [0, 0, 1]))], ids = planes.map(({ id }) => id);
   const level = (order?: string[]): string[] => faults([{ moves: [[ids, up, turned]], ...(order ? { order: one(order) } : {}) }], design(planes));
   assert.deepEqual([level(), level([...across, 'b0', 'b1'])], [[], []], 'what lies 20 mm higher is no part of the ring');
