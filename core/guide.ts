@@ -60,7 +60,7 @@ export interface GuidePage {
   focus?: number;
   keyed?: true;
   rests?: GizmoFace;
-  tile?: true;
+  tile?: true | 'else';
   cover?: { view?: PageView; focus?: number };
   approved?: { said: string; on: string };
 }
@@ -243,6 +243,14 @@ export class BuildGuide {
   }
   private within(list: number): ReadonlySet<string> { return this.sets[list] ??= new Set(this.parts(list)); }
   stageOf(page: GuidePage): GuideStage { return this.guide.stages[page.stage] as GuideStage; }
+  get tiles(): readonly BuildPage[] {
+    const tiles = new Map<string, BuildPage>();
+    for (const page of this.pages) {
+      const held = tiles.get(page.stage.id)?.page.tile;
+      if (!held || (held === 'else' && page.page.tile)) tiles.set(page.stage.id, page);
+    }
+    return [...tiles.values()];
+  }
   find(id: string): BuildPage | null { return this.byId.get(id) ?? null; }
   shift(by: number | null | undefined): Vec | null {
     const { guide: { sizes }, build: { size } } = this;

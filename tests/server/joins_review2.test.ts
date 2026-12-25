@@ -288,17 +288,17 @@ test('H4: a part is the solids at its path, never whichever solid has its box', 
 });
 
 test('M7: the machine admission and the cache locks are held by one process at a time', async () => {
-  const { tryLock } = await import('../../server/joins/locks.ts');
+  const { takeLock } = await import('../../server/files.ts');
   const { execFileSync } = await import('node:child_process');
   const lock = path.join(root, 'locks', 'one.lock');
-  const release = tryLock(lock);
+  const release = takeLock(lock);
   assert.ok(release, 'taken');
-  assert.equal(tryLock(lock), null, 'not twice');
+  assert.equal(takeLock(lock), null, 'not twice');
   // Another process cannot take it either, and says so at once.
-  const other = execFileSync(process.execPath, ['-e', `import('${pathToFileURL(path.join(import.meta.dirname, '..', '..', 'server', 'joins', 'locks.ts')).href}').then(m => { const r = m.tryLock(${JSON.stringify(lock)}); console.log(r ? 'took' : 'busy'); r?.(); })`], { encoding: 'utf8' }).trim();
+  const other = execFileSync(process.execPath, ['-e', `import('${pathToFileURL(path.join(import.meta.dirname, '..', '..', 'server', 'files.ts')).href}').then(m => { const r = m.takeLock(${JSON.stringify(lock)}); console.log(r ? 'took' : 'busy'); r?.(); })`], { encoding: 'utf8' }).trim();
   assert.equal(other, 'busy');
   release?.();
-  const again = tryLock(lock);
+  const again = takeLock(lock);
   assert.ok(again, 'free once released');
   again?.();
 });
