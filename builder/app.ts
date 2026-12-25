@@ -522,7 +522,7 @@ function resetView() {
     }
     ST.camera?.clearViewOffset?.();
     applyViewComposition(ST.camera);
-    if (SURFACES_STATE.builderPreview) fitStagePreview(); else fitAll();
+    if (!SURFACES_STATE.builderPreview) fitAll(); else if (!PLAYER_STATE.pvTrans) fitStagePreview();
   } catch (_) {}
 }
 function toggleConfigureShowcase() {
