@@ -5,7 +5,8 @@ import { BuildGuide, type Vec } from '../../core/guide.ts';
 import { must } from '../../server/checked.ts';
 import { type Asked, block, corners, faults, first, guideOf, made, plate, plays, s, screwed, screws, up, w, washers } from './joins_arrivals.support.ts';
 import { arrivalFaults } from '../../server/joins/played_arrivals.ts';
-import { connect, design, type Json, place, type Part, planOf } from './joins_boxes.support.ts';
+import { blocking, connect, design, type Json, modelOf, place, type Part, planOf } from './joins_boxes.support.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
 
 const five: Vec = [0, 0, 5], turned = { screw: true } as const, across = ['s0', 's2', 's1', 's3'], one = (ids: readonly string[]): string[][] => ids.map(id => [id]);
 const four = (name: string, z: number, size: Vec, head?: Vec): Part[] => corners.map(([x, y], i) => block(`${name}${i}`, [x, y, z], size, head)), last = (lines: readonly string[], page: string): string[] => lines.filter(line => line.endsWith(page));
@@ -268,4 +269,13 @@ test('what waits as one thing is measured piece by piece, not by the box around 
   const nuts = four('n', -7.5, [10, 6, 3]), caps = four('s', 1.5, [12, 12, 5], [0, 0, 1]), n = nuts.map(({ id }) => id), high: [string[], number][] = [[['n0', 'n1', 'n3'], 2], [['plate', 'n2', 's2'], 5], [['s1'], 8], [['s0', 's3'], 10]];
   const { orders, wrong } = pushed(high, [plate, ...nuts, ...caps]);
   assert.deepEqual([wrong, orders.at(-1)?.indexOf('n2+plate+s2'), n.length], [[], 3, 4]);
+});
+
+test('screws from above and nuts from below, all held short, are home after one push', () => {
+  const nuts = four('n', -3, [5, 5, 4]), own = [plate, block('lid', [0, 0, 1], [60, 60, 2]), ...nuts, ...four('s', 1, [6, 6, 10], [0, 0, 1])], loose = own.slice(1).map(({ id }) => id);
+  const machine = connect(design(own), ...s.map((id, i) => ({ kind: 'fastens', roles: { [id]: 'fastener', lid: 'clamped', [`n${i}`]: 'threaded-into' } })));
+  const model = modelOf(machine, [{ ...bed, parts: ['plate'] }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs: loose.map(id => ({ part: { occ: [id] }, how: place(id.startsWith('n') ? '-z' : '+z', 40), short: 3 })) }, { id: 'home', verb: 'push', chapter: 'Build', base: { result: 'load' }, parts: [{ occ: loose }] }]);
+  assert.deepEqual(blocking(model), []);
+  const page = must(new BuildGuide(compileGraph(model).guide, { config: {}, has: () => true }).pages.at(-1), 'the push');
+  assert.deepEqual(page.moving.filter(part => page.end(part).at.some(v => Math.abs(v) > 1e-6)), []);
 });
