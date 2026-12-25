@@ -411,6 +411,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         }
         kernelFiles.set(read.source.url, file);
       }
+      if (!file) read.stat.error ??= 'the kernel could not read it';
       const shape = file ? transfer(file, leaf.rank) : null;
       transferred.set(key, shape);
       return shape;
@@ -425,6 +426,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       if (structure === undefined) {
         try {
           structure = readStepStructure(latin1.decode(read.bytes));
+          if (!structure.leaves.length) structure = 'it holds no part';
         } catch (error) {
           structure = 'not a readable STEP file (' + (error instanceof Error ? error.message : String(error)) + ')';
         }
@@ -665,11 +667,13 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         if (partLabels.has(key)) continue;
         const shape = shapeOf(read, want.leaf);
         if (kernelFiles.get(read.source.url) === null) {
-          read.stat.error = 'the kernel could not read it';
           read.bytes = null;
           break;
         }
-        if (!shape) continue;
+        if (!shape) {
+          read.stat.error ??= 'the kernel could not read ' + want.name;
+          continue;
+        }
         const label = o(shapes.AddShape(shape, false, false));
         setName(label, want.name);
         paint(read, want.leaf, label, shape);

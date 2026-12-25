@@ -274,10 +274,11 @@ test('a download is the build it was asked for, whatever the reader changes mean
   assert.deepEqual((await download(build('B'))).live, []);
 });
 test('a download says what did not arrive: in the folder it belongs to, and in the STEP file of the whole build', async () => {
-  const own = await page(), given: Given = { rows: [...parts('Rail', 'Plate', 'Cover'), { id: 'cad', name: 'CAD', section: 'Frame', cells: {}, files: [{ url: 'files/frame.step' }] }], bom: ['Rail', 'Plate', 'Cover'], folders: { Plate: 'STLs/Sides', Cover: 'STLs/Sides' } };
-  await own.route('**/files/*', route => /Plate/.test(route.request().url()) ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
+  const own = await page(), folders = { Plate: 'STLs/Sides', Cover: 'STLs/Sides' }, given: Given = { rows: [...parts('Rail', 'Plate', 'Cover'), { id: 'cad', name: 'CAD', section: 'Frame', cells: {}, files: [{ url: 'files/frame.step' }] }], bom: ['Rail', 'Plate', 'Cover'], folders };
+  let lost = /Plate/;
+  await own.route('**/files/*', route => lost.test(route.request().url()) ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
   await stepMaker();
-  const download = async (sources: { error?: string }[], placedFromFiles: number) => {
+  const download = async (sources: { url: string; error?: string }[], placedFromFiles: number) => {
     await does(given, ['enterDeliverables']);
     const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(async stats => {
       const w = window as unknown as InPage & { stats: object; made(): void; finish(): void };
@@ -285,10 +286,15 @@ test('a download says what did not arrive: in the folder it belongs to, and in t
       await w.api.downloadPackage?.();
     }, { sources, placedFromFiles })]);
     const { files } = await JSZip.loadAsync(readFileSync(await saved.path()));
-    return own.evaluate(step => ({ step, warns: document.querySelector('#dlProg')?.classList.contains('warn'), says: [...document.querySelectorAll('#filesFailures .delivmiss')].map(line => line.textContent).slice(1), folders: [...document.querySelectorAll('#pkgList .pkgfolder')].map(row => row.textContent).filter(row => /CAD|STLs/.test(row ?? '')) }), Object.keys(files).some(name => name.endsWith('.step')));
+    const sheet = await files['Build_sheet.html']?.async('string') ?? '';
+    return own.evaluate(([step, noted]) => ({ step, noted, warns: document.querySelector('#dlProg')?.classList.contains('warn'), says: [...document.querySelectorAll('#filesFailures .delivmiss')].map(line => line.textContent).slice(1), folders: [...document.querySelectorAll('#pkgList .pkgfolder')].map(row => row.textContent).filter(row => /CAD|STLs/.test(row ?? '')) }), [Object.keys(files).some(name => name.endsWith('.step')), sheet.includes('The whole-build STEP')] as const);
   };
   const sides = ['STLs1 file', 'STLs/Sides1 of 2 files'];
-  assert.deepEqual(await download([{}, {}], 2), { step: true, warns: true, says: [], folders: ['CADthe whole build, one STEP file', ...sides] });
-  assert.deepEqual(await download([{}, { error: 'it could not be downloaded (HTTP 500)' }], 1), { step: true, warns: true, says: ['The whole-build STEP is not complete: 1 of its 2 part files could not be read.'], folders: ['CADthe whole build, one STEP file', ...sides] });
-  assert.deepEqual(await download([{ error: 'it is not published (HTTP 404)' }], 0), { step: false, warns: true, says: ['The whole-build STEP could not be made, so it is not in the zip. Its part files could not be read.'], folders: ['CADnot downloaded', ...sides] });
+  const whole = 'CADthe whole build, one STEP file', partly = ['The whole-build STEP is not complete: 1 of its 2 part files could not be read.'], none = ['The whole-build STEP could not be made, so it is not in the zip. Its part files could not be read.'];
+  assert.deepEqual(await download([{ url: 'a' }, { url: 'b' }], 2), { step: true, noted: false, warns: true, says: [], folders: [whole, ...sides] });
+  assert.deepEqual(await download([{ url: 'a' }, { url: 'b', error: 'it could not be downloaded (HTTP 500)' }], 1), { step: true, noted: true, warns: true, says: partly, folders: [whole, ...sides] });
+  assert.deepEqual(await download([{ url: 'a', error: 'it is not published (HTTP 404)' }], 0), { step: false, noted: true, warns: true, says: none, folders: ['CADnot downloaded', ...sides] });
+  lost = /nothing/;
+  const all = ['STLs1 file', 'STLs/Sides2 files'], alone = await download([{ url: 'a' }, { url: 'b', error: 'it could not be downloaded (HTTP 500)' }], 1);
+  assert.deepEqual([alone.warns, alone.noted, alone.folders], [true, true, [whole, ...all]], 'the STEP file alone is reason enough to say so');
 });

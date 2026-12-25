@@ -703,11 +703,9 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (wholeBuild) {
         try {
           const made = await assembleBuildStep(p => setProg(p.text + '…', DL_LIB + (DL_STEP_TO - DL_LIB) * p.fraction), { fileName: snapshot.stepFileName, snapshot: snapshot.stepContext });
-          const { sources, placedFromFiles, generated: drawn } = made.stats, lost = sources.filter(({ error }) => error);
-          if (lost.length && !placedFromFiles && !drawn.length) throw new Error('Its part files could not be read.');
           zip.folder(STEP_FOLDER).file(made.fileName, made.step.slice().buffer);
           stepMade = true;
-          if (lost.length) stepNote = 'The whole-build STEP is not complete: ' + lost.length + ' of its ' + plural(sources.length, 'part file') + ' could not be read.';
+          if (made.unread.files) stepNote = 'The whole-build STEP is not complete: ' + made.unread.files + ' of its ' + plural(made.unread.of, 'part file') + ' could not be read.';
         } catch (error) {
           console.error('[package] the whole-build STEP could not be made', error);
           stepNote = 'The whole-build STEP could not be made, so it is not in the zip. ' + stepFailureReason(error);
