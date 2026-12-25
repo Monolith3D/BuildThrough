@@ -8,7 +8,7 @@ import type { PageView, Vec } from './guide.js';
 import { at, model, open, pose } from './model.support.ts';
 
 const { effZoom } = await import('./camera-fit.js');
-const { fitStagePreview, focusFitSamples, forgetFits, pageFraming, renderTransition, returnToDefaultThen, startPreviewTransition } = await import('./consumer-fit.js');
+const { captureRewind, dropTransition, fitStagePreview, focusFitSamples, forgetFits, pageFraming, renderTransition, returnToDefaultThen, runTransition, startPreviewTransition } = await import('./consumer-fit.js');
 const { showPage } = await import('./page-player.js');
 const { ST } = await import('./state.js');
 const { setCursor } = await import('./state-cursor.js');
@@ -116,6 +116,25 @@ test('a transition ends in the view of the next page, so nothing jumps when that
   showPage(1, 0);
   fitStagePreview();
   assert.deepEqual(now(), landed);
+});
+
+test('a page change that is stopped on its way leaves the page the reader is on as it was, forward and back', () => {
+  const { a, b } = model({ a: HOME, b: [200, 0, 0] });
+  open([{ id: 'one', shows: ['a'], view: view() }, { id: 'two', shows: ['a', 'b'], view: view(90, { z: 2 }) }]);
+  for (const [cur, begin] of [[0, () => { startPreviewTransition(1, () => undefined, false); }], [1, () => { runTransition(captureRewind(0), 'back', () => undefined); }]] as const) {
+    setCursor('cur', cur);
+    setCursor('t', 1);
+    showPage(cur, 1);
+    fitStagePreview();
+    const live = () => { ST.camera.lookAt(ST.controls.target); return [seen(), onScreen(a), cell().position.toArray(), cell().quaternion.toArray(), a.visible, b.visible]; }, before = live();
+    begin();
+    const { pvTrans } = PLAYER_STATE;
+    if (!pvTrans || pvTrans.mode === 'hold') throw new Error('no transition');
+    renderTransition(pvTrans, 0.5);
+    assert.notDeepEqual(live(), before);
+    dropTransition();
+    assert.deepEqual([live(), PLAYER_STATE.pvTrans], [before, null], `from page ${cur}`);
+  }
 });
 
 test('a page reached by a transition keeps the view it arrived in and is not fitted again', () => {
