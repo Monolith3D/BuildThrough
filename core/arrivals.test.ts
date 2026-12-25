@@ -60,6 +60,13 @@ test('screws a finished unit still holds short are driven home one after another
   assert.deepEqual(slotsOf(own, bodiesOf(own, boxOf(corners))).map(slot => slot.flatMap(({ parts }) => parts).join('+')), ['s0', 's2', 's1', 's3']);
 });
 
+test('what a unit holds moves as one thing only when nothing of the unit stays behind, and what went in earlier slides on together in one move', () => {
+  const ws = corners.map((_, i) => `w${i}`), ss = corners.map((_, i) => `s${i}`), turned = { screw: true } as const, five: Vec = [0, 0, 5], short: Asked = { moves: [[['plate']], [ws], [ss, out, turned]], held: 5 }, units = { bracket: ['plate', ...ws, ...ss] };
+  const last = (page: Asked): string[] => { const own = must(pages([short, page], units).at(-1), 'a page'); return slotsOf(own, bodiesOf(own, boxOf(corners))).map(slot => slot.flatMap(({ parts }) => parts).join('+')); };
+  assert.deepEqual([last({ shows: ['plate'], moves: [[ws, five], [ss, five, turned]] }), last({ moves: [[['plate', ...ws, ...ss], five]] }).length], [[0, 2, 1, 3].map(i => `w${i}+s${i}`), 1]);
+  assert.deepEqual(slots([{ moves: [[ws]] }, { moves: [[['f0']]] }, { shows: ['f0'], moves: [[ws, [0, 0, 60]]] }]), ['w0+w1+w2+w3']);
+});
+
 test('pieces that move a little or a lot off a straight line are still seen for what they are', () => {
   const tight = Array.from({ length: 12 }, (_, i): Point => [Math.cos(i * Math.PI / 6) * 16, Math.sin(i * Math.PI / 6) * 16]), order = goesIn({ moves: [[tight.map((_, i) => `s${i}`), [0.63, 0, 30], { screw: true }], [tight.map((_, i) => `w${i}`), [0.63, 0, 30]]] }, tight);
   assert.deepEqual([order.length, order.every((id, i) => i % 2 === 1 || order[i + 1] === id.replace('w', 's'))], [24, true], 'a tight ring, 1.2 degrees off');

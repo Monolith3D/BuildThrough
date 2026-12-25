@@ -139,8 +139,10 @@ const partsAt = (project: Project, screw: string, ...roles: string[]): string[] 
   return [...new Set(held.flatMap(({ occId }) => hardwareOf(project).has(occId) || project.occ.get(occId)?.fastener ? [] : [occId]))];
 });
 export const clampedBy = (project: Project, screw: string): string[] => partsAt(project, screw, 'clamped');
+const named = new WeakMap<Project, boolean>();
+const namesScrews = (project: Project): boolean => memoWeak(named, project, () => [...project.occ.values()].some(({ fastener }) => fastener?.head));
 export function cadOf(project: Project, parts: readonly string[], screw: boolean): Pick<Body, 'holds' | 'needs' | 'stud'> {
-  const own = parts.flatMap(part => part.startsWith('occ|') ? part.slice(4) : []), stud = own.length > 0 && own.every(id => project.occ.get(id)?.fastener?.head === null);
+  const own = parts.flatMap(part => part.startsWith('occ|') ? part.slice(4) : []), stud = own.length > 0 && own.every(id => { const { fastener } = project.occ.get(id) ?? {}; return fastener ? !fastener.head : !screw && namesScrews(project); });
   const held = (from: readonly string[], ...roles: string[]): string[] => from.flatMap(id => partsAt(project, id, ...roles).map(part => `occ|${part}`));
   return { stud, holds: held(screw ? own : [], 'clamped'), needs: held(screw || own.length === 1 ? own : [], 'threaded-into', ...stud ? [] : ['clamped']) };
 }

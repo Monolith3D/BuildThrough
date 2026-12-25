@@ -3,7 +3,7 @@ import { SEATED, type BuildGuide, type BuildPage, type Guide, type PartState, ty
 import { markList, readList } from '../../core/guide-lists.ts';
 import { beforePage } from '../../core/guide-past.ts';
 import { courseOf, planPage, standsAt, type PagePlan, type PartPlan } from '../../core/motion.ts';
-import { middle, outlineAt, reach, roundsApart, touch, type Outline } from '../../core/outlines.ts';
+import { dot, middle, outlineAt, reach, roundsApart, touch, type Outline } from '../../core/outlines.ts';
 import { copyOutline, openBuild } from './camera_check.ts';
 import type { Problem } from './model.ts';
 import { cadOf, outlineOf, type Project, type Sample } from './project.ts';
@@ -29,7 +29,7 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: Par
   const said = approvedOf(page), alone = (body: Body, part: string): Body => { const seat = boxOf(part, page.end(part)); return { ...body, parts: [part], screw: heads(part), seat, head: seat, starts: boxOf(part, page.start(part)) }; };
   const going: Going[] = bodiesOf(page, boxOf).flatMap(own => {
     const all = own.parts.map(part => alone(own, part)), heads = all.filter(({ screw }) => screw), bolts = heads.map(screw => all.filter(piece => piece === screw || onOneLine(piece, screw)).flatMap(({ parts }) => parts));
-    const carried = all.some(({ seat, ...piece }) => seat && !piece.screw && heads.some(screw => screw.seat && touch(seat, screw.seat) && !onOneLine({ ...piece, seat }, screw)));
+    const carried = all.some(({ seat, ...piece }) => seat && !piece.screw && heads.some(screw => screw.seat && touch(seat, screw.seat) && !onOneLine({ ...piece, seat }, screw) && !(own.way && roundsApart(seat, screw.seat, own.way))));
     return own.arrives || carried || !heads.length ? [{ ...own, screw: own.screw || (heads.length === 1 && bolts.flat().length === all.length) }] : heads.map((screw, i) => ({ ...screw, parts: [...screw.parts, ...(bolts[i] ?? []).filter(part => !screw.parts.includes(part))] }));
   }).flatMap(body => {
     const [first] = body.parts, own = first === undefined ? undefined : plan.parts.get(first), { way, screw } = body;
@@ -60,12 +60,9 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: (part: string, at: Par
     else if (!during(a, b) && mustGoFirst(behind.body, ahead.body)) note('GOES_IN_TOO_EARLY', `${name(ahead.body.parts)} goes in before ${name(behind.body.parts)}, which ${lined ? 'sits under it on the same axis' : 'lies under it or lets it through'}`, [advice([a.body, b.body]), order()]);
     if (inWay && !during(a, b) && moments.some(at => at < ahead.end && !standsClear(back(ahead) - ahead.out(at) - (front(behind) - behind.out(at))))) note('WAITS_IN_THE_WAY', `${name(behind.body.parts)} waits inside or beside ${name(ahead.body.parts)}, which goes in before it on the same way`, [advice([a.body, b.body])]);
   } });
-  for (const at of new Set(going.map(({ begin }) => begin))) {
-    const now = going.filter(({ begin, end }) => begin <= at + 1 && end > at + 1);
-    for (const one of now) {
-      const same = now.filter(({ body }) => body.way && one.body.way && body.way.reduce((sum, v, i) => sum + v * (one.body.way?.[i] ?? 0), 0) > 0.98);
-      if (same.length > AT_ONCE && same[0] === one) note('GOES_IN_TOGETHER', `${same.length} pieces go in at the same moment from the same side (${name(same.flatMap(({ body }) => body.parts))}): two at most`, [advice(same.map(({ body }) => body))]);
-    }
+  for (const { begin, body: { way } } of going) {
+    const same = going.filter(own => own.begin <= begin + 1 && own.end > begin + 1 && way && own.body.way && dot(own.body.way, way) > 0.98).map(({ body }) => body);
+    if (same.length > AT_ONCE) note('GOES_IN_TOGETHER', `${same.length} pieces go in at the same moment from the same side (${name(same.flatMap(({ parts }) => parts))}): two at most`, [advice(same)]);
   }
   const plates = platesOf(bodies), whenOf = new Map(going.map(own => [own.body, own])), begins = (body: Body): number => whenOf.get(body)?.begin ?? 0;
   const parted = (hole: Hole): Hole[] => {

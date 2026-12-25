@@ -99,7 +99,7 @@ export function bodiesOf(page: BuildPage, boxOf: BoxOf): Body[] {
     alike.set(path, [...alike.get(path) ?? [], i]);
   });
   const driven = new Set(rows.flatMap(({ screw }, i) => screw ? find(i) : [])), carts: number[][] = [];
-  rows.forEach((row, i) => { if (!row.there || driven.has(find(i))) return; const cart = carts.find(([first]) => oneCart(rows[first as number] as Row, row)); if (cart) cart.push(i); else carts.push([i]); });
+  rows.forEach((row, i) => { if (!(row.there || row.went) || driven.has(find(i))) return; const cart = carts.find(([first]) => oneCart(rows[first as number] as Row, row)); if (cart) cart.push(i); else carts.push([i]); });
   for (const cart of carts) if (cart.some(i => rows[i]?.went || !rows[i]?.home)) for (const i of cart) meet(cart[0] as number, i);
   const bodies = new Map<number, Row[]>();
   rows.forEach((row, i) => { const at = find(i), own = bodies.get(at); if (own) own.push(row); else bodies.set(at, [row]); });
