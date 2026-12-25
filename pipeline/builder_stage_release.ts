@@ -56,7 +56,7 @@ export function releaseStages(guide: Guide, released: (stageId: string) => boole
       ...(marks ? { marks: left(marks).map(mark => mark.faces ? { ...mark, faces: mark.faces.filter(face => isObject(face) && ours.has(String(face.target))) } : mark) } : {}) };
   };
   const entries = (cart: GuideCart): GuideCart => ({ ...cart, at: cart.at.flatMap(([page, of, inside]): GuideCart['at'] => pageAt(page) < pages.length && (oursIn(of).length || !idsOf(of).length) ? [[pageAt(page), of, inside]] : []).filter(([page, , inside], i, all) => all[i + 1]?.[0] !== page || inside !== null) });
-  const ships = ({ at }: GuideCart): boolean => at.some(([page, of]) => stays[page] && namesOf(of).some(name => shown.has(name))) || at.every(([, of]) => namesOf(of).every(name => shown.has(name)));
+  const ships = ({ at }: GuideCart): boolean => at.some(([page, of]) => stays[page] && namesOf(of).some(name => shown.has(name))) || at.every(([page, of]) => pageAt(page) >= pages.length || namesOf(of).every(name => shown.has(name)));
   const filled = ({ at }: GuideCart): boolean => at.some(([, of]) => idsOf(of).length), units = guide.carts.filter(ships).map(entries).filter(filled), named = new Set(units.map(({ id }) => id));
   const into = new Set(units.flatMap(({ at }) => at.map(([, , inside]) => inside))), holders = guide.carts.filter(({ id }) => into.has(id) && !named.has(id)).map(entries).filter(filled), idOf = new Map([...[...named].map(id => [id, id] as const), ...holders.map(({ id }, i) => [id, `unit ${i + 1}`] as const)]);
   const kept: Guide = {

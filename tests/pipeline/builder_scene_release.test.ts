@@ -136,10 +136,10 @@ test('a unit whose parts differ by build ships when the released pages together 
   assert.deepEqual(open.pages.map(page => open.carts(page).map(({ name, parts }) => [name, parts])), [[['Carriage', ['occ|common', 'occ|left']]], [['Carriage', ['occ|common', 'occ|left']]]]);
 });
 
-test('a unit that ships goes into a larger one only while a released page follows', () => {
+test('what happens to a unit after the last released page neither keeps it back nor puts it into a larger one', () => {
   const guide = guideOf({ x: { x1: ['occ|one', 'occ|hidden'] }, a: { a1: ['occ|one'] }, b: { b1: ['occ|one', 'occ|hidden'] } }), list = listing(guide), one = list('occ|one'), both = list('occ|one', 'occ|hidden');
-  guide.carts = [{ id: 'larger', name: 'Larger', unit: true, at: [[0, both, null]] }, { id: 'inner', name: 'Inner', unit: true, at: [[1, one, null], [2, one, 'larger']] }];
-  assert.deepEqual(releaseStages(guide, id => id === 'a').guide.carts.map(({ id, at }) => [id, at.map(([page, , inside]) => [page, inside])]), [['inner', [[0, null]]]]);
+  guide.carts = [{ id: 'larger', name: 'Larger', unit: true, at: [[0, both, null]] }, { id: 'inner', name: 'Inner', unit: true, at: [[1, one, null], [2, one, 'larger']] }, { id: 'grown', name: 'Grown', at: [[0, one, null], [2, both, null]] }];
+  assert.deepEqual(releaseStages(guide, id => id === 'a').guide.carts.map(({ id, at }) => [id, at.map(([page, , inside]) => [page, inside])]), [['inner', [[0, null]]], ['grown', [[0, null]]]]);
 });
 
 test('a part that only a copy stands for keeps no name and no unit of a stage left out', () => {
