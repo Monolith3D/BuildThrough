@@ -385,4 +385,25 @@ if(!missing.length){
       {fetchFile:async()=>new TextEncoder().encode('not a step file')});
     assert.match(must(at(broken.stats.sources,0).error,'the broken file error'),/not a readable STEP file/);
   });
+
+  test('a file that holds no part, or parts nobody can read, says so',async()=>{
+    const text=new TextDecoder('latin1').decode(must(files['mem://sub.step'],'the source file')), read=async(bytes:string,more:object={})=>{
+      const {oc}=await instantiateKernel(compiled);
+      const {stats}=await assembleStep(oc,{...input,...more,sources:[{url:'mem://sub.step',folder:'Test folder',label:'Test subassembly',...('seats' in more?{seats:more.seats as Matrix16[]}:{})}]},{fetchFile:async()=>new TextEncoder().encode(bytes)});
+      return [stats.placedFromFiles,at(stats.sources,0).error??''] as const;
+    };
+    assert.deepEqual(await read("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"),[0,'it holds no part']);
+    const hollow=text.replace(/=\s*(ADVANCED_BREP_SHAPE_REPRESENTATION|SHAPE_REPRESENTATION_RELATIONSHIP|SHAPE_DEFINITION_REPRESENTATION)\(/g,'=UNKNOWN_THING(');
+    const [placed,why]=await read(hollow,{seats:[T(0,0,0)]});
+    assert.equal(placed,0);
+    assert.match(why,/could not read|holds no part/);
+    const fitted=[part('M3 test screw',undefined,[T(0,0,0)],{meshPoints:[0,0,0,1.5,0,10,-1.5,0,10,0,1.5,0]})], cut=text.slice(0,Math.round(text.length*.6));
+    for(const parts of [input.parts,fitted]) for(const [own,reason] of [[hollow,/could not read|nothing in it/],[cut,/ends in the middle/]] as const) { const [none,said]=await read(own,{parts}); assert.equal(none,0); assert.match(said,reason,'a file nobody can use is named, wherever its parts are asked for'); }
+  });
+
+  test('two sources of one file both say that it could not be read',async()=>{
+    const {oc}=await instantiateKernel(compiled), text=new TextDecoder('latin1').decode(must(files['mem://sub.step'],'the source file')).replace(/END-ISO[^]*$/,'');
+    const {stats}=await assembleStep(oc,{...input,sources:['left','right'].map(id=>({url:'mem://sub.step',id,folder:'Test folder',label:'Test subassembly',seats:[T(0,0,0)]}))},{fetchFile:async()=>new TextEncoder().encode(text)});
+    assert.deepEqual([stats.placedFromFiles,stats.sources.map(({error})=>error)],[0,['the kernel could not read it','the kernel could not read it']]);
+  });
 }

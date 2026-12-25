@@ -19,7 +19,7 @@ import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { clearStageEndBlock, syncTransportEnd, setPlayMore } from './app-island.js';
 import { trackerEnsureBom, syncStageTracker } from './app-tracker.js';
 import { rebuildUnits, clearMoveHighlight, updateMoveHighlight } from './app-highlight.js';
-import { updatePlayLabel, clearManualJobs, beginPlay, stopPlay, syncPlayAll } from './app-playback.js';
+import { updatePlayLabel, clearManualJobs, beginPlay, stopPlay } from './app-playback.js';
 
 interface ProgressOptions {
   apply?: boolean;
@@ -178,6 +178,7 @@ export function playGroup(g: string, start: number, end: number, from: number, s
   if (!steps.includes(from)) from = displayedStep(from);
   if (!steps.includes(from)) from = start;
   supersedeRoute();
+  stopPlay();
   exitBuilder();
   setSurfaces('delivOn', false);
   setSurfaces('configOn', false);
@@ -193,10 +194,6 @@ export function playGroup(g: string, start: number, end: number, from: number, s
   markSceneForeign();
   go(from != null ? from : start);
   setProgress(0);
-  setPlayer('paused', false);
-  setPlayer('playAll', false);
-  setPlayer('playing', false);
-  syncPlayAll();
   setDocTitle();
 }
 
