@@ -32,6 +32,7 @@ function checkDatasetRow(id: string, row: Row): void {
   if (row.partNames !== undefined && typeof row.partNames !== 'boolean') fail('partNames must be boolean');
   const base = projectBase(id);
   const local = (v: unknown) => typeof v === 'string' && v.startsWith(base);
+  if (row.base !== base) fail(`base must be ${base}`);
   if (!local(row.lib)) fail(`mesh library must be project-local under ${base}`);
   if (row.libParts !== undefined && (!Array.isArray(row.libParts) || !row.libParts.length || !row.libParts.every(local))) fail(`mesh library parts must be project-local under ${base}`);
   if (row.modelChunks !== undefined) {

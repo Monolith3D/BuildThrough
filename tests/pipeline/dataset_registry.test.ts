@@ -28,6 +28,7 @@ test('a row is taken or refused, and told why', () => {
     [{ compose: {} }, /unknown fields: compose/],
     [{ printer: {} }, /unknown fields: printer/],
     [{ obsolete: true }, /unknown fields: obsolete/],
+    [{ base: 'variants/projects/other/' }, /base must be variants\/projects\/sample\//],
     [{ lib: 'variants/projects/other/shared.glb' }, /mesh library must be project-local/],
     [{ matrix: 'variants/projects/other/decision_matrix.json' }, /decision tree must be project-local/],
     [{ libParts: ['variants/projects/other/shared.b.glb'] }, /mesh library parts must be project-local/],
