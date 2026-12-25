@@ -1,9 +1,11 @@
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
-import { admittedOccurrences, bodiesOf, hardwareOf, modelsAt, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat } from './project.ts';
+import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat, registrationOf } from './project.ts';
+import { asOne, AT_ONCE, boltsOf, GAP_MM, inTheWay, mustGoFirst, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
+import { moved } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
-import { AXES, STACK_SPREAD_MM, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
+import { AXES, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
@@ -1236,15 +1238,13 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
     const action = `be ${join.verb === 'unscrew' ? 'unscrewed' : 'retightened'}`;
     for (const inst of instances) {
       checkInstalled(wanted, action);
-      for (const [input, ids] of groupsOf(inst).entries()) for (const id of ids) {
-        const at = bump(inst, 1);
-        const head = headSide(ctx.seat(id));
-        const distance = join.distance ?? 6;
-        if (!head) {
-          fail(ctx, join, 'NOT_A_FASTENER', `${occName(ctx.project, id)} has no fastener axis and head side, so it cannot ${action}`);
-          continue;
-        }
-        inst.arrivals.push(arrival({ input, kind: join.verb, occ: [id], dir: head, distance, legs: [scale(head, distance)], screw: true, order: at }));
+      for (const [input, ids] of groupsOf(inst).entries()) {
+        const distance = join.distance ?? 6, screws = ids.flatMap(id => {
+          const head = headSide(ctx.seat(id));
+          if (!head) fail(ctx, join, 'NOT_A_FASTENER', `${occName(ctx.project, id)} has no fastener axis and head side, so it cannot ${action}`);
+          return head ? [arrival({ input, kind: join.verb as 'unscrew' | 'retighten', occ: [id], dir: head, distance, legs: [scale(head, distance)], screw: true, order: 0 })] : [];
+        });
+        for (const screw of join.verb === 'retighten' ? piecesInTurn(ctx, screws) : screws) inst.arrivals.push(Object.assign(screw, { order: bump(inst, 1) }));
       }
     }
     readThreads(ctx, join, instances);
@@ -1262,17 +1262,22 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         else fail(ctx, join, 'NOT_SHORT', `${join.id} pushes ${occName(ctx.project, id)} home, which did not go in short of its seat`, { alternatives: ['give its input short: <mm>', 'give its given the approach it waits at: how', 'remove it from parts'] });
       }
       if (!sets.size) continue;
-      const at = bump(inst, 1), now = standingOf(ctx.project, ctx.look(read.past(inst.id)));
-      for (const [a, occ] of sets) {
-        if (!a.short) {
-          inst.arrivals.push({ ...a, input: 0, kind: 'push', occ, order: at, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, occ) });
-          continue;
-        }
+      const now = standingOf(ctx.project, ctx.look(read.past(inst.id))), pushed = [...sets].flatMap(([a, occ]): Arrival[] => {
+        const screws = occ.some(id => headSide(ctx.seat(id))) && !registrationOf(ctx.sample, occ[0] ?? '');
+        if (!a.short) return (screws ? occ.map(id => [id]) : [occ]).map(own => ({ ...a, input: 0, kind: 'push', occ: own, order: 0, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, own) }));
         const dir = rawInsertionDir(a) as Vec3;
         const left = now.short.has(occ[0] ?? '') && now.positions.get(occ[0] ?? '');
         const distance = left ? len(left) : a.short ?? 0;
-        inst.arrivals.push(arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: at, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) }));
-      }
+        return [arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) })];
+      });
+      const pieces = piecesOf(ctx, pushed), ways = new Map<string, Piece[]>(), named = (group: readonly Piece[]): number => Math.min(...group.map(({ listed }) => listed)), free = (piece: Piece): boolean => ![...pieces.keys()].some(other => other.screw && (other === piece || mustGoFirst(piece, other) || mustGoFirst(other, piece)));
+      for (const [piece, { approach, distance }] of pieces) pushTo(ways, approach ? 'air' : JSON.stringify([distance, ...piece.way ?? []].map(v => Math.round(v * 100))), piece);
+      const groups = [...ways].flatMap(([key, own]): Piece[][] => { const hung = key === 'air' ? own.map(piece => [piece]) : boltsOf(own), [a = [], b = []] = hung; return hung.length <= AT_ONCE && own.every(free) && !a.some(one => b.some(other => inTheWay(one, other))) ? [own] : hung; }).sort((a, b) => named(a) - named(b));
+      const turns = new Map(groups.map(group => {
+        const own = group.map(piece => pieces.get(piece) as Arrival), [first] = own as [Arrival];
+        return [own.length > 1 ? { ...first, occ: own.flatMap(({ occ }) => occ), screw: group.filter(({ screw }) => screw).length === 1 } : first, own];
+      }));
+      for (const turn of piecesInTurn(ctx, [...turns.keys()])) { const order = bump(inst, 1); for (const one of turns.get(turn) ?? []) inst.arrivals.push(Object.assign(one, { order })); }
     }
     pushOut(ctx, instances);
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
@@ -1906,7 +1911,7 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
     const distance = literalOf(input.how.distance) ?? 0;
     const emitStack = (targetId: string, stackScrew: string, dir: Vec3, placed: readonly string[], terminal: readonly string[], lead = false): void => {
       const list = bucket.get(targetId);
-      const spread = literalOf(input.how.spread) ?? STACK_SPREAD_MM;
+      const spread = literalOf(input.how.spread) ?? GAP_MM;
       [...placed, ...terminal].forEach((p, n) => {
         const isScrew = terminal.includes(p);
         list?.push(arrival({ ...shared, kind: isScrew ? 'screw' : 'stack', occ: [p], dir, distance: isScrew || !lead ? distance : distance - magazineLead(ctx, placed, p, dir, spread, distance), screw: isScrew, sub: n, stackScrew }));
@@ -2062,9 +2067,10 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
   for (const inst of instances) {
     const list = bucket.get(inst.id) ?? [];
     if (!list.length) continue;
+    const turns = piecesInTurn(ctx, list);
     if (input.together) {
       const windows: number[] = [], copies = new Map<string, number>();
-      for (const a of list) {
+      for (const a of turns) {
         const part = a.occ.map(id => ctx.project.occ.get(id)?.geomId ?? id).sort().join('+');
         const n = copies.get(part) ?? 0;
         copies.set(part, n + 1);
@@ -2073,16 +2079,26 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
         inst.arrivals.push(a);
       }
     } else if (input.stack) {
-      const windows = new Map<string, number>();
-      for (const a of list) {
-        a.order = into(windows, a.stackScrew ?? '', () => bump(inst, 1));
-        inst.arrivals.push(a);
+      for (const screw of new Set([...turns.filter(a => a.screw), ...turns].map(a => a.stackScrew ?? ''))) {
+        const order = bump(inst, 1);
+        for (const a of list) if ((a.stackScrew ?? '') === screw) inst.arrivals.push(Object.assign(a, { order }));
       }
-    } else for (const a of list) {
+    } else for (const a of turns) {
       a.order = bump(inst, 1);
       inst.arrivals.push(a);
     }
   }
+}
+
+function piecesOf(ctx: Pick<Ctx, 'project' | 'seat'>, list: readonly Arrival[]): Map<Piece, Arrival> {
+  return new Map(list.map((a, listed): [Piece, Arrival] => {
+    const out = insertionDir(a), stop: Vec3 = out && a.short ? scale(out, a.short) : [0, 0, 0], from = [...a.legs].reverse().find(leg => len(sub(leg, stop)) > 1e-3) ?? out, way = from && unit(sub(stop, from)), one = asOne(a.occ.map((id): Piece => { const seat = ctx.seat(id), screw = !!headSide(seat) || (a.screw && a.occ.length === 1); return { parts: [`occ|${id}`], arrives: true, screw, listed, way, seat: seat ? moved(outlineOf(seat), corner => add(corner, stop)) : null, starts: null, gap: null, ...cadOf(ctx.project, [`occ|${id}`], screw) }; }));
+    return [{ ...one, screw: a.screw || one.screw }, a];
+  }));
+}
+function piecesInTurn(ctx: Pick<Ctx, 'project' | 'seat'>, list: readonly Arrival[]): Arrival[] {
+  const pieces = piecesOf(ctx, list);
+  return oneByOne([...pieces.keys()]).flatMap(piece => pieces.get(piece) ?? []);
 }
 
 function describeInstance({ project }: { project: Project }, inst: Pick<Instance, 'id' | 'origin'> | undefined): string {
@@ -2524,6 +2540,9 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       const built = samples.map(sample => expandSample({ project, kept }, guide, sample, walk));
       models.push(...built.map(({ model }) => model));
       oneMotionPerFamily(project, models, kept.settled);
+      const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)])), { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
+      batchesInTurn(project, models, teachingByJoin, segmentOf, kept);
+      problems.push(...batchProblems);
       const base = { graph, project, walk, uses, chainStart, branchParent, chapterOf, problems, samples: models, steps };
       for (const own of built) {
         own.model.frames = framesOf(own.model, project, graph);
@@ -2544,9 +2563,6 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
           m.states.set(step.key, state.with({ played: played ?? null, arrivals: played ? playedArrivals(m, step.join, played) : [], finished: state.finished.length ? [...node.instances] : [] }));
         }
       }
-      const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)]));
-      const { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
-      problems.push(...batchProblems);
       const firstStepAt = new Map<string, number>();
       const written = writtenOf(kept, guide.joins, teachingByJoin, segmentOf), planner = createBeatPlanner((join, input) => written.get(join)?.segments[input]);
       steps.forEach((st, i) => { if (!firstStepAt.has(st.join)) firstStepAt.set(st.join, i); });
@@ -2633,15 +2649,36 @@ function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept
     for (const m of group) for (const [id, node] of m.nodes) {
       const turns = node.instances.flatMap(inst => inst.arrivals.map(a => settled(id, a)));
       if (!turns.some(dir => dir)) continue;
-      const own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), JSON.stringify(turns), () => {
-        let k = 0;
-        return { ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => {
-          const dir = turns[k++];
-          return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a;
-        }) })) };
+      withArrivals(m, node, known, JSON.stringify(turns), () => (a, k) => { const dir = turns[k]; return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a; });
+    }
+  }
+}
+
+function withArrivals(m: SampleModel, node: NodeModel, known: Kept['settled'], key: string, change: () => ((a: Arrival, k: number) => Arrival) | null): void {
+  const { id } = node.join, own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), key, () => { const to = change(); let k = 0; return to ? { ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => to(a, k++)) })) } : node; });
+  if (own === node) return;
+  m.nodes.set(id, own);
+  for (const inst of own.instances) for (const a of inst.arrivals) if (a.kind === 'unit' && a.unit) m.installedInto.set(a.unit, { join: id, into: inst.id, arrival: a });
+}
+function batchesInTurn(project: Project, models: readonly SampleModel[], teachings: ReadonlyMap<string, Teaching | undefined>, segmentOf: SegmentOf, { settled, movable }: Kept): void {
+  for (const [id, teaching] of teachings) if (teaching?.batches.some(({ length }) => length > 1)) {
+    const lineOf = (input: number): string => JSON.stringify([teaching.batches.findIndex(own => own.includes(input)), segmentOf(id, input)]), taught = JSON.stringify(['turns', teaching.batches.map(own => own.map(input => [input, segmentOf(id, input)]))]);
+    for (const m of models) {
+      const node = m.nodes.get(id), all = node?.instances.flatMap(({ arrivals }) => arrivals) ?? [];
+      if (node && new Set(all.map(({ input }) => input)).size > 1) withArrivals(m, node, settled, taught + JSON.stringify(all.flatMap(({ occ }) => occ.flatMap(part => movable.has(realOf(part)) ? [m.sample.seat(part)?.world] : []))), () => {
+        const turn = new Map<Arrival, number>();
+        for (const { arrivals } of node.instances) {
+          const lines = new Map<string, Arrival[]>();
+          for (const a of inOrder(arrivals)) if (teaching.batches.some(own => own.includes(a.input))) pushTo(lines, lineOf(a.input), a);
+          for (const line of lines.values()) if (new Set(line.map(({ input }) => input)).size > 1 && !line.some(({ blind }) => blind)) {
+            const leads = new Map<number, Arrival>();
+            for (const a of line) if (a.screw || !leads.has(a.order)) leads.set(a.order, a);
+            const orders = [...leads.keys()], now = new Map(piecesInTurn({ project, seat: part => m.sample.seat(part) }, line).filter(a => leads.get(a.order) === a).map((a, i) => [a.order, orders[i] as number]));
+            for (const a of line) if (now.get(a.order) !== a.order) turn.set(a, now.get(a.order) as number);
+          }
+        }
+        return turn.size ? a => turn.has(a) ? { ...a, order: turn.get(a) as number } : a : null;
       });
-      m.nodes.set(id, own);
-      for (const inst of own.instances) for (const a of inst.arrivals) if (a.kind === 'unit' && a.unit) m.installedInto.set(a.unit, { join: id, into: inst.id, arrival: a });
     }
   }
 }

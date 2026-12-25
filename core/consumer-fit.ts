@@ -15,6 +15,7 @@ import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
 import { CONFIGURE_FRAMES_THE_TURN, FIT_M, FLIPY, HOME_FIT_COVER, ISO, STATIC_FACE_FIT_M } from './constants.js';
 import type { BuildPage } from './guide.js';
+import { beforePage } from './guide-past.js';
 import { inBuild } from './in-build.js';
 import { invalidate } from './instance.js';
 import { geometryBox, srcPts, type FitSource } from './meshlib.js';
@@ -270,7 +271,7 @@ const visiblePlaces = (): Placed => {
 function waitingParts(index: number): Set<string> {
   const page = pages()[index], out = new Set<string>();
   if (!page || page.follows || !page.stage.graph || !pages()[index + 1]?.follows) return out;
-  for (let i = index; i === index || pages()[i]?.follows; i++) for (const move of pages()[i]?.moves ?? []) if (move.how.queue) for (const part of move.parts) out.add(part);
+  for (let i = index; i === index || pages()[i]?.follows; i++) { const own = pages()[i]; if (own) for (const part of own.moving) if (!beforePage(own).there.has(part)) out.add(part); }
   return out;
 }
 function captureTransition(fromPage: number, toPage: number, rewind: boolean): PageTransition | null {

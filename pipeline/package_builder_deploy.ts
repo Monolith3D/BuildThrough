@@ -657,7 +657,7 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
 
 type HasBuild = (project: string, code: string) => boolean;
 export async function buildsOf(registry: Registry): Promise<HasBuild> {
-  const [{ buildConfigState, configCode }, { applySizeKeys, dimensionCode }, { readBuildCode }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js'), import('../core/pairs.js')]);
+  const [{ buildConfigState }, { applySizeKeys }, { buildCode, readBuildCode }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js'), import('../core/pairs.js')]);
   return (project, code) => {
     const id = objectKeys(registry.datasets).find(dataset => projectOf(dataset, datasetRow(registry, dataset)) === project), file = id && packagerHooks.datasetPaths(id, registry).matrix;
     const matrix = file && fs.existsSync(file) ? readJsonText(file) as MatrixDocument : null, read = matrix && readBuildCode(matrix, code);
@@ -665,7 +665,7 @@ export async function buildsOf(registry: Registry): Promise<HasBuild> {
     const { config, size } = read;
     applySizeKeys(matrix, config, size);
     return matrix.axes.every(axis => axis.values.some(value => value.code === config[axis.id])) && buildConfigState(matrix, config).valid
-      && [configCode(matrix, config), dimensionCode(matrix, size, config)].filter(Boolean).join('-') === code;
+      && buildCode(matrix, config, size) === code;
   };
 }
 
@@ -883,13 +883,14 @@ export function validateSourceProvenance(registry: Registry): SourceHashes {
   const hashes: SourceHashes = new PathMap();
   for (const id of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(id, registry);
-    if (!paths.derived.provenance) continue;
     const artifacts = derivedMap(paths);
+    const issues = refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts });
+    if (issues.length) throw new OperationError('invalid source provenance: ' + issues.join('; '));
+    for (const [name, target] of artifacts) if (name !== 'provenance') hashes.set(target, refreshDerivedData.sha256(target));
+    if (!paths.derived.provenance) continue;
     const provenance = got(artifacts, 'provenance');
     const provenanceBytes = fs.readFileSync(provenance);
-    const document = parseBytes(provenanceBytes) as { sources: Record<string, unknown> & Record<'manifest' | 'geometry', { sha256: string | null }>; artifacts: Record<string, { sha256: string | null }> };
-    const issues = refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts, validateContent: new Set() });
-    if (issues.length) throw new OperationError('invalid source provenance: ' + issues.join('; '));
+    const document = parseBytes(provenanceBytes) as { sources: Record<string, unknown> & Record<'manifest' | 'geometry', { sha256: string | null }> };
     const faceGroups = path.join(path.dirname(paths.manifest), folderName('faceGroups'));
     if (('faceGroups' in document.sources) !== isRegularFile(faceGroups)) throw new OperationError('invalid source provenance: face-group presence mismatch');
     hashes.set(provenance, sha256Bytes(provenanceBytes));
@@ -898,7 +899,6 @@ export function validateSourceProvenance(registry: Registry): SourceHashes {
     hashes.set(paths.glb, document.sources.geometry.sha256);
     const recorded = Object.hasOwn(document.sources, 'faceGroups') ? document.sources.faceGroups : {};
     hashes.set(faceGroups, isObject(recorded) && Object.hasOwn(recorded, 'sha256') ? recorded.sha256 as string | null : null);
-    for (const [name, target] of artifacts) if (name !== 'provenance') hashes.set(target, must(document.artifacts[name], `provenance artifact ${name}`).sha256);
   }
   return hashes;
 }
@@ -1638,7 +1638,7 @@ function verifyRegistry(outDir: string, violations: string[]): Dict {
       const report = packagerHooks.checkDataset({ label: id, root: base, manifest: manifestPath, glb, meta: path.join(base, folderName('importMeta')), generated: isFilled(row.generated), members: sourceFile(packagerConfig.ROOT, String(row.derivedDir) + folderName('generatedMembers')) });
       reports.push(report);
       for (const issue of (isFilled(report.issues) ? report.issues : []) as unknown[]) violations.push(`${id}: ${isObject(issue) && isFilled(issue.message) ? String(issue.message) : show(issue)}`);
-      violations.push(...refreshDerivedData.validateGenerated(id, { manifestPath, glbPath: glb, artifacts }));
+      violations.push(...refreshDerivedData.validateGenerated(id, { manifestPath, glbPath: glb, artifacts, packaged: true }));
     });
   }
   return { datasets: ids.length, datasetIds: ids, reports };

@@ -1,4 +1,4 @@
-import { combinedCode, readBuildCode } from './pairs.js';
+import { buildCode, readBuildCode } from './pairs.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
@@ -57,8 +57,8 @@ export const buildLabelShort = () => buildLabel();
 const readInput = (code: unknown) => MATRIX_STATE.MAT && code ? readBuildCode(MATRIX_STATE.MAT, String(code)) : null;
 export const configOfCode = (code: unknown): BuildConfig | null => readInput(code)?.config ?? null;
 export const codeOfConfig = (config: BuildConfig): string => {
-  const matrix = MATRIX_STATE.MAT, c = matrix?.combination;
-  return c ? combinedCode(c, config, null) : configCode(matrix, config);
+  const matrix = MATRIX_STATE.MAT;
+  return matrix?.combination ? buildCode(matrix, config, null) : configCode(matrix, config);
 };
 export function applyCfgCode(code: unknown) {
   const matrix = MATRIX_STATE.MAT, read = readInput(code);

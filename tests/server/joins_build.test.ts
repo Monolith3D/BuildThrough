@@ -1,6 +1,6 @@
 // The build of a guide (server/joins/build.ts): the graph compiled, checked and written at its own revision over the
-// guide in place. A file that is newer, or that moved while the build ran, is never replaced. What the engine finds
-// refuses no build: the answer says what is new, what stood and what is fixed against the last report. No geometry here.
+// guide in place. A file that is newer, or that moved while the build ran, is never replaced. Of what the engine finds
+// only pieces that go in wrong refuse a build: the answer says what is new, what stood and what is fixed. No geometry here.
 //
 // Run from the repository root (after the browser build): node --test tests/server/joins_build.test.ts
 import './enclosure_fixture.support.ts';
@@ -22,7 +22,7 @@ after(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
 interface Counted { count: number; byCode: Record<string, number> }
 interface Answer {
-  ok: boolean; rev?: number; problems?: { code: string }[]; graphRev?: number; guideSha?: string; renumbered?: unknown;
+  ok: boolean; rev?: number; problems?: { code: string; join?: string; subject?: string; alternatives?: string[] }[]; graphRev?: number; guideSha?: string; renumbered?: unknown;
   changes?: { new: Counted; carried: Counted; fixed: Counted & { keys: string[] } } | null; findings?: { physical: Counted & { status: string } }; invariants?: Counted & { ok: boolean };
   affectedStages?: { chapter: string | null; direct: boolean }[]; staleCameras?: { join: string; chapter: string | null; reasons: string[] }[];
 }
@@ -86,6 +86,20 @@ test('the retired ways to write a guide name the build and write nothing', async
   const at = serve(revision());
   for (const op of ['install-preview', 'adopt', 'write-sequence', 'publish']) assert.ok(codes(await ask({ op, expectedRev: revision() })).includes('RENAMED_OP'), op);
   assert.equal(sha(), at);
+});
+
+test('a guide whose pieces go in wrong is refused with the join, the page and the way out, and the guide in place stays', async () => {
+  const at = serve(revision()), bars = ['occ_e23a5c2428bd2d66cf65', 'occ_bc594cc2e514f03c7cb8', 'occ_fcac460c8cd44fbdc416'], batches = bars.map((_, i) => [i]);
+  await write({ op: 'add', join: { id: 'bars', chapter: 'Frame', base: { result: 'rest' }, inputs: bars.map(occ => ({ part: { occ: [occ] }, how: { kind: 'place', dir: '+z', distance: 40 } })) } });
+  await write({ op: 'set-teaching', id: 'bars', teaching: { batches, concurrent: [[0, 1, 2]] } });
+  const refused = await ask({ op: 'build', expectedRev: revision() });
+  assert.deepEqual([refused.ok, codes(refused), refused.problems?.map(({ join, subject, alternatives }) => [join, subject, alternatives?.length])], [false, ['GOES_IN_TOGETHER'], [['bars', 'js_bars', 1]]]);
+  assert.equal(sha(), at);
+  const gate = await ask({ op: 'gate' }) as unknown as { admitted: boolean; findings: Counted };
+  assert.deepEqual([gate.admitted, gate.findings.byCode['GOES_IN_TOGETHER']], [false, 1], 'the gate knows what a build refuses');
+  await write({ op: 'set-teaching', id: 'bars', teaching: { batches } });
+  await build();
+  assert.equal(guideInPlace(), revision());
 });
 
 test('a write tells which stages and cameras it reaches', async () => {

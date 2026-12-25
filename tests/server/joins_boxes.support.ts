@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
+import type { BoxOf } from '../../core/arrivals.ts';
+import { outlineAt } from '../../core/outlines.ts';
 import type { BuildGuide, BuildPage, Vec } from '../../core/guide.ts';
-import { planPage, type BoxOf, type PagePlan } from '../../core/motion.ts';
+import { planPage, type PagePlan } from '../../core/motion.ts';
 import { must, numAt } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
@@ -92,7 +94,7 @@ export function movedBy(guide: BuildGuide): string[][] {
   for (const page of guide.pages) { const moved = bare(page.moving).join(' '); if (page.follows) steps.at(-1)?.push(moved); else steps.push([moved]); }
   return steps;
 }
-export const boxOf = (project: Project): BoxOf => (key, { at }) => { const { box } = must(project.occ.get(key.slice(4)), key), by = (v: Vec3): Vec3 => v.map((n, i) => n + numAt(at, i)) as Vec3; return [by(box.min), by(box.max)]; };
+export const boxOf = (project: Project): BoxOf => (key, state) => { const { box } = must(project.occ.get(key.slice(4)), key); return outlineAt([box.min, box.max], state); };
 export const planOf = (page: BuildPage, project: Project): PagePlan => planPage(page, boxOf(project));
 /** When each part of a build moves, from the first page on, in milliseconds. */
 export function timesOf(guide: BuildGuide, project: Project): Map<string, { start: number; end: number }[]> {

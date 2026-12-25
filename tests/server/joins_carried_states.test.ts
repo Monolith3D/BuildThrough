@@ -87,25 +87,30 @@ test('a warning names the parts in the order the guide joins them now', () => {
   for (const joins of [[own, ...rest], [{ ...own, walk: { scope: 'step', after: 'j1' } }, ...rest]]) assert.deepEqual(plain(tells(buildModel(project, graphOf(joins)))), plain(tells(buildModel({ ...project }, graphOf(joins)))));
 });
 
+/** How many of these are still held. Memory is let go when the engine of JavaScript gets to it, on a busy computer later, so this asks again for a while before it says that something is held. */
+async function stillHeld(held: readonly WeakRef<object>[], allowed = 0): Promise<number> {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void, turn = (): Promise<void> => new Promise(resolve => { setImmediate(resolve); });
+  let left = held.length;
+  for (let i = 0; i < 40 && left > allowed; i++) { await turn(); gc(); await turn(); left = held.filter(ref => ref.deref()).length; }
+  return left;
+}
+
 test('a guide that is edited again and again holds the states it needs and lets go of the older ones', async () => {
   const many = Array.from({ length: 30 }, (_, i) => `p${i}`), project = design([box('plate', 'plate', 0, 0, [400, 40, 4]), box('cap', 'cap', 0, 40, [8, 8, 8]), ...many.map((id, i) => box(id, id, i * 9 - 150, 12, [8, 8, 20]))]);
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void, held: WeakRef<object>[] = [];
+  const held: WeakRef<object>[] = [];
   for (const left of many.slice(0, 24)) {
     const model = buildModel(project, graphOf([fit('base', { part: { occ: ['plate'] } }, many.filter(id => id !== left), 30), fit('top', { result: 'base' }, ['cap'], 30)])), node = must(model.samples[0]?.nodes.get('top'), 'top');
     held.push(new WeakRef(node), new WeakRef(must(node.instances[0], 'top').partsAfter));
     await new Promise(resolve => setImmediate(resolve));
   }
-  for (let i = 0; i < 2; i++) { gc(); await new Promise(resolve => setImmediate(resolve)); }
   // The first join worked out leaves one part of its state with what it wrote down about its reads, whatever comes after it.
   // How many of the last ones the engine of JavaScript still holds depends on how busy the computer is.
-  assert.ok(held.slice(2, 24).every(ref => !ref.deref()), `held: ${held.map(ref => ref.deref() ? 'x' : '.').join('')}`);
+  assert.equal(await stillHeld(held.slice(2, 24)), 0, 'the older states are gone');
 });
 
 test('what stays the same from edit to edit holds none of the states it was worked out in', async () => {
   const project = design(parts, builds), held: WeakRef<object>[] = [];
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void;
   // Only the way of the mount changes: the posts, the rings and the cap are taken over each time. Every third state has a step more.
   for (let n = 0; n < 20; n++) {
     const joins = structuredClone(start);
@@ -116,14 +121,11 @@ test('what stays the same from edit to edit holds none of the states it was work
     held.push(new WeakRef(must(model.samples[0], 'a build')));
     await new Promise(resolve => setImmediate(resolve));
   }
-  for (let i = 0; i < 2; i++) { gc(); await new Promise(resolve => setImmediate(resolve)); }
-  assert.ok(held.slice(0, 8).every(ref => !ref.deref()), `held: ${held.map(ref => ref.deref() ? 'x' : '.').join('')}`);
+  assert.equal(await stillHeld(held.slice(0, 8)), 0, 'the older states are gone');
 });
 
 test('a hundred edits of one distance leave no more behind than a few', async () => {
   const project = design(parts, builds), held: WeakRef<object>[] = [];
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void;
   for (let n = 0; n < 100; n++) {
     const joins = structuredClone(start);
     Object.assign(joinOf(joins, 'posts'), fit('posts', { part: { occ: ['plate'] } }, ['post', 'post2'], 40 + n));
@@ -131,7 +133,6 @@ test('a hundred edits of one distance leave no more behind than a few', async ()
     held.push(new WeakRef(must(model.samples[0], 'a build')), new WeakRef(must(model.samples[0]?.playback, 'its motions')));
     await new Promise(resolve => setImmediate(resolve));
   }
-  for (let i = 0; i < 2; i++) { gc(); await new Promise(resolve => setImmediate(resolve)); }
-  const alive = held.filter(ref => ref.deref()).length / 2;
+  const alive = await stillHeld(held, 10) / 2;
   assert.ok(alive <= 5, `${alive} of 100 states are still held`);
 });

@@ -4,10 +4,27 @@ For the authoring agent (`joins_guide`). Disassemble CAD one removal per join fr
 
 Core rules:
 
+- **Name the pieces, never when they go.** The engine loads them as a magazine: on their axis, the one nearest its seat first, hole by hole, bolts across. A guide that plays otherwise is refused ([Magazines](#magazines)).
 - **Overlap where the CAD seats a part is the design.** Inserts, threads, press fits, and clamped seats are intended. Never list, accept, or ask about them. Only travel hits beyond the seat are collisions.
 - **Earlier decisions stand.** Read preferences (`joins_guide` with `dataset`), the knowledge folder, and join reasons first. Record join why on the join, project decisions in the knowledge folder.
-- **Findings inform, never refuse.** Decide like a builder at a desk, record why, and keep moving (`unchecked` is never a pass).
+- **Findings inform, never refuse.** Decide like a builder at a desk, record why, and keep moving (`unchecked` is never a pass). Only a wrong magazine is refused.
 - **Authority runs one way:** CAD, motion, cameras, text. Never flip or move a part to show a face.
+
+## Magazines
+
+| Right | Wrong |
+| --- | --- |
+| ![One hole is finished before the next, opposite holes in pairs](magazine-right.webp) | ![All washers go in at once, then all screws](magazine-wrong.webp) |
+
+In every build the engine works out from the CAD:
+
+- From the seat outwards, a plate before its screws, one after another, 500 ms each. A piece waits where it is put if clear of the one in front, or 12 mm behind.
+- Hole by hole. Four or more screws go across. Of three on a motor, the diagonal pair goes first.
+- What an earlier page put together moves as one thing.
+
+A join names a stack, a pattern or a plate with its screws in one input, in any order. A batch is one line. A page has two words for what CAD cannot say: `order`, lists that go in one after another, the pieces of one list together (two at most from one side), and `how.gap`, a distance (0 to stay).
+
+No guide is saved while a build has a page where pieces of one hole or pattern are on their way together, one goes in before what lies under it, a screw before its part, one waits inside another, a washer comes from another side than its screw, a pattern goes round, joined parts move apart, or a part leaves and comes back in one scene. The owner's exception is the page's `order` with `approved`: what was `said`, and `on` which day.
 
 ## New project workflow
 
@@ -80,7 +97,7 @@ Plan backwards: the first removal is the last step. Insert deeper removals earli
 - **`parts`**: every part once. A part that plays differently for some choices (`need`, `out`) is there once for each.
 - **`lists`**: groups of parts by position, which everything else points at. `[4, -2]` is 4, 5, 6.
 - **`pages`**: the steps. `shows` lies on the table, `lay` says where a part lies away from its place, `moves` what goes
-  where and when, `view` is the camera. A page plays in every build that has a part it is about.
+  where, `view` is the camera. A page plays in every build that has a part it is about.
 - **`carts`**: the units, with what each one holds from which page on.
 - **`copies`**: parts of a page repeated at other places. **`sizes`**: the shifts of a build that is sized.
 
@@ -90,7 +107,7 @@ Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts
 
 - **Inspect:** read notes, `graph` (`last` marks the unfinished chapter closest to assembled), `report`, `compile` (`write: false`), `inventory`, and batched geometry reads.
 - **Plan and ground:** pick removal order, clear direction or pivot, and bench units. Check `rest-faces`: default to the largest stable footprint (or print-bed face for a lone printed part) with work reachable. Use `hand: true` only when no face is stable.
-- **Write in batches:** write a stage in one `batch`, share values (`set-var`), stagger repeats, and set titles/cameras. Review blast radius (`stale`, `staleCameras`, `stageContinuity`), `motions`, `camera`, and lint.
+- **Write in batches:** write a stage in one `batch`, share values (`set-var`), name a stack or a pattern in one input, and set titles/cameras. Review blast radius (`stale`, `staleCameras`, `stageContinuity`), `motions`, `camera`, and lint.
 - **Verify and build:** test fixes with `check` `propose`, then `check` until parts arrive `clear` or `accepted`. `check` measures what has no answer yet, with `propose` the joins it changes. A write lists the joins it `changes`. Run `build` early.
 
 ## Collisions and acceptances

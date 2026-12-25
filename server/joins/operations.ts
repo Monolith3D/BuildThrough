@@ -1,10 +1,12 @@
-import { magazineQueuePlan } from '../../core/magazine-motion.js';
+import { gathered, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
+import { joined, moved } from '../../core/outlines.ts';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
-import { at as elemAt, must, numAt } from '../checked.ts';
+import { at as elemAt, must } from '../checked.ts';
+import { BEAT_MS } from '../guide_file.ts';
 import type { GuideStep, StepState } from './guide.ts';
-import { type Join, type Problem, type Teaching, STACK_SPREAD_MM, benchInspection, literalOf } from './model.ts';
+import { type Join, type Problem, type Teaching, benchInspection, literalOf } from './model.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
-import { admittedOccurrences, type Occurrence, type Project, registrationOf, type Seat } from './project.ts';
+import { admittedOccurrences, type Occurrence, outlineOf, type Project, registrationOf, type Seat } from './project.ts';
 import { isCopy } from './repeat.ts';
 import { type Arrival, type Hinged, type Instance, type NodeModel, type SampleModel, insertionDir, stateMove } from './resolve.ts';
 import { type Fastener, type FastenerState, addTo, fastenerTransition, into, looseFastener, memoWeak, occName, pushTo, realOf, sha256 } from './util.ts';
@@ -58,7 +60,7 @@ export interface Operation {
   threadAxis?: Vec3;
   threadDriver?: string;
   fastenerState?: FastenerState
-  stack: { screw: string; order: string[]; checkedQueue?: true; unstaged?: Vec3 } | null
+  stack: { screw: string; order: string[]; unstaged?: Vec3 } | null
   unit: string | null;
   returns: boolean;
   present: readonly string[] | PartSet;
@@ -116,7 +118,6 @@ const sortedTimes = (values: Iterable<number>): number[] => [...new Set([...valu
 const isScrewPhase = (op: Operation, ph: Phase): boolean => ph.screwIn ?? (op.phases.length === 1 && op.screw);
 const screwOf = (op: Operation, ph: Phase): ScrewThread | null => isScrewPhase(op, ph) ? ph.thread ?? UNKNOWN_THREAD : null;
 export const unitThreadHinge = (op: Operation, ph: Phase): OpHinge | null => ph.thread && op.threadDriver ? op.hinge : null;
-const BEAT_MS = 500;
 const playedBeats = (ph: Phase): number => ph.thread ? screwRunMs(BEAT_MS, len(sub(ph.to.offset, ph.from.offset)), ph.thread) / BEAT_MS : 1;
 interface SeenBuild { sample: { seat: (part: string) => Seat | undefined; label: string; narration: Pick<ReadonlyMap<string, Occurrence>, 'get'> } }
 const orientedBox = (sm: SeenBuild, op: Operation, p: string): Box | null => {
@@ -542,7 +543,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
         const thread = a.kind !== 'unit' && a.kind !== 'actuate' && a.occ.length && a.occ.every(headed) ? threadOf(a.occ, a.order) : undefined;
         const own = anchorOf(a), anchorAt = own ? placeOf(own) : frame;
         const carrier = a.stackScrew && join.inputs?.[a.input]?.screw ? a.stackScrew : undefined;
-        const at = seat ?? (carrier ? placeOf(carrier) : thread && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
+        const at = seat ?? (carrier ? placeOf(carrier) : thread && !(short(thread) && (a.short || window.some(({ occ }) => occ.includes(thread)))) && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
         const riding = carries(a) && a.occ.some(q => !stands(q, 'backed-out'));
         const transportingShort = a.kind === 'unit' || shortUnitPush(a);
         const offOf = (p: string): Vec3 | undefined => stands(p, 'held') ?? (transportingShort ? short(p) : undefined) ?? (riding ? stands(p, 'backed-out') : undefined);
@@ -689,7 +690,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
   concurrentThreads(list, teaching);
   const played = list.filter(op => !op.copy);
   if (played.length) {
-    resolveMagazineQueues(played, sm, problems, nameOf, join);
+    waitInLine(played, sm, problems, nameOf, join);
     const groups = [...new Set(played.map(op => op.instance))].map((inst): InstanceBeats => {
       const group = played.filter(op => op.instance === inst);
       return { group, beats: must(open.planner, 'the planner').sampleBeats(group, teaching) };
@@ -974,9 +975,10 @@ function pushedApart(list: Operation[]): void {
 function parallelStacksApart(list: Operation[], groups: readonly InstanceBeats[], sm: SeenBuild, problems: Problem[], nameOf: (p: string) => string): void {
   for (const { beats } of groups) for (const beat of beats) {
     if (beat.kind !== 'magazine') continue;
-    const stacks = new Map<string, Box>();
+    const stacks = new Map<string, Box>(), inputOf = new Map<string, number>();
     for (const op of beat.moves.flatMap(m => m.ops)) {
       const key = op.stack ? `${op.input}|${op.stack.screw}` : op.key;
+      if (op.stack) inputOf.set(key, op.input);
       for (const p of op.movers) {
         const at = orientedBox(sm, op, p);
         if (at) for (const pt of [op.start, op.end, ...op.phases.flatMap(ph => [ph.from, ph.to])]) {
@@ -987,42 +989,28 @@ function parallelStacksApart(list: Operation[], groups: readonly InstanceBeats[]
     }
     const all = [...stacks];
     for (const [i, [ka, a]] of all.entries()) for (const [kb, b] of all.slice(i + 1)) {
-      if (strictBoxesMeet(a, b)) problems.push({ code: 'STACK_PATHS_MEET', join: list[0]?.join ?? '', sample: sm.sample.label, message: `${list[0]?.join ?? ''}: the stacks on ${nameOf(ka.slice(ka.indexOf('|') + 1))} and ${nameOf(kb.slice(kb.indexOf('|') + 1))} load at once and their paths could meet: each is checked on its own`, alternatives: ['load them one after the other (separate teaching batches)'] });
+      if (!(inputOf.has(ka) && inputOf.get(ka) === inputOf.get(kb)) && strictBoxesMeet(a, b)) problems.push({ code: 'STACK_PATHS_MEET', join: list[0]?.join ?? '', sample: sm.sample.label, message: `${list[0]?.join ?? ''}: the stacks on ${nameOf(ka.slice(ka.indexOf('|') + 1))} and ${nameOf(kb.slice(kb.indexOf('|') + 1))} load at once and their paths could meet: each is checked on its own`, alternatives: ['load them one after the other (separate teaching batches)'] });
     }
   }
 }
 
-function resolveMagazineQueues(ops: Operation[], sm: SeenBuild, problems: Problem[], nameOf: (p: string) => string, join?: Join): void {
+function waitInLine(ops: Operation[], sm: SeenBuild, problems: Problem[], nameOf: (p: string) => string, join?: Join): void {
   const groups = new Map<string, Operation[]>();
   for (const op of ops) if (op.stack) pushTo(groups, `${op.instance}|${op.input}|${op.stack.screw}|${op.order}`, op);
   for (const group of groups.values()) {
     group.sort((a, b) => a.sub - b.sub);
-    const rows = group.map(op => ({
-      travel: sub(op.end.offset, op.start.offset), boxes: op.movers.flatMap(p => {
-        const b = sm.sample.seat(p)?.box;
-        return b ? [[add(b.min, op.start.offset), add(b.max, op.start.offset)] as const] : [];
-      })
-    }));
-    const first = elemAt(group, 0);
-    const spread = literalOf(join?.inputs?.[first.input]?.how.spread) ?? STACK_SPREAD_MM;
-    const queue = magazineQueuePlan(rows, spread);
-    if (!queue) {
+    const first = elemAt(group, 0), pieces = group.map((op, listed): Piece => {
+      const travel = sub(op.end.offset, op.start.offset), seats = op.movers.flatMap(p => { const seat = sm.sample.seat(p), turned = rotationAt(op, p, op.end)?.matrix; return seat ? [turned ? moved(outlineOf(seat), corner => transformPoint(turned, corner)) : outlineOf(seat)] : []; }), own = seats.length === op.movers.length ? seats.reduce(joined, null) : null, at = (offset: Vec3): Piece['seat'] => own && moved(own, corner => add(corner, offset));
+      return { parts: op.movers, arrives: true, screw: op.screw, listed, way: len(travel) > 1e-3 ? unit(travel) : null, seat: at(op.end.offset), starts: at(op.start.offset), gap: literalOf(join?.inputs?.[first.input]?.how.spread) ?? null };
+    }), [{ way } = { way: null }] = pieces;
+    if (!way || pieces.some(own => !own.way || !own.seat || dot(own.way, way) < 0.98)) {
       problems.push({ code: 'STACK_UNSWEEPABLE', join: first.join, sample: sm.sample.label, message: `${group.flatMap(op => op.movers).map(nameOf).join(', ')}: a magazine needs nonzero parallel travel and every CAD box` });
       continue;
     }
-    const staged = queue.map(entry => entry.offset);
-    const over = group.findIndex((op, n) => n * spread - (staged[n] ?? 0) > len(sub(op.end.offset, op.start.offset)) + 1e-6);
-    if (over >= 0) {
-      problems.push({ code: 'STACK_FEED_OVERSHOOT', join: first.join, sample: sm.sample.label, message: `${group.flatMap(op => op.movers).map(nameOf).join(', ')}: the Builder would feed ${nameOf(group[over]?.movers[0] ?? '')} past its seat while the pieces before it go in (its queue spacing is under the spread over its approach)`, alternatives: ['give the stack a longer approach (distance)', 'a smaller spread'] });
-      continue;
-    }
+    const waits = waitsOf(pieces.map(piece => [piece]));
     group.forEach((op, n) => {
-      const direction = unit(sub(op.start.offset, op.end.offset));
-      if (op.stack) {
-        op.stack.unstaged = [...op.start.offset] as Vec3;
-        op.stack.checkedQueue = true;
-      }
-      op.start = { ...op.start, offset: add(op.start.offset, scale(direction, numAt(staged, n))) };
+      if (op.stack) op.stack.unstaged = [...op.start.offset] as Vec3;
+      op.start = { ...op.start, offset: add(op.start.offset, scale(unit(sub(op.start.offset, op.end.offset)), waits.get(elemAt(pieces, n))?.offset ?? 0)) };
       elemAt(op.phases, 0).from = op.start;
     });
   }
@@ -1032,60 +1020,11 @@ const operationParts = new WeakMap<Operation, string>();
 const partOf = (op: Operation): string => operationParts.get(op) ?? op.movers.join('+');
 export const stackKeyOf = (op: Operation): string => `${op.input}|${op.stack?.screw ?? ''}`;
 
-export function copyTrains(beat: Beat): Map<string, { stacks: string[]; pieces: string[] }> {
-  const out = new Map<string, { stacks: string[]; pieces: string[] }>();
-  if (beat.kind !== 'magazine') return out;
-  const ops = beat.moves.flatMap(m => m.ops).filter(op => op.stack);
-  const stacks = [...new Set(ops.map(stackKeyOf))];
-  const rank = new Map(stacks.map((k, i) => [k, i]));
-  const parts = new Map<string, Set<string>>();
-  const inputOf = new Map<string, number>();
-  const orderOf = new Map<string, string[]>();
-  for (const op of ops) {
-    const k = stackKeyOf(op);
-    addTo(parts, k, partOf(op));
-    inputOf.set(k, op.input);
-    if (!orderOf.has(k)) orderOf.set(k, op.stack?.order ?? []);
-  }
-  const root = new Map(stacks.map(k => [k, k]));
-  const find = (k: string): string => {
-    let r = k;
-    while (root.get(r) !== r) r = root.get(r) as string;
-    return r;
-  };
-  for (const [i, a] of stacks.entries()) for (const b of stacks.slice(i + 1)) {
-    if (inputOf.get(a) === inputOf.get(b) || ![...(parts.get(a) ?? [])].some(q => parts.get(b)?.has(q))) continue;
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) {
-      const [lo, hi] = (rank.get(ra) ?? 0) < (rank.get(rb) ?? 0) ? [ra, rb] : [rb, ra];
-      root.set(hi, lo);
-    }
-  }
-  for (const k of stacks) {
-    const train = stacks.filter(o => find(o) === find(k));
-    if (train.length >= 2) out.set(k, { stacks: train, pieces: train.flatMap(t => orderOf.get(t) ?? []) });
-  }
-  return out;
-}
-
-export function copyTrainsAgreement(plans: readonly (readonly Beat[] | undefined)[], copyTrainsOf: (beat: Beat) => Map<string, { stacks: string[]; pieces: string[] }> = copyTrains): boolean {
-  const nonEmpty = plans.filter((p): p is readonly Beat[] => !!p?.length);
-  if (nonEmpty.length < 2 || !nonEmpty.some(p => p.some(b => b.kind === 'magazine'))) return true;
-  const movedState = new Map<string, { val: string | null; mixed: boolean }>(), trains: [string, string][] = [], seenSigs = new Set<string>();
-  for (const plan of nonEmpty) {
-    const sig = plan.map(b => `${b.kind}:${b.moves.map(m => m.ops.map(o => `${o.key}|${o.stack ? `${stackKeyOf(o)}:${partOf(o)}:${o.stack.order.join(',')}` : ''}|${o.movers.join(',')}`).join(';')).join('/')}`).join('\x03');
-    if (seenSigs.has(sig)) continue;
-    seenSigs.add(sig);
-    const of = new Map<string, string>(), moved = new Set<string>();
-    for (const beat of plan) if (beat.kind === 'magazine') for (const t of copyTrainsOf(beat).values()) for (const p of t.pieces) of.set(p, JSON.stringify(t.pieces));
-    for (const entry of of) trains.push(entry);
-    for (const beat of plan) for (const move of beat.moves) for (const op of move.ops) for (const p of op.movers) moved.add(p);
-    for (const p of moved) {
-      const v = of.get(p) ?? null, cur = movedState.get(p);
-      if (!cur) movedState.set(p, { val: v, mixed: false }); else if (cur.val !== v) cur.mixed = true;
-    }
-  }
-  return !trains.some(([p, sig]) => { const m = movedState.get(p); return !!m && (m.mixed || m.val !== sig); });
+export function stacksOf({ kind, moves }: Beat): Map<string, { at: number; cart: string }> {
+  const stacks = new Map<string, { input: number; at: number; pieces: readonly string[]; parts: Set<string> }>();
+  let at = 0;
+  if (kind === 'magazine') for (const op of moves.flatMap(({ ops }) => ops)) if (op.stack) { const { order } = op.stack; into(stacks, stackKeyOf(op), () => ({ input: op.input, at: (at += order.length) - order.length, pieces: order, parts: new Set<string>() })).parts.add(partOf(op)); }
+  return new Map(gathered([...stacks], ([, a], [, b]) => a.input !== b.input && [...a.parts].some(part => b.parts.has(part))).flatMap(own => own.map(([key, { at: from }]) => [key, { at: from, cart: own.length > 1 ? `copies ${own[0]?.[1].pieces[0] ?? ''}` : key.replace('|', ' ') }])));
 }
 
 export interface Move { kind: 'line' | 'turn' | 'magazine'; ops: Operation[]; phase: number; input: number; train?: number; at?: number }
@@ -1115,7 +1054,8 @@ function indexTeaching(teaching: Teaching | undefined): TeachingIndex {
   return { teaching, batchOf, groupOf, key: `${teaching.magazine === false ? '0' : '1'}${teaching.stops ? '1' : '0'}|${teaching.batches.map(b => b.join(',')).join(';')}|${(teaching.concurrent ?? []).map(g => g.join(',')).join(';')}` };
 }
 
-const opSchedSig = (op: Operation): string => `${op.join}\x00${op.input}\x00${op.order}\x00${op.sub}\x00${op.stack ? 1 : 0}${op.kind === 'unscrew' || op.kind === 'retighten' ? 1 : 0}\x00${op.phases.map(p => p.kind === 'turn' ? 'T' : 'L').join('')}`;
+const sharesPage = ({ kind }: Operation): boolean => kind === 'unscrew' || kind === 'retighten' || kind === 'push';
+const opSchedSig = (op: Operation): string => `${op.join}\x00${op.input}\x00${op.order}\x00${op.sub}\x00${op.stack ? 1 : 0}${sharesPage(op) ? 1 : 0}\x00${op.phases.map(p => p.kind === 'turn' ? 'T' : 'L').join('')}`;
 
 function opsShapeKey(ops: readonly Operation[], opSigs?: Map<Operation, string>, exactMovers = false): string {
   const moverIds = exactMovers ? null : new Map<string, number>(), seenOps = ops.length > 1 ? new Map<Operation, number>() : null;
@@ -1310,8 +1250,7 @@ function computeBeatsFrom(moves: readonly Move[], runs: readonly BatchRun[], ti:
     for (const m of run.moves) inSerial.add(m);
   }
   const beats: Beat[] = [];
-  const stateOnly = (m: Move): boolean => m.ops.every(op => op.kind === 'unscrew' || op.kind === 'retighten');
-  const sameBatch = (a: Move, b: Move): boolean => (batchOf(a.input) >= 0 && batchOf(a.input) === batchOf(b.input)) || (stateOnly(a) && stateOnly(b) && batchOf(a.input) < 0 && batchOf(b.input) < 0);
+  const sameBatch = (a: Move, b: Move): boolean => (batchOf(a.input) >= 0 && batchOf(a.input) === batchOf(b.input)) || ([a, b].every(({ ops, input }) => ops.every(sharesPage) && batchOf(input) < 0));
   let moved = new Set<string>(), segment: { batch: number; at: number } | undefined;
   for (const move of moves) {
     const last = beats[beats.length - 1], parts = move.ops.flatMap(op => op.movers);
@@ -1359,12 +1298,14 @@ function computeBeatsFrom(moves: readonly Move[], runs: readonly BatchRun[], ti:
     const batches = [...new Set(merged.map(ofBatch))];
     if (batches.length < 2) continue;
     const scheduled = merged.some(beat => beat.continues);
-    const slots = new Map<number, number>();
-    const moves = merged.flatMap(beat => {
-      const train = batches.indexOf(ofBatch(beat)), start = slots.get(train) ?? 0;
-      slots.set(train, start + Math.max(1, beat.moves.length));
-      return beat.moves.map((move, i) => ({ ...move, train, ...(scheduled ? { at: start + i } : {}) }));
-    });
+    const last = new Map<number, { moment: number; leg: number }>(), legs: number[] = [];
+    const rows = merged.flatMap(beat => beat.moves.map(move => {
+      const train = batches.indexOf(ofBatch(beat)), before = last.get(train), row = before && move.phase > 0 ? { moment: before.moment, leg: before.leg + 1 } : { moment: before ? before.moment + 1 : 0, leg: 0 };
+      last.set(train, row);
+      legs[row.moment] = Math.max(legs[row.moment] ?? 0, row.leg + 1);
+      return { move, train, ...row };
+    }));
+    const moves = rows.map(({ move, train, moment, leg }) => ({ ...move, train, ...(scheduled ? { at: legs.slice(0, moment).reduce((sum, own) => sum + own, leg) } : {}) }));
     const beat: Beat = { kind: moves.some(m => m.kind === 'turn') ? 'turn' : 'line', moves, continues: false, workingSet: [] };
     const lacking = merged.map(b => empty.get(b)).find(e => !!e);
     if (!moves.length && lacking) empty.set(beat, lacking);

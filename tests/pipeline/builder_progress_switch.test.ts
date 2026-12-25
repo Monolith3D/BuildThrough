@@ -23,14 +23,14 @@ function stageGuide(folder: string): string {
   const tape = each(/seal_tape/), sheet = each(/back_sheet/), gusset = each(/^bond_tape/), insert = each(/Threaded_Insert/), pins = each(/latch_pin/), caps = each(/gusset_cap/)
   const from: Vec = [0, 0, 20], to: Vec = [0, 0, 0]
   const guide = guideOf([
-    {id: 's1', stage: 'Frame', title: 'Place the sheet', text: 'Set the sheet in position.', opens: tape, shows: [...tape, ...sheet], moving: sheet, ms: 400},
-    {id: 's2', stage: 'Frame', title: 'Add the tape', opens: [...tape, ...sheet], shows: [...tape, ...sheet, ...gusset, ...insert], moving: gusset, ms: 400},
-    {id: 'p1', stage: 'Latches', title: 'Push the pins in', opens: [...tape, ...sheet, ...gusset, ...insert], shows: [...tape, ...sheet, ...gusset, ...insert, ...pins, ...caps], moving: [...pins, ...caps], ms: 1200},
+    {id: 's1', stage: 'Frame', title: 'Place the sheet', text: 'Set the sheet in position.', opens: tape, shows: [...tape, ...sheet], moving: sheet, ms: 500},
+    {id: 's2', stage: 'Frame', title: 'Add the tape', opens: [...tape, ...sheet], shows: [...tape, ...sheet, ...gusset, ...insert], moving: gusset, ms: 500},
+    {id: 'p1', stage: 'Latches', title: 'Push the pins in', opens: [...tape, ...sheet, ...gusset, ...insert], shows: [...tape, ...sheet, ...gusset, ...insert, ...pins, ...caps], moving: [...pins, ...caps], ms: 500},
   ], {dataset: 'enclosure'})
-  for (const page of guide.pages) Object.assign(page, {focus: page.moving, moves: [{of: page.moving, start: 0, ms: 400, from, to}], lay: [{of: page.moving, at: from}]})
+  for (const page of guide.pages) Object.assign(page, {focus: page.moving, moves: [{of: page.moving, start: 0, ms: 500, from, to}], order: [page.moving], lay: [{of: page.moving, at: from}]})
   // The last page has three moves one after the other: a pin, a pin like it, and the screws.
   const turns = [0, 1].map(turn => pins.filter((_, i) => i % 2 === turn)).concat([caps]).map(own => guide.lists.push(own.map(key => guide.parts.indexOf(key))) - 1)
-  Object.assign(guide.pages[2] as object, {moves: turns.map((of, i) => ({of, start: i * 400, ms: 400, from, to})), lay: turns.map(of => ({of, at: from}))})
+  Object.assign(guide.pages[2] as object, {moves: turns.map(of => ({of, start: 0, ms: 500, from, to})), order: turns, lay: turns.map(of => ({of, at: from}))})
   writeFileSync(file('guide/sequence.json'), guideText(guide))
   const named = [...new Map(parts.map(part => [part.componentId, part])).values()]
   mkdirSync(file('model/derived'), {recursive: true})
@@ -201,11 +201,11 @@ test('a guide page names its stage and step, marks the part that moves, lists wh
     await page.locator('#pvNext .btile').click()
     await rests(page, '1 / 1')
     assert.deepEqual((await island(page)).head, ['2', 'Latches', '1 / 1', 'Push the pins in'])
-    // Its three moves take 400 ms each, on a clock that stands still until it is told to go on.
+    // Its three moves take 500 ms each, on a clock that stands still until it is told to go on.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
     await page.locator('#next').click()
     const marks: (string[] | undefined)[] = []
-    for (const ms of [200, 400, 400, 400]) { await page.clock.runFor(ms); marks.push((await island(page)).marked) }
+    for (const ms of [250, 500, 500, 500]) { await page.clock.runFor(ms); marks.push((await island(page)).marked) }
     assert.deepEqual(marks, [['2xlatch pin x60'], ['2xlatch pin x60'], ['2xgusset cap BHCS x20'], []], 'the row of the pins is marked for both of them, then the row of the screws, and none at the end')
   } finally { await page.context().close() }
 })

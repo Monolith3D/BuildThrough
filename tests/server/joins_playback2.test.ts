@@ -91,7 +91,7 @@ test('S4: configured carrier slots and an ordinary input share one authored teac
   for(const [sm,guide] of opened) {
     const [page,...more]=guide.pages,ops=must(sm.operations.get('load'),'load');
     assert.ok(page&&!more.length,sm.sample.label);
-    assert.equal(new Set(page.moves.map(move=>move.pool)).size,1,'one train');
+    assert.deepEqual(page.order,ops.map(op=>op.movers.map(part=>'occ|'+part)),'one train');
     assert.equal(ops.length,3,sm.sample.label);
     assert.ok(presentOf(ops[0] as Operation).includes(ops[2]?.movers[0]??''),'proof includes the later ordinary input while the magazine loads');
     assert.ok(ops.every(op=>page.shows.includes('occ|'+op.movers[0])),'everything the page brings is there before anything moves');
