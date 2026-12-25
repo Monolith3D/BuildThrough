@@ -51,10 +51,12 @@ export function isConfigCode(segment: string) { return CODE_RE.test(segment); }
 
 function projectsRoute(): BuilderRoute { return { project: '', code: '', view: 'projects', stage: '', step: 0, page: 0 }; }
 
+const plain = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
+
 export function parseBuilderHash(hash: string): BuilderRoute | null {
   const raw = String(hash || '').replace(/^#/, '').trim();
   if (!raw) return null;
-  const parts = raw.split('/').map(p => decodeURIComponent(p).trim()).filter(Boolean);
+  const parts = raw.split('/').map(p => plain(p).trim()).filter(Boolean);
   if (!parts.length) return projectsRoute();
   const route: BuilderRoute = { project: at(parts, 0), code: '', view: 'builder', stage: '', step: 0, page: 0 };
   if (!PROJECT_RE.test(route.project)) return projectsRoute();
@@ -116,8 +118,9 @@ export function parseLegacyQuery(search: string): BuilderRoute | null {
 }
 
 export function readBuilderRoute(loc: { hash?: string; search?: string } = typeof location !== 'undefined' ? location : {}): BuilderRoute {
-  const route = parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute();
-  route.project = route.project.split(MEMBER_JOIN).map(projectId).join(MEMBER_JOIN);
+  const route = parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute(), codes = route.code.split(MEMBER_JOIN), members = route.project.split(MEMBER_JOIN).map((name, i) => ({ id: projectId(name), code: codes[i] })).sort((a, b) => a.id < b.id ? -1 : 1);
+  route.project = members.map(({ id }) => id).join(MEMBER_JOIN);
+  if (codes.length === members.length) route.code = members.map(({ code }) => code).join(MEMBER_JOIN);
   return route;
 }
 
@@ -127,7 +130,7 @@ export type SavedRoute = Pick<BuilderRoute, 'project' | 'code'>;
 
 export function currentAddress(loc: URL | Location, moved: (route: SavedRoute) => SavedRoute | null = () => null): string | null {
   const written = parseBuilderHash(loc.hash), route = readBuilderRoute(loc), saved = route.project ? moved(route) : null, next = { ...route, ...saved };
-  if (!formatBuilderHash(next) || (written && !saved && linkSegment(written.project) === written.project)) return null;
+  if (!formatBuilderHash(next) || (written && !saved && linkSegment(route.project) === written.project)) return null;
   return builderRouteUrl(next, { href: loc.href, preserveBuilder: true });
 }
 

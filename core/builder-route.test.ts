@@ -73,6 +73,18 @@ test('a bookmark with an older name of a project opens it under its name of toda
   } finally { installProjectLinks([]); }
 });
 
+test('a link may name its projects in any order, each with its own code, and becomes the one address of that build', () => {
+  installProjectLinks([{ project: 'a1', slug: 'desk' }, { project: 'b2', slug: 'chair' }]);
+  const read = (hash: string): (string | null)[] => { const { project, code } = readBuilderRoute({ hash }), url = currentAddress(new URL('https://example.org/' + hash)); return [project, code, url && new URL(url).hash]; };
+  try {
+    assert.deepEqual(['#chair+desk/C-D+A-B/top/4', '#chair+desk', '#desk+chair/A-B+C-D/top/4', '#desk+chair'].map(read), [['a1+b2', 'A-B+C-D', '#desk+chair/A-B+C-D/top/4'], ['a1+b2', '', '#desk+chair'], ['a1+b2', 'A-B+C-D', null], ['a1+b2', '', null]]);
+  } finally { installProjectLinks([]); }
+});
+
+test('a stray percent sign in a link opens the project instead of nothing', () => {
+  assert.deepEqual(['#alpha/100%', '#%E0%A4%A', '#alpha%2Babc'].map(hash => parseBuilderHash(hash)?.project), ['alpha', '', 'alpha+abc']);
+});
+
 test('the site says where an old build is today, whichever name or form its address has, and the stage and step stay', () => {
   installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table'] }]);
   const asked: SavedRoute[] = [], moved = (route: SavedRoute) => { asked.push(route); return route.project === 'a1' && route.code.startsWith('OLD-') ? { project: 'a1+b2', code: 'A-B+C' } : null; };

@@ -17,7 +17,7 @@ import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrd
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
-const REUSED_CATEGORY = 'reused';
+export const REUSED_CATEGORY = 'reused';
 export const BOM_ROW_KINDS: readonly BomRowKind[] = ['part', 'assembly'];
 export const SUPPLY_QUANTITY_UNAVAILABLE = 'Quantity unavailable for this build.';
 export const MANIFEST_DOCUMENT_LABEL = 'Project manifest', BOM_DOCUMENT_LABEL = 'Bill of materials';
