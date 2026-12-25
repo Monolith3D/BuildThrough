@@ -4,6 +4,7 @@ import {
   HTML_PAGES, SHA256_RE, createSealedAssetStore, injectHeadTag, isUnsafeLogicalPath, posixRelative, readLatin1,
   readRetentionReceipt, rglob, writeLatin1,
 } from './builder_bundle_files.ts';
+import { DATA_SUFFIXES } from '../core/data-transport.ts';
 import { InputError } from '../server/errors.ts';
 import { isFile } from '../server/files.ts';
 import { compareCodePoints, isObject, jsonEquals } from '../server/json_value.ts';
@@ -24,10 +25,10 @@ export interface RetainedData {
   sourceBundle: string
 }
 
-const DATA_SUFFIXES = new Set(['.json', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.hdr', '.txt', '.woff', '.woff2', '.mp4', '.webm']);
+const DATA_FILES = new Set(DATA_SUFFIXES.map(suffix => '.' + suffix));
 const suffixOf = (logical: string): string => /\.[^./]+$/.exec(logical)?.[0] ?? '';
 
-export const isDataPath = (value: string): boolean => !isUnsafeLogicalPath(value) && value.startsWith(DATA_DIR) && DATA_SUFFIXES.has(suffixOf(value).toLowerCase());
+export const isDataPath = (value: string): boolean => !isUnsafeLogicalPath(value) && value.startsWith(DATA_DIR) && DATA_FILES.has(suffixOf(value).toLowerCase());
 
 export function logicalPath(value: unknown): string {
   if (typeof value !== 'string' || !isDataPath(value)) throw new InputError(`unsafe Builder data path: ${String(value)}`);
@@ -101,7 +102,7 @@ const store = createSealedAssetStore<DataIdentity, RetainedData>({
     for (const row of retained(root, value.files)) rows.set(row.path, row.sha256);
     return rows;
   },
-  actualFiles: root => new Set(rglob(dataFolder(root)).filter(i => isFile(i) && DATA_SUFFIXES.has(suffixOf(i).toLowerCase())).map(i => posixRelative(i, root)).filter(isDataPath)),
+  actualFiles: root => new Set(rglob(dataFolder(root)).filter(i => isFile(i) && DATA_FILES.has(suffixOf(i).toLowerCase())).map(i => posixRelative(i, root)).filter(isDataPath)),
   planRows: (current, now, previous, before, sourceBundle) => {
     const currentPaths = new Set(objectKeys(now.files).map(l => address(l, now.files[l])));
     const active = objectKeys(before.files).map(logical => ({ logical, path: address(logical, before.files[logical]), sha256: must(before.files[logical], `hash of ${logical}`), sourceBundle }));

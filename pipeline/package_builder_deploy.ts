@@ -16,6 +16,7 @@ import { CARD_FILMS_DIR, CARD_FILMS_INDEX, cardFilmSources, cardFilmsProblem, ty
 import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, downloadPagePath, downloadPageProblems } from '../core/download-page.ts';
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
+import { DATA_SUFFIXES } from '../core/data-transport.ts';
 import * as builderVersion from './builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
 import * as builderRuntimeAssets from './builder_runtime_assets.ts';
@@ -1068,7 +1069,7 @@ const LIBRARY_ASSET = new RegExp(`^${BUILDER_FILES.library.replace(/[.*+?^${}()|
 const PROJECT_FOLDER = new RegExp(`^${PROJECTS_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^/]+/`);
 const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)].sort(compareCodePoints).map(item => `/${item}\n  Cache-Control: public, max-age=31536000, immutable\n\n`).join('');
 
-const ADDRESSED_NAME = /^[^/]+\.[a-f0-9]{64}\.(json|glb|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/i;
+const ADDRESSED_NAME = new RegExp(`^[^/]+\\.[a-f0-9]{64}\\.(glb|${DATA_SUFFIXES.join('|')})$`, 'i');
 const CONTENT_ADDRESS = /(?:^|[/.])[a-f0-9]{64}(?=[/.])/i;
 
 export function geometryCacheHeaders(paths: string[]): string {

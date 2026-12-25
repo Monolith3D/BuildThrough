@@ -1,7 +1,8 @@
 import { at, must } from './checked.js';
 
 const HEX64 = /^[a-f0-9]{64}$/;
-const DATA_PATH = /^variants\/.+\.(?:json|jpe?g|png|webp|svg|hdr|txt|woff2?|mp4)$/;
+export const DATA_SUFFIXES = ['json', 'jpg', 'jpeg', 'png', 'webp', 'svg', 'hdr', 'txt', 'woff', 'woff2', 'mp4', 'webm'];
+const DATA_PATH = new RegExp(`^variants/.+\\.(?:${DATA_SUFFIXES.join('|')})$`);
 interface RuntimeIdentity { version: 1; id: string; files: Record<string, string> }
 interface DataIdentity { version: 1 | 2; files: Record<string, string> }
 
