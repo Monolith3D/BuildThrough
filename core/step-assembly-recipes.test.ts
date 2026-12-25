@@ -7,7 +7,7 @@ import type { CadRecipe, ManifestPart, RecipeVersionOverlay, StepAdapterContext 
 const page = (host: string, query = '') => { globalThis.location = { search: '?builder=1' + query, pathname: '/builder.html', hostname: host, href: `https://${host}/builder.html?builder=1${query}` } as unknown as Location; };
 page('example.test');
 const { must } = await import('./checked.js');
-const { checkDatasetRow } = await import('./dataset-schema.js');
+const { validateDatasetRegistry } = await import('./dataset-schema.js');
 const { datasetRow, listGuide } = await import('./state-doubles.support.ts');
 const { currentBuild, guideOf } = await import('./build-projects.js');
 const { hiddenParts } = await import('./configure-hidden.js');
@@ -48,9 +48,10 @@ test('only a recipe is taken for one, on GitHub or on the site itself', () => {
   const swap = { replacePart: 'PartA', withPart: 'PartB', file: 'CAD/Parts/Printed/PartB.step', transform: moved(0, 0, 1) }, overlay = { version: '1.6-dev', extends: '1.5', partSwaps: [{ matchRecipes: ['Station/*'], ...swap }], recipeOverrides: { 'Station/Base': { removeParts: ['Old'], addInstances: [one('Washer')], files: { Washer: 'CAD/Parts/Standard/Washer.step' } } } };
   assert.equal(isRecipeVersionOverlay(overlay), true);
   for (const change of [{ version: '../bad' }, { extends: 'a/b' }, { partSwaps: [{ ...swap, file: '../bad.step' }] }, { partSwaps: [{ ...swap, transform: [1, 2, 3] }] }, { recipeOverrides: { X: { files: { A: 'CAD/Parts/bad.json' } } } }]) assert.equal(isRecipeVersionOverlay({ ...overlay, ...change }), false, JSON.stringify(change));
-  const row = { project: 'sample', projectLabel: 'Sample', label: 'Sample', manifest: 'variants/projects/sample/manifest.json', base: 'variants/projects/sample/', lib: 'variants/projects/sample/shared.glb', appearances: 'variants/projects/sample/appearances.json', derivedDir: 'variants/projects/sample/derived/', seq: 'variants/projects/sample/seq.json', instanced: true, derived: { bom: true, provenance: true } };
-  checkDatasetRow('sample', { ...row, recipeVersion: '1.6-dev' }, 'variants/');
-  assert.throws(() => checkDatasetRow('sample', { ...row, recipeVersion: '../bad' }, 'variants/'), /recipeVersion/);
+  const row = { label: 'Sample', manifest: 'variants/projects/sample/manifest.json', base: 'variants/projects/sample/', lib: 'variants/projects/sample/shared.glb', appearances: 'variants/projects/sample/appearances.json', derivedDir: 'variants/projects/sample/derived/', derived: { bom: true, provenance: true } };
+  const check = (recipeVersion: string) => validateDatasetRegistry({ schemaVersion: 3, datasets: { sample: { ...row, recipeVersion } } });
+  assert.equal(check('1.6-dev'), true);
+  assert.throws(() => check('../bad'), /recipeVersion/);
 });
 
 test('a version swaps, takes out and adds parts where it says, and leaves every other station alone', () => {
@@ -94,7 +95,7 @@ test('a version builds on the one it extends, and a chain that ends nowhere or r
 
 test('the version of the project counts, and only a page on this computer can ask for another', () => {
   setMatrix('MAT', { axes: [], rows: [{ id: 'a', files: [{ url: MOTION + 'CAD/Recipes/a.json' }] }] } as unknown as MatrixDocument);
-  setProject('DS', datasetRow({ project: 'addon', base: 'p/addon/', stepAdapter: 'station-files', recipeVersion: '1.5' }));
+  setProject('DS', datasetRow({ id: 'addon', base: 'p/addon/', stepAdapter: 'station-files', recipeVersion: '1.5' }));
   setProject('projKey', 'addon');
   const version = (host: string, query = '') => { page(host, query); return captureStepAssemblyContext()?.recipeVersion; }, other = `&${LOCAL_RECIPE_VERSION_PARAM}=1.6-dev`;
   assert.deepEqual([version('example.test'), version('localhost', other), version('example.test', other)], ['1.5', '1.6-dev', '1.5']);
@@ -109,7 +110,7 @@ test('a station made from a recipe is the station its one file gives, in every b
   const [byFile, byRecipe] = [matrixWith('CAD', 'step'), matrixWith('CAD/Recipes', 'json')], guide = listGuide();
   const parts: ManifestPart[] = [...Object.values(variants), 'frame'].map(name => ({ occId: 'occ-' + name, comp: name, path: name + ':1', m: [...IDENTITY] }));
   setMatrix('MAT', byFile);
-  setProject('DS', datasetRow({ project: 'duct-pack', base: 'p/duct-pack/' }));
+  setProject('DS', datasetRow({ id: 'duct-pack', base: 'p/duct-pack/' }));
   setProject('projKey', 'duct-pack');
   setModel('registry', new Map());
   const seats = { duct: moved(12.5, -8.25, 44), screws: [moved(0, 10, 5), moved(0, -10, 5)] };

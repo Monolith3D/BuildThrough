@@ -24,8 +24,9 @@ import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
 import { readGlbBytes } from '../../pipeline/quantize_glb.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
-import { BUILDER_FILES, PROJECTS_ENV, PROJECT_DOCUMENT, builderFile, configureProjects, foldProject, projectsRegistry } from '../../server/project_files.ts';
+import { BUILDER_FILES, PROJECTS_ENV, builderFile, configureProjects } from '../../server/project_files.ts';
 import { at, must } from '../../server/checked.ts';
+import { writeProject } from '../project_folder.support.ts';
 import {
   asset, datasetRow, type Dict, FULL, lockReleased, readJson, restoreAfterEach, ROOT, surfaceRecord, temporary,
 } from './package_builder_deploy.support.ts';
@@ -109,7 +110,7 @@ test('a withheld surface module may be imported lazily, never eagerly', SLOW, te
 
 test('the runtime asset scope verifier uses the artifact settings', temporary(directory => {
   const root = path.join(directory, 'bundle');
-  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { derivedDir: 'variants/projects/example/derived' } } });
   const settingsPath = path.join(root, 'variants/_settings/builder.json');
   packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { example: surfaceRecord({ 'builder.downloads-only': false }) } });
   const item = path.join(root, 'builder/downloads-entry.js');
@@ -232,11 +233,10 @@ test('with no settings file the bundle settings keep each project folder\'s own 
     assert.deepEqual(packager.builderSettings({ schemaVersion: 3, datasets: {} }), skeleton, 'without a project folder the default stays');
     const own: Dict = { projectAvailability: false, projectPresentation: { thumbnailConfig: 'S-1' } };
     const folder = path.join(directory, 'projects', 'sample-project');
-    fs.mkdirSync(folder, { recursive: true });
     const settings = Object.fromEntries(Object.entries(own).map(([key, value]) => [key, { 'sample-project': value }]));
-    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify(foldProject('sample-project', dsreg.defaultDatasetRow('sample-project'), settings)));
+    writeProject(folder, 'sample-project', {}, {}, own);
     configureProjects([path.join(directory, 'projects')]);
-    const registry = projectsRegistry() as dsreg.Registry, bundled = packager.builderSettings(registry);
+    const registry = dsreg.loadRegistry(), bundled = packager.builderSettings(registry);
     const explicit = packager.builderSettings(registry, deployScope.scopeHooks.settingsDocument());
     for (const key of Object.keys(own)) assert.deepEqual([bundled[key], explicit[key]], [settings[key], settings[key]], key);
     assert.deepEqual([bundled['version'], bundled['cfgCameraDir']], [1, null], 'the default underneath');
@@ -246,25 +246,21 @@ test('with no settings file the bundle settings keep each project folder\'s own 
   }
 }));
 
-test('a settings file keeps its own entries without project folders, gives way to each folder\'s own, and is never rewritten', temporary(directory => {
+test('a settings file gives way to each project folder\'s own entries, and is never rewritten', temporary(directory => {
   const before = packager.packagerConfig.ROOT, saved = process.env[PROJECTS_ENV];
   packager.packagerConfig.ROOT = path.join(directory, 'checkout');
   try {
     const folder = path.join(directory, 'projects', 'sample-project'), file = builderFile(packager.packagerConfig.ROOT, 'settings');
-    fs.mkdirSync(folder, { recursive: true });
+    writeProject(folder, 'sample-project', {}, {}, { projectAvailability: false });
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify(foldProject('sample-project', dsreg.defaultDatasetRow('sample-project'), { projectAvailability: { 'sample-project': false } })));
     const written = JSON.stringify({ version: 1, _rev: 7, projectAvailability: { 'sample-project': true }, projectPresentation: { 'sample-project': { thumbnailConfig: 'M-2' } }, phaseSurfaces: {}, cfgCameraDir: [0, 0, 1] });
     fs.writeFileSync(file, written);
     configureProjects([path.join(directory, 'projects')]);
-    const registry = projectsRegistry() as dsreg.Registry, merged = packager.builderSettings(registry);
+    const registry = dsreg.loadRegistry(), merged = packager.builderSettings(registry);
     assert.deepEqual([merged['projectAvailability'], merged['projectPresentation']], [{ 'sample-project': false }, {}], 'the folder owns its project entries');
     assert.deepEqual([merged['_rev'], merged['cfgCameraDir']], [7, [0, 0, 1]], 'the file keeps the rest');
     const given: Dict = { version: 1, projectAvailability: { 'sample-project': true } }, copy = structuredClone(given);
     assert.deepEqual(packager.builderSettings(registry, given)['projectAvailability'], { 'sample-project': true }, 'explicit settings are used as given');
-    configureProjects([]);
-    const own = packager.builderSettings(registry);
-    assert.deepEqual([own['projectAvailability'], own['projectPresentation']], [{ 'sample-project': true }, { 'sample-project': { thumbnailConfig: 'M-2' } }], 'without a folder the file entries stay');
     assert.deepEqual([given, fs.readFileSync(file, 'utf8')], [copy, written], 'neither the explicit settings nor the file change');
   } finally {
     packager.packagerConfig.ROOT = before;
@@ -931,7 +927,7 @@ test('the packager writes compact UTF-8 with one LF', temporary(directory => {
 
 test('a bundle whose surface record is missing or partial fails verification instead of reading as all on', temporary(directory => {
   const root = path.join(directory, 'bundle');
-  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { project: 'example', seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { derivedDir: 'variants/projects/example/derived' } } });
   // Data owned by STEP download. Read as all on, a silent record shipped it unchecked.
   fs.mkdirSync(path.join(root, 'variants/projects/example'), { recursive: true });
   fs.writeFileSync(path.join(root, 'variants/projects/example/step_seats.json'), '{}');

@@ -5,7 +5,7 @@ import { WHITESPACE } from '../server/text.ts';
 import { deepCopy, objectKeys, parse } from '../server/storage_json.ts';
 import { must } from '../server/checked.ts';
 import { privateTerms } from './private_terms.ts';
-import { BUILDER_FILES, PRIVATE_DIR, authoringFieldGlobs, bundleGlob } from '../server/project_files.ts';
+import { BUILDER_FILES, authoringFieldGlobs, bundleGlob } from '../server/project_files.ts';
 
 export const pathName = (value: string): string => value.split(WINDOWS ? /[\\/]/ : /\//).filter(p => p !== '' && p !== '.').at(-1) ?? '';
 export function pathSuffix(value: string): string {
@@ -67,9 +67,9 @@ export const FORBIDDEN_BUNDLE_EXTS = ['.py', '.bak', '.xlsx', '.md', '.map', '.s
 export const FORBIDDEN_BUNDLE_NAME_SUFFIXES = ['.bak', '.changelog.md', '.test.ts', '.report.json', '_report.json', '-report.json'] as const;
 export const FORBIDDEN_BUNDLE_PATH_PARTS = [
   'pipeline/', 'authoring/', '_design/', '_qa/', 'diagnostics/', '_diagnostics/', 'reports/', '_reports/', 'audit/', '_audit/',
-  BUILDER_FILES.transactions, BUILDER_FILES.history, `${PRIVATE_DIR}/`,
+  BUILDER_FILES.transactions, BUILDER_FILES.history,
 ] as const;
-export const FORBIDDEN_BUNDLE_NAMES = ['studio.html', BUILDER_FILES.localRegistry] as const;
+export const FORBIDDEN_BUNDLE_NAMES = ['studio.html'] as const;
 export const FORBIDDEN_BUNDLE_DIAGNOSTIC_FILES = new Set([
   'known-issues.json', 'known_issues.json', 'internal-issues.json', 'internal_issues.json',
   'pipeline-issues.json', 'pipeline_issues.json', 'ui-issues.json', 'ui_issues.json',

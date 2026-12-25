@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { FOUNDATION, globExpression, jsTestFiles, matches, moduleCandidates, projectFolderChanges, specifiersIn, withoutComments } from '../affected.ts';
-import { BUILDER_FILES, DATA_DIR } from '../../server/project_files.ts';
+import { DATA_DIR } from '../../server/project_files.ts';
 import { gitText, runText } from '../script_utils.ts';
 
 export { FOUNDATION, globExpression, matches };
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
-export const PACKAGING = ['pipeline/**', `${DATA_DIR}**`, BUILDER_FILES.registry, 'scripts/*.ts'];
+export const PACKAGING = ['pipeline/**', `${DATA_DIR}**`, 'scripts/*.ts'];
 export const WINDOWS_ONLY: Record<string, string> = {};
 
 const ENGINE = /STUDIO_NATIVE_OCCT_PYTHON|JOINS_OCCT_PYTHON|SOLIDCRAFT_CLI|nativePython|engines\.support|joins\/solidcraft/;
@@ -70,17 +70,10 @@ function needsBrowser(root: string, files: string[]): boolean {
   return false;
 }
 
-export function listsProject(root: string = ROOT): boolean {
-  try {
-    return Object.keys((JSON.parse(fs.readFileSync(path.join(root, BUILDER_FILES.registry), 'utf8')) as { datasets?: Record<string, unknown> }).datasets ?? {}).length > 0;
-  }
-  catch { return false; }
-}
-
 export function outputs(result: Plan, root: string = ROOT): string[] {
   return [
     `mode=${result.mode}`, `tests=${result.tests.join(' ')}`, `browser=${needsBrowser(root, [...result.tests, ...result.full])}`,
-    `packaging=${result.packaging !== null}`, `release=${result.packaging !== null && listsProject(root)}`,
+    `packaging=${result.packaging !== null}`,
     `full_files=${result.full.join(' ')}`, `windows_files=${result.windows.join(' ')}`, `garden=${String(result.garden)}`,
   ];
 }

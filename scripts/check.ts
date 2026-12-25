@@ -16,8 +16,8 @@ import { isoformat, runtime } from '../server/runtime.ts';
 import { dumps, InvalidJsonError, InvalidUtf8Error, JsonFloat, parse, toFloat, type JsonValue } from '../server/storage_json.ts';
 import { AffectedError, affectedCounts, jsTestFiles, selectAffected, selectionDocument, selectionLines, STEP_KERNEL_TEST, type Selection } from './affected.ts';
 import { pathStem, which } from './check_repository.ts';
-import { loadRegistry, loadTrackedRegistry } from '../pipeline/dataset_registry.ts';
-import { BUILDER_FILES, builderFile, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
+import { loadRegistry } from '../pipeline/dataset_registry.ts';
+import { BUILDER_FILES, builderFile, projectFile, projectFolders, projectsRoots, settingsWithProjects } from '../server/project_files.ts';
 import { liveProjectFolders } from './site.ts';
 import { externalTestDirs } from './run_js_tests.ts';
 import { withProjects } from './script_utils.ts';
@@ -214,7 +214,7 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
         if (!(await urlRead(base + target, 5000)).length) throw new Error(`empty HTTP response: ${target}`);
       }
       const datasets = isObject(registry) ? registry['datasets'] : null;
-      const expected = withProjects(beside.length ? beside : null, () => Object.keys(loadRegistry(builderFile(ROOT, 'registry')).datasets).sort(compareCodePoints));
+      const expected = withProjects(beside.length ? beside : null, () => Object.keys(loadRegistry().datasets).sort(compareCodePoints));
       const actual = isObject(datasets) ? Object.keys(datasets).sort(compareCodePoints) : null;
       if (!actual || actual.join('\0') !== expected.join('\0')) throw new Error('unexpected runtime dataset registry');
       print('datasets: ' + actual.join(', '));
@@ -263,24 +263,12 @@ function scalarName(value: unknown): unknown {
 const caughtReceiptError = (error: unknown, classes: Array<abstract new (...args: never[]) => Error>): error is Error =>
   error instanceof Error && ('errno' in error || classes.includes(error.constructor as abstract new (...args: never[]) => Error));
 
-export function quickGateDataset(registryPath = builderFile(ROOT, 'registry')): string | null {
-  const roots = projectsRoots().length > 0;
-  const builderRoot = path.dirname(path.dirname(registryPath));
-  const registry = roots ? loadRegistry(registryPath) : loadTrackedRegistry(registryPath);
-  const settingsFile = builderFile(builderRoot, 'settings');
-  const read = fs.existsSync(settingsFile) ? readJson(settingsFile) : null;
-  const settings = roots && isObject(read) ? settingsWithProjects(read) : read;
-  const availability = isObject(settings) ? ownValue(settings, 'projectAvailability') : null;
-  const ships = (id: string): boolean => {
-    const p = registry.datasets[id]?.project;
-    return !(isObject(availability) && typeof p === 'string' && ownValue(availability, p) === false);
-  };
+export function quickGateDataset(): string | null {
   const size = (id: string): number => {
-    const lib = registry.datasets[id]?.lib;
-    const f = sourceFile(builderRoot, typeof lib === 'string' ? lib : '');
+    const f = projectFile(ROOT, id, 'meshLibrary');
     return fs.existsSync(f) ? fs.statSync(f).size : Number.POSITIVE_INFINITY;
   };
-  return Object.keys(registry.datasets).filter(ships).sort(compareCodePoints).sort((a, b) => size(a) - size(b))[0] ?? null;
+  return projectFolders().filter(({ settings }) => settings['projectAvailability'] !== false).map(({ id }) => id).sort(compareCodePoints).sort((a, b) => size(a) - size(b))[0] ?? null;
 }
 export const NO_PROJECT = 'not run: the checkout ships no project (name project folders in BUILDER_PROJECTS)';
 

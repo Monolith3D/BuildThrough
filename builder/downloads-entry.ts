@@ -284,7 +284,6 @@ export async function bootDownloads(project: string): Promise<void> {
   }
   const staticPage = mountStaticBuilderPage({ title: page.label + ' | ' + THEME.name });
   setProject('projKey', project);
-  setProject('dsKey', project);
   const syncFileView = page.configure ? (showConfigured(project, page, page.configure), null) : showFileProject(project, page);
   const routeKey = () => JSON.stringify({ ...readBuilderRoute(location), code: '', view: '' });
   const opened = routeKey();

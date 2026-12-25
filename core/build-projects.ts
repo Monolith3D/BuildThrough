@@ -11,7 +11,7 @@ import { activePairs, combineMatrices, memberConfig, pairEffects, type Alignment
 import { partNamesDocument, type PartNamesDocument } from './part-names.js';
 import type { PluginContext } from './project-plugins.js';
 import { pairs } from './project-selector.js';
-import { PROJECTS } from './projects.js';
+import { labelOf } from './datasets.js';
 import { sceneOccurrenceId, sceneOf, type SceneAsset } from './scene-assets.js';
 import type { ProjectSizes } from './sizing.js';
 import type { PartDetails } from './part-details.js';
@@ -79,7 +79,7 @@ export function openProject(): LoadedProject {
 const loaded = (): LoadedProject[] => [openProject(), ...partners].sort((a, b) => a.id < b.id ? -1 : 1);
 
 export function combinedMatrix(own: MatrixDocument): MatrixDocument {
-  const members = loaded().flatMap(({ id, role, matrix, fixed }) => fixed ? [] : [{ id, label: PROJECTS[id]?.label || id, matrix: role === 'guide' ? own : matrix as MatrixDocument }]);
+  const members = loaded().flatMap(({ id, role, matrix, fixed }) => fixed ? [] : [{ id, label: labelOf(id) || id, matrix: role === 'guide' ? own : matrix as MatrixDocument }]);
   return members.length < 2 ? own : combineMatrices(members, activePairs(members.map(member => member.id), pairs), currentProjectKey());
 }
 

@@ -11,8 +11,8 @@ import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
 const PROJECTS = ['a', 'b', 'c', 'd', 'e'], PAIRS = [['a', 'b'], ['b', 'c'], ['b', 'd'], ['a', 'e']].map(projects => ({ projects, rows: [] }));
 // Like the Builder: on a project address its page takes over what was picked, else the list. With ?reorder the page around it keeps the cards in an order of its own.
 const BOOT = `
-  const [{ PROJECTS }, { DATASETS }, { setSettings }, { readBuilderRoute }, picker] = await Promise.all(['core/projects.js', 'core/datasets.js', 'core/state-settings.js', 'core/builder-route.js', 'builder/project-picker.js'].map(url => import(url)));
-  for (const id of ${JSON.stringify(PROJECTS)}) { PROJECTS[id] = { label: id.toUpperCase(), sets: [id] }; DATASETS[id] = { base: '/cards/' + id }; }
+  const [{ DATASETS }, { setSettings }, { readBuilderRoute }, picker] = await Promise.all(['core/datasets.js', 'core/state-settings.js', 'core/builder-route.js', 'builder/project-picker.js'].map(url => import(url)));
+  for (const id of ${JSON.stringify(PROJECTS)}) DATASETS[id] = { label: id.toUpperCase(), base: '/cards/' + id };
   setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true } }, cardFilms: { a: {}, b: { round: 1 }, e: {} } });
   const items = await picker.installProjectPicker(), { project } = readBuilderRoute(location);
   if (project) document.body.dataset.opened = project;

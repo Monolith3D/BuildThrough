@@ -19,7 +19,7 @@ function design(dataset: string, bodies: Record<string, Box>): Project {
     box: bounds, local: bounds, center: boxCenter(bounds), fastener: null, deflection: null,
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: dataset, seat: id => occ.get(id) };
-  return { dataset, projectId: dataset, root: process.cwd(), occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
+  return { dataset, root: process.cwd(), occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map([...occ.keys()].map(id => [id, []])),
     factsHash: dataset, contentHash: dataset, background: new Set() } as unknown as Project;
 }

@@ -20,9 +20,7 @@ import * as localState from './studio_local_state.ts';
 import * as revisionHistory from './studio_revision_history.ts';
 import * as builderVersion from '../pipeline/builder_version.ts';
 import * as datasetRegistry from '../pipeline/dataset_registry.ts';
-import { configureRegistryBackupRoot } from '../pipeline/dataset_registry_write.ts';
-import { LOCAL_SETTINGS_NAME, localShare, mergeLocalBuilderSettings } from './dataset_documents.ts';
-import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, builderFile, builderRegistry, dataArea, documentPath, folderName, projectSource, projectsRoots, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
+import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, builderFile, dataArea, projectFileRel, projectFolders, projectSource, projectsRegistry, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
 import { loadTheme, themePage, themeSettings, type SiteTheme } from './theme.ts';
 import { PLUGINS_DIR, loadPlugins, pluginBrowserFile, pluginsPage, type SitePlugin } from './plugins.ts';
 import { ensureNodePluginsLoaded } from './plugin_runtime.ts';
@@ -111,35 +109,25 @@ const SHARE_ROUTES = new Map(Object.entries({
   '/load-sequence': 'dataset', '/source-revisions': 'dataset',
 }));
 
-function sharedNames(registry: Dict): { keys: Set<string>; projects: Set<string> } {
-  const keys = new Set<string>(), projects = new Set<string>();
-  for (const [id, row] of Object.entries(isObject(registry['datasets']) ? registry['datasets'] : {})) {
-    const fields = isObject(row) ? row : {};
-    keys.add(id);
-    if (typeof fields['seq'] === 'string' && fields['seq']) keys.add(fields['seq']);
-    projects.add((typeof fields['project'] === 'string' && fields['project']) || id);
-  }
-  return { keys, projects };
-}
+const isProject = (id: string): boolean => projectFolders().some(project => project.id === id);
 
-function sharedPath(rel: string, registry: Dict): boolean {
+function sharedPath(rel: string): boolean {
   const parts = rel.split('/');
-  if (parts.some(p => p.startsWith('.')) || rel === BUILDER_FILES.localRegistry) return false;
+  if (parts.some(p => p.startsWith('.'))) return false;
   if ([...SHARE_RUNTIME, ...SHARE_COMMON].some(item => item.endsWith('/') ? rel.startsWith(item) : rel === item)) return true;
   const [top, area = '', name = '', ...rest] = parts;
   if (`${top ?? ''}/` !== DATA_DIR) return false;
-  const { keys, projects } = sharedNames(registry);
-  if (area === dataArea(PROJECTS_DIR)) return projects.has(name) && rest.length > 0;
-  return SHARE_DOCS.includes(area) && !rest.length && name.endsWith('.json') && keys.has(name.slice(0, -5));
+  if (area === dataArea(PROJECTS_DIR)) return isProject(name) && rest.length > 0;
+  return SHARE_DOCS.includes(area) && !rest.length && name.endsWith('.json') && isProject(name.slice(0, -5));
 }
 
-function sharedRequest(method: string, route: string, query: ReadonlyMap<string, string[]>, rel: string | null, registry: Dict): boolean {
+function sharedRequest(method: string, route: string, query: ReadonlyMap<string, string[]>, rel: string | null): boolean {
   if (method !== 'GET' && method !== 'HEAD') return false;
   const field = SHARE_ROUTES.get(route);
-  if (field === undefined) return rel !== null && sharedPath(rel, registry);
+  if (field === undefined) return rel !== null && sharedPath(rel);
   const value = query.get(field)?.[0] ?? '';
   if (field === 'name') return (value || 'builder') === 'builder';
-  return !field || sharedNames(registry).keys.has(value) || (route === '/load-look' && value === SHARE_GLOBAL_LOOK);
+  return !field || isProject(value) || (route === '/load-look' && value === SHARE_GLOBAL_LOOK);
 }
 
 export const APP_DIR = resolvePath(path.join(import.meta.dirname, '..'));
@@ -167,14 +155,14 @@ const rootDirs = (root: string) => ({
 
 export const appState = {
   processStartedAt: runtime().time(), serveScriptMtimeAtStart: mtimeSeconds(SERVE_SCRIPT, true), ...rootDirs(APP_DIR),
-  readonly: false, shared: null as string[] | null, serverBound: false, extensionSpecs: [] as string[], theme: null as SiteTheme | null, plugins: [] as SitePlugin[],
+  readonly: false, shared: false, serverBound: false, extensionSpecs: [] as string[], theme: null as SiteTheme | null, plugins: [] as SitePlugin[],
 };
 
 export interface CarriedState {
   processStartedAt: number;
   serveScriptMtimeAtStart: number;
   readonly: boolean;
-  shared: string[] | null;
+  shared: boolean;
   extensionSpecs: string[];
   theme?: string | null;
   plugins?: string[];
@@ -196,37 +184,23 @@ export function adoptState(carried: CarriedState): Dict {
   return mount;
 }
 
-export function lanCompanionPlan(options: { readonly: boolean; lanPort: number | null; share?: readonly string[] }): string[] | null {
+export function lanCompanionPlan(options: { readonly: boolean; lanPort: number | null }): string[] | null {
   if (options.readonly || options.lanPort === null || Math.trunc(options.lanPort) <= 0) return null;
   return [process.execPath, SERVE_SCRIPT, '--host', '0.0.0.0', '--port', String(Math.trunc(options.lanPort)), '--readonly',
-  ...(options.share ?? []).flatMap(dataset => ['--share', dataset]),
   ...(appState.theme ? ['--theme', appState.theme.dir] : []),
   ...appState.plugins.flatMap(plugin => ['--plugins', plugin.dir])];
 }
 
-export function configureServerMode(options: { readonly?: boolean; shared?: readonly string[] | null; theme?: string | null; plugins?: readonly string[] | null } = {}): void {
+export function configureServerMode(options: { readonly?: boolean; shared?: boolean; theme?: string | null; plugins?: readonly string[] | null } = {}): void {
   appState.theme = options.theme ? loadTheme(APP_DIR, options.theme) : null;
   appState.plugins = options.plugins?.length ? loadPlugins(options.plugins) : [];
-  appState.shared = options.shared == null ? null : [...options.shared];
-  appState.readonly = Boolean(options.readonly) || appState.shared !== null;
-  localShare.datasets = appState.shared === null ? null : new Set(appState.shared);
-}
-
-export function unlistedShares(share: readonly string[]): string[] {
-  const listed = new Set(datasetRegistry.localDatasetIds());
-  return share.filter(dataset => !listed.has(dataset));
+  appState.shared = Boolean(options.shared);
+  appState.readonly = Boolean(options.readonly) || appState.shared;
 }
 
 function builderSettings(target: string): Dict | null {
-  const local = path.join(appState.settingsDir, LOCAL_SETTINGS_NAME);
   if (!samePath(target, path.join(appState.settingsDir, path.basename(BUILDER_FILES.settings)))) return null;
-  const exists = fs.existsSync(target);
-  const tracked = exists ? JSON.parse(readText(target)) as Dict : DEFAULT_BUILDER_SETTINGS;
-  if (projectsRoots().length) return themeSettings(settingsWithProjects(tracked), appState.theme);
-  if (!(exists || fs.existsSync(local) || appState.theme)) return DEFAULT_BUILDER_SETTINGS;
-  if (!(fs.existsSync(local) || appState.theme)) return null;
-  const shared = appState.shared === null ? null : sharedNames(datasetRegistry.readRegistryDocument());
-  return themeSettings(fs.existsSync(local) ? mergeLocalBuilderSettings(tracked, JSON.parse(readText(local)) as Dict, shared && new Set([...shared.keys, ...shared.projects])) : tracked, appState.theme);
+  return themeSettings(settingsWithProjects(fs.existsSync(target) ? JSON.parse(readText(target)) as Dict : DEFAULT_BUILDER_SETTINGS), appState.theme);
 }
 
 export function configureBuilderDataRoot(dataRoot: string | null = null, options: { rebind?: boolean } = {}): Dict {
@@ -235,11 +209,9 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
   if (root !== APP_DIR) throw new InputError('this server mounts only its own Builder app root');
   Object.assign(appState, rootDirs(root));
   datasetRegistry.registryConfig.BUILDER_ROOT = root;
-  datasetRegistry.registryConfig.REGISTRY_PATH = builderFile(root, 'registry');
   const layout = localState.stateLayout(APP_DIR);
   revisionHistory.historyConfig.HERE = root;
   revisionHistory.historyConfig.HISTORY_DIR = layout.history;
-  configureRegistryBackupRoot(layout.registryBackups);
   return { appRoot: APP_DIR, dataRoot: root, stateRoot: layout.root };
 }
 
@@ -474,10 +446,7 @@ class BuilderRequest {
   }
   private static dataFile(target: string): string {
     if (!isInside(target, appState.dataRoot)) return target;
-    const rel = slashRelative(target, appState.dataRoot), own = projectSource(rel);
-    if (own !== null || !fs.existsSync(datasetRegistry.localRegistryPath())) return own ?? target;
-    const mapped = documentPath(rel, datasetRegistry.readRegistryDocument());
-    return mapped === rel ? target : path.join(appState.dataRoot, ...mapped.split('/'));
+    return projectSource(slashRelative(target, appState.dataRoot)) ?? target;
   }
   static sequenceFile(dataset: unknown): string {
     return BuilderRequest.datasetFile(appState.sequenceDir, dataset, 'sequence');
@@ -494,7 +463,7 @@ class BuilderRequest {
   }
 
   async handle(): Promise<void> {
-    if (appState.shared !== null && !sharedRequest(this.method, this.route(), parseQs(queryOf(this.path)), this.relPath(), datasetRegistry.readRegistryDocument())) {
+    if (appState.shared && !sharedRequest(this.method, this.route(), parseQs(queryOf(this.path)), this.relPath())) {
       this.sendJson(403, { ok: false, error: 'not shared with the network' });
       return;
     }
@@ -704,25 +673,12 @@ class BuilderRequest {
     const three = threePackageFile(rel);
     if (three !== null) return three;
     const parts = rel.split('/').filter(Boolean);
-    if (rel === BUILDER_FILES.siteRegistry) return builderFile(appState.dataRoot, 'registry');
     if (rel.startsWith(DATA_DIR)) return BuilderRequest.dataFile(path.join(appState.dataRoot, ...parts));
     return path.join(APP_DIR, ...parts);
   }
 
   private absentOptionalFiles(): string[] {
-    let raw: Dict;
-    try { raw = datasetRegistry.readRegistryDocument(); } catch { return []; }
-    const served = builderRegistry(raw);
-    const datasets = isObject(served['datasets']) ? served['datasets'] : {};
-    const candidates = new Set<string>([PAIR_INDEX]);
-    for (const row of Object.values(datasets)) {
-      if (!isObject(row)) continue;
-      const base = filledText(row['base']).replace(/\/?$/, '/');
-      if (base && base !== '/') for (const kind of OPTIONAL_PROJECT_FILES) candidates.add(base + folderName(kind));
-    }
-    const absent = [...candidates].filter(rel =>
-      (appState.shared === null || rel === PAIR_INDEX || sharedPath(rel, raw))
-      && !appState.theme?.files.has(rel)
+    const absent = [PAIR_INDEX, ...projectFolders().flatMap(({ id }) => OPTIONAL_PROJECT_FILES.map(kind => projectFileRel(id, kind)))].filter(rel => !appState.theme?.files.has(rel)
       && !isFile(BuilderRequest.dataFile(path.join(appState.dataRoot, ...rel.split('/')))),
     );
     return (libraryPartNames() ? absent : [...absent, BUILDER_FILES.libraryNames]).sort(compareCodePoints);
@@ -730,8 +686,8 @@ class BuilderRequest {
 
   private sendHead(withBody = false): void {
     let target = this.translatePath();
-    if (samePath(target, builderFile(appState.dataRoot, 'registry')) && (projectsRoots().length || fs.existsSync(datasetRegistry.localRegistryPath()))) {
-      this.sendBytes(200, 'application/json', JSON.stringify(builderRegistry(datasetRegistry.readRegistryDocument()), null, 2) + '\n', withBody);
+    if (samePath(target, builderFile(appState.dataRoot, 'siteRegistry'))) {
+      this.sendBytes(200, 'application/json', JSON.stringify(projectsRegistry(), null, 2) + '\n', withBody);
       return;
     }
     const settings = builderSettings(target);

@@ -74,4 +74,4 @@ export function cfgCodeHonoured(code: unknown) {
   const read = readInput(code), { treeCfg, cfgSize } = CONFIGURATION_STATE, shown = effectiveDimensionValues(MATRIX_STATE.MAT, cfgSize, treeCfg);
   return !!read?.exact && Object.entries(read.config).every(([id, value]) => treeCfg[id] === value) && Object.entries(read.size).every(([id, mm]) => shown[id] === Math.round(mm));
 }
-export const currentBuildId = () => (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.dsKey || '';
+export const currentBuildId = () => (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.projKey;

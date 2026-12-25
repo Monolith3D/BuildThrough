@@ -3,8 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.js';
+import { projectFile } from '../project_files.ts';
 import type { Project, Sample } from './project.ts';
-import { registryRow, smartObjectsFileOf } from './project.ts';
 import type { Arrival } from './resolve.ts';
 import type { Vec3 } from './vec.ts';
 
@@ -137,7 +137,7 @@ interface Descriptor {
 }
 const smartCache = new WeakMap<Pick<Project, 'dataset' | 'root'>, Record<string, Descriptor>>();
 export const smartDescriptors = (project: Pick<Project, 'dataset' | 'root'>): Record<string, Descriptor> => memoWeak(smartCache, project, () => {
-  try { return (JSON.parse(fs.readFileSync(smartObjectsFileOf(registryRow(project.dataset, project.root), project.root), 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {}; } catch { return {}; }
+  try { return (JSON.parse(fs.readFileSync(projectFile(project.root, project.dataset, 'smartObjects'), 'utf8')) as { descriptors?: Record<string, Descriptor> }).descriptors ?? {}; } catch { return {}; }
 });
 export function smartDescriptor(project: Pick<Project, 'dataset' | 'root'>, id: string): Descriptor | null {
   return descriptorFields(smartDescriptors(project), id);

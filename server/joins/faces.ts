@@ -529,7 +529,7 @@ const projectLibraries = new WeakMap<Pick<Project, 'dataset' | 'root'>, Library 
 export const faceLibrary = (project: Pick<Project, 'dataset' | 'root'>): Library | null => memoWeak(projectLibraries, project, () => loadFaceLibrary(project));
 
 function loadFaceLibrary(project: Pick<Project, 'dataset' | 'root'>): Library | null {
-  const row = registryRow(project.dataset, project.root);
+  const row = registryRow(project.dataset);
   if (!row.manifest || !row.lib) return null;
   const manifestFile = sourceFile(project.root, row.manifest);
   const glbFile = sourceFile(project.root, row.lib);

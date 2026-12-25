@@ -26,7 +26,7 @@ import { JsonFloat, copyObject, deepCopy, dumps, objectKeys, parse, parseBytes, 
 import { foldCase, sani, splitLines, trimText } from './text.ts';
 import * as fileTransaction from './studio_file_transaction.ts';
 import type { TransactionFile } from './studio_file_transaction.ts';
-import { BUILDER_FILES, DERIVED_DIR, PROJECT_DOCUMENT, builderFile, dataFolder, folderFile, folderName, foldProject, newRowPaths, projectFileRel, projectFolders, projectsRoots, readerRow, type ProjectFileKind, type ProjectFolder } from './project_files.ts';
+import { BUILDER_FILES, DERIVED_DIR, PROJECT_DOCUMENT, PROJECT_FORMAT, builderFile, dataFolder, folderFile, folderName, projectFolders, projectsRegistry, type ProjectFileKind, type ProjectFolder } from './project_files.ts';
 import { libraryFasteners, writePartFacts } from './part_facts.ts';
 import { reconcileMatrixWithManifest, seedMatrixFromManifest } from './studio_matrix_seed.ts';
 
@@ -338,45 +338,14 @@ export function runGate0Stage(workDir: string): Dict {
   return { ok: integerFrom(isFilled(report.open_hard) ? report.open_hard : 0) === 0, summary: `open_hard=${storedText(report.open_hard)} components=${objectKeys(identities).length}`, report };
 }
 
-const normalizeProjectDir = (value: unknown): string | null => {
-  const text = typeof value === 'string' ? trimText(value) : '';
-  return text ? resolvePath(text) : null;
-};
-const registryDatasets = (file: string): Dict | null => {
-  if (!fs.existsSync(file)) return null;
-  const doc = readJson(file, {});
-  return isObject(doc) && isObject(doc.datasets) ? doc.datasets : null;
-};
-function diskDatasetRow(datasetId: string): Dict | null {
-  for (const file of [dsreg.registryConfig.REGISTRY_PATH, dsreg.localRegistryPath()]) {
-    const d = registryDatasets(file);
-    if (d && isObject(d[datasetId])) return d[datasetId];
-  }
-  return null;
-}
-function isLocalDataset(datasetId: string): boolean {
-  const local = registryDatasets(dsreg.localRegistryPath());
-  if (!local || !Object.hasOwn(local, datasetId)) return false;
-  const tracked = registryDatasets(dsreg.registryConfig.REGISTRY_PATH);
-  return !(tracked && Object.hasOwn(tracked, datasetId));
-}
-function liveManifestFor(dataset: string, projectDir: string | null = null): string | null {
-  if (projectDir !== null) {
-    const candidate = path.join(projectDir, must(folderFile('manifest'), 'manifest folder path'));
-    return fs.existsSync(candidate) ? candidate : null;
-  }
-  const registry = dsreg.loadRegistry();
-  if (dataset in (registry.datasets as Dict)) return dsreg.paths(dataset, registry).manifest;
-  const diskRow = projectsRoots().length ? diskDatasetRow(dataset) : null;
-  const candidate = path.join(importConfig.BUILDER_DIR, diskRow !== null && isFilled(diskRow.manifest) ? storedText(diskRow.manifest) : storedText(dsreg.defaultDatasetRow(dataset).manifest));
-  return fs.existsSync(candidate) ? candidate : null;
-}
-
-export function runBuildStage(workDir: string, dataset: string, projectDir: string | null = null): Dict {
+const projectDirOf = (job: Dict): string => storedText((job.opts as Dict).projectDir);
+const inProjectDir = (projectDir: string, kind: ProjectFileKind): string => projectTarget(projectDir, must(folderFile(kind), `project folder file for ${kind}`));
+export function runBuildStage(workDir: string, dataset: string, projectDir: string): Dict {
+  const liveManifest = inProjectDir(projectDir, 'manifest');
   const [, objMap] = loadRebuildDocs(workDir);
   const appearancePath = path.join(workDir, 'appearances.json');
   buildBuilderAssets.buildGeometry(objMap as Record<string, string>, fs.existsSync(appearancePath) ? appearancePath : null, { root: workDir, log: () => undefined });
-  const report = projectManifest.writeProjectManifest(workDir, dataset, { oldManifestPath: liveManifestFor(dataset, projectDir) });
+  const report = projectManifest.writeProjectManifest(workDir, dataset, { oldManifestPath: fs.existsSync(liveManifest) ? liveManifest : null });
   if (!fs.existsSync(appearancePath)) writeText(appearancePath, '{}\n');
   return { ok: true, summary: `built shared.glb + manifest.json; ${storedText(report.parts)} occurrences`, identityReport: report };
 }
@@ -531,35 +500,23 @@ export function discoverImportMaterials(workDir: string): Dict[] {
   return sortedMaterialRows(rows);
 }
 
-function existingMaterialBindings(dataset: string, projectDir: string | null = null): Dict {
-  let target: string | null = null;
-  if (projectDir !== null) target = path.join(projectDir, must(folderFile('materialBindings'), 'material bindings folder path'));
-  else {
-    const registry = dsreg.loadRegistry();
-    if (dataset in ((isFilled(registry.datasets) ? registry.datasets : {}) as Dict)) target = path.join(dsreg.paths(dataset, registry).root, folderName('materialBindings'));
-    else if (projectsRoots().length) {
-      const diskRow = diskDatasetRow(dataset);
-      if (diskRow !== null && isFilled(diskRow.base)) target = path.join(targetPath(storedText(diskRow.base)), folderName('materialBindings'));
-    }
-  }
-  if (target === null) return {};
-  const doc = readJson(target, {}), bindings = isObject(doc) ? doc.bindings : null;
+function existingMaterialBindings(projectDir: string): Dict {
+  const doc = readJson(inProjectDir(projectDir, 'materialBindings'), {}), bindings = isObject(doc) ? doc.bindings : null;
   return Object.fromEntries(Object.entries(isObject(bindings) ? bindings : {}).filter(([, v]) => typeof v === 'string'));
 }
 
-async function runJob(jobId: string, dataset: string, opts: Dict): Promise<void> {
+async function runJob(jobId: string, dataset: string): Promise<void> {
   const job = got(JOBS, jobId);
   patchJob(job, { state: 'running' }, true);
   try {
     const item = itemForDataset(dataset);
     const workDir = path.join(intakeDir(dataset), '.out', jobId);
-    const jobProjectDir = normalizeProjectDir(opts.projectDir);
     makeFolders(path.dirname(workDir));
     fs.mkdirSync(workDir);
     patchJob(job, { work_dir: rel(workDir), item, input_hashes: inputHashes(item), source_fidelity_version: importPipeline.sourceFidelity.VERSION }, true);
     const ok = await stage(job, 'intake', print => runIntakeStage(item, workDir, print))
       && await stage(job, 'identity', () => runGate0Stage(workDir))
-      && await stage(job, 'build', () => runBuildStage(workDir, dataset, jobProjectDir))
+      && await stage(job, 'build', () => runBuildStage(workDir, dataset, projectDirOf(job)))
       && await stage(job, 'placement', () => runGate1Stage(workDir))
       && await stage(job, 'geometry', () => runGate2Stage(workDir))
       && await stage(job, 'manifest', () => runGate3Stage(workDir))
@@ -567,7 +524,7 @@ async function runJob(jobId: string, dataset: string, opts: Dict): Promise<void>
     patchJob(job, { ok, gates_green: ok });
     if (ok) {
       if (!jsonEquals(job.input_hashes, inputHashes(item))) throw new StageFailed('CAD inputs changed during import');
-      patchJob(job, { materials: discoverImportMaterials(workDir), existing_material_bindings: existingMaterialBindings(dataset, jobProjectDir), output_hashes: jobOutputHashes(workDir) });
+      patchJob(job, { materials: discoverImportMaterials(workDir), existing_material_bindings: existingMaterialBindings(projectDirOf(job)), output_hashes: jobOutputHashes(workDir) });
     }
     patchJob(job, { finished_at: now(), state: ok ? 'done' : 'failed' }, true);
   } catch (error) { failJob(job, 'failed', errorText(error), true); }
@@ -576,19 +533,17 @@ async function runJob(jobId: string, dataset: string, opts: Dict): Promise<void>
 
 export const runningJobs = new Map<string, Promise<void>>();
 
-export function runImport(dataset: string, opts: Dict | null = null): Dict {
+export function runImport(dataset: string, opts: Dict & { projectDir: string }): Dict {
   const datasetId = safeId(dataset);
-  const options = { ...(opts ?? {}) };
-  const normalizedDir = normalizeProjectDir(options.projectDir);
-  if (normalizedDir !== null) options.projectDir = normalizedDir;
+  const options = { ...opts, projectDir: resolvePath(opts.projectDir) };
   itemForDataset(datasetId);
   loadPersistedJobs();
   if (activeJobId && JOBS.get(activeJobId)?.state === 'running') throw new ImportBusyError(`import already running: ${activeJobId}`);
   const jobId = 'imp-' + strftime(runtime().utcNow(), '%Y%m%d-%H%M%S') + '-' + runtime().uuid4Hex().slice(0, 8);
-  JOBS.set(jobId, { job_id: jobId, dataset: datasetId, opts: options, input_kind: 'raw-cad', state: 'queued', stage: 'queued', ok: false, gates_green: false, stages: [], registry_rev: dsreg.registryRev(), created_at: now() });
+  JOBS.set(jobId, { job_id: jobId, dataset: datasetId, opts: options, input_kind: 'raw-cad', state: 'queued', stage: 'queued', ok: false, gates_green: false, stages: [], created_at: now() });
   activeJobId = jobId;
   persistJob(got(JOBS, jobId));
-  const running = new Promise<void>(resolve => setImmediate(resolve)).then(() => runJob(jobId, datasetId, options));
+  const running = new Promise<void>(resolve => setImmediate(resolve)).then(() => runJob(jobId, datasetId));
   runningJobs.set(jobId, running);
   void running.finally(() => runningJobs.delete(jobId));
   return importStatus(jobId);
@@ -608,7 +563,6 @@ function greenJobSteps(dataset: string, jobId: string): [Dict, string] {
   if (job.dataset !== dataset) throw new ImportRefusedError('job does not belong to dataset');
   if (job.state !== 'done' || !isFilled(job.gates_green)) throw new ImportRefusedError('import job is not gate-green');
   if (!jsonEquals(job.source_fidelity_version, importPipeline.sourceFidelity.VERSION)) throw new ImportRefusedError('legacy import was not source-validated; rerun intake');
-  if (job.registry_rev !== dsreg.registryRev()) throw new ImportRefusedError('registry changed after this import started; rerun the import');
   const workDir = storedPath(filledText(job.work_dir));
   if (!isDir(workDir) || !isInside(workDir, resolvePath(importConfig.INTAKE_ROOT))) throw new ImportNotFoundError('job output directory is missing');
   if (!jsonEquals(isFilled(job.output_hashes) ? job.output_hashes : {}, jobOutputHashes(workDir))) throw new ImportRefusedError('gate-green job outputs changed after verification');
@@ -627,10 +581,8 @@ function checkedInside(target: string, root: string, label: string, value: strin
   if (!isInside(target, root) || (!allowRoot && samePath(target, root))) throw new ImportRefusedError(`target escapes ${label}: ${value}`);
   return target;
 }
-const targetPath = (value: string): string => checkedInside(resolvePath(path.join(importConfig.BUILDER_DIR, value)), resolvePath(importConfig.BUILDER_DIR), 'Builder root', value, true);
 const projectTarget = (projectRoot: string, relative: string): string => checkedInside(resolvePath(path.join(resolvePath(projectRoot), relative)), resolvePath(projectRoot), 'project folder', relative);
-function rollbackTargetPath(value: string, projectRoot: string | null): string {
-  if (projectRoot === null) return targetPath(value);
+function rollbackTargetPath(value: string, projectRoot: string): string {
   if (value.replace(/\\/g, '/').split('/').includes('..')) throw new ImportRefusedError(`target escapes project folder: ${value}`);
   return checkedInside(storedPath(value), resolvePath(projectRoot), 'project folder', value);
 }
@@ -675,12 +627,10 @@ function applyTransaction(pairs: [string, string][], transactionDir: string, opt
   }));
 }
 
-function validateLiveDataset(dataset: string, live: { root: string; manifest: string; glb: string; derivedDir: string; derived: Record<string, boolean>; row: Dict; projectDir: string | null }): void {
-  if (live.projectDir !== null) {
-    const [project] = projectFolders([live.projectDir]);
-    if (!project || project.id !== dataset) throw new ImportRefusedError(`post-promote project folder mismatch for ${dataset}`);
-    dsreg.validateRegistry({ schemaVersion: dsreg.SCHEMA_VERSION, datasets: { [dataset]: readerRow(project) } });
-  }
+function validateLiveDataset(dataset: string, live: { root: string; manifest: string; glb: string; derivedDir: string; derived: Record<string, boolean>; row: Dict; projectDir: string }): void {
+  const [project] = projectFolders([live.projectDir]);
+  if (project?.id !== dataset) throw new ImportRefusedError(`post-promote project folder mismatch for ${dataset}`);
+  projectsRegistry([project]);
   const report = importPipeline.checkDataset({ label: dataset, root: live.root, manifest: live.manifest, glb: live.glb, meta: path.join(live.root, 'import_meta.json'), isReference: false, row: live.row });
   if (!isFilled(report.ok)) {
     const issues = ((isFilled(report.issues) ? report.issues : []) as unknown[]).slice(0, 5);
@@ -728,7 +678,7 @@ function promotionAppearanceSource(workDir: string, liveAppearancesPath: string)
   return isFilled(readJson(liveAppearancesPath, {})) ? liveAppearancesPath : candidate;
 }
 
-export interface PromoteOptions { label?: string | null; materialBindings?: unknown; projectDir?: string | null }
+export interface PromoteOptions { label?: string | null; materialBindings?: unknown }
 
 function importCadSources(dataset: string, job: Dict, workDir: string, manifestDoc: unknown): { doc: cadSources.CadSourcesDoc; steps: Map<string, string> } {
   const steps = new Map(stepsOf(job.item as Dict).map(step => [path.basename(step), step]));
@@ -749,50 +699,32 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
   loadPersistedJobs();
   const fidelity = importPipeline.sourceFidelity;
   const datasetId = safeId(dataset);
-  const jobEntry = JOBS.get(jobId);
-  const projectDir = normalizeProjectDir(options.projectDir) ?? (isObject(jobEntry) && isObject(jobEntry.opts) ? normalizeProjectDir(jobEntry.opts.projectDir) : null);
-  const registryFile = projectDir === null ? (isLocalDataset(datasetId) ? dsreg.localRegistryPath() : dsreg.registryConfig.REGISTRY_PATH) : projectTarget(projectDir, PROJECT_DOCUMENT);
-  const registrySnapshot = fileTransaction.captureTargets([registryFile]);
   const [job, workDir] = importInternals.greenJobSteps(datasetId, jobId);
+  const projectDir = projectDirOf(job), inProject = (kind: ProjectFileKind): string => inProjectDir(projectDir, kind);
+  const documentFile = projectTarget(projectDir, PROJECT_DOCUMENT);
+  const documentSnapshot = fileTransaction.captureTargets([documentFile]);
 
-  let row: Dict, candidate: unknown;
-  const finishRow = (baseRow: Dict): Dict => dsreg.normalizeDatasetRow(datasetId, options.label ? { ...baseRow, projectLabel: options.label, label: options.label } : baseRow);
-  if (projectDir !== null) {
-    const existing = loadExistingProjectFolder(datasetId, projectDir);
-    let baseRow: Dict = existing !== null ? { ...existing.row, ...newRowPaths(filledText(existing.row.project) || datasetId) } : dsreg.defaultDatasetRow(datasetId, options.label ?? null);
-    if (existing !== null && fs.existsSync(path.join(projectDir, must(folderFile('form'), 'form folder path')))) baseRow = { ...baseRow, form: readerRow(existing).form };
-    row = finishRow(baseRow);
-    const projectName = filledText(row.project) || datasetId;
-    candidate = foldProject(datasetId, row, existing !== null ? Object.fromEntries(Object.entries(existing.settings).map(([k, v]) => [k, { [projectName]: v }])) : {});
-  } else {
-    const doc = parseBytes(readBytes(registryFile));
-    dsreg.validateRegistry(doc);
-    const registry = doc as dsreg.Registry;
-    const datasets = registry.datasets as Dict;
-    const existed = datasetId in datasets;
-    row = finishRow((datasets[datasetId] as Dict | undefined) ?? dsreg.defaultDatasetRow(datasetId, options.label ?? null));
-    candidate = dsreg.registryWithDataset(registry, datasetId, row, existed);
-  }
+  const { row: known, settings } = loadExistingProjectFolder(datasetId, projectDir) ?? { row: dsreg.defaultRegistry(datasetId, options.label), settings: {} };
+  const registry = options.label ? { ...known, label: options.label } : known;
+  const row = must(projectsRegistry([{ folder: projectDir, id: datasetId, row: registry, settings }]).datasets[datasetId], `the row of ${datasetId}`);
 
-  const base = projectDir !== null ? projectTarget(projectDir, 'model') : targetPath(storedText(row.base));
-  const inProject = (kind: ProjectFileKind): string => projectDir !== null ? projectTarget(projectDir, must(folderFile(kind), `project folder file for ${kind}`)) : path.join(base, folderName(kind));
-  const livePath = (kind: ProjectFileKind, rowRel: unknown): string => projectDir !== null ? inProject(kind) : targetPath(storedText(rowRel));
-  const liveManifestPath = livePath('manifest', row.manifest);
-  const liveGlbPath = livePath('meshLibrary', row.lib);
-  const liveMatrixPath = livePath('decisionTree', row.matrix);
-  const liveAppearancesPath = livePath('appearances', row.appearances);
+  const base = projectTarget(projectDir, 'model');
+  const liveManifestPath = inProject('manifest');
+  const liveGlbPath = inProject('meshLibrary');
+  const liveMatrixPath = inProject('decisionTree');
+  const liveAppearancesPath = inProject('appearances');
   const liveFaceGroupsPath = inProject('faceGroups');
-  const liveFactsDir = projectDir !== null ? projectTarget(projectDir, must(folderFile('joins'), 'joins folder path')) : targetPath(projectFileRel(datasetId, row, 'joins'));
+  const liveFactsDir = inProject('joins');
   const liveFactsPath = path.join(liveFactsDir, 'facts.json');
   const liveDirectionalPath = path.join(liveFactsDir, 'directional.json');
-  const liveDerivedDir = projectDir !== null ? projectTarget(projectDir, path.posix.join('model', DERIVED_DIR.slice(0, -1))) : targetPath(storedText(row.derivedDir));
-  const derivedTarget = (filename: string): string => projectDir !== null ? projectTarget(projectDir, path.posix.join('model', DERIVED_DIR.slice(0, -1), filename)) : path.join(liveDerivedDir, filename);
+  const liveDerivedDir = projectTarget(projectDir, path.posix.join('model', DERIVED_DIR.slice(0, -1)));
+  const derivedTarget = (filename: string): string => projectTarget(projectDir, path.posix.join('model', DERIVED_DIR, filename));
 
   const expectedTargets = fileTransaction.captureTargets([
     builderFile(importConfig.BUILDER_DIR, 'globalLook'), liveMatrixPath, liveManifestPath, liveGlbPath, liveAppearancesPath, liveFactsPath, liveDirectionalPath,
     ...PROMOTED_RECORDS.map(inProject), ...[...Object.values(dsreg.DERIVED_FILES), BBOX_INDEX_FILE].map(derivedTarget),
   ]);
-  for (const [k, v] of registrySnapshot) expectedTargets.set(k, v);
+  for (const [k, v] of documentSnapshot) expectedTargets.set(k, v);
 
   const recordId = transactionId('promote', `${datasetId}-${jobId.slice(-8)}`);
   const transactionDir = path.join(importConfig.TRANSACTION_ROOT, recordId);
@@ -800,8 +732,7 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
   makeFolders(path.dirname(transactionDir));
   fs.mkdirSync(transactionDir);
   const bindingPath = path.join(generatedDir, folderName('materialBindings'));
-  const bindingJob = projectDir !== null && (!isObject(job.opts) || !isFilled(job.opts.projectDir)) ? { ...job, existing_material_bindings: existingMaterialBindings(datasetId, projectDir) } : job;
-  writeJson(bindingPath, materialBindingDoc(bindingJob, options.materialBindings));
+  writeJson(bindingPath, materialBindingDoc(job, options.materialBindings));
   const matrixPath = path.join(generatedDir, folderName('decisionTree'));
   const manifestDoc = readJson(path.join(workDir, 'manifest.json'), {});
   const [oldMatrix] = readJsonSnapshot(liveMatrixPath);
@@ -813,14 +744,14 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
   const appearanceSource = promotionAppearanceSource(workDir, liveAppearancesPath);
   const geometry = promotionGeometry({
     dataset: datasetId, row, workDir, promotedGlb, generatedDir, liveManifestPath, liveGlbPath, liveFaceGroupsPath, liveFactsDir,
-    provenanceManifestPath: projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.manifest)) : liveManifestPath,
-    provenanceGlbPath: projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.lib)) : liveGlbPath,
-    provenanceFaceGroupsPath: projectDir !== null ? path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.base), folderName('faceGroups')) : liveFaceGroupsPath,
+    provenanceManifestPath: path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.manifest)),
+    provenanceGlbPath: path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.lib)),
+    provenanceFaceGroupsPath: path.join(refreshDerivedData.BUILDER_ROOT, storedText(row.base), folderName('faceGroups')),
     liveDerivedDir, appearanceSource,
   });
   if (geometry.issues.length) throw new ImportRefusedError('derived generation failed: ' + geometry.issues.join('; '));
-  const candidatePath = path.join(generatedDir, projectDir !== null ? PROJECT_DOCUMENT : path.posix.basename(BUILDER_FILES.registry));
-  writeJson(candidatePath, candidate);
+  const candidatePath = path.join(generatedDir, PROJECT_DOCUMENT);
+  writeJson(candidatePath, { format: PROJECT_FORMAT, id: datasetId, registry, settings });
   const sources = importCadSources(datasetId, job, workDir, manifestDoc);
   const sourcesPath = path.join(generatedDir, cadSources.CAD_SOURCES_FILE);
   writeJson(sourcesPath, sources.doc);
@@ -831,7 +762,7 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
     [appearanceSource, liveAppearancesPath], [bindingPath, inProject('materialBindings')], [matrixPath, liveMatrixPath],
     ...workFiles.map(([file, kind]): [string, string] => [path.join(workDir, file), inProject(kind)]), [sourcesPath, inProject('cadSources')],
     ...geometry.generated.map(([name, source]): [string, string] => [source, derivedTarget(must(dsreg.DERIVED_FILES[name], `the derived file name for ${name}`))]),
-    [geometry.bboxIndex, derivedTarget(BBOX_INDEX_FILE)], [geometry.partFacts.factsFile, liveFactsPath], [geometry.partFacts.directionalFile, liveDirectionalPath], [candidatePath, registryFile],
+    [geometry.bboxIndex, derivedTarget(BBOX_INDEX_FILE)], [geometry.partFacts.factsFile, liveFactsPath], [geometry.partFacts.directionalFile, liveDirectionalPath], [candidatePath, documentFile],
   ];
   const outputHashes = job.output_hashes as Dict;
   const expectedHashes = new Map<string, string | null>(pairs.map(([source]) => {
@@ -842,10 +773,10 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
   const storedSources = root === null ? null : cadSources.storeCadSources(sources.doc, sources.steps, root);
   const liveTarget = { root: base, manifest: liveManifestPath, glb: liveGlbPath, derivedDir: liveDerivedDir, derived: dsreg.normalizeDerived(row.derived), row, projectDir };
   const files = applyTransaction(pairs, transactionDir, { expectedHashes, expectedTargets, matrixPaths: [liveMatrixPath], verify: () => validateLiveDataset(datasetId, liveTarget) });
-  if (projectDir !== null) makeFolders(projectTarget(projectDir, 'guide'));
+  makeFolders(projectTarget(projectDir, 'guide'));
   const q = geometry.quantization, { factsFile: _facts, directionalFile: _directional, ...partFacts } = geometry.partFacts;
   return finishTransaction(transactionDir, {
-    record_id: recordId, kind: 'promote', dataset: datasetId, job_id: jobId, ...(projectDir !== null ? { project_dir: rel(projectDir) } : {}),
+    record_id: recordId, kind: 'promote', dataset: datasetId, job_id: jobId, project_dir: rel(projectDir),
     created_at: now(), transaction_dir: rel(transactionDir), matrixPath: liveMatrixPath,
     geometry: { quantized: isFilled(q.changed), sourceBytes: Object.hasOwn(q, 'before') ? q.before : null, promotedBytes: Object.hasOwn(q, 'after') ? q.after : null, maxDisplacementMm: Object.hasOwn(q, 'maxDisplacementMm') ? q.maxDisplacementMm : null },
     partFacts,
@@ -857,7 +788,7 @@ export function rollback(recordIdValue: string): Dict {
   const recordId = trimText(recordIdValue);
   const record = transactionRecords().find(row => isObject(row) && row.record_id === recordId);
   if (record === undefined) throw new ImportNotFoundError(`unknown promote record: ${recordId}`);
-  const projectRoot = isFilled(record.project_dir) ? storedPath(storedText(record.project_dir)) : null;
+  const projectRoot = storedPath(storedText(record.project_dir));
   const files = [...((isFilled(record.files) ? record.files : []) as Dict[])];
   for (const entry of files) {
     if (isObject(entry) && isFilled(entry.existed) && !isFilled(entry.backup)) throw new ImportRefusedError(`rollback backup metadata missing for ${storedText(entry.target)}`);
@@ -868,7 +799,7 @@ export function rollback(recordIdValue: string): Dict {
   const prepared = files.map(entry => ({ ...entry, targetPath: rollbackTargetPath(storedText(entry.target), projectRoot), backupPath: isFilled(entry.backup) ? storedPath(storedText(entry.backup)) : null })) as unknown as TransactionFile[];
   const matrixPath = record.matrixPath || prepared.find(entry => path.basename(entry.targetPath) === 'decision_matrix.json')?.targetPath || null;
   const changed = withTransactionErrors(() => fileTransaction.rollbackFiles(prepared, rollbackDir, { matrixPaths: matrixPath ? [storedText(matrixPath)] : [], describe: rel }));
-  return finishTransaction(rollbackDir, { record_id: rollbackId, kind: 'rollback', source_record_id: recordId, dataset: record.dataset ?? null, ...(projectRoot !== null ? { project_dir: rel(projectRoot) } : {}), created_at: now(), transaction_dir: rel(rollbackDir) }, changed);
+  return finishTransaction(rollbackDir, { record_id: rollbackId, kind: 'rollback', source_record_id: recordId, dataset: record.dataset ?? null, project_dir: rel(projectRoot), created_at: now(), transaction_dir: rel(rollbackDir) }, changed);
 }
 
 export const importInternals = {

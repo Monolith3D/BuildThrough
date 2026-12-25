@@ -29,7 +29,7 @@ function serve(answers: Record<string, Answer>): string[] {
   globalThis.fetch = ((url: string) => { asked.push(url); const answer = answers[url]; return answer ? Promise.resolve({ ok: !answer.status, status: answer.status ?? 200, json: () => Promise.resolve(answer.body) }) : Promise.reject(new Error('offline')); }) as unknown as typeof fetch;
   return asked;
 }
-const open = (seq = 'sample') => { setProject('DS', datasetRow({ seq, form: `variants/_forms/${seq}.json` })); };
+const open = (id = 'sample') => { setProject('DS', datasetRow({ id, form: `variants/_forms/${id}.json` })); };
 
 /** Each document with its addresses, a way to make one that carries `mark`, and a way to read the mark back. */
 const DOCUMENTS = {
@@ -183,7 +183,7 @@ test('a look that arrives late, or not at all, does not touch the project that i
     globalThis.fetch = (() => { if (first) { first = false; return late.promise; } return Promise.resolve({ ok: true, json: () => Promise.resolve(api(structuredClone(fresh)).body) }); }) as unknown as typeof fetch;
     const old = loadLook();
     if (change === 'another project') open('another');
-    if (change === 'changed in place') { PROJECT_STATE.DS.seq = 'another'; setLook('LOOKDOC', structuredClone(fresh)); setSettings('MATERIAL_REFERENCE_DOC', structuredClone(fresh)); } else await loadLook();
+    if (change === 'changed in place') { PROJECT_STATE.DS.id = 'another'; setLook('LOOKDOC', structuredClone(fresh)); setSettings('MATERIAL_REFERENCE_DOC', structuredClone(fresh)); } else await loadLook();
     const [own, library] = [LOOK_STATE.LOOKDOC, SETTINGS_STATE.MATERIAL_REFERENCE_DOC];
     if (fails) late.reject(new Error('offline')); else late.resolve({ ok: true, json: () => Promise.resolve(api(look(1, [1, 0, 0])).body) });
     await old;

@@ -67,7 +67,7 @@ test('configured smart existence and selected state feed the shared scene withou
   const f=fixture();try{
     const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'},without:new Set(['belt|belt','belt|lower','belt|upper'])};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
+    fs.writeFileSync(path.join(f.project.root,'model/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
     const model=buildModel(f.project,f.graph(sceneGuideJoins));
     for(const sm of model.samples){
       const scene=must(scenesOf(model,sm).get('js_guide'),'configured scene');
@@ -80,7 +80,7 @@ test('configured smart existence and selected state feed the shared scene withou
 
 test('a drawn thing whose descriptor only shows says so in the guide',()=>{
   const f=fixture();try{
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',role:'narration',states:{loose:{},wrapped:{},tight:{}}}}}));
+    fs.writeFileSync(path.join(f.project.root,'model/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',role:'narration',states:{loose:{},wrapped:{},tight:{}}}}}));
     const roles=(joins:Record<string,unknown>[])=>compileGraph(buildModel(f.project,f.graph(joins))).guide.drawn.map(({key,role})=>[key,role]);
     assert.deepEqual(roles(sceneGuideJoins),[['belt|belt','narration']]);
   }finally{f.close();}
@@ -232,7 +232,7 @@ test('a state join in a chain passes its unit on where its belts are absent, and
   const f=fixture();try{
     const base=must(f.project.samples[0],'sample'),other={...base,key:'two',family:'two',label:'two',params:{size:'two'},without:new Set(['belt|belt','belt|lower','belt|upper'])};
     f.project.samples.push(other);f.project.checkSamples.set('two',other);f.project.space.axes[0]?.values.push('two');
-    fs.writeFileSync(path.join(f.project.root,'variants/projects/narration-test/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
+    fs.writeFileSync(path.join(f.project.root,'model/smart_objects.json'),JSON.stringify({format:'monolith-smart-objects-v1',descriptors:{belt:{kind:'belt',states:{loose:{},wrapped:{},tight:{}}}}}));
     const model=buildModel(f.project,f.graph(carriedBelts())),two=must(model.samples.find(sm=>sm.sample.key==='two'),'two');
     assert.deepEqual([...model.problems,...two.problems],[]);
     assert.ok(two.nodes.get('thread_upper')?.exists,'the unit goes on');

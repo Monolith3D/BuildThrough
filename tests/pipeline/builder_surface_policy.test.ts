@@ -121,14 +121,14 @@ test('surface helpers: project shipping, unrecorded surfaces, shared project fil
   const report = scope.scopeReport({
     schemaVersion: 3,
     datasets: {
-      ds_alpha: { project: 'alpha' },
+      alpha: {},
       beta: {},
     },
   }, settings);
-  const projects = report['projects'] as Array<{ dataset: string; project: string; shipped: boolean; withheldSurfaces: string[] }>;
+  const projects = report['projects'] as Array<{ dataset: string; shipped: boolean; withheldSurfaces: string[] }>;
   assert.equal(projects.length, 2);
   assert.equal(projects[0]?.shipped, true);
-  assert.equal(projects[1]?.project, 'beta');
+  assert.equal(projects[1]?.dataset, 'beta');
   assert.equal(projects[1]?.shipped, false);
   assert.deepEqual(projects[1]?.withheldSurfaces, surfaces);
 });

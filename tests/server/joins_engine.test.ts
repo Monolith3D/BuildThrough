@@ -169,7 +169,7 @@ w.Write(sys.argv[1])
     ['wall', { key: 'occ|wall', occId: 'wall', geomId: 'box', name: 'Wall', path: ['Root', 'Wall:1'], scope: ['Root'], world: shiftM(30), box: { min: [30,0,0], max: [40,10,10] }, local: { min: [0,0,0], max: [10,10,10] }, center: [35,5,5], fastener: null, deflection: null }],
   ]);
   const sample: import('../../server/joins/project.ts').Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  const project: import('../../server/joins/project.ts').Project = { dataset: 'occt-demo', projectId: 'occt-demo', root: work, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', connections: [], connectionsOf: new Map(), contentHash: 'one', inputs: [], background: new Set() };
+  const project: import('../../server/joins/project.ts').Project = { dataset: 'occt-demo', root: work, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', connections: [], connectionsOf: new Map(), contentHash: 'one', inputs: [], background: new Set() };
   process.env['JOINS_OCCT_PYTHON'] = savedOcct;
   process.env['JOINS_CAD_SOURCE_ROOT'] = work;
   delete process.env['SOLIDCRAFT_CLI'];
@@ -235,7 +235,7 @@ w.Write(sys.argv[1])
     ['b', { key: 'occ|b', occId: 'b', geomId: 'box', name: 'B', path: ['Root', 'B:1'], scope: ['Root'], world: shiftM(13), box: { min: [13,0,0], max: [23,10,10] }, local: { min: [0,0,0], max: [10,10,10] }, center: [18,5,5], fastener: null, deflection: null }],
   ]);
   const sample: import('../../server/joins/project.ts').Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  const project: import('../../server/joins/project.ts').Project = { dataset: 'sc-demo', projectId: 'sc-demo', root: work, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', connections: [], connectionsOf: new Map(), contentHash: 'one', inputs: [], background: new Set() };
+  const project: import('../../server/joins/project.ts').Project = { dataset: 'sc-demo', root: work, occ, samples: [sample], space: { axes: [], dimensions: [] }, checkSamples: new Map([['one', sample]]), factsHash: 'one', connections: [], connectionsOf: new Map(), contentHash: 'one', inputs: [], background: new Set() };
   process.env['JOINS_OCCT_PYTHON'] = savedOcct;
   process.env['JOINS_CAD_SOURCE_ROOT'] = work;
   try {

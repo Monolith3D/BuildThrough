@@ -11,7 +11,7 @@ import { stepAdmission } from '../../server/joins/guide.ts';
 function fixture() {
   const occ = new Map<string, Occurrence>(['frame', 'shared', 'a', 'b'].map((id, i) => [id, { key: 'occ|' + id, occId: id, geomId: id, name: id, path: [id], scope: [], world: [[1, 0, 0, i * 10], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], center: [i * 10, 0, 0], box: { min: [i * 10 - 1, -1, -1], max: [i * 10 + 1, 1, 1] }, local: { min: [-1, -1, -1], max: [1, 1, 1] }, fastener: null, deflection: null }]));
   const samples: Sample[] = ['A', 'B'].map(mode => ({ key: mode, params: { mode }, family: mode, label: mode, code: mode, evaluation: mode, occIds: new Set([...occ.keys()].filter(id => mode === 'B' || id !== 'b')), seatsHash: mode, seat: id => mode === 'B' || id !== 'b' ? occ.get(id) : undefined }));
-  const project = { dataset: 'context-admission', projectId: 'context-admission', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'mode', values: ['A', 'B'] }], dimensions: [] }, connections: [], connectionsOf: new Map(), background: new Set(), contentHash: 'one', factsHash: 'one' } as unknown as Project;
+  const project = { dataset: 'context-admission', root: process.cwd(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [{ id: 'mode', values: ['A', 'B'] }], dimensions: [] }, connections: [], connectionsOf: new Map(), background: new Set(), contentHash: 'one', factsHash: 'one' } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];
   graph.joins = [
     { id: 'first', verb: 'inspect', chapter: 'Inspect', parts: [{ occ: ['shared', 'a'] }] },

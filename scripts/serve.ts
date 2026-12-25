@@ -169,12 +169,11 @@ export async function main(argv: string[]): Promise<number> {
   const app = await loadApp();
   const parser = new CliParser('scripts/serve.ts', 'Serve the Builder.')
     .option('--port', { type: 'int', default: null })
-    .option('--host', { default: '127.0.0.1', help: 'the address to listen on; any but loopback makes a read-only network preview of the shared projects' })
+    .option('--host', { default: '127.0.0.1', help: 'the address to listen on; any but loopback makes a read-only network preview of the projects' })
     .option('--readonly', { action: 'store_true', help: 'disable Builder write endpoints' })
     .option('--lan-readonly-port', { type: 'int', default: null, help: 'local authoring also keeps a read-only network preview on 0.0.0.0:<port> for phones on the Wi-Fi (off unless given)' })
-    .option('--share', { action: 'append', help: 'a locally listed dataset a network preview serves beside the tracked projects (repeatable)' })
     .option('--extension', { action: 'append', help: 'a local extension module to load (repeatable, local authoring only; also MONOLITH_STUDIO_EXTENSIONS)' })
-    .option('--projects', { action: 'append', help: `a projects root: its project folders take the place of the checkout's projects (repeatable, also ${PROJECTS_ENV})` })
+    .option('--projects', { action: 'append', help: `a project folder, or a folder of them (repeatable, also ${PROJECTS_ENV})` })
     .option('--plugins', { action: 'append', help: `a site plugin folder (repeatable, also ${PLUGINS_ENV})` })
     .option('--theme', { help: 'the theme themes/<name>/ or folder path the pages wear (server/theme.ts); without it they are neutral' });
   if (hasLegacyBrandOption(argv)) {
@@ -188,9 +187,9 @@ export async function main(argv: string[]): Promise<number> {
   };
   if ((args.projects as string[] | null)?.length) configureProjects(args.projects as string[]);
   if ((args.plugins as string[] | null)?.length) configurePlugins(args.plugins as string[]);
-  const hostName = String(args.host), share = (args.share ?? []) as string[];
+  const hostName = String(args.host);
   try {
-    app.configureServerMode({ readonly: Boolean(args.readonly), shared: reachesNetwork(app, hostName) ? share : null, theme: args.theme as string | null, plugins: pluginsRoots() });
+    app.configureServerMode({ readonly: Boolean(args.readonly), shared: reachesNetwork(app, hostName), theme: args.theme as string | null, plugins: pluginsRoots() });
   }
   catch (error) { return fail(errorText(error)); }
   let mount: Dict;
@@ -199,8 +198,7 @@ export async function main(argv: string[]): Promise<number> {
   } catch (error) {
     return fail(`cannot mount Builder data root: ${errorText(error)}`);
   }
-  const state = app.appState, unlisted = app.unlistedShares(share);
-  if (unlisted.length) return fail(`--share ${unlisted.join(', ')}: the local registry lists no such dataset (the tracked projects are always shared)`);
+  const state = app.appState;
   const port = args.port !== null ? Number(args.port) : app.DEFAULT_PORT;
   if (!fs.existsSync(path.join(app.APP_DIR, 'builder', 'builder.html'))) return fail(`builder/builder.html not found in ${app.APP_DIR}`, 1);
   try { await app.startPlugins(); }
@@ -212,7 +210,7 @@ export async function main(argv: string[]): Promise<number> {
   const boundPort = typeof address === 'object' && address !== null ? address.port : port;
   const lines = [
     'Builder',
-    ...(state.shared !== null ? ['  mode    READ-ONLY network preview', `  share   the Builder and the tracked projects${state.shared.map(d => `, ${d}`).join('')}`]
+    ...(state.shared ? ['  mode    READ-ONLY network preview', '  share   the Builder and its projects']
       : [state.readonly ? '  mode    READ-ONLY local preview' : '  mode    LOCAL AUTHORING']),
     `  app     ${app.APP_DIR}`, `  data    ${String(mount.dataRoot)}`, `  state   ${String(mount.stateRoot)}`,
     ...(projectsRoots().length ? [`  projects ${projectsRoots().join(', ')}`] : []),
@@ -229,7 +227,7 @@ export async function main(argv: string[]): Promise<number> {
     process.stdout.write(`  build   ${String(built.sources)} browser modules, ${String(built.emitted)} compiled now${failed ? `, ${String(failed)} with errors (served as a 500 until fixed)` : ''}\n`);
   }
   let keeper: LanCompanionKeeper | null = null;
-  const plan = app.lanCompanionPlan({ readonly: state.readonly, lanPort: args.lan_readonly_port === null ? null : Number(args.lan_readonly_port), share });
+  const plan = app.lanCompanionPlan({ readonly: state.readonly, lanPort: args.lan_readonly_port === null ? null : Number(args.lan_readonly_port) });
   if (plan !== null) {
     const lanPort = Number(plan[plan.indexOf('--port') + 1]);
     keeper = new LanCompanionKeeper(plan, lanPort, app.APP_DIR);

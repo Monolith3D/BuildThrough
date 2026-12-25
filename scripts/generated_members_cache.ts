@@ -5,7 +5,7 @@ import type { BufferAttribute, InterleavedBufferAttribute, Material } from 'thre
 import type { SectionProfile } from '../core/profile-sweep.js';
 import { parseMemberSpecs } from '../core/generated-member-specs.ts';
 import { f32At, numAt } from '../server/checked.ts';
-import { datasetRow } from '../server/dataset_documents.ts';
+import { requireDatasetRow } from '../server/dataset_documents.ts';
 import { encodeGlb as packGlb, pad4 } from '../server/glb.ts';
 import { folderName, projectFile, sourceFile, takeProjectsOption } from '../server/project_files.ts';
 
@@ -26,12 +26,10 @@ export function stubBuilderLocation(): void {
 }
 
 function registryRow(project: string): Required<RegistryRow> {
-  const row = datasetRow(BUILDER_ROOT, project) as RegistryRow | null;
-  if (!row?.lib || !row.derivedDir) throw new Error(`generated_members_cache: ${project} is not a registered project with a library`);
-  return row as Required<RegistryRow>;
+  return requireDatasetRow(project) as unknown as Required<RegistryRow>;
 }
 
-export const memberCachePath = (project: string): string => projectFile(BUILDER_ROOT, project, registryRow(project), 'generatedMembers');
+export const memberCachePath = (project: string): string => projectFile(BUILDER_ROOT, project, 'generatedMembers');
 
 export function encodeGlb(meshes: CacheMesh[], extras: Record<string, unknown>): Uint8Array {
   const chunks: Buffer[] = [];
@@ -83,7 +81,7 @@ export async function memberCacheBytes(project: string): Promise<{ bytes: Uint8A
   const [{ GLTFLoader }, { buildMeshLib }, { memberProfileIds, memberLibraryKey, overlayGeneratedMembers }, { profileFilePath }] = await Promise.all([
     import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.js'), import('../core/generated-members.js'), import('../core/profile-sweep.js'),
   ]);
-  const specsFile = projectFile(BUILDER_ROOT, project, row, 'members');
+  const specsFile = projectFile(BUILDER_ROOT, project, 'members');
   const specs = fs.existsSync(specsFile) ? parseMemberSpecs(JSON.parse(fs.readFileSync(specsFile, 'utf8'))) : [];
   if (!specs.length) throw new Error(`generated_members_cache: ${project} has no generated members`);
   const raw = fs.readFileSync(sourceFile(BUILDER_ROOT, row.lib));

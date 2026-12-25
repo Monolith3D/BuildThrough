@@ -97,22 +97,13 @@ test('a change to how the checks run checks everything', () => {
 });
 
 test('what is packaged, and a test with full-only cases, run packaging with --full', () => {
-  for (const file of ['pipeline/package_builder_deploy.ts', 'variants/projects/sample/shared.glb', 'core/datasets.registry.json',
+  for (const file of ['pipeline/package_builder_deploy.ts', 'variants/projects/sample/shared.glb',
     'scripts/builder-runtime-closure.ts', 'tests/pipeline/package.test.ts']) {
     const result = out(pr([file]));
     assert.equal(result['packaging'], 'true', file);
     assert.equal(result['full_files'], 'tests/pipeline/package.test.ts', file);
   }
   assert.equal(out(pr(['tests/pipeline/runner.test.ts']))['packaging'], 'false');
-  // The release package needs a project to bundle: the registry lists one, or the step has nothing to make.
-  const listed = fixture({ ...TESTS, 'core/datasets.registry.json': JSON.stringify({ schemaVersion: 3, datasets: { demo: {} } }) });
-  const empty = fixture({ ...TESTS, 'core/datasets.registry.json': JSON.stringify({ schemaVersion: 3, datasets: {} }) });
-  try {
-    const reaching = pr(['pipeline/package_builder_deploy.ts']);
-    assert.ok(outputs(reaching, listed).includes('release=true'));
-    assert.ok(outputs(reaching, empty).includes('release=false'));
-    assert.ok(outputs(pr(['README.md']), listed).includes('release=false'), 'a run that packages nothing makes no release package');
-  } finally { for (const root of [listed, empty]) fs.rmSync(root, { recursive: true, force: true }); }
   assert.equal(out(pr(['core/a.ts']))['full_files'], '');
 });
 

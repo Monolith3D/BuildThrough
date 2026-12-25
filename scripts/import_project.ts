@@ -5,10 +5,9 @@ import { parseArgs } from 'node:util';
 import * as builderImport from '../server/studio_import.ts';
 import { affectedJoins, importChanges, reachingParts, type AffectedJoin, type ImportChanges } from '../server/import_report.ts';
 import { partFactsLines } from '../server/part_facts.ts';
-import * as dsreg from '../pipeline/dataset_registry.ts';
 import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
-import { PROJECTS_ENV, PROJECT_DOCUMENT, folderFile, folderName, projectFolders, projectsRoots, takeProjectsOption } from '../server/project_files.ts';
+import { PROJECTS_ENV, PROJECT_DOCUMENT, folderFile, projectFolders, takeProjectsOption } from '../server/project_files.ts';
 import { stateLayout } from '../server/studio_local_state.ts';
 import { withProjectsEnv } from './script_utils.ts';
 
@@ -17,24 +16,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const readJson = (file: string): unknown => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
 const partsCount = (n: number): string => `${n} part${n === 1 ? '' : 's'}`;
 
-function liveManifestPath(dataset: string, projectDir: string | null): string | null {
-  if (projectDir !== null) {
-    const t = path.join(projectDir, folderFile('manifest') as string);
-    return fs.existsSync(t) ? t : null;
-  }
-  const registry = dsreg.loadRegistry();
-  return dataset in (registry.datasets as Dict) ? dsreg.paths(dataset, registry).manifest : null;
-}
-
-function resolveExternalProjectDir(dataset: string, explicitDir: string | null): { dir: string | null; missing: boolean } {
-  if (explicitDir !== null) return { dir: resolvePath(explicitDir), missing: false };
-  if (!projectsRoots().length) return { dir: null, missing: false };
-  const match = projectFolders().find(p => p.id === dataset);
-  return match ? { dir: match.folder, missing: false } : { dir: null, missing: true };
-}
-
-function joinsForProject(dataset: string, reaching: readonly string[], projectDir: string | null): Promise<AffectedJoin[] | null> {
-  if (projectDir === null) return Promise.resolve(affectedJoins(dataset, reaching, ROOT));
+function joinsForProject(dataset: string, reaching: readonly string[], projectDir: string): Promise<AffectedJoin[] | null> {
   if (!fs.existsSync(path.join(projectDir, PROJECT_DOCUMENT))) return Promise.resolve(null);
   const others = projectFolders().filter(p => p.id !== dataset).map(p => p.folder);
   return Promise.resolve(withProjectsEnv(() => affectedJoins(dataset, reaching, ROOT), [projectDir, ...others]));
@@ -118,12 +100,11 @@ export async function main(argv: string[], write: (text: string) => void = text 
       process.stderr.write('usage: node scripts/import_project.ts <project> [--project-dir <folder>] [--projects <folder>] [--promote] [--json]\n');
       return 2;
     }
-    const resolved = resolveExternalProjectDir(dataset, projectDirArg);
-    if (resolved.missing) {
-      process.stderr.write(`project "${dataset}" not found under --projects or ${PROJECTS_ENV}: pass --project-dir <folder> to create a new external project folder\n`);
+    const projectDir = projectDirArg !== null ? resolvePath(projectDirArg) : projectFolders().find(({ id }) => id === dataset)?.folder;
+    if (projectDir === undefined) {
+      process.stderr.write(`project "${dataset}" not found under --projects or ${PROJECTS_ENV}: pass --project-dir <folder> to create a new project folder\n`);
       return 2;
     }
-    const projectDir = resolved.dir;
     const layout = stateLayout(ROOT);
     const intake = path.join(layout.intake, dataset);
     Object.assign(builderImport.importConfig, { INTAKE_ROOT: layout.intake, TRANSACTION_ROOT: layout.transactions, TRANSACTION_INDEX: path.join(layout.transactions, 'index.json') });
@@ -132,7 +113,7 @@ export async function main(argv: string[], write: (text: string) => void = text 
       return 2;
     }
     if (!json) write(`intake: ${intake}\n`);
-    const jobId = String(builderImport.runImport(dataset, projectDir !== null ? { projectDir } : null).job_id);
+    const jobId = String(builderImport.runImport(dataset, { projectDir }).job_id);
     await builderImport.runningJobs.get(jobId);
     const job = builderImport.importStatus(jobId);
     const candidate = candidateManifest(job);
@@ -142,13 +123,12 @@ export async function main(argv: string[], write: (text: string) => void = text 
     let meshSourceChanged = false;
     let renames: Renames | null = null;
     if (candidate !== null) {
-      const livePath = liveManifestPath(dataset, projectDir);
-      changes = importChanges(livePath !== null ? readJson(livePath) : null, readJson(candidate));
+      const livePath = path.join(projectDir, folderFile('manifest') as string);
+      changes = importChanges(readJson(livePath), readJson(candidate));
       renames = renamesOf(candidate);
-      const cadSourcesPath = projectDir !== null ? path.join(projectDir, folderFile('cadSources') as string) : livePath !== null ? path.join(path.dirname(livePath), folderName('cadSources')) : null;
-      meshSourceChanged = livePath !== null && cadSourcesPath !== null && !fs.existsSync(cadSourcesPath);
+      meshSourceChanged = fs.existsSync(livePath) && !fs.existsSync(path.join(projectDir, folderFile('cadSources') as string));
       joins = await joinsForProject(dataset, reachingParts(changes, meshSourceChanged), projectDir);
-      if (promote && job.state === 'done' && job.gates_green) promoted = builderImport.promote(dataset, jobId, projectDir !== null ? { projectDir } : {});
+      if (promote && job.state === 'done' && job.gates_green) promoted = builderImport.promote(dataset, jobId);
     }
     write((json ? JSON.stringify({ job, changes, renames, joins, promoted }, null, 2) : lines(dataset, job, changes, joins, promoted, meshSourceChanged, renames).join('\n')) + '\n');
     return job.state === 'done' && job.gates_green && (!promote || promoted) ? 0 : 1;

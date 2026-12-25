@@ -28,8 +28,7 @@ import { showNotice } from './status-chrome.js';
 import { buildShared } from './loader.js';
 import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
-import { DATASETS, sourceProjectOf, type DatasetRow } from './datasets.js';
-import { PROJECTS } from './projects.js';
+import { DATASETS, type DatasetRow } from './datasets.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
 import * as THREE from 'three';
 import type { BuildSpec } from './build-resolve.js';
@@ -59,7 +58,7 @@ const sized = async (ds: DatasetRow): Promise<null> => {
 };
 const openProjects = new Map<string, Promise<{ manifest: ManifestDocument; scene: THREE.Object3D }>>();
 function projectModel(loader: ModelLoader, ds: DatasetRow): Promise<{ manifest: ManifestDocument; scene: THREE.Object3D }> {
-  const id = String(ds.project), known = openProjects.get(id);
+  const { id } = ds, known = openProjects.get(id);
   if (known) return known;
   const manifest = projectManifest(ds.manifest), parts = manifest.then(doc => manifestParts(doc).map(part => [part.occId ?? '', meshOfPart(part)] as const));
   const model = Promise.all([manifest, openModel(loader, id, [ds.lib, ...ds.libParts ?? []], parts), sized(ds)]).then(([doc, { scene }]) => ({ manifest: doc, scene }));
@@ -67,9 +66,8 @@ function projectModel(loader: ModelLoader, ds: DatasetRow): Promise<{ manifest: 
   model.catch(() => { openProjects.delete(id); });
   return model;
 }
-const rowOf = (project: string): DatasetRow | undefined => DATASETS[PROJECTS[project]?.sets[0] || ''];
 function partnerModel(loader: ModelLoader, project: string) {
-  const ds = rowOf(project);
+  const ds = DATASETS[project];
   if (!ds?.lib) throw new Error('This guide needs parts of ' + project + ', which this site does not include.');
   return projectModel(loader, ds);
 }
@@ -148,7 +146,7 @@ async function fetchProjectJson<T>(path: string, label: string, validate: Docume
 }
 
 async function overlayProjectMembers(library: MeshLibrary, ds: DatasetRow): Promise<void> {
-  const key = sourceProjectOf(ds), root = String(ds.base ?? '');
+  const key = ds.id, root = String(ds.base ?? '');
   let specs = generatedMembersFor(key);
   if (!specs.length && root) {
     const loaded = parseMemberSpecs(await fetchOptionalJson<unknown>(root + MEMBERS_FILE, 'Project members', null));
@@ -244,12 +242,12 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
 }
 
 async function loadPartner(loader: ModelLoader, id: string, code?: string): Promise<Omit<LoadedProject, 'role'>> {
-  const ds = rowOf(id), registry: LoadedProject['registry'] = new Map();
+  const ds = DATASETS[id], registry: LoadedProject['registry'] = new Map();
   if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
   const [model, tree, bom, partNames, { guide }, partDetails] = await Promise.all([
     ds.empty ? sized(ds) : Promise.all([projectModel(loader, ds), projectBindings(ds), projectSmartObjects(ds)]),
     fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomDocument>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
-    readPartNames(ds.base, ds.partNames !== false), fetchGuide(ds.seq || id), projectPartDetails(ds),
+    readPartNames(ds.base, ds.partNames !== false), fetchGuide(id), projectPartDetails(ds),
   ]);
   const [{ manifest, scene } = { manifest: null, scene: null }, bindings, smartObjects = null] = model ?? [], library = buildMeshLib(scene ?? new THREE.Group());
   if (scene) await overlayProjectMembers(library, ds);
@@ -270,7 +268,7 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
 export async function loadPartners(loader: ModelLoader): Promise<void> {
   setPartners([]);
   const chosen = routeProjects(readBuilderRoute()), guide = currentProjectKey(), lease = projectLease();
-  const beside = chosen.length > 1 ? undefined : pairs.flatMap(pair => pair.assemble ?? []).find(({ project, partner, alone }) => project === guide && alone && rowOf(partner) && !rowOf(partner)?.generated);
+  const beside = chosen.length > 1 ? undefined : pairs.flatMap(pair => pair.assemble ?? []).find(({ project, partner, alone }) => project === guide && alone && DATASETS[partner] && !DATASETS[partner]?.generated);
   try {
     const partners = await Promise.all((beside ? [beside.partner] : chosen.filter(id => id !== guide)).map(id => loadPartner(loader, id, beside?.alone)));
     if (!lease.current()) throw new Error('Project changed while loading.');

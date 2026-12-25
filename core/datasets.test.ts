@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDatasets, validateDatasetRegistry } from './datasets.js';
-import { buildProjects } from './projects.js';
+import { validateDatasetRegistry } from './dataset-schema.js';
+import { buildDatasets } from './datasets.js';
 import { must } from './checked.js';
 
 // Registry documents as JSON: the cases below write fields and values the validator must refuse.
@@ -9,9 +9,9 @@ const sample: {schemaVersion:number; datasets:{'sample-project':Record<string,un
   schemaVersion:3,
   datasets:{
     'sample-project':{
-      project:'sample-project', projectLabel:'Sample Project', label:'Main assembly',
+      label:'Sample Project',
       manifest:'variants/projects/sample-project/manifest.json',
-      base:'variants/projects/sample-project/', seq:'sample-project', instanced:true,
+      base:'variants/projects/sample-project/',
       lib:'variants/projects/sample-project/shared.glb',
       appearances:'variants/projects/sample-project/appearances.json',
       derivedDir:'variants/projects/sample-project/derived/',
@@ -22,18 +22,12 @@ const sample: {schemaVersion:number; datasets:{'sample-project':Record<string,un
 // Built from the sample by the first test and read again by the generator test.
 let datasets: Record<string,import('./datasets.js').DatasetRow> | undefined;
 
-test('a sample registry builds its derived paths and projects', () => {
+test('a sample registry builds its derived paths', () => {
   assert.equal(validateDatasetRegistry(sample), true);
   datasets=buildDatasets(sample);
   assert.equal(must(datasets['sample-project'],'the sample-project row').matrix, 'variants/projects/sample-project/decision_matrix.json');
   assert.equal(must(datasets['sample-project'],'the sample-project row').derivedPaths.bom, 'variants/projects/sample-project/derived/bom.json');
   assert.equal(must(datasets['sample-project'],'the sample-project row').derivedPaths.provenance, 'variants/projects/sample-project/derived/provenance.json');
-  assert.deepEqual(buildProjects(datasets), {
-    labels:{'sample-project':'Main assembly'},
-    // description is a declared slot with no data behind it yet: a project that says nothing about
-    // itself carries the empty string rather than an absent key, so the tile has one thing to read.
-    projects:{'sample-project':{label:'Sample Project', description:'', sets:['sample-project']}}
-  });
 });
 
 test('the validator refuses bad schema, paths and fields', () => {

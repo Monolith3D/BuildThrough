@@ -42,11 +42,6 @@ node_modules/
 *.rej
 *.tmp
 
-# Projects kept outside the repository: a local registry of their datasets (the schema of
-# core/datasets.registry.json, merged on every read) and their data, usually a link to private storage.
-/core/datasets.local.json
-/variants/private
-/variants/_settings/builder.local.json
 /variants/_printers/bases.local.json
 /variants/_printers/parts/
 

@@ -87,7 +87,7 @@ export function validateDataset(datasetId: string, registry: dsreg.Registry): Di
     else artifacts.set(name, target);
   }
   for (const message of refreshDerivedData.validateGenerated(datasetId, { manifestPath: ds.manifest, glbPath: ds.glb, artifacts })) issues.push(issue('derived_mismatch', message));
-  if (ds.matrix && fs.existsSync(ds.matrix)) issues.push(...validateOptionCopy(datasetId, ds.matrix, projectFile(dsreg.registryConfig.BUILDER_ROOT, datasetId, ds.row, 'builderCopy')));
+  if (ds.matrix && fs.existsSync(ds.matrix)) issues.push(...validateOptionCopy(datasetId, ds.matrix, projectFile(dsreg.registryConfig.BUILDER_ROOT, datasetId, 'builderCopy')));
   return issues;
 }
 

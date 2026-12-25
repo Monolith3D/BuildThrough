@@ -5,7 +5,7 @@ import { manifestParts, storedText } from './json_value.ts';
 import { JsonFloat, dumps, parseBytes, type JsonValue } from './storage_json.ts';
 import { DIRECTIONAL_MINIMUM_MM, DIRECTIONAL_RADIUS_RATIO, SCREW_AXIS_MIN_SCORE, componentBaseName, extentsOf, headDirection, leadingRadius, partAxis, screwAxisCandidate, trailingEnd, type GeometryCatalog, type LocalMesh } from './studio_geometry_meshes.ts';
 import { got } from './checked.ts';
-import { datasetDocument } from './dataset_documents.ts';
+import { projectFile } from './project_files.ts';
 
 export const ASSEMBLY_FACTS_FORMAT = 'monolith-assembly-facts-v1';
 export const FASTENER_FACTS_FORMAT = 'monolith-fastener-facts-v1';
@@ -17,7 +17,7 @@ export const isRecord = (value: unknown): value is JsonRecord => !!value && type
 export interface FastenerFact { axis: number[]; score: number; head: number[] | null }
 interface DirectionalEntry { axis: number[]; trailing: number[] | null; leadingRadius?: number }
 
-export const partFactsDir = (root: string, dataset: string): string => datasetDocument(root, dataset, 'joins');
+export const partFactsDir = (root: string, dataset: string): string => projectFile(root, dataset, 'joins');
 export const factsFileOf = (root: string, dataset: string): string => path.join(partFactsDir(root, dataset), 'facts.json');
 export const directionalFileOf = (root: string, dataset: string): string => path.join(partFactsDir(root, dataset), 'directional.json');
 

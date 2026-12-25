@@ -141,24 +141,6 @@ test('staged scan reads the index, not the worktree', () => {
   }
 });
 
-test('the private projects folder is skipped by the worktree scan, even as a link to storage elsewhere', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-repository-private-'));
-  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-repository-storage-'));
-  try {
-    fs.mkdirSync(path.join(storage, 'kept'));
-    fs.writeFileSync(path.join(storage, 'kept', '.cache.json'), '{}', 'utf8');
-    fs.mkdirSync(path.join(root, 'variants', 'projects', 'kept'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'variants', 'projects', 'kept', '.cache.json'), '{}', 'utf8');
-    fs.symlinkSync(storage, path.join(root, 'variants', 'private'));
-    const { problems } = policy.treeProblems(root);
-    assert.ok(!problems.some(item => item.includes('variants/private/')), JSON.stringify(problems));
-    assert.ok(problems.some(item => item.includes('variants/projects/kept/.cache.json')), 'the same file elsewhere in variants/ is reported');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(storage, { recursive: true, force: true });
-  }
-});
-
 test('a local editor cache at the root is skipped by the worktree scan, never by the staged scan', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-repository-cache-'));
   try {
@@ -242,11 +224,7 @@ test('an accidental Git LFS pointer on a GLB fails the tree check', () => {
   }
 });
 
-test('projectFiles, personal path check, boundary config shapes, pythonSyntaxErrors, registry errors, and CLI main', () => {
-  assert.throws(() => policy.projectFiles([]), /must be an object/);
-  assert.deepEqual(policy.projectFiles({ datasets: 'nope' }), []);
-  assert.deepEqual(policy.projectFiles({ datasets: { bad: 1, demo: { manifest: 'variants/projects/demo/manifest.json', lib: '' } } }), ['variants/projects/demo/manifest.json']);
-
+test('personal path check, boundary config shapes, pythonSyntaxErrors, and CLI main', () => {
   const winUsers = ['C:', '\\', 'Users', '\\'].join('');
   assert.deepEqual(policy.textContentFindings('docs/a.md', winUsers + 'alice\\repo', 'bob'), ['personal absolute path in docs/a.md']);
   assert.deepEqual(policy.textContentFindings('docs/a.md', winUsers + 'example\\repo', 'bob'), []);
@@ -272,19 +250,9 @@ test('projectFiles, personal path check, boundary config shapes, pythonSyntaxErr
     assert.equal(okErr, null);
     assert.equal(typeof badErr, 'string');
 
-    // treeProblems catches non-object registry JSON, invalid registry JSON, missing registry target, and Python syntax errors.
-    const regFile = path.join(root, 'core', 'datasets.registry.json');
-    fs.mkdirSync(path.dirname(regFile), { recursive: true });
-    fs.writeFileSync(regFile, '[]');
-    const nonObj = policy.treeProblems(root).problems;
-    assert.ok(nonObj.some(p => p.includes('invalid dataset registry:')), JSON.stringify(nonObj));
-    assert.ok(nonObj.some(p => p.includes('Python syntax error: scripts/bad.py')), JSON.stringify(nonObj));
-
-    fs.writeFileSync(regFile, '{bad json');
-    assert.ok(policy.treeProblems(root).problems.some(p => p.includes('invalid dataset registry:')));
-
-    fs.writeFileSync(regFile, JSON.stringify({ schemaVersion: 3, datasets: { demo: { manifest: 'variants/projects/demo/manifest.json' } } }));
-    assert.ok(policy.treeProblems(root).problems.some(p => p.includes('registry target missing: variants/projects/demo/manifest.json')));
+    // treeProblems catches Python syntax errors.
+    const { problems } = policy.treeProblems(root);
+    assert.ok(problems.some(p => p.includes('Python syntax error: scripts/bad.py')), JSON.stringify(problems));
 
     // Staged Python syntax error is reported cleanly.
     git('add', 'scripts/bad.py');

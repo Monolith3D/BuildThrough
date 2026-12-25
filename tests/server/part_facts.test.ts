@@ -119,7 +119,7 @@ test('a project says which of its parts are fasteners, and the join engine can s
     fs.writeFileSync(path.join(projectDir, PROJECT_DOCUMENT), JSON.stringify({
       format: PROJECT_FORMAT,
       id: 'screw-demo',
-      registry: { project: 'screw-demo', projectLabel: 'Screw Demo', label: 'Screw Demo', seq: 'screw-demo', instanced: true, derived: { bom: false, provenance: false } },
+      registry: { label: 'Screw Demo', derived: { bom: false, provenance: false } },
       settings: {},
     }));
 
@@ -302,7 +302,7 @@ test('parts that share a short name are shown and answered by their full names',
     fs.writeFileSync(path.join(folder, 'model', 'shared.glb'), writeGlb([['Lamp__SOLID', plate], ['Lamp__SOLID_2', screw]]));
     fs.writeFileSync(path.join(folder, 'model', 'manifest.json'), JSON.stringify({ 'lamp:1': { objects: { Lamp__SOLID: 'components/Lamp__SOLID.obj', Lamp__SOLID_2: 'components/Lamp__SOLID_2.obj' }, parts: [
       { occId: 'occ_plate', geomId: 'geo_plate', comp: 'Lamp__SOLID', path: 'Lamp:1+SOLID:1' }, { occId: 'occ_screw', geomId: 'geo_screw', comp: 'Lamp__SOLID_2', path: 'Lamp:1+SOLID:2' }] } }));
-    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify({ format: PROJECT_FORMAT, id: 'lamp', registry: { project: 'lamp', projectLabel: 'Lamp', label: 'Lamp', seq: 'lamp', instanced: true, derived: { bom: false, provenance: false } }, settings: {} }));
+    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify({ format: PROJECT_FORMAT, id: 'lamp', registry: { label: 'Lamp', derived: { bom: false, provenance: false } }, settings: {} }));
     let output = '';
     const partFacts = (...said: string[]): string[] => {
       output = '';

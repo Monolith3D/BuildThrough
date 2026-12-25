@@ -65,7 +65,7 @@ function fixture(o: Options = {}) {
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one',
     occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  const project = { dataset: 'hand-fixture', projectId: 'hand-fixture', root: scratch, occ,
+  const project = { dataset: 'hand-fixture', root: scratch, occ,
     samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(),
     factsHash: 'one', contentHash: 'one', background: new Set(),

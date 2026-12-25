@@ -2,8 +2,7 @@ import path from 'node:path';
 import { collisionProxyStamp, STANDARD_COMPONENTS_ENV } from '../../pipeline/standard_components.ts';
 import { NATIVE_LIBRARY_INDEX } from '../cad_source_identity.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
-import { localRegistryFile, projectFolder } from '../dataset_documents.ts';
-import { builderFile } from '../project_files.ts';
+import { projectFolder } from '../dataset_documents.ts';
 import { buildSources, geometryEngine } from './engine.ts';
 import { fileStamp, type Project, registryRow, rowFolder, type Seat } from './project.ts';
 import { buildSources as nativeBuildSources, fileSha } from './solidcraft.ts';
@@ -12,21 +11,18 @@ import { errMsg, sha256 } from './util.ts';
 const proofSourceCache = new WeakMap<Project, { key: string; files: string[]; missing: string[]; stamps: string[] }>();
 
 export function proofInputIdentity(project: Project): string {
-  const row = registryRow(project.dataset, project.root);
-  const base = rowFolder(row, project.root);
+  const base = rowFolder(registryRow(project.dataset), project.root);
   const engine = process.env['STUDIO_GEOMETRY_ENGINE'];
-  const identities = [base, ...[...project.partners?.values() ?? []].map(({ dataset, root }) => rowFolder(registryRow(dataset, root), root))].flatMap(own => ['fusion_identity.json', 'cad_sources.json'].map(name => path.join(own, name)));
-  const files = new Set<string>([
-    ...project.inputs, builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')), ...identities,
-  ]);
+  const identities = [base, ...[...project.partners?.values() ?? []].map(({ dataset, root }) => rowFolder(registryRow(dataset), root))].flatMap(own => ['fusion_identity.json', 'cad_sources.json'].map(name => path.join(own, name)));
+  const files = new Set<string>([...project.inputs, ...identities]);
   if (engine && engine !== 'opencascade' && engine !== 'solidcraft') files.add(engine.includes('#') ? engine.slice(0, engine.lastIndexOf('#')) : engine);
   const missing: string[] = [], nativeSources = geometryEngine().buildSources === nativeBuildSources;
-  const folder = project.projectId ? projectFolder(project.root, project.projectId) : base;
+  const folder = projectFolder(project.root, project.dataset);
   const cadRoot = process.env['JOINS_CAD_SOURCE_ROOT'] ?? process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '';
   const cadStamp = nativeSources ? fileStamp(path.join(folder, 'cad_sources.json')) : '';
   const fusionStamp = nativeSources ? fileStamp(path.join(folder, 'fusion_identity.json')) : '';
   const sourceKey = nativeSources ? JSON.stringify([
-    project.root, project.dataset, project.projectId, project.contentHash,
+    project.root, project.dataset, project.contentHash,
     process.env['JOINS_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_SCENE_ASSET_SOURCE_ROOT'] ?? '',
     process.env[STANDARD_COMPONENTS_ENV] ?? '', engine ?? '', process.env['MONOLITH_STUDIO_STATE_ROOT'] ?? '', collisionProxyStamp(),
     fusionStamp, cadStamp, identities.map(fileStamp), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')),

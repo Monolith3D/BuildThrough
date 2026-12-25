@@ -148,7 +148,7 @@ test('a failed matrix on a plain project link falls through to the picker instea
 });
 test('one load brings the guide and what it draws, and opens it last',async()=>{
   const run=async(answer:object,{bundle=false,MAT=null as object|null}={})=>{
-    const calls:string[]=[],state:Record<string,unknown>={DS:{seq:'example',matrix:'tree'},MAT};
+    const calls:string[]=[],state:Record<string,unknown>={DS:{id:'example',matrix:'tree'},MAT};
     const load=runInNewContext('('+guideLoader+')',{
       PROJECT_STATE:state,MATRIX_STATE:state,BUILDER_DOCS_STATE:state,
       projectLease:()=>({current:()=>true}),beginGuideLoad:()=>({current:()=>true}),staticBundleId:()=>bundle,

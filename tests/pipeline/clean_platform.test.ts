@@ -72,13 +72,9 @@ test('a failed replacement restores the targets already installed', () => {
 
 test('a clean room lists its intake, has no datasets and passes the dataset-native check', () => {
   withDirectory('builder-clean-room-', root => {
-    fs.mkdirSync(path.join(root, 'core'), { recursive: true });
     fs.mkdirSync(path.join(root, 'pipeline', '_intake'), { recursive: true });
     fs.mkdirSync(path.join(root, 'variants'), { recursive: true });
-    const registryPath = path.join(root, 'core', 'datasets.registry.json');
-    fs.writeFileSync(registryPath, '{\n  "schemaVersion": 3,\n  "datasets": {}\n}\n', 'utf8');
     const savedImport = { ...builderImport.importConfig };
-    const savedRegistry = { ...dsreg.registryConfig };
     Object.assign(builderImport.importConfig, {
       BUILDER_DIR: root,
       INTAKE_ROOT: path.join(root, 'pipeline', '_intake'),
@@ -86,8 +82,6 @@ test('a clean room lists its intake, has no datasets and passes the dataset-nati
       TRANSACTION_ROOT: path.join(root, 'variants', '.transactions'),
       TRANSACTION_INDEX: path.join(root, 'variants', '.transactions', 'index.json'),
     });
-    dsreg.registryConfig.BUILDER_ROOT = root;
-    dsreg.registryConfig.REGISTRY_PATH = registryPath;
     builderImport.resetForTests();
     try {
       const intake = path.join(builderImport.importConfig.INTAKE_ROOT, 'sample-project');
@@ -100,7 +94,6 @@ test('a clean room lists its intake, has no datasets and passes the dataset-nati
       assert.deepEqual(report.datasets, []);
     } finally {
       Object.assign(builderImport.importConfig, savedImport);
-      Object.assign(dsreg.registryConfig, savedRegistry);
       builderImport.resetForTests();
     }
   });
@@ -119,7 +112,7 @@ function refused(action: () => unknown, pattern: RegExp): void {
   assert.throws(action, (error: unknown) => error instanceof builderImport.ImportRefusedError && pattern.test(error.message));
 }
 
-test('a synthetic import promotes, re-imports, refuses stale outputs and rolls back to an empty registry',
+test('a synthetic import promotes, re-imports, refuses changed outputs and rolls back to no project',
   { skip: KERNEL_MISSING ? 'no STEP kernel cached (node scripts/cache-step-kernel.ts)' : false }, async t => {
     const room = new CleanRoom('builder-clean-room-');
     try {
@@ -127,7 +120,7 @@ test('a synthetic import promotes, re-imports, refuses stale outputs and rolls b
       const intake = path.join(builderImport.importConfig.INTAKE_ROOT, dataset);
       fs.mkdirSync(intake, { recursive: true });
       await writeBoxStep(path.join(intake, 'sample.step'));
-      assert.deepEqual(dsreg.datasetIds(), []);
+      assert.deepEqual(room.datasets(dataset), []);
 
       const preservedAppearances = { Box: 'Steel - Satin' };
       let firstRecord: Dict = {};
@@ -135,9 +128,9 @@ test('a synthetic import promotes, re-imports, refuses stale outputs and rolls b
       let firstIds: string[] = [];
 
       await t.test('the first green import promotes a conformant project', async () => {
-        const firstJob = await runGreenImport(dataset);
+        const firstJob = await runGreenImport(dataset, room.folder(dataset));
         firstRecord = builderImport.promote(dataset, firstJob.job_id);
-        const paths = dsreg.paths(dataset);
+        const paths = room.paths(dataset);
         firstIds = occurrenceIds(paths.manifest);
         assert.ok(firstIds.length && firstIds.length === new Set(firstIds).size);
         assert.ok(fs.existsSync(paths.glb) && fs.existsSync(paths.appearances));
@@ -148,37 +141,26 @@ test('a synthetic import promotes, re-imports, refuses stale outputs and rolls b
       });
 
       await t.test('a re-import keeps the occurrence ids and the authored appearances', async () => {
-        const secondJob = await runGreenImport(dataset);
+        const secondJob = await runGreenImport(dataset, room.folder(dataset));
         const secondWork = builderImport.storedPath(secondJob.work_dir);
         assert.deepEqual(occurrenceIds(path.join(secondWork, 'manifest.json')), firstIds);
         const actualHashes = builderImport.importInternals.jobOutputHashes(secondWork);
         assert.deepEqual(parse(dumps(actualHashes)), parse(dumps(secondJob.output_hashes)));
         secondRecord = builderImport.promote(dataset, secondJob.job_id);
-        assert.deepEqual(readAppearances(dsreg.paths(dataset).appearances), preservedAppearances);
+        assert.deepEqual(readAppearances(room.paths(dataset).appearances), preservedAppearances);
       });
 
       await t.test('a gate output changed after verification is not promoted', async () => {
-        const changedJob = await runGreenImport(dataset);
+        const changedJob = await runGreenImport(dataset, room.folder(dataset));
         const manifest = path.join(builderImport.storedPath(changedJob.work_dir), 'manifest.json');
         fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8') + '\n', 'utf8');
         refused(() => builderImport.promote(dataset, changedJob.job_id), /outputs changed/);
       });
 
-      await t.test('a job started on an older registry revision is not promoted', async () => {
-        const staleJob = await runGreenImport(dataset);
-        const registryBytes = fs.readFileSync(dsreg.registryConfig.REGISTRY_PATH);
-        fs.writeFileSync(dsreg.registryConfig.REGISTRY_PATH, Buffer.concat([registryBytes, Buffer.from(' ')]));
-        try {
-          refused(() => builderImport.promote(dataset, staleJob.job_id), /registry changed/);
-        } finally {
-          fs.writeFileSync(dsreg.registryConfig.REGISTRY_PATH, registryBytes);
-        }
-      });
-
-      await t.test('rollbacks restore the first import, then the empty registry', () => {
-        const paths = dsreg.paths(dataset);
+      await t.test('rollbacks restore the first import, then no project', () => {
+        const paths = room.paths(dataset);
         builderImport.rollback(secondRecord.record_id as string);
-        assert.deepEqual(occurrenceIds(dsreg.paths(dataset).manifest), firstIds);
+        assert.deepEqual(occurrenceIds(room.paths(dataset).manifest), firstIds);
         // The appearance authored after the first import is newer than its backup.
         refused(() => builderImport.rollback(firstRecord.record_id as string), /target changed/);
         assert.deepEqual(readAppearances(paths.appearances), preservedAppearances);
@@ -187,8 +169,8 @@ test('a synthetic import promotes, re-imports, refuses stale outputs and rolls b
         const appearanceRecord = must((firstRecord.files as ImportFileRow[]).find(item => String(item.target).endsWith('/appearances.json')), 'the appearances file record');
         fs.writeFileSync(paths.appearances, fs.readFileSync(builderImport.storedPath(appearanceRecord.source)));
         builderImport.rollback(firstRecord.record_id as string);
-        assert.deepEqual(dsreg.datasetIds(), []);
-        const project = path.join(room.root, 'variants', 'projects', dataset);
+        assert.deepEqual(room.datasets(dataset), []);
+        const project = room.folder(dataset);
         // Python's `glob("**/*.*")`: any entry with a dot in its name.
         const left = fs.existsSync(project) ? (fs.readdirSync(project, { recursive: true }) as string[]).filter(name => path.basename(name).includes('.')) : [];
         assert.deepEqual(left, []);

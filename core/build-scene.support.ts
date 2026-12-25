@@ -70,7 +70,7 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
   setSurfaces('introScene', false);
   setMatrix('MAT', null);
   const partners = Object.entries(sides).flatMap(([id, { matrix: own, boxes = {}, paths, background = [], ds: row, bom = null, partNames = null, sizes = null, partDetails = {}, manifest = { all: { parts: Object.keys(boxes).map(part => ({ occId: part, comp: part, name: part, path: paths?.[part] ?? id })) } }, ...more }]) => {
-    const cell = new THREE.Group(), ds = datasetRow({ id, project: id, base: `p/${id}/`, ...row }), matrix = { ...own, rows: own.rows.map(row => ({ ...row, background: background.filter(part => row.occurrences?.includes(part)) })) };
+    const cell = new THREE.Group(), ds = datasetRow({ id, base: `p/${id}/`, ...row }), matrix = { ...own, rows: own.rows.map(row => ({ ...row, background: background.filter(part => row.occurrences?.includes(part)) })) };
     const registry: LoadedProject['registry'] = new Map(Object.entries(boxes).map(([part, box]) => {
       const mesh = boxPart(part, box);
       cell.add(mesh);
@@ -79,7 +79,6 @@ export function openBuild(guide: string, { sides, pairs, size = {} }: World): (i
     ST.spreadRoot.add(cell);
     if (id !== guide) return [loadedProject(id, { ds, registry, cell, matrix, guide: shown, bom, partNames, sizes, partDetails, manifest, ...more })];
     setProject('projKey', id);
-    setProject('dsKey', id);
     setProject('DS', ds);
     setModel('registry', registry);
     setModel('cells', [{ group: cell, root: cell }]);

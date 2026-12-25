@@ -25,7 +25,7 @@ function writeJson(target: string, value: unknown): void {
 
 test('the scope keeps the BOM where Download is withheld', () => {
   const row = {
-    project: DATASET, seq: DATASET, base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
+    base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
     appearances: BASE + 'appearances.json', form: BASE + 'form.json', derivedDir: BASE + 'derived/',
     derived: { bom: true, provenance: true },
   };
@@ -51,7 +51,7 @@ test('the bundle carries a BOM with a non-empty occurrence map', async () => {
     });
     writeJson(path.join(project, 'derived', 'provenance.json'), { sources: [] });
     const row = {
-      project: DATASET, seq: DATASET, base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
+      base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
       appearances: BASE + 'appearances.json', derivedDir: BASE + 'derived/', derived: { bom: true, provenance: false },
     };
     const registry = { datasets: { [DATASET]: row } } as unknown as dsreg.Registry;

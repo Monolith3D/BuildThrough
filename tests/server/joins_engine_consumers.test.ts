@@ -1,4 +1,4 @@
-import { registryWithFixture } from './enclosure_fixture.support.ts';
+import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,8 +18,6 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 for (const changed of ['adapter', 'adapter#path'] as const) test(`proof input identity pins ${changed} code`, async () => {
   const project = await loadProject('enclosure'), owner = path.join(root, `code-owner-${changed}`);
-  fs.mkdirSync(path.join(owner, 'core'), {recursive:true});
-  fs.writeFileSync(path.join(owner, 'core/datasets.registry.json'), registryWithFixture());
   const seam = path.join(owner, 'server/joins/engine.ts'), adapter = path.join(root, changed === 'adapter#path' ? 'configured#engine.cjs' : 'configured-engine.cjs');
   fs.mkdirSync(path.dirname(seam), {recursive:true});
   fs.writeFileSync(seam, 'original seam');

@@ -43,7 +43,7 @@ function project(dataset: string, families: Record<string, string[]>): Project {
     box, local: box, center: boxCenter(box), fastener: null, deflection: null,
   }]));
   const samples: Sample[] = Object.entries(families).map(([f, ids]) => ({ key: f, params: {}, family: f, label: f, code: f, evaluation: f, occIds: new Set(ids), seatsHash: f, seat: id => occ.get(id) }));
-  return { dataset, projectId: dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [], dimensions: [] },
+  return { dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function graph(dataset: string, stops: string[]): Graph {

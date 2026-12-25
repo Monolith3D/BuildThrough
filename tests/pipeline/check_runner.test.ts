@@ -44,7 +44,7 @@ async function withFixtureProject<T>(action: () => Promise<T>): Promise<T> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-check-proj-'));
   const prevRoots = projectsRoots();
   const prevReleased = process.env['BUILDER_RELEASED_PROJECTS'];
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'demo', registry: { project: 'demo', seq: 'demo' }, settings: {} }));
+  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'demo', registry: { label: 'Demo', derived: {} }, settings: {} }));
   process.env['BUILDER_RELEASED_PROJECTS'] = '';
   configureProjects([dir]);
   try {

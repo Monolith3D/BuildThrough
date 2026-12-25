@@ -17,9 +17,8 @@ import { GUIDE_STATE, beginGuideLoad, pages, setGuide } from '../core/state-guid
 import { MODEL_STATE, setModel } from '../core/state-model.js';
 import { currentProjectKey, PROJECT_STATE, projectLease, setProject } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { at } from '../core/checked.js';
 import { initScene } from '../core/scene.js';
-import { DATASETS } from '../core/datasets.js';
+import { DATASETS, emptyDataset, labelOf } from '../core/datasets.js';
 import { hideLoadOverlayAfterSettled, hideLoadOverlayNow, loadDataset, loadPartners, setBuildState } from '../core/boot.js';
 import { sceneGeneratorBoxKey, syncCameraLayers } from '../core/project-plugins.js';
 import { installBuilderFreshnessGuard } from '../core/builder-source-freshness.js';
@@ -52,7 +51,6 @@ import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
 import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
-import { DS_LABELS, PROJECTS, emptyDataset } from '../core/constants.js';
 import { cfgCode, prettyBuildId } from '../core/util.js';
 import { missingShapes, type ShapesFor } from '../core/build-geometry.js';
 import { loadLikely, stopWaiting, thumbsDrawable, whenDrawable } from './app-geometry.js';
@@ -118,7 +116,7 @@ const refreshBuild = (): void => {
 
 async function loadGuide(): Promise<void> {
   const project = projectLease(), load = beginGuideLoad();
-  const [{ guide, failure, staticFallback }] = await Promise.all([fetchGuide(PROJECT_STATE.DS.seq || ''), MATRIX_STATE.MAT || !PROJECT_STATE.DS.matrix ? null : loadMatrix().catch(() => null)]);
+  const [{ guide, failure, staticFallback }] = await Promise.all([fetchGuide(PROJECT_STATE.DS.id), MATRIX_STATE.MAT || !PROJECT_STATE.DS.matrix ? null : loadMatrix().catch(() => null)]);
   if (!guide && (failure || staticBundleId())) throw new Error('Assembly instructions unavailable: ' + (failure || 'the guide is missing'));
   if (!project.current() || !load.current()) throw new Error('Assembly load superseded');
   setGuide('GUIDE', guide);
@@ -218,10 +216,7 @@ setPlayer('pvTrans', null);
 setPlayer('camTween', null);
 
 setProject('projKey', admittedProject(readBuilderRoute(location)));
-const bootProject = PROJECT_STATE.projKey ? PROJECTS[PROJECT_STATE.projKey] : undefined;
-const bootDsKey = bootProject ? at(bootProject.sets, 0) : '';
-setProject('dsKey', bootDsKey);
-setProject('DS', DATASETS[bootDsKey] || emptyDataset());
+setProject('DS', DATASETS[PROJECT_STATE.projKey] || emptyDataset());
 setProject('_manPath', PROJECT_STATE.DS.manifest);
 
 const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -300,8 +295,8 @@ export const readerSurfaces = createReaderSurfaces({
   enterConfig, exitConfig: abandonConfig, exitGroupPreview, playGroup,
   getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: () => missingShapes('configure').length ? '' : captureConfiguredBuildThumb(),
   setDocTitle, syncBuildUrl, showError, historyEnabled: true,
-  buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || DS_LABELS[PROJECT_STATE.dsKey || ''] || '',
-  projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), DS_LABELS[PROJECT_STATE.dsKey || ''] || 'Build'),
+  buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || labelOf(PROJECT_STATE.projKey),
+  projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), labelOf(PROJECT_STATE.projKey) || 'Build'),
   onBuilderEscape: () => runCommand('builder.projects.open'), onIntroductionEscape: () => runCommand('builder.introduction.back'),
   enterIntroductionScene: start => BUILDER_DOCS_STATE.INTRO ? introduction.enter(BUILDER_DOCS_STATE.INTRO, start) : { errors: ['no introduction document'] },
   exitIntroductionScene: () => introduction.exit(), introductionConfiguration: () => introduction.configuration(), introductionState: () => introduction.state(),
@@ -771,7 +766,7 @@ loadDataset(loader, {
   requestBuilderFrame();
   if (!bootLease.current()) return;
   if (staticBundleId() || (PROJECT_STATE.DS && !PROJECT_STATE.DS.empty && !GUIDE_STATE._guideStaticFallback))
-    installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.seq || '', baseline: () => GUIDE_STATE.GUIDE?.rev });
+    installBuilderFreshnessGuard({ dataset: PROJECT_STATE.DS?.id || '', baseline: () => GUIDE_STATE.GUIDE?.rev });
   await hideLoading();
   await forgetOldModels();
 }).catch((error: unknown) => {

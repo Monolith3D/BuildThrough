@@ -121,7 +121,6 @@ test('the real runtime closure keeps downloads', () => {
   assert.deepEqual(
     [...(closure.computedImports as { file: string; expression: string }[])].sort((a, b) => a.file.localeCompare(b.file)),
     [
-      { file: 'core/datasets.js', expression: 'NODE_REGISTRY' },
       { file: 'core/project-plugins.js', expression: 'moduleUrl' },
       { file: 'core/step-assembly/kernel.js', expression: 'options.moduleUrl' },
       { file: 'vendor/three/addons/libs/meshopt_decoder.module.js', expression: 'new Worker(url)' },
@@ -132,7 +131,7 @@ test('the real runtime closure keeps downloads', () => {
 test('provenance checks the source before rebinding to the shipped bytes', temporary(async directory => {
   const root = path.join(directory, 'source'), out = path.join(directory, 'bundle');
   const project = path.join(root, BASE);
-  const row = { project: DATASET, seq: DATASET, base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
+  const row = { base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
     appearances: BASE + 'appearances.json', derivedDir: BASE + 'derived/', derived: { bom: true, provenance: true } };
   const registry = { datasets: { [DATASET]: row } } as unknown as dsreg.Registry;
   await withRoot(root, async () => {
@@ -212,7 +211,7 @@ test('payload and manifest describe compact final bytes', temporary(async direct
   const out = path.join(directory, 'bundle');
   writeJson(path.join(project, 'manifest.json'), { parts: Array.from({ length: 10 }, (_v, i) => ({ name: 'part ' + i, position: [1, 2, 3] })) });
   const original = fs.readFileSync(path.join(project, 'manifest.json'));
-  const row = { project: DATASET, seq: DATASET, base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
+  const row = { base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
     appearances: BASE + 'appearances.json', derivedDir: BASE + 'derived/', derived: {} };
   const registry = { datasets: { [DATASET]: row } } as unknown as dsreg.Registry;
   await withRoot(root, () => {
@@ -250,7 +249,7 @@ async function withPaths<T>(fixture: dsreg.DatasetPaths, action: () => T | Promi
   }
 }
 
-const ROW = { project: DATASET, seq: DATASET, base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
+const ROW = { base: BASE, manifest: BASE + 'manifest.json', lib: BASE + 'shared.glb',
   appearances: BASE + 'appearances.json', derivedDir: BASE + 'derived/', derived: { bom: true, provenance: true } };
 const REGISTRY = { datasets: { [DATASET]: ROW } } as unknown as dsreg.Registry;
 const projectDir = (root: string): string => path.join(root, 'variants', 'projects', DATASET);

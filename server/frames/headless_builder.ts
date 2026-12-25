@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve as pathResolve } from 'node:path';
 import { partnerModel } from '../scene_assets.ts';
-import { BUILDER_FILES, areaFolderRel, folderName, projectFolderRel, settingsWithProjects, sourceFile } from '../project_files.ts';
+import { projectBase } from '../../core/dataset-schema.ts';
+import { BUILDER_FILES, folderName, projectFileRel, settingsWithProjects, sourceFile } from '../project_files.ts';
 import * as THREE from 'three';
 import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
@@ -57,10 +58,10 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
     options.onRead?.(file);
     return readFileSync(file, 'utf8');
   };
-  const projectDir = options.projectDir ?? projectFolderRel(project).replace(/\/$/, '');
+  const projectDir = options.projectDir ?? projectBase(project).replace(/\/$/, '');
   const manifest = JSON.parse(text(`${projectDir}/manifest.json`)) as CensusManifest;
   const matrix = JSON.parse(text(`${projectDir}/decision_matrix.json`)) as MatrixDocument;
-  const guideFile = options.guideFile ?? `${areaFolderRel('sequence')}${project}.json`, guide = options.guide ?? (existsSync(pathResolve(sourceFile(root, guideFile))) ? readGuide(text(guideFile), guideFile) : NO_GUIDE);
+  const guideFile = options.guideFile ?? projectFileRel(project, 'sequence'), guide = options.guide ?? (existsSync(pathResolve(sourceFile(root, guideFile))) ? readGuide(text(guideFile), guideFile) : NO_GUIDE);
   const settingsPath = pathResolve(sourceFile(root, BUILDER_FILES.settings));
   const settings = settingsWithProjects(existsSync(settingsPath) ? JSON.parse(text(BUILDER_FILES.settings)) as Record<string, unknown> : {});
   const descriptorPath = `${projectDir}/smart_objects.json`, { model } = options;
@@ -69,7 +70,6 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
     : existsSync(pathResolve(sourceFile(root, descriptorPath))) ? JSON.parse(text(descriptorPath)) as DescriptorDoc : { format: 'monolith-smart-objects-v1', descriptors: {} };
 
   setModel('MANIFEST', manifest);
-  setProject('dsKey', project);
   setProject('projKey', project);
   setModel('BUILD', null);
   setCursor('cur', 0);

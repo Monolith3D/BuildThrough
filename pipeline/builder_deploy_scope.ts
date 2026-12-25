@@ -105,10 +105,8 @@ export function scopeReport(registry: dsreg.Registry, settings: Dict | null = nu
   return {
     deployFlags: flags,
     projects: objectKeys(registry.datasets ?? {}).map(dataset => {
-      const row = registry.datasets[dataset] as Dict;
-      const project = String(row.project || dataset);
-      const shipped = projectShipped(project, current);
-      return { dataset, project, shipped, withheldSurfaces: shipped ? withheldSurfaces(surfaceState(project, current, flags)) : projectSurfaces() };
+      const shipped = projectShipped(dataset, current);
+      return { dataset, shipped, withheldSurfaces: shipped ? withheldSurfaces(surfaceState(dataset, current, flags)) : projectSurfaces() };
     }),
   };
 }

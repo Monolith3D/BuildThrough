@@ -28,7 +28,7 @@ function design(omitted: string[]): Project {
     fastener: id === 'screw' ? { axis: [0, 0, 1], head: [0, 0, 1] } : null, deflection: null,
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'omitted', seat: id => occ.get(id) };
-  return { dataset: `omitted-${omitted.length}`, projectId: 'omitted', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
+  return { dataset: `omitted-${omitted.length}`, root, occ, samples: [sample], checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
     connections, connectionsOf: new Map([...occ.keys()].map(id => [id, connections.filter(c => c.members.some(m => m.occId === id))])),
     factsHash: 'omitted', contentHash: 'omitted', inputs: [], background: new Set(omitted) };
 }

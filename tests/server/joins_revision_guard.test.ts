@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { writeProject } from '../project_folder.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-revision-guard-'));
 const builder = path.join(root, 'builder');
@@ -25,6 +26,7 @@ process.env['MONOLITH_STUDIO_REVISION_DIR'] = marks;
 const { MAX_REVISION_JUMP, commitGraph, raiseRevisionMark, readGraph, revisionMark, seedServedRevisionMarks, storePaths } = await import('../../server/joins/store.ts');
 const { Refused } = await import('../../server/joins/model.ts');
 const { seedRevisionMarksOnStart } = await import('../../scripts/serve.ts');
+const { configureProjects } = await import('../../server/project_files.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 /** The project's served sequence in a data root, as the Builder serves it. */
@@ -86,8 +88,9 @@ test('a write whose store reads a fixture far above the mark is refused, naming 
 
 test('an authoring server skips a served fixture far above the mark, and a read-only one writes no mark', async () => {
   raiseRevisionMark('served', 1867, 'write', builder);
-  const data = path.join(root, 'trial');
-  serve(data, 'served', 99999);
+  const data = path.join(root, 'trial'), project = path.join(root, 'project');
+  const serveProject = (rev: number): void => configureProjects([writeProject(project, 'served', { 'guide/sequence.json': { format: 'buildthrough-guide-v1', rev, dataset: 'served', pages: [] } })]);
+  serveProject(99999);
   const file = path.join(marks, 'served.json'), before = fs.readFileSync(file);
   for (const mode of [{ readonly: true }]) {
     assert.deepEqual(await seedRevisionMarksOnStart(mode, data, builder), [], `${JSON.stringify(mode)} reports nothing`);
@@ -95,12 +98,13 @@ test('an authoring server skips a served fixture far above the mark, and a read-
   }
   const lines = await seedRevisionMarksOnStart({ readonly: false }, data, builder);
   assert.equal(lines.length, 1);
-  assert.match(lines[0] ?? '', /WARNING: skipped .*served\.json: .*from 1867 to 99999/);
+  assert.match(lines[0] ?? '', /WARNING: skipped .*sequence\.json: .*from 1867 to 99999/);
   assert.deepEqual(fs.readFileSync(file), before);
   assert.equal(seedServedRevisionMarks(data, 'serve', builder).skipped.length, 1);
   // A served guide within the bound still raises it, as an authoring server always did.
-  serve(data, 'served', 1900);
+  serveProject(1900);
   assert.match((await seedRevisionMarksOnStart({ readonly: false }, data, builder))[0] ?? '', /served 1867 -> 1900/);
+  configureProjects([]);
 });
 
 test("a test never writes the machine's marks, even when it points the mark directory there", () => {

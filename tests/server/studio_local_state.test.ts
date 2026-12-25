@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { registryConfig } from '../../pipeline/dataset_registry.ts';
-import { configureRegistryBackupRoot, registryBackupPath } from '../../pipeline/dataset_registry_write.ts';
 import { resolvePath } from '../../server/files.ts';
 import { STATE_ROOT_ENV, defaultStateRoot, stateLayout } from '../../server/studio_local_state.ts';
 
@@ -58,20 +56,6 @@ test('an explicit state root inside the repository is rejected', () => {
   }
 });
 
-test('registry backups go outside the repository', () => {
-  const folder = temporary();
-  const savedRegistry = { ...registryConfig };
-  try {
-    const app = path.join(folder, 'Studio');
-    const state = path.join(folder, 'private', 'Studio');
-    configureRegistryBackupRoot(path.join(state, 'registry-backups'));
-    assert.equal(path.dirname(registryBackupPath(path.join(app, 'core', 'datasets.registry.json'))), resolvePath(path.join(state, 'registry-backups')));
-  } finally {
-    Object.assign(registryConfig, savedRegistry);
-    fs.rmSync(folder, { recursive: true, force: true });
-  }
-});
-
 test('tilde expansion, nested checkout naming, default fallback, and layout guards hold across forms', () => {
   const folder = temporary();
   const savedLocalAppData = process.env.LOCALAPPDATA;
@@ -101,7 +85,6 @@ test('tilde expansion, nested checkout naming, default fallback, and layout guar
       transactions: path.join(resolvePath(external), 'transactions'),
       guides: path.join(resolvePath(external), 'guides'),
       history: path.join(resolvePath(external), 'history'),
-      registryBackups: path.join(resolvePath(external), 'registry-backups'),
     });
     assert.equal(stateLayout(standalone, '~/layout-tilde').root, resolvePath(path.join(os.homedir(), 'layout-tilde')));
     assert.equal(stateLayout(standalone, '   ').root, withEnv('', () => defaultStateRoot(standalone)));

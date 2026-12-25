@@ -112,11 +112,7 @@ function writeSyntheticProject(root: string, id = 'demo-proj'): string {
     format: 'builder-project-v1',
     id,
     registry: {
-      project: id,
-      projectLabel: 'Demo project',
       label: 'Demo project',
-      seq: id,
-      instanced: true,
       repo: `acme/${id}`,
       repoLicense: 'MIT',
       derived: { bom: false, provenance: false },
@@ -273,12 +269,11 @@ test('studio_app serves browser plugins (.js and stripped .ts) and injects build
   fs.symlinkSync(outsideFile, path.join(jsPluginDir, 'browser', 'escape-link.js'));
 
   const dataRoot = path.join(dir, 'data');
-  writeFile(path.join(dataRoot, 'core', 'datasets.registry.json'), { schemaVersion: 3, datasets: {} });
 
   // Local authoring mode with both plugins loaded.
   const local = await serveApp({ root: dataRoot });
   try {
-    app.configureServerMode({ readonly: false, shared: null, plugins: [jsPluginDir, tsPluginDir] });
+    app.configureServerMode({ readonly: false, shared: false, plugins: [jsPluginDir, tsPluginDir] });
     const htmlReply = await local.request('GET', '/builder.html');
     assert.equal(htmlReply.status, 200);
     const html = htmlReply.body.toString('utf8');
@@ -320,7 +315,7 @@ test('studio_app serves browser plugins (.js and stripped .ts) and injects build
     }
 
     // State carry and LAN companion plan preserve plugins.
-    const plan = app.lanCompanionPlan({ readonly: false, lanPort: 8790, share: [] });
+    const plan = app.lanCompanionPlan({ readonly: false, lanPort: 8790 });
     assert.ok(plan !== null);
     assert.deepEqual(
       plan.filter((v, i) => v === '--plugins' || plan[i - 1] === '--plugins'),
@@ -333,9 +328,9 @@ test('studio_app serves browser plugins (.js and stripped .ts) and injects build
   }
 
   // Readonly + network-share mode still injects builder-plugins and serves /plugins/<id>/... while blocking traversal/dotfiles.
-  const shared = await serveApp({ root: dataRoot, readonly: true, shared: [] });
+  const shared = await serveApp({ root: dataRoot, readonly: true, shared: true });
   try {
-    app.configureServerMode({ readonly: true, shared: [], plugins: [jsPluginDir, tsPluginDir] });
+    app.configureServerMode({ readonly: true, shared: true, plugins: [jsPluginDir, tsPluginDir] });
     const htmlReply = await shared.request('GET', '/builder.html');
     assert.equal(htmlReply.status, 200);
     assert.deepEqual(pluginEntryPaths(htmlReply.body.toString('utf8')), ['plugins/alpha-js/index.js', 'plugins/beta-ts/index.js']);
@@ -502,7 +497,7 @@ test('site.ts readProfile validates plugins in builder-site-v1 and buildSite for
   writeFile(path.join(projDir, PROJECT_DOCUMENT), {
     format: 'builder-project-v1',
     id: 'widget',
-    registry: { project: 'widget', projectLabel: 'Widget', label: 'Widget', seq: 'widget', instanced: true, derived: {} },
+    registry: { label: 'Widget', derived: {} },
     settings: {},
   });
   writeFile(path.join(projDir, 'guide', 'sequence.json'), guideOf([]));

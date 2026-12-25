@@ -29,7 +29,7 @@ function harness(): Harness {
     ['occ_base', 'Main:1', [0, 0, 0], [10, 10, 5]], ['occ_opt_a', 'OptA:1', [0, 0, 15], [5, 5, 5]], ['occ_opt_b', 'OptB:1', [0, 0, 15], [5, 5, 5]], ['occ_cap', 'Main:1', [0, 0, 26], [5, 5, 3]], ['occ_collar', 'Main:1', [0, 0, 34], [5, 5, 2]],
     ['occ_far_base', 'Far:1', [500, 500, 0], [10, 10, 5]], ['occ_far_x', 'FarX:1', [500, 500, 15], [5, 5, 5]], ['occ_far_y', 'FarY:1', [500, 500, 15], [5, 5, 5]],
   ];
-  json(path.join(root, 'project', 'project.json'), { format: 'builder-project-v1', id: dataset, registry: { projectLabel: 'Changes', label: 'Changes', instanced: true }, settings: {} });
+  json(path.join(root, 'project', 'project.json'), { format: 'builder-project-v1', id: dataset, registry: { label: 'Changes' }, settings: {} });
   json(path.join(model, 'manifest.json'), { main: { doc: dataset, variant: dataset, objects: {}, parts: parts.map(([occId, group, [x = 0, y = 0, z = 0]]) => ({ occId, geomId: `geo_${occId}`, componentId: `cmp_${occId}`, name: occId, comp: occId, rel: [group, `${occId}:1`], path: `Root:1+${group}+${occId}:1`, m: [1, 0, 0, x / 10, 0, 1, 0, y / 10, 0, 0, 1, z / 10, 0, 0, 0, 1], c: [x, y, z] })) } });
   json(path.join(model, 'appearances.json'), {});
   fs.writeFileSync(path.join(model, 'shared.glb'), '');
@@ -129,7 +129,7 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     await differs('its CAD');
     // Parts of another project: the CAD that one names for them counts too.
     const donor = (file: string, doc: unknown): string => write(`donor/${file}`, JSON.stringify(doc)), sources = (own: string): string => donor('model/cad_sources.json', { schema: 'studio-cad-sources-v1', files: { 'part.step': { name: 'part.step', sha256: write('part.step', stepContent) } }, occurrences: { occ_d0: { file: 'part.step', path: own } } });
-    donor('project.json', { format: 'builder-project-v1', id: 'donor', registry: { project: 'donor', projectLabel: 'Donor', label: 'Donor', instanced: true }, settings: {} });
+    donor('project.json', { format: 'builder-project-v1', id: 'donor', registry: { label: 'Donor' }, settings: {} });
     donor('model/manifest.json', { main: { doc: 'donor', variant: 'donor', objects: {}, parts: [{ occId: 'occ_d0', geomId: 'geo_d0', componentId: 'cmp_d0', name: 'Block', comp: 'Block', rel: ['Main:1', 'Block:1'], path: 'Root:1+Main:1+Block:1', m: flat }] } });
     donor('model/appearances.json', {});
     donor('model/decision_matrix.json', { version: 1, dimensions: [], sections: [], axes: [], rows: [] });

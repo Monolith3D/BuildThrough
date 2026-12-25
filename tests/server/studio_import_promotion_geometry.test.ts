@@ -13,7 +13,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as quantizeGlb from '../../pipeline/quantize_glb.ts';
 import { at, f64At, got, must, numAt } from '../../server/checked.ts';
 import { readGlb } from '../../server/glb.ts';
@@ -44,7 +43,7 @@ beforeEach(async () => {
   const intake = path.join(builderImport.importConfig.INTAKE_ROOT, DATASET);
   fs.mkdirSync(intake, { recursive: true });
   await writeBoxStep(path.join(intake, 'source.step'));
-  job = await runGreenImport(DATASET);
+  job = await runGreenImport(DATASET, room.folder(DATASET));
   work = builderImport.storedPath(job.work_dir);
 });
 
@@ -82,10 +81,10 @@ function worldMeshes(target: string): Map<string, number[][]> {
 
 test('promotions and rollbacks keep the matrix revision monotonic', { skip }, async () => {
   const first = builderImport.promote(DATASET, job.job_id);
-  const matrix = must(dsreg.paths(DATASET).matrix, 'the matrix path');
+  const matrix = must(room.paths(DATASET).matrix, 'the matrix path');
   const before = readJson(matrix);
   assert.equal(before._rev, 1);
-  const secondJob = await runGreenImport(DATASET);
+  const secondJob = await runGreenImport(DATASET, room.folder(DATASET));
   const second = builderImport.promote(DATASET, secondJob.job_id);
   assert.equal(readJson(matrix)._rev, 2);
   assert.throws(() => prepareMatrixDoc(before, readJson(matrix)), StaleRevError);
@@ -97,16 +96,16 @@ test('promotions and rollbacks keep the matrix revision monotonic', { skip }, as
   assert.deepEqual(restored, before);
   builderImport.rollback(first.record_id as string);
   assert.equal(fs.existsSync(matrix), false);
-  assert.deepEqual(dsreg.datasetIds(), []);
+  assert.deepEqual(room.datasets(DATASET), []);
 });
 
 test('a promotion that names no material bindings keeps the project\'s own for the materials it still has', { skip }, async () => {
   builderImport.promote(DATASET, job.job_id);
-  const bindings = path.join(path.dirname(must(dsreg.paths(DATASET).manifest, 'the manifest path')), 'material_bindings.json');
+  const bindings = path.join(path.dirname(must(room.paths(DATASET).manifest, 'the manifest path')), 'material_bindings.json');
   const doc = readJson(bindings), source = Object.keys(doc.sourceMaterials as Dict);
   assert.ok(source.length, 'the import named no source material');
   fs.writeFileSync(bindings, JSON.stringify({ ...doc, bindings: { [must(source[0], 'a source material')]: 'n:steel-satin', 'n:gone-material': 'n:steel-satin' } }));
-  const again = await runGreenImport(DATASET);
+  const again = await runGreenImport(DATASET, room.folder(DATASET));
   assert.deepEqual(again.existing_material_bindings, { [must(source[0], 'a source material')]: 'n:steel-satin', 'n:gone-material': 'n:steel-satin' });
   builderImport.promote(DATASET, again.job_id);
   assert.deepEqual(readJson(bindings).bindings, { [must(source[0], 'a source material')]: 'n:steel-satin' });
@@ -114,40 +113,19 @@ test('a promotion that names no material bindings keeps the project\'s own for t
 
 test('a promotion makes the BOM with the project\'s own rules and leaves them as they are', { skip }, async () => {
   builderImport.promote(DATASET, job.job_id);
-  const rules = path.join(path.dirname(must(dsreg.paths(DATASET).manifest, 'the manifest path')), 'bom_rules.json');
+  const rules = path.join(path.dirname(must(room.paths(DATASET).manifest, 'the manifest path')), 'bom_rules.json');
   const authored = JSON.stringify({ categories: { default: 'Authored parts', order: ['Authored parts'], rules: [] } }, null, 1);
   fs.writeFileSync(rules, authored);
-  builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id);
+  builderImport.promote(DATASET, (await runGreenImport(DATASET, room.folder(DATASET))).job_id);
   assert.equal(fs.readFileSync(rules, 'utf8'), authored);
-  const bom = readJson(path.join(must(dsreg.paths(DATASET).derivedDir, 'the derived folder'), 'bom.json'));
+  const bom = readJson(path.join(must(room.paths(DATASET).derivedDir, 'the derived folder'), 'bom.json'));
   assert.match(JSON.stringify(bom), /Authored parts/, 'the promoted BOM uses the authored category');
-});
-
-test('a promotion writes a registration to the registry that owns it, never local rows into the tracked one', { skip }, async () => {
-  const tracked = dsreg.registryConfig.REGISTRY_PATH, local = dsreg.localRegistryPath();
-  // A row laid out as a locally listed project's is: its paths in variants/private.
-  const row = (id: string) => dsreg.normalizeDatasetRow(id, Object.fromEntries(Object.entries(dsreg.defaultDatasetRow(id))
-    .map(([k, v]) => [k, typeof v === 'string' ? v.replace(/^variants\/projects\//, 'variants/private/projects/') : v])));
-  const localDoc = { schemaVersion: 3, datasets: { 'private-demo': row('private-demo') } };
-  fs.writeFileSync(local, JSON.stringify(localDoc, null, 2));
-  builderImport.promote(DATASET, job.job_id);
-  assert.deepEqual(Object.keys(readJson(tracked).datasets as Dict), [DATASET], 'a local registration was written into the tracked registry');
-  assert.deepEqual(readJson(local), localDoc);
-
-  // A locally registered project keeps its registration local, with its paths.
-  fs.writeFileSync(tracked, '{\n  "schemaVersion": 3,\n  "datasets": {}\n}\n');
-  const mine = { schemaVersion: 3, datasets: { ...localDoc.datasets, [DATASET]: row(DATASET) } };
-  fs.writeFileSync(local, JSON.stringify(mine, null, 2));
-  builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id);
-  assert.deepEqual(Object.keys(readJson(tracked).datasets as Dict), [], 'a local project was registered in the tracked registry');
-  assert.deepEqual(Object.keys(readJson(local).datasets as Dict).sort(), [DATASET, 'private-demo']);
-  assert.match(String((readJson(local).datasets as Dict<Dict>)[DATASET]?.manifest), /^variants\/private\/projects\//);
 });
 
 test('a promotion builds the bbox index with the dataset member cache, so an ordinary read leaves it and rollback works', { skip }, async () => {
   // A dataset with generated member meshes: every promotion's index is the one the ordinary read builds.
-  const derived = path.join(room.root, 'variants', 'projects', DATASET, 'derived');
-  const live = path.join(room.root, 'variants', 'projects', DATASET, 'shared.glb');
+  const derived = path.join(room.folder(DATASET), 'model', 'derived');
+  const live = path.join(room.folder(DATASET), 'model', 'shared.glb');
   const index = path.join(derived, 'bbox_index.json');
   fs.mkdirSync(derived, { recursive: true });
   fs.copyFileSync(path.join(work, 'shared.glb'), memberCachePath(derived));
@@ -158,12 +136,12 @@ test('a promotion builds the bbox index with the dataset member cache, so an ord
   };
   const first = builderImport.promote(DATASET, job.job_id);
   assert.ok(ordinaryRead().equals(fs.readFileSync(index)), 'an ordinary read rewrote the promoted index');
-  const second = builderImport.promote(DATASET, (await runGreenImport(DATASET)).job_id);
+  const second = builderImport.promote(DATASET, (await runGreenImport(DATASET, room.folder(DATASET))).job_id);
   assert.ok(ordinaryRead().equals(fs.readFileSync(index)), 'an ordinary read rewrote the re-promoted index');
   builderImport.rollback(second.record_id as string);
   builderImport.rollback(first.record_id as string);
   fs.rmSync(memberCachePath(derived));
-  assert.deepEqual(dsreg.datasetIds(), []);
+  assert.deepEqual(room.datasets(DATASET), []);
 });
 
 test('a GLB changed after the green job is not quantized or installed', { skip }, () => {
@@ -178,7 +156,7 @@ test('a GLB changed after the green job is not quantized or installed', { skip }
   } finally {
     builderImport.importInternals.greenJobSteps = original;
   }
-  assert.deepEqual(dsreg.datasetIds(), []);
+  assert.deepEqual(room.datasets(DATASET), []);
 });
 
 test('promotion quantizes the project GLB', { skip }, () => {
@@ -189,7 +167,7 @@ test('promotion quantizes the project GLB', { skip }, () => {
 
   const record = builderImport.promote(DATASET, job.job_id);
 
-  const project = path.join(room.root, 'variants', 'projects', DATASET);
+  const project = path.join(room.folder(DATASET), 'model');
   const liveGlb = path.join(project, 'shared.glb');
   assert.ok(fs.statSync(liveGlb, { throwIfNoEntry: false })?.isFile(), 'promotion produced no project geometry');
   const [liveDocument, liveBinary] = quantizeGlb.readGlb(liveGlb);
@@ -257,7 +235,7 @@ test('a STEP export that cannot be stored leaves the project and the transaction
     if (saved === undefined) delete process.env['JOINS_CAD_SOURCE_ROOT'];
     else process.env['JOINS_CAD_SOURCE_ROOT'] = saved;
   }
-  assert.deepEqual(dsreg.datasetIds(), []);
+  assert.deepEqual(room.datasets(DATASET), []);
   assert.equal(fs.existsSync(index) ? fs.readFileSync(index, 'utf8') : null, before);
 });
 
@@ -270,9 +248,9 @@ test('a promotion stores its STEP export and maps every part to it', { skip }, (
     const stored = (record.cadSources as { stored: string[] }).stored;
     assert.equal(stored.length, 1);
     assert.ok(fs.existsSync(path.join(root, must(stored[0], 'the stored export'))));
-    const base = path.dirname(dsreg.paths(DATASET).manifest);
+    const base = path.dirname(room.paths(DATASET).manifest);
     const map = readJson(path.join(base, 'cad_sources.json')) as { occurrences: Record<string, { file: string }> };
-    const manifest = readJson(dsreg.paths(DATASET).manifest);
+    const manifest = readJson(room.paths(DATASET).manifest);
     const ids = Object.values(manifest).flatMap(entry => ((entry as Dict).parts as Dict[]).map(part => String(part.occId)));
     assert.deepEqual(Object.keys(map.occurrences).sort(), ids.sort());
     assert.ok(Object.values(map.occurrences).every(entry => entry.file === stored[0]));

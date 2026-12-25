@@ -233,12 +233,12 @@ const plainLook = (): LookDocument => ({ version: 2, exposure: BUILDER_LOOK_PROF
 const lookDocValid = (doc: unknown): doc is LookDocument => validateLookDocument(doc).length === 0;
 
 export async function loadLook(opts: { requireMaterialReferences?: boolean } = {}) {
-  const dataset = PROJECT_STATE.DS, seq = String(dataset?.seq || ''), begun = beginLookLoad(), load = leaseOf(() => begun.current() && dataset === PROJECT_STATE.DS && seq === String(PROJECT_STATE.DS?.seq || ''));
+  const dataset = PROJECT_STATE.DS, id = String(dataset?.id || ''), begun = beginLookLoad(), load = leaseOf(() => begun.current() && dataset === PROJECT_STATE.DS && id === String(PROJECT_STATE.DS?.id || ''));
   const read = (name: string, apiLabel: string, acceptApi?: (doc: unknown) => boolean) => fetchApiOrStaticDoc({
     apiUrl: '/load-look?dataset=' + encodeURIComponent(name), staticPath: name && 'variants/_look/' + encodeURIComponent(name) + '.json', apiLabel, staticLabel: apiLabel + ' file',
     checkBundle: !acceptApi, ...(acceptApi ? { acceptApi } : {}), acceptStatic: lookDocValid, clearFailureOnStatic: true, owns: () => load.current(),
   });
-  const [{ doc }, library] = await Promise.all([read(seq, 'load-look'), read(GLOBAL_LOOK_DATASET, 'Builder material library', lookDocValid)]);
+  const [{ doc }, library] = await Promise.all([read(id, 'load-look'), read(GLOBAL_LOOK_DATASET, 'Builder material library', lookDocValid)]);
   if (!load.current()) return;
   const references = lookDocValid(library.doc) ? library.doc : null, look = lookDocValid(doc) ? doc : plainLook();
   setLook('LOOKDOC', look);

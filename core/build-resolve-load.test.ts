@@ -17,7 +17,7 @@ const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
 
-const project = (id: string) => datasetRow({ id, seq: id, matrix: `variants/projects/${id}/decision_matrix.json`, manifest: `variants/projects/${id}/manifest.json` });
+const project = (id: string) => datasetRow({ id, matrix: `variants/projects/${id}/decision_matrix.json`, manifest: `variants/projects/${id}/manifest.json` });
 const MATRIX = { version: 7, axes: [{ id: 'drive', label: 'Drive', values: [{ code: 'A', label: 'A', default: true }, { code: '2', label: '2WD' }] }], sections: [{ id: 'main', label: 'Main' }], rows: [{ id: 'opt_drive_2', kind: 'option', optAxis: 'drive', optCode: '2', cells: { drive: { A: 'out' } } }, { id: 'sub_a', name: 'Sub A', cells: {} }] };
 const MODEL: ManifestDocument = { 'sample:1': { parts: [{ occId: 'occ_body', rel: ['_I_Core:1', 'Main_module:1', 'body:1'] }] } };
 /** Opens a project whose files are these, and counts how often its matrix is asked for. `meanwhile` runs while a file is on its way. */

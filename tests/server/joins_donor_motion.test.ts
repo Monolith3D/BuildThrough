@@ -43,7 +43,7 @@ function design(physical: Piece[], donors: Donor[], configs: { label: string; do
     return { key: `cfg=${c.label}`, params: { cfg: c.label }, family: `cfg=${c.label}`, label: c.label, code: c.label, evaluation: c.label, occIds, narration, seatsHash: c.label,
       seat: (id: string) => occIds.has(id) || narration.has(id) ? occ.get(id) : undefined };
   });
-  return { dataset: 'boxes', projectId: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
+  return { dataset: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
     space: { axes: [{ id: 'cfg', values: configs.map(c => c.label) }], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 const near = (got: readonly number[] | undefined, want: readonly number[], what: string): void => assert.ok(!!got && got.length === want.length && got.every((v, i) => Math.abs(v - (want[i] as number)) <= 1e-4), `${what}: ${JSON.stringify(got)} is not ${JSON.stringify(want)}`);

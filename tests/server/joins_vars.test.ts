@@ -45,7 +45,7 @@ function occurrence(p: Part): Occurrence {
 function design(parts: Part[]): Project {
   const occ = new Map(parts.map(p => [p.id, occurrence(p)]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  return { dataset: 'vars', projectId: 'vars', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+  return { dataset: 'vars', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function graphOf(joins: Json[], presentation: Json = {}, vars: Json = {}): Graph {
