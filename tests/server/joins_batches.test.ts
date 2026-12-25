@@ -1,5 +1,5 @@
 // How a step plays the parts it brings: teaching batches one after another or at once, copies of one part one by one,
-// loose hardware waiting in line, and the same page for the same part in every build.
+// and the same page for the same part in every build.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
@@ -25,7 +25,6 @@ const builds = (a: string[], b: string[]): Config[] => [{ params: { size: 'A' },
 const project = design(parts), load = (inputs: Json[]): Json => ({ id: 'load', chapter: 'Build', base: { part: { occ: ['plate'] } }, inputs });
 const taught = (inputs: Json[], teaching?: Json, configs = all(parts)): GraphModel => modelOf(design(parts, configs), [load(inputs)], teaching ? { load: { teaching } } : {});
 const startOf = (guide: BuildGuide, part: string): number => must(timesOf(guide, project).get(part)?.[0], part).start;
-const inLine = (guide: BuildGuide, id: string, part: string): boolean => pageOf(guide, id).movesOf(`occ|${part}`).some(move => move.how.queue);
 
 const SCREWS = 's1 s2';
 // '' is a page nothing moves on: a build whose guide starts with a part it lacks opens on the parts it has.
@@ -69,7 +68,6 @@ test('a batch places the part it secures, then its hardware in line, in one step
   const inputs = (screws: Json, cover = put('cover')): Json[] => [cover, screws, pile('washer')], batches = { batches: [[0, 1, 2]] };
   const model = taught(inputs(put(SCREWS, 20)), batches), guide = played(model), head = pageOf(guide, 'js_load');
   assert.deepEqual(movedBy(guide), [['cover', SCREWS, 'washer']]);
-  assert.deepEqual([inLine(guide, 'js_load', 'cover'), inLine(guide, 'js_load_b2', 's1'), inLine(guide, 'js_load_b2', 's2')], [false, true, true]);
   for (const [part, id] of [['s1', 'js_load_b2'], ['s2', 'js_load_b2'], ['washer', 'js_load_b3']] as const) assert.deepEqual(went(head, part), [went(pageOf(guide, id), part)[0], went(pageOf(guide, id), part)[0]], `${part} waits where its own move begins`);
   assert.deepEqual(went(head, 's1')[0], [0, 0, 20]);
   const cover = must(sampleOf(model).operations.get('load')?.find(op => op.movers.includes('cover')), 'the cover\'s move');
@@ -85,12 +83,10 @@ test('a batch is a line of hardware in every build or in none', () => {
   const some = builds(without('washer'), without('cover', 'washer'));
   const model = taught([put('cover'), put(SCREWS, 20), put('other')], { batches: [[0, 1], [2]] }, some);
   assert.deepEqual(['A', 'B'].map(label => movedBy(played(model, label))), [[['cover s1 s2'], ['other']], [[SCREWS], ['other']]]);
-  assert.deepEqual(['A', 'B'].map(label => inLine(played(model, label), 'js_load', 's1')), [false, false]);
   // The first input is a screw in A and a bracket in B, the second a screw in both.
   const mixed = [box('plate', 'plate', 0, 0, [100, 20, 10]), box('bracket', 'bracket', -30, 7, [10, 10, 4]), ...[-30, 30].map((x, i): Part => ({ id: `s${i}`, name: 'M3 screw', at: [x, 0, 9], size: [3, 3, 8], head: [0, 0, 1] }))];
   const secured = modelOf(design(mixed, builds(['plate', 's0', 's1'], ['plate', 'bracket', 's1'])), [load([put('s0 bracket'), put('s1', 10, { how: { kind: 'screw', distance: 10 } })])], { load: { teaching: { batches: [[0, 1]] } } });
   assert.deepEqual(['A', 'B'].map(label => movedBy(played(secured, label))), [[['s0', 's1']], [['bracket', 's1']]]);
-  assert.ok(['A', 'B'].every(label => played(secured, label).pages.every(page => page.moves.every(move => !move.how.queue))));
 });
 
 test('a stack in a batch that plays as one train is refused, wherever a build mixes them', () => {
@@ -113,21 +109,20 @@ test('a teaching may keep loose pieces out of a line on its own', () => {
 test('screws of one kind go in one by one, however they are written: untaught, brought together or as a batch', () => {
   const bracket = put('other'), one = played(taught([put('s0 s1 s2', 20), bracket])), times = timesOf(one, project);
   assert.deepEqual(movedBy(one), [['s0 s1 s2'], ['other']]);
-  assert.deepEqual(['s0', 's1', 's2'].map(part => [times.get(part)?.[0]?.start, inLine(one, 'js_load', part)]), [[0, true], [500, true], [1000, true]]);
+  assert.deepEqual(['s0', 's1', 's2'].map(part => times.get(part)?.[0]?.start), [0, 500, 1000]);
   for (const other of [taught([put('s0 s1 s2', 20), bracket], { batches: [[0]] }), taught([put('s0 s1 s2', 20, { together: true }), bracket])]) assert.deepEqual([movedBy(played(other)), timesOf(played(other), project)], [movedBy(one), times]);
   const plain = played(taught([put('s0 s1 s2', 20, { together: true }), bracket], { batches: [], magazine: false }));
-  assert.deepEqual(['s0', 's1', 's2'].map(part => [startOf(plain, part), inLine(plain, 'js_load', part)]), [[0, false], [500, false], [1000, false]], 'out of the line they are still one by one');
+  assert.deepEqual(['s0', 's1', 's2'].map(part => startOf(plain, part)), [0, 500, 1000]);
   const mixed = played(taught([put('cover s0 s1 s2', 20, { together: true }), bracket]));
   assert.deepEqual(['cover', 's0', 's1', 's2'].map(part => startOf(mixed, part)), [0, 0, 500, 1000], 'different parts brought together go in at once');
 });
 
-test('a row of driven screws waits in line in the order it is checked in, after the part it secures', () => {
+test('a row of driven screws goes in in the order it is checked in, after the part it secures', () => {
   const drive = (part: string): Json => ({ part: { occ: [part] }, how: { kind: 'screw', distance: 10 } });
   const row = played(taught([drive('s1'), drive('s2')], { batches: [[0, 1]] })), mixed = played(taught([put('cover'), drive('s1'), drive('s2')], { batches: [[0, 1, 2]] }));
-  assert.deepEqual(row.pages[0]?.movesOf('occ|s1').map(({ how }) => how), [{ screw: true, queue: true, stagger: 500, order: ['occ|s1', 'occ|s2'] }]);
+  assert.deepEqual(row.pages[0]?.order, [['occ|s1'], ['occ|s2']]);
   assert.deepEqual([startOf(row, 's1'), startOf(row, 's2')], [0, 500]);
-  assert.deepEqual([movedBy(mixed), inLine(mixed, 'js_load_b2', 's1')], [[['cover', SCREWS]], true]);
-  assert.equal(inLine(played(taught([drive('s1'), drive('s2')], { batches: [[0, 1]], magazine: false })), 'js_load', 's1'), false);
+  assert.deepEqual(movedBy(mixed), [['cover', SCREWS]]);
 });
 
 test('batches played at once start together, each its own train, identical parts too', () => {
@@ -135,6 +130,9 @@ test('batches played at once start together, each its own train, identical parts
   assert.deepEqual([movedBy(same), ['s0', 's1', 's2'].map(part => startOf(same, part))], [[['s0 s1 s2'], ['other']], [0, 0, 500]]);
   assert.deepEqual([movedBy(mixed), ['cover', 's1', 's2'].map(part => startOf(mixed, part))], [[['cover s1 s2'], ['other']], [0, 0, 500]]);
   assert.deepEqual(movedBy(played(taught([put('cover'), put(SCREWS, 20)], { batches: [[0], [1]] }))), [['cover'], [SCREWS]], 'otherwise each batch is a step');
+  const legged = taught([twoLegs('cover'), put('capA'), put(SCREWS, 20)], { batches: [[0, 1], [2]], concurrent: [[0, 1]] }), times = timesOf(played(legged), project), ats = must(sampleOf(legged).states.get('js_load')?.plan[0], 'the beat').moves.map(move => [move.ops[0]?.movers[0], move.at]);
+  assert.deepEqual(['cover', 'capA', 's1', 's2'].map(part => times.get(part)?.map(({ start }) => start)), [[0], [1000], [0], [1000]], 'the next ones wait until all of the ones before are in');
+  assert.deepEqual(ats, [['cover', 0], ['cover', 1], ['capA', 2], ['s1', 0], ['s2', 2]], 'and are checked at that time');
 });
 
 test('copies on two legs never move at once: each is lowered and turned in before the next starts, and waits as it will start', () => {
@@ -162,7 +160,7 @@ test('a washer and its screw on one axis wait behind each other and go in one at
   const pair = [box('plate', 'plate', 0, 0, [40, 40, 4]), box('washer', 'washer', 0, 2.5, [8, 8, 1]), { ...box('screw', 'screw', 0, 5, [3, 3, 4]), head: [0, 0, 1] } as Part];
   const fit = (own: Part[], stack: Json[]): GraphModel => modelOf(design(own), [load([{ stack, how: { kind: 'stack', dir: '+z', distance: 20 } }])]);
   const plan = planOf(pageOf(played(fit(pair, [{ occ: ['washer'] }, { occ: ['screw'] }])), 'js_load'), design(pair)).parts;
-  assert.deepEqual(['occ|washer', 'occ|screw'].map(part => [plan.get(part)?.start, plan.get(part)?.queue?.ahead.length]), [[0, 0], [500, 1]]);
+  assert.deepEqual(['occ|washer', 'occ|screw'].map(part => [plan.get(part)?.start, plan.get(part)?.queue?.feed.length]), [[0, 0], [500, 1]]);
   assert.ok((plan.get('occ|screw')?.queue?.offset ?? 0) > 0, 'the screw waits further out');
   // A shim off the axis loads with the stack as written. A stud with no head side has no direction to load along.
   const loose = fit([...pair, box('shim', 'shim', 12, 3.5, [8, 8, 1]), box('stud', 'stud', -15, 5, [3, 3, 4])], [{ occ: ['washer', 'shim'] }, { occ: ['screw', 'stud'] }]), sm = sampleOf(loose);

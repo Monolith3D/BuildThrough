@@ -28,7 +28,8 @@ const PAGES: Unit[][] = [
 ];
 const guide = guideOf(PAGES.map((units, index) => ({ id: String(index), stage: index < 4 ? 'S' : 'T', shows: units.flatMap(unit => unit.keys), ...(index === 3 ? { follows: true } : {}) })));
 guide.pages.forEach((page, index) => {
-  page.moves = at(PAGES, index).map(({ keys, win: [start, end] }) => ({ of: guide.lists.push(keys.map(key => guide.parts.indexOf(key))) - 1, start, ms: end - start, from: [0, 0, 9], to: [0, 0, 0] }));
+  page.moves = at(PAGES, index).map(({ keys, win: [start, end] }) => ({ of: guide.lists.push(keys.map(key => guide.parts.indexOf(key))) - 1, start: 0, ms: end - start, from: [0, 0, 9], to: [0, 0, 0] }));
+  page.order = page.moves.map(({ of }) => of);
 });
 
 let now = 0;

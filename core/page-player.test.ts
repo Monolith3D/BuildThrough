@@ -54,10 +54,10 @@ test('a threaded screw also turns clockwise into a part that lies upside down', 
   assert.ok(left.angleTo(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)) < 1e-6, 'a quarter turn before the seat, a quarter millimetre out');
 });
 
-const row = ['a', 'b', 'c'];
+const row = ['a', 'b', 'c'], oneByOne = row.map(part => [part]);
 const queue = () => {
-  const { a, b, c } = model({ a: HOME, b: [0, 20, 0], c: [0, 40, 0] });
-  open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 40], { cart: 'row', how: { screw: true, queue: true, gap: 6, stagger: 500 } })] }]);
+  const { a, b, c } = model({ a: HOME, b: HOME, c: HOME });
+  open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 40], { how: { screw: true, gap: 6 } })], order: oneByOne }]);
   return (ms: number): (number | undefined)[] => at(0, ms / 1500, a, b, c).map(([, , z]) => z);
 };
 test('a waiting row moves up by one gap with every screw that goes in, forward and back', () => {
@@ -65,15 +65,23 @@ test('a waiting row moves up by one gap with every screw that goes in, forward a
   assert.deepEqual([0, 500, 1000, 1500, 1000, 0].map(heights), [[40, 56, 72], [0, 50, 66], [0, 0, 60], [0, 0, 0], [0, 0, 60], [40, 56, 72]]);
 });
 
+test('pieces on a slanted axis wait behind each other along it, clear by their own shape', () => {
+  const lies = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.35), way = new THREE.Vector3(0, 0, 1).applyQuaternion(lies), meshes = model({ a: HOME, b: way.clone().multiplyScalar(10).toArray() }), from = way.clone().multiplyScalar(40).toArray();
+  for (const mesh of Object.values(meshes)) { mesh.quaternion.copy(lies); mesh.userData['baseQuat'] = lies.clone(); }
+  open([{ id: 'slant', shows: ['a', 'b'], moves: [go(['a', 'b'], from)] }]);
+  const far = (progress: number): number[] => at(0, progress, meshes.a, meshes.b).map(([x = 0, y = 0, z = 0]) => Math.round(new THREE.Vector3(x, y, z).dot(way) * 100) / 100);
+  assert.deepEqual([far(0), far(0.5), far(1)], [[40, 62], [0, 50], [0, 10]], 'the second starts 10 further out and waits 12 mm behind the first');
+});
+
 test('every screw of a row takes half of its time for the last 5 mm', () => {
   const heights = queue();
   assert.deepEqual([heights(250)[0], heights(750)[1], heights(1250)[2], heights(750)[1]], [5, 5, 5, 5]);
 });
 
-test('a row that waits for a long thread moves up when the next screw starts', () => {
-  const { b, c } = model({ a: HOME, b: [0, 20, 0], c: [0, 40, 0] });
-  open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 20], { cart: 'row', how: { screw: true, queue: true, gap: 6, stagger: 500, thread: { pitchMm: 0.8, travelMm: 4 } } })] }]);
-  assert.deepEqual([0, 500, 1500, 2000, 3000].map(ms => at(0, ms / 4500, b, c).map(([, , z]) => z)), [[36, 52], [30, 46], [30, 46], [3.2, 40], [0, 40]]);
+test('a row that waits for a long thread moves up at the pace of the screw in front', () => {
+  const { b, c } = model({ a: HOME, b: HOME, c: HOME });
+  open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 20], { how: { screw: true, gap: 6, thread: { pitchMm: 0.8, travelMm: 4 } } })], order: oneByOne }]);
+  assert.deepEqual([0, 750, 1500, 2250, 3000].map(ms => at(0, ms / 4500, b, c).map(([, , z = 0]) => Math.round(z * 100) / 100)), [[36, 52], [33, 49], [30, 46], [2.4, 43], [0, 40]]);
 });
 
 test('a part that only turns needs no point of its own to turn about', () => {
@@ -106,10 +114,10 @@ const legs: Record<string, (x: number) => Partial<Move>[]> = {
 function pair(ofPart: (x: number) => Partial<Move>[]) {
   const meshes = model({ a: HOME, b: [30, 0, 0] }), parts = ['a', 'b'];
   const moves = parts.flatMap((part, i) => ofPart(i * 30).map(({ turn: turned, ...leg }): Move => {
-    const move = { pool: 'pair', cart: 'cart_' + part, how: { stagger: 500 }, ...leg };
+    const move = { cart: 'cart_' + part, ...leg };
     return turned ? { parts: [part], start: 0, ms: 500, ...move, turn: turned } : go([part], [0, 0, 20], move);
   }));
-  open([{ id: 'pair', ms: Math.max(...moves.map(({ start, ms }) => start + ms)), shows: parts, moves }]);
+  open([{ id: 'pair', ms: Math.max(...moves.map(({ start, ms }) => start + ms)), shows: parts, moves, order: [['a'], ['b']] }]);
   return meshes;
 }
 for (const [how, ofPart] of Object.entries(legs)) test(`two parts one after another, each ${how}: neither moves in the time of the other`, () => {
@@ -247,8 +255,8 @@ test('a part that is only fed to the next place is no unit, and one that goes on
 });
 
 test('picking one part of a waiting row picks the row', () => {
-  model({ a: HOME, b: [0, 20, 0], c: [0, 40, 0], other: [50, 0, 0] });
-  open([{ id: 'row', shows: [...row, 'other'], moves: [go(row, [0, 0, 40], { cart: 'row', how: { queue: true, gap: 6, stagger: 500 } }), go(['other'], [9, 0, 0])] }]);
+  model({ a: HOME, b: HOME, c: HOME, other: [50, 0, 0] });
+  open([{ id: 'row', shows: [...row, 'other'], moves: [go(row, [0, 0, 40]), go(['other'], [9, 0, 0])], order: oneByOne }]);
   assert.deepEqual(queuePeers(page(), ['b']).sort(), row);
   assert.deepEqual(queuePeers(page(), ['other']), ['other']);
 });

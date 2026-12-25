@@ -100,9 +100,13 @@ test('bom rules beside the manifest shape the generated bom and its validation',
     fs.copyFileSync(glbPath, bundleGlb);
     const bundleBom = path.join(bundle, 'bom.json');
     fs.copyFileSync(generatedBom, bundleBom);
-    assert.deepEqual(derived.validateGenerated('sample-project', { manifestPath: bundleManifest, glbPath: bundleGlb, artifacts: new Map([['bom', bundleBom]]) }), []);
+    assert.deepEqual(derived.validateGenerated('sample-project', { manifestPath: bundleManifest, glbPath: bundleGlb, artifacts: new Map([['bom', bundleBom]]), packaged: true }), []);
     // ... and a stale bom (rules changed since) is caught where the rules file exists.
     fs.writeFileSync(path.join(root, 'bom_rules.json'), JSON.stringify({ version: 1, ignoreComponents: [], aliases: {} }));
+    assert.deepEqual(derived.validateGenerated('sample-project', { manifestPath, glbPath, artifacts: new Map([['bom', generatedBom]]) }),
+      ['sample-project: BOM does not match manifest']);
+    // Rules that are gone are no rules: a source is not held against the ones its old list names.
+    fs.unlinkSync(path.join(root, 'bom_rules.json'));
     assert.deepEqual(derived.validateGenerated('sample-project', { manifestPath, glbPath, artifacts: new Map([['bom', generatedBom]]) }),
       ['sample-project: BOM does not match manifest']);
     fs.writeFileSync(path.join(root, 'bom_rules.json'), '{"ignoreComponents": "not-a-list"}');

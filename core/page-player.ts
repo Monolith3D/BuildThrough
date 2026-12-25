@@ -12,10 +12,10 @@ import { arrangePages, pageContext, showPartners, stageRevision, type PageContex
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { geometryBox, initSpin } from './meshlib.js';
+import { outlineAt, outlineBy, type Outline } from './outlines.js';
 import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
 import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision } from './copies.js';
-import type { OrderingBox } from './playback-ordering.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
 import { applySmartObjectRuntimeRow, entranceOffset, type SmartObjectRuntimeRow } from './smart-objects.js';
@@ -29,6 +29,7 @@ interface Row extends Course {
   mesh: THREE.Mesh;
   seat: THREE.Vector3;
   screwLegs: ScrewLeg[] | null;
+  spins?: boolean;
   about?: Vec | undefined;
   moves: boolean;
   smart?: SmartObjectRuntimeRow;
@@ -37,23 +38,23 @@ interface Row extends Course {
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
 const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, sizesRevision()].join('|');
-const seatBoxes = new WeakMap<BuilderRegistryEntry, { revision: string; box: THREE.Box3 }>(), matrix = new THREE.Matrix4(), meshBox = new THREE.Box3();
+const outlines = new WeakMap<BuilderRegistryEntry, { revision: string; box: Outline | null }>(), matrix = new THREE.Matrix4();
 
-function boxOf(part: string, { at }: PartState): OrderingBox | null {
+function boxOf(part: string, state: PartState): Outline | null {
   const entry = MODEL_STATE.registry.get(part);
   if (!entry) return null;
-  let known = seatBoxes.get(entry);
+  let known = outlines.get(entry);
   if (known?.revision !== sceneRevision()) {
-    const box = new THREE.Box3();
+    const corners: Vec[] = [];
     for (const mesh of entry.meshes) {
-      if (!mesh.geometry) continue;
-      const shape = geometryBox(mesh.geometry);
-      if (shape) box.union(meshBox.copy(shape).applyMatrix4(matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale)));
+      const shape = mesh.geometry && geometryBox(mesh.geometry);
+      if (!shape) continue;
+      matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale);
+      for (const x of [shape.min.x, shape.max.x]) for (const y of [shape.min.y, shape.max.y]) for (const z of [shape.min.z, shape.max.z]) corners.push(new THREE.Vector3(x, y, z).applyMatrix4(matrix).toArray());
     }
-    seatBoxes.set(entry, known = { revision: sceneRevision(), box });
+    outlines.set(entry, known = { revision: sceneRevision(), box: corners.length ? outlineBy(corners) : null });
   }
-  const { min, max } = known.box;
-  return known.box.isEmpty() ? null : [[min.x + at[0], min.y + at[1], min.z + at[2]], [max.x + at[0], max.y + at[1], max.z + at[2]]];
+  return known.box && outlineAt(known.box, state);
 }
 
 const plans = new WeakMap<BuildPage, { revision: string; registry: typeof MODEL_STATE.registry; plan: PagePlan }>();
@@ -80,7 +81,7 @@ function sceneOf(page: BuildPage): Scene {
   const known = scenes.get(page), revision = sceneRevision(), registry = MODEL_STATE.registry;
   if (known && known.revision === revision && known.registry === registry) return known;
   const plan = planOf(page), context = contextOf(page), rows: Row[] = [], smart: Row[] = [], owners = new Map<string, string>(), drawn = new Map(page.drawn.map(object => [object.key, object]));
-  const still: PartPlan = { slot: 0, start: 0, ms: page.ms, stagger: 0, offset: 0, begin: 0, end: page.ms, screw: false, queue: null }, shows = new Set(page.shows);
+  const still: PartPlan = { slot: 0, start: 0, ms: page.ms, offset: 0, begin: 0, end: page.ms, screw: false, queue: null }, shows = new Set(page.shows);
   registry.forEach((entry, key) => {
     if (!shows.has(key)) return;
     for (const mesh of entry.meshes) {
@@ -94,7 +95,7 @@ function sceneOf(page: BuildPage): Scene {
       }
       if (context.replaced.has(key) || !claimOccurrenceSlot(owners, key)) continue;
       const course = courseOf(page, key, part), moves = page.movesOf(key), lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start));
-      rows.push({ ...course, key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, moves: course.far > 1e-3 || course.legs || moves.some(turns),
+      rows.push({ ...course, key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, moves: course.far > 1e-3 || course.legs || moves.some(turns), spins: moves.some(({ how }) => how.screw),
         screwLegs: course.legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: runMs(move), from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, about: lines.find(move => move.how.thread)?.about });
     }
   });
@@ -130,7 +131,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   let angle = 0;
   if (PLAYER_STATE.unison == null) {
     if (row.screwLegs) { for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread); }
-    else if (row.screw) angle = screwed(time, from, p1, row.thread);
+    else if (row.screw && row.spins) angle = screwed(time, from, p1, row.thread);
   }
   mesh.position.set(seat.x + at[0], seat.y + at[1], seat.z + at[2]);
   if (!angle && slideBy && mesh.parent) { entranceOffset(slide, mesh.parent, slideBy, screenRight, progress); mesh.position.add(slide); }

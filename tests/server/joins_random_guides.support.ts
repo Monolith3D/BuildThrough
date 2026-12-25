@@ -181,7 +181,7 @@ export function playedFacts(model: GraphModel): Map<string, Map<string, string>>
     for (const page of guide.pages) {
       const join = must(made.pages.get(page.id), page.id).join, seen = page as typeof page & { rests?: unknown };
       facts.set(join, [...facts.get(join) ?? [], { rests: seen.rests, shows: named(page.shows), opens: named(page.opens), moving: named(page.moving), acts: named(page.acts), work: named(page.work), ms: page.ms,
-        lay: page.lay?.map(lay => ({ ...lay, ...about(lay), of: named(lay.of) })), moves: page.moves?.map(({ cart: _cart, name: _name, owner: _owner, pool: _pool, slot: _slot, ...move }) => ({ ...move, ...about(move), of: named(move.of), how: { ...move.how, order: 0 } })) }]);
+        lay: page.lay?.map(lay => ({ ...lay, ...about(lay), of: named(lay.of) })), order: page.order?.map(named), moves: page.moves?.map(({ cart: _cart, name: _name, owner: _owner, ...move }) => ({ ...move, ...about(move), of: named(move.of) })) }]);
     }
     for (const id of model.walk) { const swept = playedOperations(sm, id); if (swept.length) facts.set(`${id} swept`, swept.map(op => { const at = new Map(displacedOf(op)), present = [...presentOf(op)].sort(); return [op.kind, op.instance, op.movers, op.phases, op.hinge, present, present.map(part => at.get(part)?.map(v => Math.round(v * 1e4) / 1e4 + 0)), present.map(part => op.rotations?.get(part)?.matrix)]; })); }
     return [sm.sample.key, new Map([...facts].map(([key, value]) => [key, JSON.stringify(value)]))];
