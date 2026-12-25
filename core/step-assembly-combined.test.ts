@@ -9,6 +9,7 @@ const { stageBuild } = await import('./build-projects.js');
 const { hiddenParts } = await import('./configure-hidden.js');
 const { setSettings } = await import('./state-settings.js');
 const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
+const { fetchRowRecipes } = await import('./step-assembly/adapter.js');
 const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
 const { IDENTITY16 } = await import('./matrix.js');
 const { partial } = await import('./state-doubles.support.ts');
@@ -20,12 +21,12 @@ import type { StepAdapter } from './step-assembly/adapter.js';
 import type { SectionProfile } from './profile-sweep.js';
 import type { Side, World } from './build-scene.support.ts';
 
-let posted: AssemblyInput | null = null;
+let posted: AssemblyInput | null = null, answered: object = {};
 globalThis.Worker = class {
   onmessage: ((event: unknown) => void) | null = null;
   postMessage({ id, input }: { id: number; input: AssemblyInput }) {
     posted = input;
-    queueMicrotask(() => this.onmessage?.({ data: { type: 'done', id, step: new Uint8Array(), stats: { sources: [], placedFromFiles: 0, placedReused: 0, unplaced: [], generated: [] }, kernel: {} } }));
+    queueMicrotask(() => this.onmessage?.({ data: { type: 'done', id, step: new Uint8Array(), stats: { sources: [], placedFromFiles: 1, placedReused: 0, unplaced: [], generated: [], ...answered }, kernel: {} } }));
   }
   terminate() {}
 } as unknown as typeof Worker;
@@ -154,4 +155,27 @@ test('a belt is in a STEP file only in builds that have it', () => {
 test('a single project keeps the plain names of its files', async () => {
   const { sources, missing } = await stepOf('foot', filed(only({ ...everyAlignment(200), pairs: [] }, 'foot')));
   assert.deepEqual([sources.map(({ id }) => id), missing.length], [['box'], 1]);
+});
+
+test('a STEP file with nothing in it is no STEP file, and what could not be read is counted file by file', async () => {
+  const recipes: StepAdapter = { ...boxes, id: 'recipes', manifest: async context => { await fetchRowRecipes({ ...context, matrix: { rows: [{ id: 'r', name: 'R', section: 'S', cells: {}, files: [{ url: 'CAD/Recipes/side.json' }] }] } as never }, { config: {}, rows: ['r'] }); return boxes.manifest(context); } };
+  openBuild('foot', filed(only({ ...everyAlignment(200), pairs: [] }, 'foot')));
+  configure();
+  offer('foot');
+  const make = async (stats: object, adapter = boxes) => {
+    answered = stats;
+    const snapshot = captureStepAssemblyContext({ fileName: 'build.step' });
+    try { return (await assembleBuildStep(() => undefined, { snapshot: snapshot && { ...snapshot, adapter } })).unread; }
+    catch (error) { return (error as Error).message; }
+    finally { answered = {}; }
+  };
+  const empty = { placedFromFiles: 0 }, file = (url: string, error?: string) => ({ url, label: url, ...(error ? { error } : {}) });
+  assert.equal(await make(empty), 'No published file carries any of its parts.');
+  assert.equal(await make({ ...empty, sources: [file('a', 'HTTP 404'), file('b')] }), 'Its part files could not be read.');
+  assert.deepEqual(await make({ ...empty, placedReused: 1, sources: [file('a')] }), { files: 0, of: 1 }, 'a part placed again is in the file too');
+  assert.deepEqual(await make({ sources: [file('a', 'HTTP 404'), file('a', 'HTTP 404'), file('b')] }), { files: 1, of: 2 }, 'one file is one, however often it is used');
+  assert.deepEqual(await make({ sources: [file('a')] }, recipes), { files: 1, of: 2 }, 'a recipe that does not arrive takes its parts with it');
+  assert.equal(await make(empty, recipes), 'Its part files could not be read.');
+  const alone: StepAdapter = { ...recipes, manifest: async context => { const { input, ...rest } = await recipes.manifest(context); return { ...rest, input: { ...input, sources: [], parts: [], extrusions: [], rails: [], belts: [] } }; } };
+  assert.equal(await make(empty, alone), 'Its part files could not be read.', 'also when the build is made of recipes only');
 });

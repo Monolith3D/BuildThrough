@@ -340,6 +340,17 @@ export function tickPreviewTransition(): void {
   T.commit();
 }
 
+export function dropTransition(): void {
+  const { pvTrans } = PLAYER_STATE;
+  setPlayer('pvTrans', null);
+  setPlayer('camTween', null);
+  if (!pvTrans || pvTrans.mode === 'hold') return;
+  cellGroup()?.position.copy(pvTrans.cellBasePosition);
+  fitStagePreview();
+  restoreLiveState();
+  invalidate();
+}
+
 export function renderTransition(T: PageTransition, p: number): void {
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
   const flatFrom = orthographicAt(T.fromPage), flatTo = orthographicAt(T.toPage);

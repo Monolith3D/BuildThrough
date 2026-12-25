@@ -7,7 +7,7 @@ import { SURFACES_STATE } from '../core/state-surfaces.js';
 import { currentPage } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { queuePeers, showJobs, showPage, spanOf, threadedMs } from '../core/page-player.js';
-import { captureRewind, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
+import { captureRewind, dropTransition, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
 import { recordReach } from '../core/store.js';
 import { $ } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
@@ -158,10 +158,7 @@ export function stopPlay(opts: { clearAll?: boolean; clearTransitions?: boolean 
   setPlayer('replayPhase', 0);
   setPlayer('playGate', null);
   setPlayer('replayEndGate', null);
-  if (opts.clearTransitions !== false) {
-    setPlayer('pvTrans', null);
-    setPlayer('camTween', null);
-  }
+  if (opts.clearTransitions !== false) dropTransition();
   updatePlayLabel();
   syncPlayAll();
 }
