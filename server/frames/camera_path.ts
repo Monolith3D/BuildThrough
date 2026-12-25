@@ -8,7 +8,7 @@ import { markList, readList } from '../../core/guide-lists.js';
 import { geometryBox } from '../../core/meshlib.js';
 import { applyPageView } from '../../core/orient-apply.js';
 import { showPage, spanOf, unitsOf } from '../../core/page-player.js';
-import { turnedBy } from '../../core/smart-objects.js';
+import { turnedBy, unwindTurned } from '../../core/smart-objects.js';
 import { ST, type BuilderRegistryEntry } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
 import { GUIDE_STATE } from '../../core/state-guide.js';
@@ -140,7 +140,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   const driven = (): string[] => [...ownDrawn].flatMap(key => { const smart = MODEL_STATE.registry.get(key)?.smartObject; return smart ? turnedBy(smart.instance) : []; });
   let posed: BuildPage | null = null;
   const fresh = (page: BuildPage): void => {
-    if (posed && posed !== page) for (const key of driven()) for (const { position, quaternion, userData: { drivenRotation: turned } } of MODEL_STATE.registry.get(key)?.meshes ?? []) if (turned?.live) { quaternion.copy(turned.made); position.copy(turned.at); turned.live = false; }
+    if (posed && posed !== page) unwindTurned();
     posed = page;
   };
   const once = (code: string, name: string, look: () => CameraStop): CameraStop => {

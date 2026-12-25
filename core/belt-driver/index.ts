@@ -9,7 +9,7 @@ import { effectiveMatrixMm } from '../placement.js';
 import type { MatrixDocument } from '../matrix-document.js';
 import type { Owner } from '../build-projects.js';
 import { seatedCorners } from '../meshlib.js';
-import { joined, offLine, outlineBy, reach, widthOf, type Outline } from '../outlines.js';
+import { cornersOf, offLine, outlineBy, reach, widthOf, type Outline } from '../outlines.js';
 
 export type RibbonSample = { point: [number, number]; distanceAlong: number };
 export interface BeltStateSpec {
@@ -450,12 +450,12 @@ export function resolveToothedContacts({ parts }: Owner, path: BeltPath, placeme
   return resolved;
 }
 function sitInPulleys(parts: Owner['parts'], pulleys: ReadonlySet<string>, spinAxis: THREE.Vector3): void {
-  const way = spinAxis.toArray(), outlines = parts.flatMap(([key, entry]): { key: string; entry: BuilderRegistryEntry; box: Outline }[] => { const corners = seatedCorners(entry.meshes); return corners.length ? [{ key, entry, box: outlineBy(corners) }] : []; });
+  const way = spinAxis.toArray(), outlines = parts.flatMap(([key, entry]): { key: string; entry: BuilderRegistryEntry; box: Outline }[] => { const corners = seatedCorners(entry.meshes); return corners.length && !entry.narrationOnly ? [{ key, entry, box: outlineBy(corners) }] : []; });
   for (const { key, entry, box } of outlines) if (pulleys.has(key)) {
-    const [back, front] = reach(box, way), width = widthOf(box, way);
+    const [back, front] = reach(box, way), radius = widthOf(box, way) / 2;
     entry.turnsWith = outlines.filter(({ key: other, box: own }) => {
-      const [from, to] = reach(own, way), off = offLine(own, box, way);
-      return other !== key && off > IN_PULLEY_MM && off < width / 2 && from > back - IN_PULLEY_MM && to < front + IN_PULLEY_MM && widthOf(joined(box, own) ?? box, way) < width + 2 * IN_PULLEY_MM;
+      const [from, to] = reach(own, way);
+      return other !== key && offLine(own, box, way) > IN_PULLEY_MM && from > back - IN_PULLEY_MM && to < front + IN_PULLEY_MM && cornersOf(own).every(corner => offLine([corner, corner], box, way) < radius + IN_PULLEY_MM);
     }).map(({ key: other }) => other);
   }
 }
