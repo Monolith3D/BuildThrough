@@ -176,4 +176,6 @@ test('a STEP file with nothing in it is no STEP file, and what could not be read
   assert.deepEqual(await make({ sources: [file('a', 'HTTP 404'), file('a', 'HTTP 404'), file('b')] }), { files: 1, of: 2 }, 'one file is one, however often it is used');
   assert.deepEqual(await make({ sources: [file('a')] }, recipes), { files: 1, of: 2 }, 'a recipe that does not arrive takes its parts with it');
   assert.equal(await make(empty, recipes), 'Its part files could not be read.');
+  const alone: StepAdapter = { ...recipes, manifest: async context => { const { input, ...rest } = await recipes.manifest(context); return { ...rest, input: { ...input, sources: [], parts: [], extrusions: [], rails: [], belts: [] } }; } };
+  assert.equal(await make(empty, alone), 'Its part files could not be read.', 'also when the build is made of recipes only');
 });

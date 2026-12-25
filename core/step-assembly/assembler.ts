@@ -213,6 +213,7 @@ interface ReadSource {
   frame: Matrix16 | null;
   matched: number[];
   members: Set<number>;
+  hollow?: boolean;
 }
 
 const latin1 = new TextDecoder('latin1');
@@ -397,9 +398,8 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       return file.reader.TransferEntity(o(file.model.Value(rank)), progress()) && file.reader.NbShapes() > before ? o(file.reader.Shape(file.reader.NbShapes())) : null;
     };
     const shapeOf = (read: ReadSource, leaf: StepLeaf): TopoDS_Shape | null => {
-      const key = labelKey(read, leaf), known = transferred.get(key);
-      if (known !== undefined) return known;
-      let file = kernelFiles.get(read.source.url);
+      const key = labelKey(read, leaf);
+      let file = kernelFiles.get(read.source.url), shape = transferred.get(key);
       if (file === undefined) {
         file = null;
         if (read.bytes) {
@@ -411,9 +411,9 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         }
         kernelFiles.set(read.source.url, file);
       }
+      if (shape === undefined) transferred.set(key, shape = file ? transfer(file, leaf.rank) : null);
       if (!file) read.stat.error ??= 'the kernel could not read it';
-      const shape = file ? transfer(file, leaf.rank) : null;
-      transferred.set(key, shape);
+      read.hollow = !shape && read.hollow !== false;
       return shape;
     };
 
@@ -671,7 +671,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
           break;
         }
         if (!shape) {
-          read.stat.error ??= 'the kernel could not read ' + want.name;
+          read.stat.error ??= 'the kernel could not read ' + (want.name || 'it');
           continue;
         }
         const label = o(shapes.AddShape(shape, false, false));
@@ -683,6 +683,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       mark('readFiles', t);
       io.progress?.({ phase: 'read', done: ++readsDone, total: readsTotal, label: read.source.label });
     }
+    for (const { stat, hollow } of sources) if (hollow) stat.error ??= 'nothing in it could be read';
 
     t = now();
     for (const read of sources) {

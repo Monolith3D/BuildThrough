@@ -384,7 +384,7 @@ export async function fetchRowRecipes(
     const url = context.sourceUrl(link);
     const recipe = url ? await context.fetchJson(url).catch(() => null) : null;
     if (!isCadRecipe(recipe)) {
-      context.unread?.add(link);
+      if (url) context.unread?.add(url);
       return;
     }
     const active = direct || rootOverlays.get(recipeRoot(link)) || [];

@@ -397,5 +397,13 @@ if(!missing.length){
     const [placed,why]=await read(hollow,{seats:[T(0,0,0)]});
     assert.equal(placed,0);
     assert.match(why,/could not read|holds no part/);
+    const fitted=[part('M3 test screw',undefined,[T(0,0,0)],{meshPoints:[0,0,0,1.5,0,10,-1.5,0,10,0,1.5,0]})], cut=text.slice(0,Math.round(text.length*.6));
+    for(const parts of [input.parts,fitted]) for(const [own,reason] of [[hollow,/could not read|nothing in it/],[cut,/ends in the middle/]] as const) { const [none,said]=await read(own,{parts}); assert.equal(none,0); assert.match(said,reason,'a file nobody can use is named, wherever its parts are asked for'); }
+  });
+
+  test('two sources of one file both say that it could not be read',async()=>{
+    const {oc}=await instantiateKernel(compiled), text=new TextDecoder('latin1').decode(must(files['mem://sub.step'],'the source file')).replace(/END-ISO[^]*$/,'');
+    const {stats}=await assembleStep(oc,{...input,sources:['left','right'].map(id=>({url:'mem://sub.step',id,folder:'Test folder',label:'Test subassembly',seats:[T(0,0,0)]}))},{fetchFile:async()=>new TextEncoder().encode(text)});
+    assert.deepEqual([stats.placedFromFiles,stats.sources.map(({error})=>error)],[0,['the kernel could not read it','the kernel could not read it']]);
   });
 }

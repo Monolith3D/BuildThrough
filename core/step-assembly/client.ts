@@ -344,8 +344,8 @@ export async function assembleBuildStep(onProgress: (progress: StepDownloadProgr
   const unread = new Set<string>(), manifest = context.members?.length
     ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context, unread) }))))
     : await runAdapterManifest(context, unread);
-  const { sources, parts, extrusions, rails } = manifest.input;
-  if (!sources.length && !parts.length && !extrusions.length && !rails.length) throw new Error('This build links no published subassembly files to read.');
+  const { sources, parts, extrusions, rails, belts } = manifest.input;
+  if (![sources, parts, extrusions, rails, belts].some(list => list.length)) throw new Error(unread.size ? 'Its part files could not be read.' : 'This build links no published subassembly files to read.');
   if (!context.members?.length && context.groupNames) manifest.input.groupNames = { ...context.groupNames };
   if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
   const id = nextId++, timeoutMs = options.timeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
