@@ -129,7 +129,7 @@ onHarness('a full gate checks the graph once, and every physical input is part o
     await differs('its CAD');
     // Parts of another project: the CAD that one names for them counts too.
     const donor = (file: string, doc: unknown): string => write(`donor/${file}`, JSON.stringify(doc)), sources = (own: string): string => donor('model/cad_sources.json', { schema: 'studio-cad-sources-v1', files: { 'part.step': { name: 'part.step', sha256: write('part.step', stepContent) } }, occurrences: { occ_d0: { file: 'part.step', path: own } } });
-    donor('project.json', { format: 'builder-project-v1', id: 'donor', registry: { project: 'donor', projectLabel: 'Donor', label: 'Donor', instanced: true }, settings: {} });
+    donor('project.json', { format: 'builder-project-v1', id: 'donor', registry: { label: 'Donor' }, settings: {} });
     donor('model/manifest.json', { main: { doc: 'donor', variant: 'donor', objects: {}, parts: [{ occId: 'occ_d0', geomId: 'geo_d0', componentId: 'cmp_d0', name: 'Block', comp: 'Block', rel: ['Main:1', 'Block:1'], path: 'Root:1+Main:1+Block:1', m: flat }] } });
     donor('model/appearances.json', {});
     donor('model/decision_matrix.json', { version: 1, dimensions: [], sections: [], axes: [], rows: [] });
