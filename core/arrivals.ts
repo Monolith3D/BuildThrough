@@ -183,9 +183,9 @@ export function patternsOf(holes: readonly Hole[], plates: Iterable<Body> = [], 
   return cut(whole, plates).flatMap(part => whole.includes(part) ? [part] : patternsOf(part, [], shaped));
 }
 export const patternOrder = (pattern: readonly Hole[]): ReturnType<typeof crissCross> => crissCross(flat(pattern));
-export function goesAcross(pattern: readonly Hole[]): boolean {
+export function goesAcross(pattern: readonly Hole[], inPairs = true): boolean {
   const right = (holes: readonly Hole[]): boolean => holes.length < 3 || patternOrder(holes).across, held = [...new Set(pattern.flatMap(({ holds }) => holds))].map(part => pattern.filter(({ holds }) => holds.includes(part)));
-  const [a, b, c, d, ...more] = pattern, twoPairs = !!a && !!b && !!c && !!d && !more.length && !held.some(({ length }) => length > 2) && Math.max(apart(a, b), apart(c, d)) * NEIGHBOUR < Math.min(apart(a, c), apart(b, c));
+  const [a, b, c, d, ...more] = pattern, twoPairs = inPairs && !!a && !!b && !!c && !!d && !more.length && !held.some(({ length }) => length > 2) && Math.max(apart(a, b), apart(c, d)) * NEIGHBOUR < Math.min(apart(a, c), apart(b, c));
   const whole = held.filter(own => !held.some(other => other.length > own.length && own.every(hole => other.includes(hole)))), inOneGo = (own: readonly Hole[]): boolean => pattern.indexOf(own.at(-1) as Hole) - pattern.indexOf(own[0] as Hole) < own.length;
   return right(pattern) || twoPairs || [whole, shapesOf(pattern, () => true, false).map(own => pattern.filter(hole => own.includes(hole)))].some(groups => new Set(groups.flat()).size >= Math.max(FULL, pattern.length - 1) && groups.every(own => right(own) && inOneGo(own)));
 }
@@ -197,8 +197,8 @@ function fromOneEnd(pattern: readonly Hole[]): Hole[] {
 function holeByHole(run: readonly Body[], patterns: readonly Hole[][], rows: (row: readonly Hole[]) => readonly Hole[]): Body[] {
   const own = patterns.filter(([hole]) => run.includes(hole?.bodies[0] as Body)), holes = own.flat().sort((a, b) => run.indexOf(a.bodies[0] as Body) - run.indexOf(b.bodies[0] as Body)), at = new Map(holes.map((hole, i) => [hole, i]));
   for (const pattern of own.map(all => holes.filter(hole => all.includes(hole)))) if (pattern.length > 2) {
-    const { row, suggested } = patternOrder(pattern), order = row ? rows(pattern) : goesAcross(pattern) || !pattern.every(bolted) ? pattern : suggested.map(i => pattern[i] as Hole), first = holes.indexOf(pattern[0] as Hole);
-    const named = order === pattern && new Set(pattern.flatMap(hole => hole.bodies.map(({ listed }) => listed))).size > 1, places = pattern.map((hole, i) => row || named || (pattern.length < FULL && !isMotor(pattern)) ? holes.indexOf(hole) : first + i / holes.length);
+    const { row, suggested } = patternOrder(pattern), each = new Set(pattern.map(({ bodies }) => bodies.map(({ listed }) => listed).join())).size > 1, order = row ? rows(pattern) : goesAcross(pattern, each) || !pattern.every(bolted) ? pattern : suggested.map(i => pattern[i] as Hole), first = holes.indexOf(pattern[0] as Hole);
+    const places = pattern.map((hole, i) => row || (each && order === pattern) || (pattern.length < FULL && !isMotor(pattern)) ? holes.indexOf(hole) : first + i / holes.length);
     order.forEach((hole, i) => { at.set(hole, places[i] ?? 0); });
   }
   return own.length ? holes.sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0)).flatMap(hole => hole.bodies) : [...run];

@@ -128,6 +128,11 @@ test('mounts side by side are patterns of their own, and what lies between two o
   }
   const long = [...four4(0, 20, 20), ...four4(60, 20, 20)], ends = long.map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), whole = [0, 6, 3, 5, 1, 7, 2, 4], bars = ['a', 'b'].map((id, i) => block(id, [60 * i + 10, 10, 2], [28, 28, 4]));
   assert.deepEqual([screwed(long), screwed(long, crossed), screwed(long, whole), screwed(long, [0, 1, 4, 5, 6, 7, 2, 3])], [[], [], [], ['PATTERN_ORDER p0']], 'one plate or two, its places do not tell');
+  const strip = ([[0, 0], [26, 0], [26, 87], [0, 87]] as const).map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), pairs = ['s2', 's3', 's1', 's0'], cover = connect(design([block('long', [13, 43, -2.5], [40, 100, 5]), ...strip]), ...strip.map(({ id }) => ({ kind: 'fastens', roles: { [id]: 'fastener', long: 'clamped' } })));
+  assert.deepEqual([[[pairs]], pairs.map(id => [[id]])].map(named => plays([{ shows: ['long'], moves: named.map(([ids = []]) => [ids, up, turned]) }], design(strip))), [['s2', 's0', 's3', 's1'], pairs], 'four on a long plate go across by themselves, pair by pair only when each is named so');
+  assert.deepEqual(faults([{ shows: ['long'], moves: [[pairs, up, turned]] }], cover), []);
+  const under = strip.map(({ at: [x, y] }, i) => block(`w${i}`, [x, y, 0.5], [8, 8, 1])), both: Asked[] = [{ shows: ['long'], moves: [[['w0', 'w1', 'w3', 'w2'], up], [pairs, up, turned]] }];
+  assert.deepEqual(plays(both, design([...strip, ...under])), ['w0', 's0', 'w2', 's2', 'w1', 's1', 'w3', 's3'], 'also with the washers in a move of their own');
   const two = connect(design([...bars, ...ends]), ...ends.map(({ id }, i) => ({ kind: 'fastens', roles: { [id]: 'fastener', [i < 4 ? 'a' : 'b']: 'clamped' } })));
   assert.deepEqual([crossed, whole].map(order => faults([{ shows: ['a', 'b'], moves: [[ends.map(({ id }) => id), up, turned]], order: one(order.map(i => `s${i}`)) }], two)), [[], ['PATTERN_ORDER p0']], 'the CAD does');
   const corner = (x: number, way: number): [number, number][] => [[x, 0], [x + 31 * way, 0], [x + 31 * way, 31]], motors: [number, number][] = [[0, 0], [31, 0], [31, 31], [62, 0], [62, 31], [93, 0]];
