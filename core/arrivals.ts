@@ -5,7 +5,7 @@ import { dot, inOneChannel, joined, middle, offLine, onAxis, planeOf, reach, rou
 
 export const GAP_MM = 12;
 export const standsClear = (mm: number): boolean => mm > 1.95;
-const LINE_MM = 1, SLIP_MM = 5, STEP_MM = 1, ALONG = 0.98, PLANE_MM = 6, WIDE_MM = 0.2, WIDER = 1.2, THIN = 4, FULL = 4, NEIGHBOUR = 2.5, BESIDE = 1.5, MOTORS_MM = [26, 31, 47.14];
+const LINE_MM = 1, SLIP_MM = 5, STEP_MM = 1, ALONG = 0.98, PLANE_MM = 6, WIDE_MM = 0.2, WIDER = 1.2, THIN = 4, FULL = 4, NEIGHBOUR = 2.5, BROAD = 5, MOTORS_MM = [26, 31, 47.14];
 
 export type BoxOf = (part: string, at: PartState) => Outline | null;
 type Point = readonly [number, number];
@@ -18,7 +18,7 @@ export interface Body {
 const AXES = [0, 1, 2] as const;
 const swings = (turn: readonly (Quat | null)[] | undefined): boolean => !!turn && turn.some(at => JSON.stringify(at) !== JSON.stringify(turn[0]));
 const areaOf = ({ seat, way }: Pick<Body, 'seat' | 'way'>): number => { const [x, y] = seat && way ? sidesOf(seat, way) : [0, 0]; return x * y; };
-const isWide = (body: Body): boolean => !body.screw || areaOf(body) > 2 * areaOf({ seat: body.head ?? null, way: body.way });
+const isWide = (body: Body): boolean => !body.screw || areaOf(body) > BROAD * areaOf({ seat: body.head ?? null, way: body.way });
 const sameWay = (a: Body, b: Body): a is Body & { way: Vec } => !!a.way && !!b.way && dot(a.way, b.way) > ALONG;
 const inside = (a: Outline, b: Outline, way: Vec, through: boolean): boolean => {
   const [[backA, frontA], [backB, frontB]] = [reach(a, way), reach(b, way)], pierced = (frontA - frontB > TOUCH_MM && backB - backA > TOUCH_MM) || (frontB - frontA > TOUCH_MM && backA - backB > TOUCH_MM);
@@ -141,7 +141,7 @@ function shapesOf(all: readonly Hole[]): Hole[][] {
   const pairs = all.length < 25 ? all.flatMap((a, i) => all.slice(i + 1).flatMap((b): { ends: Hole[]; mid: Point; wide: number }[] => { const [[x, y], [u, v]] = [points.get(a), points.get(b)] as [Point, Point]; return level(a, b) ? [{ ends: [a, b], mid: [(x + u) / 2, (y + v) / 2], wide: Math.hypot(x - u, y - v) }] : []; })) : [];
   const rounds = gathered(pairs, (a, b) => Math.abs(a.wide - b.wide) < LINE_MM && Math.hypot(a.mid[0] - b.mid[0], a.mid[1] - b.mid[1]) < LINE_MM / 2).flatMap(own => own[0] && own.length > 1 && new Set(own.flatMap(({ ends }) => ends)).size === 2 * own.length ? [{ ...own[0], own: own.flatMap(({ ends }) => ends) }] : []);
   const corners = pairs.flatMap(pair => all.flatMap(a => !pair.ends.includes(a) && Math.max(...pair.ends.map(end => apart(a, end))) < pair.wide && isMotor([a, ...pair.ends]) && !rounds.some(({ own }) => [a, ...pair.ends].every(hole => own.includes(hole))) ? [{ ...pair, own: [a, ...pair.ends] }] : []));
-  const others = (own: readonly Hole[]): Hole[] => all.filter(one => !own.includes(one) && level(one, own[0] as Hole)), near = (own: readonly Hole[]): number => BESIDE * Math.min(...own.flatMap(a => own.flatMap(b => a === b ? [] : apart(a, b))));
+  const others = (own: readonly Hole[]): Hole[] => all.filter(one => !own.includes(one) && level(one, own[0] as Hole)), near = (own: readonly Hole[]): number => LINE_MM + Math.min(...own.flatMap(a => own.flatMap(b => a === b ? [] : apart(a, b))));
   const shapes = [...rounds, ...corners].filter(({ own, mid, wide }) => others(own).every(one => from(mid, one) > wide / 2 + LINE_MM));
   return shapes.flatMap(({ own }) => shapes.every(other => other.own === own || !other.own.some(hole => own.includes(hole))) && (own.length < FULL || isMotor([own[0], ...own.slice(2)] as Hole[]) || others(own).filter(one => own.some(hole => apart(hole, one) <= near(own))).length < own.length) ? [own] : []);
 }
