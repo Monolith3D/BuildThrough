@@ -81,7 +81,7 @@ class Compiler {
   readonly rows: Row[] = [];
   readonly copies: { copy: GuideCopy; stage: number; pattern?: CopyPattern }[] = [];
   readonly teachings = new Map<string, TeachingFacts>();
-  readonly states = new Map<string, string>();
+  readonly states: Map<string, string>[];
   readonly heads = new Map<string, Set<string>>();
   readonly folded = new Set<string>();
   readonly cameras = new Map<string, CameraSources>();
@@ -94,6 +94,7 @@ class Compiler {
     this.sizes = sizes;
     this.table = occTable(model.project);
     this.samples = model.samples;
+    this.states = this.samples.map(() => new Map<string, string>());
     this.scenes = guideScenes(model);
     this.byId = new Map(model.graph.joins.map(join => [join.id, join]));
     this.stages = guideStages(model, this.samples);
@@ -115,7 +116,7 @@ class Compiler {
     const add = (thing: Omit<DrawnThing, 'initialState'>, state: string, more: { sets?: string; from?: string } = {}): void => { this.drawn.set(thing.key, { thing: { ...thing, initialState: state }, ...more }); };
     for (const join of model.graph.joins) if (join.verb === 'smart') {
       const own = smartDescriptor(model.project, join.descriptor ?? ''), kind = String(own?.kind ?? 'smart'), key = smartTarget(kind, join.id);
-      this.states.set(join.id, join.initial ?? '');
+      for (const own of this.states) own.set(join.id, join.initial ?? '');
       if (scenes.smart.has(key)) add({ key, id: join.id, kind, descriptor: join.descriptor ?? '', ...(own?.role === 'narration' ? { role: 'narration' } : {}) }, join.initial ?? '', { sets: join.id });
     }
     for (const step of model.steps) for (const sm of this.samples) for (const p of sm.states.get(step.key)?.active ? sm.states.get(step.key)?.context?.participants ?? [] : []) if (p.kind === 'smart' && !this.drawn.has(p.target)) {
@@ -190,9 +191,9 @@ class Compiler {
   private writeStep(step: GuideStep, stage: number, explicit: boolean, played: PlayedPage[][], rowsOf: number[][], lays: ReadonlyMap<string, PageLay[]>): void {
     const { model, book, samples, scenes } = this, join = this.byId.get(step.join) as Join, text = presentationOf(model.graph, step.join), scene = samples.map(sm => scenes.extras.get(sm)?.get(step.key)), states = samples.map(sm => sm.states.get(step.key));
     const starts = this.rows.length, first = !this.rows.some(row => row.stage === stage), copied = step.kind === 'copies', looks = join.verb === 'inspect' || (join.verb === 'actuate' && borrowsScene(join, this.byId));
-    const was = new Map(this.states), set = !copied && step.cls === 0 && states.some(state => state?.active) ? [...this.drawn].filter(([, { sets }]) => sets !== undefined && Object.hasOwn(join.sets ?? {}, sets) && states.some(state => Object.hasOwn(state?.smart ?? {}, sets))).map(([key]) => key) : [];
-    const stateOf = (key: string, of: ReadonlyMap<string, string>): string => { const { sets, from, thing } = this.drawn.get(key) ?? {}; return of.get(sets ?? from ?? key) ?? thing?.initialState ?? ''; };
-    for (const key of set) { const id = this.drawn.get(key)?.sets as string; this.states.set(id, String(join.sets?.[id])); }
+    const set = !copied && step.cls === 0 && states.some(state => state?.active) ? [...this.drawn].filter(([, { sets }]) => sets !== undefined && Object.hasOwn(join.sets ?? {}, sets) && states.some(state => Object.hasOwn(state?.smart ?? {}, sets))).map(([key]) => key) : [];
+    const was = set.length ? this.states.map(own => new Map(own)) : this.states, stateOf = (key: string, of: ReadonlyMap<string, string> | undefined): string => { const { sets, from, thing } = this.drawn.get(key) ?? {}; return of?.get(sets ?? from ?? key) ?? thing?.initialState ?? ''; };
+    for (const key of set) { const id = this.drawn.get(key)?.sets as string; states.forEach((state, b) => { if (Object.hasOwn(state?.smart ?? {}, id)) this.states[b]?.set(id, String(join.sets?.[id])); }); }
     const rows = [...new Set(rowsOf.flat())].sort((a, b) => a - b), numbering = !copied && this.keepsNumbering(join.id) ? this.numberingOf(step) : null;
     if (numbering?.folded.length) {
       this.warnings.push(...foldedHeadProblems(model.graph, join, step.cls, numbering.folded));
@@ -230,8 +231,9 @@ class Compiler {
       }
       if (!copied && !explicit) addTo(this.heads, join.id, `class${step.cls + 1}:${head}`);
       const id = rowId(step.key, row), lay = this.laysOf(here.map(page => page?.lay), plays), moves = this.moves(here, plays), order = Array.from({ length: Math.max(0, ...here.map(page => page?.order.length ?? 0)) }, (_, k) => book.fold(here.map(page => page?.order[k]), plays, byKey)), sets = this.sets(step, row, here, plays), movingList = book.fold(moving, this.everywhere, byKey), actsList = book.fold(acts, this.everywhere, byKey), chained = follows || explicit;
-      const listed = book.fold(shows, plays), nameOf = (part: number): string => { const own = book.parts[part] as Guide['parts'][number]; return typeof own === 'string' ? own : own[0]; };
-      const drawn = readList(book.lists[listed] as number[]).flatMap((part): [number, string, string][] => { const key = nameOf(part); return this.drawn.has(key) ? [[part, stateOf(key, this.rows.length === starts ? was : this.states), stateOf(key, this.states)]] : []; });
+      const listed = book.fold(shows, plays), before = this.rows.length === starts ? was : this.states;
+      const drawn = [...this.drawn.keys()].flatMap(key => book.apart(samples.map(({ sample }, b): [string, string] | null | undefined => shows[b]?.has(key) ? [stateOf(key, before[b]), stateOf(key, this.states[b])] : plays(b) && !sample.without?.has(key) ? null : undefined))
+        .flatMap(({ value, only }): [number, string, string][] => value ? [[book.part(key, only), ...value]] : [])).sort(([one], [other]) => one - other);
       if (this.rows.length === starts) for (const [pattern, own] of lays) this.addCopy(pattern, stage, starts, step, own);
       for (const part of new Set(here.flatMap(own => [...own?.debut ?? []].filter(isStandIn)))) {
         const id = standInPatternId(part), known = this.copies.find(own => own.copy.id === id);
@@ -345,7 +347,7 @@ class Compiler {
       if (row.focus) aim = row.focus.length ? { from: row.step.kind === 'copies' ? 'copies' : 'written', step: row.id } : { from: 'everything', step: null };
       this.cameras.set(row.id, { ...from, aim: { ...aim, from: aim.step === null || aim.step === row.id ? aim.from : 'carried' } });
       const focus = carried?.length ? this.book.list(carried.map(bareOf)) : undefined, coverFocus = row.coverFocus === undefined ? focus : row.coverFocus.length ? this.book.list(row.coverFocus.map(bareOf)) : undefined, coverView = cover ?? view;
-      Object.assign(page, view ? { view } : {}, focus === undefined ? {} : { focus }, row.focus !== undefined || own ? { keyed: true } : {}, face && face !== 'BOTTOM' ? { rests: face } : {}, tile ? { tile: true } : {}, (row.coverFocus !== undefined || cover) && (coverFocus !== focus || JSON.stringify(coverView) !== JSON.stringify(view)) ? { cover: { ...(coverView ? { view: coverView } : {}), ...(coverFocus === undefined ? {} : { focus: coverFocus }) } } : {});
+      Object.assign(page, view ? { view } : {}, focus === undefined ? {} : { focus }, row.focus !== undefined || own ? { keyed: true } : {}, face && face !== 'BOTTOM' ? { rests: face } : {}, tile ? { tile } : {}, (row.coverFocus !== undefined || cover) && (coverFocus !== focus || JSON.stringify(coverView) !== JSON.stringify(view)) ? { cover: { ...(coverView ? { view: coverView } : {}), ...(coverFocus === undefined ? {} : { focus: coverFocus }) } } : {});
     });
     return looks;
   }

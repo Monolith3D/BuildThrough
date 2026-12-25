@@ -56,6 +56,22 @@ test('the lock stays held throughout the callback and releases after it throws',
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a wait for a lock survives its release and what stands in the file, and lets one in at a time', { skip: !linux, timeout: 30000 }, async () => {
+  const root = folder(), file = path.join(root, 'cache.lock'), locks = pathToFileURL(path.resolve(import.meta.dirname, '../../server/joins/locks.ts')).href;
+  try {
+    fs.writeFileSync(file, 'not-a-pid');
+    const script = `import fs from 'node:fs'; import { withLock } from ${JSON.stringify(locks)}; const [, file] = process.argv;
+      for (let n = 0; n < 25; n++) await withLock(file, async () => { fs.closeSync(fs.openSync(file + '.critical', 'wx')); await new Promise(done => setImmediate(done)); fs.unlinkSync(file + '.critical'); }, 20000);`;
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script, file]);
+      let stderr = '';
+      child.stderr.on('data', chunk => { stderr += String(chunk); });
+      const [code] = await once(child, 'exit') as [number | null];
+      assert.equal(code, 0, stderr);
+    }));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a missing Linux lock helper refuses without running the callback', { skip: !linux }, () => {
   const root = folder(), file = path.join(root, 'store.lock');
   const saved = process.env['PATH'];
