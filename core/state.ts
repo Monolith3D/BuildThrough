@@ -56,6 +56,7 @@ export interface BuilderRegistryEntry {
   path?: string;
   c?: number[] | undefined;
   m?: number[] | undefined;
+  turnsWith?: string[];
 }
 
 interface BuilderState {

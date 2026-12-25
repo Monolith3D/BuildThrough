@@ -8,6 +8,8 @@ import { registerSmartObjectDriver, type SmartObjectDrivenRotation, type SmartOb
 import { effectiveMatrixMm } from '../placement.js';
 import type { MatrixDocument } from '../matrix-document.js';
 import type { Owner } from '../build-projects.js';
+import { seatedCorners } from '../meshlib.js';
+import { joined, offLine, outlineBy, reach, widthOf, type Outline } from '../outlines.js';
 
 export type RibbonSample = { point: [number, number]; distanceAlong: number };
 export interface BeltStateSpec {
@@ -88,7 +90,7 @@ export const REFERENCE_BELT_WIDTH_MM = 9;
 const TOOTHED_NODE_RADIUS_MM = 6.05;
 const TOOTHED_NODE_RADIUS_TOLERANCE_MM = 0.1;
 const PULLEY_RADIANS_PER_MM = (Math.PI * 2) / 40;
-const CONTACT_AXIS_TOLERANCE_MM = 0.05, CONTACT_AXIS_PARALLEL = 0.999;
+const CONTACT_AXIS_TOLERANCE_MM = 0.05, CONTACT_AXIS_PARALLEL = 0.999, IN_PULLEY_MM = 0.5;
 const PATH_BELT_RIBBON_CAPACITY = Math.ceil(PATH_BELT_MAX_LENGTH_MM / PATH_BELT_SAMPLE_SPACING_MM) + 16;
 const PATH_BELT_TOOTH_CAPACITY = Math.ceil(PATH_BELT_MAX_LENGTH_MM / PATH_BELT_TOOTH_PITCH_MM) + 8;
 const _beltRotation = new THREE.Matrix4();
@@ -444,7 +446,18 @@ export function resolveToothedContacts({ parts }: Owner, path: BeltPath, placeme
     }
   }
   best.forEach((v, node) => resolved.set(node, v.key));
+  sitInPulleys(parts, new Set(resolved.values()), spinAxis);
   return resolved;
+}
+function sitInPulleys(parts: Owner['parts'], pulleys: ReadonlySet<string>, spinAxis: THREE.Vector3): void {
+  const way = spinAxis.toArray(), outlines = parts.flatMap(([key, entry]): { key: string; entry: BuilderRegistryEntry; box: Outline }[] => { const corners = seatedCorners(entry.meshes); return corners.length ? [{ key, entry, box: outlineBy(corners) }] : []; });
+  for (const { key, entry, box } of outlines) if (pulleys.has(key)) {
+    const [back, front] = reach(box, way), width = widthOf(box, way);
+    entry.turnsWith = outlines.filter(({ key: other, box: own }) => {
+      const [from, to] = reach(own, way), off = offLine(own, box, way);
+      return other !== key && off > IN_PULLEY_MM && off < width / 2 && from > back - IN_PULLEY_MM && to < front + IN_PULLEY_MM && widthOf(joined(box, own) ?? box, way) < width + 2 * IN_PULLEY_MM;
+    }).map(({ key: other }) => other);
+  }
 }
 export function toothedContactTravel(path: BeltPath, visibleDistance: number): Array<{ node: string; travel: number; sweep: number }> {
   const out: Array<{ node: string; travel: number; sweep: number }> = [];

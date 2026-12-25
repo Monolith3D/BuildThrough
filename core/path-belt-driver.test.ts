@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { loadBeltDescriptorData, registerBeltModel } from './belt-driver/index.js';
+import { loadBeltDescriptorData, registerBeltModel, resolveToothedContacts } from './belt-driver/index.js';
 import { pathBeltPose, pathBeltTeeth, validatePathBeltDescriptor } from './belt-driver/path_belt_model.js';
 import { SmartBeltSolver } from './belt-driver/path_solver.js';
+import type { Owner } from './build-projects.js';
 import { must } from './checked.js';
 import { thing } from './model.support.ts';
 import { smartObjectDriver } from './smart-objects.js';
@@ -98,4 +99,16 @@ test('the teeth run on the toothed pulleys and the smooth back on the idlers', (
     }
     assert.deepEqual([sides.get('pulley'), sides.get('idler')], [new Set([true]), new Set([false])]);
   }
+});
+
+test('a pulley takes along what sits in it off its axis, such as its set screws, and nothing it runs on or beside', () => {
+  const part = (key: string, size: [number, number, number], [x, y, z]: [number, number, number], comp = key) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size)); mesh.position.set(x - 72, y - 72, z); return [key, { comp, meshes: [mesh], m: [0, 1, 0, -7.2, 0, 0, 1, -7.2, 1, 0, 0, -1, 0, 0, 0, 1] }] as unknown as Owner['parts'][number]; };
+  const parts = [
+    part('pulley', [15, 15, 16], [0, 0, 0]), part('set screw', [2.5, 4, 4], [5, 0, 5]), part('its twin', [4, 2.5, 4], [0, 5, 5]), part('longer set screw', [4, 4, 4], [5.9, 0, 5]),
+    part('shaft', [5, 5, 60], [0, 0, 10]), part('shim', [8, 8, 0.5], [0, 0, 7]), part('shim beside it', [8, 8, 0.5], [0, 0, 8.3]), part('screw past its corner', [3, 3, 8], [6, 6, 0]),
+    part('mount', [60, 60, 20], [2, 2, 0]), part('set screw of another', [2.5, 4, 4], [45, 0, 5]),
+  ];
+  const { path } = pathBeltPose(validatePathBeltDescriptor(strand, 'd'), 'seated', 'seated', 1).geometry;
+  assert.deepEqual([...resolveToothedContacts({ parts } as unknown as Owner, path, new THREE.Matrix4(), new THREE.Vector3(0, 0, 1), ['pulley'])], [['motor', 'pulley']]);
+  assert.deepEqual(parts.flatMap(([, { turnsWith }]) => turnsWith ? [turnsWith] : []), [['set screw', 'its twin', 'longer set screw']]);
 });

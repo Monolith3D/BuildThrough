@@ -95,6 +95,14 @@ export function geometryBox(geometry: THREE.BufferGeometry): THREE.Box3 | null {
   return geometry.boundingBox;
 }
 
+const seatOf = new THREE.Matrix4();
+export const seatedCorners = (meshes: readonly THREE.Mesh[]): [number, number, number][] => meshes.flatMap(({ geometry, position, quaternion, scale, userData }) => {
+  const box = geometry && geometryBox(geometry);
+  if (!box) return [];
+  seatOf.compose(userData.seat ?? position, userData.baseQuat ?? userData.drivenRotation?.made ?? quaternion, scale);
+  return [box.min.x, box.max.x].flatMap(x => [box.min.y, box.max.y].flatMap(y => [box.min.z, box.max.z].map(z => new THREE.Vector3(x, y, z).applyMatrix4(seatOf).toArray())));
+});
+
 export function putBack({ position, quaternion, userData }: THREE.Mesh): void {
   const { seat, drivenRotation, baseQuat } = userData, turn = drivenRotation?.made ?? baseQuat;
   if (seat) position.copy(seat);

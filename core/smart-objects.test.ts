@@ -70,6 +70,16 @@ test('a belt turns the pulleys it runs over by how far it went, and back', () =>
   assert.deepEqual(turned, [1, 1, 0.5, 0]);
 });
 
+test('what sits in a pulley goes round with it, and back', () => {
+  const { screw } = model({ pulley: [10, 0, 0], screw: [14, 0, 0] });
+  let angle = 0;
+  Object.assign(MODEL_STATE.registry.get('pulley') ?? {}, { turnsWith: ['screw', 'gone'] });
+  onePage([thing('x', 'loose')], ['pulley', 'screw', 'belt|x']);
+  draw(() => belt({ followsCarriers: () => true, drivenRotations: () => [{ key: 'pulley', axis: new THREE.Vector3(0, 0, 1), angle }] }));
+  const seen = [1, 1, 2, 0].map(quarters => { angle = quarters * Math.PI / 2; showPage(0, 1); return [...screw.position.toArray(), 2 * Math.asin(screw.quaternion.z) / (Math.PI / 2)].map(v => Math.round(v * 1e6) / 1e6 + 0); });
+  assert.deepEqual(seen, [[10, 4, 0, 1], [10, 4, 0, 1], [6, 0, 0, 2], [14, 0, 0, 0]]);
+});
+
 test('Configure puts a pulley back that no belt turns any more, a page leaves it as the belts of the build did', () => {
   const { pulley } = model({ pulley: [0, 0, 0] }), turned = () => Math.round(2e6 * Math.asin(pulley.quaternion.z)) / 1e6;
   open([{ id: 'driven', shows: ['pulley', 'belt|x'] }, { id: 'alone', shows: ['pulley'] }], { drawn: [thing('x', 'loose')] });

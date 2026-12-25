@@ -11,7 +11,7 @@ import { publishedParts } from './guide-lists.js';
 import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
 import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
-import { geometryBox, initSpin } from './meshlib.js';
+import { initSpin, seatedCorners } from './meshlib.js';
 import { outlineAt, outlineBy, type Outline } from './outlines.js';
 import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
 import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
@@ -38,20 +38,14 @@ interface Row extends Course {
 interface Scene { page: BuildPage; plan: PagePlan; revision: string; registry: typeof MODEL_STATE.registry; context: PageContext; rows: Row[]; moving: Row[] }
 
 const sceneRevision = (): string => [copiesRevision(), stageRevision(), GUIDE_STATE.guideRev, sizesRevision()].join('|');
-const outlines = new WeakMap<BuilderRegistryEntry, { revision: string; box: Outline | null }>(), matrix = new THREE.Matrix4();
+const outlines = new WeakMap<BuilderRegistryEntry, { revision: string; box: Outline | null }>();
 
 function boxOf(part: string, state: PartState): Outline | null {
   const entry = MODEL_STATE.registry.get(part);
   if (!entry) return null;
   let known = outlines.get(entry);
   if (known?.revision !== sceneRevision()) {
-    const corners: Vec[] = [];
-    for (const mesh of entry.meshes) {
-      const shape = mesh.geometry && geometryBox(mesh.geometry);
-      if (!shape) continue;
-      matrix.compose(mesh.userData.seat ?? mesh.position, mesh.userData.baseQuat || mesh.quaternion, mesh.scale);
-      for (const x of [shape.min.x, shape.max.x]) for (const y of [shape.min.y, shape.max.y]) for (const z of [shape.min.z, shape.max.z]) corners.push(new THREE.Vector3(x, y, z).applyMatrix4(matrix).toArray());
-    }
+    const corners = seatedCorners(entry.meshes);
     outlines.set(entry, known = { revision: sceneRevision(), box: corners.length ? outlineBy(corners) : null });
   }
   return known.box && outlineAt(known.box, state);

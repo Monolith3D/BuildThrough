@@ -40,7 +40,7 @@ for (const [id, parent, x] of [['fixture', 'Donor', 0], ['draft', 'Aside', 5]] a
 
 /** A guide whose pages, by stage, each bring in the parts they name from the side. */
 function guideOf(stages: Record<string, Record<string, string[]>>, fields: Partial<Guide> = {}): Guide {
-  const pages = Object.entries(stages).flatMap(([stage, own]) => Object.entries(own).map(([id, shows]) => ({ id, stage, title: 'Step ' + id, shows, moving: shows })));
+  const pages = Object.entries(stages).flatMap(([stage, own]) => Object.entries(own).map(([id, shows]) => ({ id, stage, title: 'Step ' + id, ms: 500, shows, moving: shows })));
   const guide = named(pages, { ...fields, stages: Object.keys(stages).map(id => ({ id, label: 'Stage ' + id })) });
   for (const page of guide.pages) page.moves = [{ of: page.moving, start: 0, ms: 500, from: [50, 0, 0], to: [0, 0, 0] }];
   return guide;
