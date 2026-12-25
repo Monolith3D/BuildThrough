@@ -277,17 +277,16 @@ export function readCode(matrix: BuildMatrix | null | undefined, code: unknown):
     const rest = parts.slice(count), key = rest.length === 1 ? matrixAxes(matrix).find(axis => sizeKeyed(axis) && axis.values.some(value => codeCase(value.code) === rest[0])) : undefined;
     const sizes = key ? (key.fromDimensions ?? []).map((id, index) => [id, rest[0]?.split('X')[index] ?? ''] as const) : dimensions.slice(0, rest.length).map(({ id }, index) => [id, at(rest, index)] as const);
     const lost = key ? 0 : Math.max(rest.filter(part => !NUMBER.test(part)).length, rest.length - dimensions.length, 0);
-    return { lost, under: dimensions.filter(({ min }, index) => Number(rest[index]) < min).length, over: dimensions.some(({ max }, index) => Number(rest[index]) > max), size: Object.fromEntries(sizes.flatMap(([id, part]) => NUMBER.test(part) ? [[id, Number(part)]] : [])) };
+    return { lost, beyond: dimensions.some(({ min, max }, index) => Number(rest[index]) < min || Number(rest[index]) > max), size: Object.fromEntries(sizes.flatMap(([id, part]) => NUMBER.test(part) ? [[id, Number(part)]] : [])) };
   };
   const missingAt = (count: number) => options.filter(({ places }) => at(places, 0) >= count).map(({ axis }) => axis.id);
   const placed = (alone ? [0] : [...order.keys()].map(index => order.length - index)).filter(count => count <= parts.length && !sizeFrom(count).lost
-    && options.every(({ places, value }) => places.every(place => place >= count) || (value && places.every(place => place < count)))), readings = placed.filter(count => !sizeFrom(count).under && !sizeFrom(count).over);
+    && options.every(({ places, value }) => places.every(place => place >= count) || (value && places.every(place => place < count)))), readings = placed.filter(count => !sizeFrom(count).beyond);
   const builds = readings.length < 2 ? [] : readings.map(count => {
     const missing = missingAt(count), { size } = sizeFrom(count), config = withDefaults(matrix, Object.fromEntries(options.flatMap(({ axis, value }) => value && !missing.includes(axis.id) ? [[axis.id, value.code]] : [])), missing);
     return [...options.map(({ axis }) => config[axis.id]), ...dimensions.map(({ id, default: standard }) => size[id] ?? standard)].join();
   });
-  const unknown = options.filter(({ value }) => !value).length, [short] = placed, whole = alone ? 0 : order.length;
-  const count = readings[0] ?? (short !== undefined && (parts.length < whole || unknown > sizeFrom(short).under) ? short : whole), missing = missingAt(count), config: BuildConfig = {};
+  const count = readings[0] ?? placed[0] ?? (alone ? 0 : order.length), missing = missingAt(count), config: BuildConfig = {};
   if (!alone && (!count || parts.length < count)) return null;
   const read = options.filter(({ axis }) => !missing.includes(axis.id)), known = read.filter(({ value }) => value).length;
   if (2 * (read.length - known + sizeFrom(count).lost) > known + (alone ? 2 : 1)) return null;

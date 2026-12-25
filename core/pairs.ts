@@ -1,7 +1,7 @@
 import { MEMBER_LIMIT } from './member-ids.js';
 import { cellsSelected, cellSelected, type MatrixRow } from './matrix-selection-domain.js';
 import { configCode, readCode, withDefaults, type BuildConfig, type MatrixDimension } from './build-lanes.js';
-import { dimensionCode, effectiveDimensionValues } from './dimensions.js';
+import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import type { MatrixDocument } from './matrix-document.js';
 
 type When = Record<string, string[]>;
@@ -177,10 +177,11 @@ export function memberConfig(c: Combination, m: Member, cfg: BuildConfig): Build
 }
 export function buildCode(matrix: MatrixDocument, cfg: BuildConfig, size: Record<string,number> | null | undefined) {
   const c = matrix.combination, shared = effectiveDimensionValues(matrix,size,cfg);
-  return (c?.members ?? [{id:'',matrix}]).map(m => {
-    const local = c ? memberConfig(c,m,cfg) : cfg, letters = configCode(m.matrix,local);
-    return letters && [letters,dimensionCode(m.matrix,shared,local)].filter(Boolean).join('-');
-  }).join('+');
+  const codes = (c?.members ?? [{id:'',matrix}]).map(m => {
+    const letters = configCode(m.matrix,c ? memberConfig(c,m,cfg) : cfg);
+    return letters && [letters,...matrixDimensions(m.matrix).map(({id}) => String(shared[id]))].join('-');
+  });
+  return codes.every(Boolean) ? codes.join('+') : '';
 }
 export function readBuildCode(matrix: MatrixDocument, code: string) {
   const c = matrix.combination, members = c?.members ?? [{id:'',matrix}], codes = c ? code.split('+') : [code];

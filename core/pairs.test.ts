@@ -54,6 +54,16 @@ test('projects with other limits and other standard sizes give a code that reads
   assert.equal(readBuildCode(doc,'R-250+X-Y-Z'),null,'one code nobody can read leaves no build');
   assert.deepEqual(matrixBuildConfigs(doc).map(build => Object.values(build).join('')),['RG','GR','GG'],'the builds of two projects keep the rules between them');
 });
+test('every project writes the sizes they share as they are, and without the options of one there is no code', () => {
+  const of = (id: string, dimensions: object[]) => ({id,label:id,matrix:{version:1, sections:[], rows:[], axes:[{id,values:[{code:id.toUpperCase()},{code:'O'}]}],dimensions} as unknown as MatrixDocument}), width = (more: object = {}) => ({id:'width',min:150,max:600,step:50,default:250,...more});
+  const off = combineMatrices([of('a',[width({snap:true})]),of('b',[width()])],[{projects:['a','b'],rows:[],sizes:[{dim:'width',min:225,max:600}]}],'a');
+  const gated = combineMatrices([of('a',[width()]),of('b',[width({when:{b:['O']},default:200})])],[{projects:['a','b'],rows:[]}],'a');
+  for (const [doc, code, mm] of [[off,'A-275+B-275',275],[gated,'A-400+B-400',400]] as const) {
+    assert.equal(buildCode(doc,{a:'A',b:'B'},{width:mm}),code);
+    assert.deepEqual(readBuildCode(doc,code),{config:{a:'A',b:'B'},size:{width:mm},exact:true});
+  }
+  assert.deepEqual([{},{a:'A'},{b:'B'}].map(cfg => buildCode(off,cfg,null)),['','','']);
+});
 test('repeated placement subtracts the chosen origin at each attachment point', () => {
   const poses = placements({project:'a',origins:[{at:[0,0,10]}],points:[
     {at:[{size:'width',times:-0.5},0,0]}, {at:[{size:'width',times:0.5},0,0]}
