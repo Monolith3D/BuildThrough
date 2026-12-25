@@ -14,6 +14,7 @@ import { GUIDE_STATE } from '../../core/state-guide.js';
 import { MODEL_STATE } from '../../core/state-model.js';
 import { setPlayer } from '../../core/state-player.js';
 import { setSurfaces } from '../../core/state-surfaces.js';
+import type { BuildConfig } from '../../core/build-lanes.js';
 import { at as itemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import type { Mesh } from '../joins/mesh_library.ts';
@@ -44,6 +45,7 @@ export interface MeshPlacements {
 }
 export interface Thing { keys: string[]; from: number; to: number }
 export interface CameraRig {
+  builds: ReadonlyMap<string, BuildConfig>;
   codes(): string[];
   steps(): { key: string; title: string; stage: string; follows: boolean; rests?: GizmoFace | undefined }[];
   admits(code: string, index: number): boolean;
@@ -83,7 +85,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   boot.clearBuild();
   pivot.updateMatrixWorld(true);
 
-  const { lists, pages: published, drawn } = boot.guide, codes = boot.configs.map(config => boot.codeOf(config)), indexOf = new Map(published.map((page, index) => [page.id, index]));
+  const { lists, pages: published, drawn } = boot.guide, codes = [...boot.byCode.keys()], indexOf = new Map(published.map((page, index) => [page.id, index]));
   let opened = '', seated = '';
   const open = (code: string): BuildGuide => {
     if (opened !== code) boot.applyCode(code);
@@ -262,7 +264,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   const movingAt = (page: BuildPage | null): string[] => [...new Set(page?.moving)].sort();
 
   return {
-    codes: () => [...codes], steps: () => published.map(page => ({ key: page.id, title: page.title, stage: itemAt(boot.guide.stages, page.stage).label, follows: page.follows === true, rests: page.rests })),
+    builds: boot.byCode, codes: () => [...codes], steps: () => published.map(page => ({ key: page.id, title: page.title, stage: itemAt(boot.guide.stages, page.stage).label, follows: page.follows === true, rests: page.rests })),
     admits: (code, index) => pageOf(code, index) !== null, measurable, name: key => MODEL_STATE.registry.get(key)?.name ?? key, stop: stopAt, covers, picture, placements: placementsAt,
     path: code => open(code).pages.flatMap(page => { const stop = stopAt(code, indexOf.get(page.id) ?? -1); return stop && stop.distance > 0 ? [stop] : []; }),
     previous: (code, index) => open(code).pages.map(page => indexOf.get(page.id) ?? -1).filter(at => at < index).at(-1) ?? null,

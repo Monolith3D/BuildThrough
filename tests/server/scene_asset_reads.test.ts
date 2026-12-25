@@ -27,7 +27,7 @@ test('native reads apply each referenced source registration and admit explicit 
       occ.set(id,{key:'occ|'+id,occId:id,geomId:'box',name:'Box',path:[descriptor,'Keep:1'],scope:[descriptor],world:[m.slice(0,4),m.slice(4,8),m.slice(8,12),m.slice(12)],box,local:{min:[0,0,0],max:[2,3,4]},center:[x+1,-23.5,12],fastener:null,deflection:null,narration:{descriptor,source:{file:'source.step',sha256:hash},path:'Root+Keep:1',transform:m}});
     }
     const sample:Sample={key:'one',params:{},family:'one',label:'one',code:'one',evaluation:'one',occIds:new Set(),narration:occ,seatsHash:'one',seat:id=>occ.get(id)};
-    const project:Project={dataset:'scene-read',projectId:'scene-read',root,occ,samples:[sample],space:{axes:[],dimensions:[]},checkSamples:new Map([['one',sample]]),factsHash:'one',connections:[],connectionsOf:new Map(),contentHash:'one',background:new Set()};
+    const project:Project={dataset:'scene-read',projectId:'scene-read',root,occ,samples:[sample],space:{axes:[],dimensions:[]},checkSamples:new Map([['one',sample]]),factsHash:'one',connections:[],connectionsOf:new Map(),contentHash:'one',inputs: [], background:new Set()};
     const identity=path.join(root,'variants/projects/scene-read/fusion_identity.json');fs.mkdirSync(path.dirname(identity),{recursive:true});fs.writeFileSync(identity,'{}');
     const physicalHash=emptyBuild(project,sample).sourceHash;
     const ids=[...occ.keys()],first=ids[0];assert.ok(first);

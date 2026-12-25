@@ -3,27 +3,21 @@ import { collisionProxyStamp, STANDARD_COMPONENTS_ENV } from '../../pipeline/sta
 import { NATIVE_LIBRARY_INDEX } from '../cad_source_identity.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
 import { localRegistryFile, projectFolder } from '../dataset_documents.ts';
-import { factsFileOf } from '../part_facts.ts';
-import { builderFile, sourceFile } from '../project_files.ts';
+import { builderFile } from '../project_files.ts';
 import { buildSources, geometryEngine } from './engine.ts';
-import { fileStamp, matrixFileOf, type Project, registryRow, rowFolder, type Seat, sizeRecipeFile } from './project.ts';
+import { fileStamp, type Project, registryRow, rowFolder, type Seat } from './project.ts';
 import { buildSources as nativeBuildSources, fileSha } from './solidcraft.ts';
-import { storePaths } from './store.ts';
 import { errMsg, sha256 } from './util.ts';
 
 const proofSourceCache = new WeakMap<Project, { key: string; files: string[]; missing: string[]; stamps: string[] }>();
 
 export function proofInputIdentity(project: Project): string {
   const row = registryRow(project.dataset, project.root);
-  const base = rowFolder(row, project.root), recipe = sizeRecipeFile(row, project.root);
-  const paths = storePaths(project.dataset, project.root);
+  const base = rowFolder(row, project.root);
   const engine = process.env['STUDIO_GEOMETRY_ENGINE'];
+  const identities = [base, ...[...project.partners?.values() ?? []].map(({ dataset, root }) => rowFolder(registryRow(dataset, root), root))].flatMap(own => ['fusion_identity.json', 'cad_sources.json'].map(name => path.join(own, name)));
   const files = new Set<string>([
-    builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')), sourceFile(project.root, String(row.manifest)),
-    matrixFileOf(row, project.root), factsFileOf(project.root, project.dataset),
-    path.join(base, 'derived/bbox_index.json'), ...(recipe ? [recipe] : []),
-    path.join(base, 'fusion_identity.json'), path.join(base, 'cad_sources.json'),
-    path.join(paths.dir, 'deflections.json'),
+    ...project.inputs, builderFile(project.root, 'registry'), localRegistryFile(builderFile(project.root, 'registry')), ...identities,
   ]);
   if (engine && engine !== 'opencascade' && engine !== 'solidcraft') files.add(engine.includes('#') ? engine.slice(0, engine.lastIndexOf('#')) : engine);
   const missing: string[] = [], nativeSources = geometryEngine().buildSources === nativeBuildSources;
@@ -35,7 +29,7 @@ export function proofInputIdentity(project: Project): string {
     project.root, project.dataset, project.projectId, project.contentHash,
     process.env['JOINS_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_CAD_SOURCE_ROOT'] ?? '', process.env['STUDIO_SCENE_ASSET_SOURCE_ROOT'] ?? '',
     process.env[STANDARD_COMPONENTS_ENV] ?? '', engine ?? '', process.env['MONOLITH_STUDIO_STATE_ROOT'] ?? '', collisionProxyStamp(),
-    fusionStamp, cadStamp, fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')),
+    fusionStamp, cadStamp, identities.map(fileStamp), fileStamp(path.join(folder, 'shared.glb')), fileStamp(path.join(folder, 'manifest.json')),
     cadRoot ? fileStamp(path.join(cadRoot, NATIVE_LIBRARY_INDEX)) : '',
     [...project.checkSamples.values()].map(s => [s.key, s.seatsHash]),
   ]) : '';
@@ -45,11 +39,11 @@ export function proofInputIdentity(project: Project): string {
     missing.push(...hit.missing);
   } else {
     const discovered = new Set<string>(), listed = new Set<Seat>();
-    for (const sample of project.checkSamples.values()) {
-      const seats = [...sample.occIds].flatMap(id => sample.seat(id) ?? []);
-      if (nativeSources && listed.size && seats.every(seat => listed.has(seat))) continue;
+    for (const [sample, ids] of [...project.checkSamples.values()].flatMap(own => [[own, own.occIds], [own, new Set(own.narration?.keys())]] as const)) {
+      const seats = [...ids].flatMap(id => sample.seat(id) ?? []);
+      if (!ids.size || (nativeSources && listed.size && seats.every(seat => listed.has(seat)))) continue;
       try {
-        const source = buildSources(project, sample);
+        const source = buildSources(project, sample, ids);
         for (const file of [...source.files, ...(source.inputs ?? [])]) {
           discovered.add(file);
           files.add(file);
