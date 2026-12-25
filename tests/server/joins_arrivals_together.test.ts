@@ -126,6 +126,10 @@ test('mounts side by side are patterns of their own, and what lies between two o
       assert.deepEqual([page(), page(crossed)], [[], []], `${wide} x ${high} at ${pitch}, held`);
     }
   }
+  const long = [...four4(0, 20, 20), ...four4(60, 20, 20)], ends = long.map(([x, y], i) => block(`s${i}`, [x, y, -3], [6, 6, 14], [0, 0, 1])), whole = [0, 6, 3, 5, 1, 7, 2, 4], bars = ['a', 'b'].map((id, i) => block(id, [60 * i + 10, 10, 2], [28, 28, 4]));
+  assert.deepEqual([screwed(long), screwed(long, crossed), screwed(long, whole), screwed(long, [0, 1, 4, 5, 6, 7, 2, 3])], [[], [], [], ['PATTERN_ORDER p0']], 'one plate or two, its places do not tell');
+  const two = connect(design([...bars, ...ends]), ...ends.map(({ id }, i) => ({ kind: 'fastens', roles: { [id]: 'fastener', [i < 4 ? 'a' : 'b']: 'clamped' } })));
+  assert.deepEqual([crossed, whole].map(order => faults([{ shows: ['a', 'b'], moves: [[ends.map(({ id }) => id), up, turned]], order: one(order.map(i => `s${i}`)) }], two)), [[], ['PATTERN_ORDER p0']], 'the CAD does');
   const corner = (x: number, way: number): [number, number][] => [[x, 0], [x + 31 * way, 0], [x + 31 * way, 31]], motors: [number, number][] = [[0, 0], [31, 0], [31, 31], [62, 0], [62, 31], [93, 0]];
   assert.deepEqual([screwed(motors), screwed(motors, [0, 2, 1, 4, 5, 3]), screwed([...corner(0, 1), ...corner(200, 1)])], [[], [], []], 'two motors on three screws each');
 });
@@ -145,6 +149,8 @@ test('a screw that only the page calls one is judged like one the CAD names', ()
 
 test('parts of one short move that do not touch go home one after another', () => {
   const near = (own: Part[]): string[] => { const ids = own.map(({ id }) => id), machine = design(own), asked: Asked[] = [{ moves: ids.map(id => [[id], up, undefined, five]), order: one(ids) }, { moves: [[ids, five]] }]; assert.deepEqual(last(faults(asked, machine), 'p1'), []); return plays(asked, machine); };
+  const pinned = design([plate, ...washers, ...screws, block('pin', [-13, -20, -3], [6, 6, 14])]);
+  assert.deepEqual([plays([first, { shows: ['plate'], moves: [[[...w, 'pin'], up], [s, up, turned]] }], pinned).slice(0, 2), faults([first, { shows: ['plate'], moves: [[[...w, 'pin'], up], [s, up, turned]] }], pinned)], [['w0', 's0'], []], 'a pin beside a washer leaves it to its screw');
   assert.deepEqual([near([plate, block('cover', [0, -20, 8], [60, 20, 4])]), near([-40, 0, 40].map((x, i) => block(`b${i}`, [x, 0, 2], [20, 20, 4])))], [['plate', 'cover'], ['b0', 'b1', 'b2']]);
 });
 
@@ -190,4 +196,13 @@ test('pieces of one batch that stop short of their seats go in by where they sto
   const heights = [-243, -170, -67, -27], stops = [14, 0, 2.5, 32], nuts = heights.map((z, i) => block(`n${i}`, [0, 0, z], [5, 5, 2])), via = [[[0, 0, 300], [0, 0, 14]], [], [[0, 0, 127], [0, 0, -2.5]], [[0, 0, 90], [0, 0, -32]]];
   const load = (order: number[]): string[][] => { const { orders, wrong } = made([{ ...bed, parts: ['rail'] }, { id: 'load', chapter: 'Build', base: { result: 'bed' }, inputs: order.map(i => ({ part: { occ: [`n${i}`] }, ...(i === 1 ? { how: { kind: 'slide', dir: '+z', distance: 213 } } : { how: { kind: 'path', via: via[i] }, short: stops[i] }) })) }], { load: { teaching: { batches: [[0, 1, 2, 3]] } } }, design([block('rail', [20, 0, -150], [20, 20, 400]), ...nuts])); assert.deepEqual(wrong, []); return orders; };
   assert.deepEqual([load([0, 1, 2, 3]), load([3, 2, 1, 0])], [[['n0', 'n1', 'n2', 'n3']], [['n0', 'n1', 'n2', 'n3']]]);
+});
+
+test('posts, a board on them and the screws into the posts are three layers on one page', () => {
+  const posts = four('p', 10, [5.5, 5.5, 20]), p = posts.map(({ id }) => id), board = block('board', [0, 0, 20.8], [60, 60, 1.6]), crossed = across.map(id => id.replace('s', 'p')), machine = design([plate, ...posts, board, ...four('s', 19.1, [6, 6, 11], [0, 0, 1])]);
+  for (const moves of [[[p, up, turned], [['board'], up], [s, up, turned]], [[s, up, turned], [['board'], up], [p, up, turned]]] as NonNullable<Asked['moves']>[]) {
+    const page = (order?: string[][]): Asked[] => [first, { shows: ['plate'], moves, ...(order ? { order } : {}) }];
+    assert.deepEqual([plays(page(), machine), faults(page(), machine)], [[...crossed, 'board', ...across], []]);
+    assert.deepEqual([one([...crossed, 'board', ...across]), one([...crossed, 'board', ...s]), one([...crossed, ...across, 'board'])].map(order => faults(page(order), machine)), [[], ['PATTERN_ORDER p1'], ['GOES_IN_TOO_EARLY p1']]);
+  }
 });

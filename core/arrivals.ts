@@ -26,19 +26,24 @@ const inside = (a: Outline, b: Outline, way: Vec, through: boolean): boolean => 
   return Math.min(frontA, frontB) - Math.max(backA, backB) > Math.min(frontA - backA, frontB - backB) / 2 && (through || !pierced);
 };
 export const onOneLine = (a: Body, b: Body): boolean => sameWay(a, b) && !!a.seat && !!b.seat && onAxis(a.seat, b.seat, a.way);
-export const fromAside = (screw: Body, flat: Body): boolean => {
-  const { way, seat } = screw, { seat: own } = flat;
+const isWasher = ({ seat: own, screw: turns }: Body, { screw, way, seat }: Body): boolean => {
   const under = way && seat && own ? reach(own, way)[0] - reach(seat, way)[0] : 0;
-  return screw.screw && !flat.screw && !!way && !!flat.way && !!seat && !!own && dot(way, flat.way) <= ALONG && onAxis(seat, own, way) && under > TOUCH_MM && under < HEAD * widthOf(seat, way) && deep({ seat: own, way }) < widthOf(own, way) / THIN && areaOf({ seat: own, way }) < BROAD * areaOf(screw);
+  return screw && !turns && !!way && !!seat && !!own && onAxis(seat, own, way) && under > TOUCH_MM && under < HEAD * widthOf(seat, way) && deep({ seat: own, way }) < widthOf(own, way) / THIN && areaOf({ seat: own, way }) < BROAD * areaOf({ seat, way });
 };
+export const fromAside = (screw: Body, flat: Body): boolean => !!screw.way && !!flat.way && dot(screw.way, flat.way) <= ALONG && isWasher(flat, screw);
 export const inTheWay = (a: Body, b: Body): boolean => sameWay(a, b) && !!a.seat && !!b.seat && inOneChannel(a.seat, b.seat, a.way);
 const liesOver = (a: Body, b: Body): boolean => sameWay(a, b) && !!a.seat && !!b.seat && reach(a.seat, a.way)[1] < reach(b.seat, a.way)[0] + TOUCH_MM;
 const goesOnto = (nut: Body, screw: Body): boolean => !!nut.way && !!screw.way && !!nut.seat && !!screw.seat && dot(nut.way, screw.way) < -ALONG && offLine(nut.seat, screw.seat, screw.way) < widthOf(screw.seat, screw.way) / 2;
 export const isNeeded = (part: Body, screw: Body): boolean => !!screw.needs?.some(id => part.parts.includes(id)) && !goesOnto(part, screw);
+function drivenInto(screw: Body, post: Body): boolean {
+  if (!screw.way || !screw.seat || !post.seat) return false;
+  const [head, tip] = reach(screw.seat, screw.way), [top] = reach(post.seat, screw.way);
+  return head < top - TOUCH_MM && tip > top + TOUCH_MM && widthOf(screw.seat, screw.way) < 2 * widthOf(post.seat, screw.way);
+}
 function goesFirst(a: Body, b: Body): boolean {
   if (isNeeded(a, b) || !sameWay(a, b) || !a.seat || !b.seat) return isNeeded(a, b);
   const [back, front] = reach(a.seat, a.way), [top, tip] = reach(b.seat, a.way), through = tip > front + TOUCH_MM, under = back - top, deeper = back > tip - TOUCH_MM;
-  const first = deeper || top > front - TOUCH_MM || (through && b.stud) ? deeper : b.screw ? under > -TOUCH_MM && (through || !a.screw)
+  const first = deeper || top > front - TOUCH_MM || (through && b.stud) ? deeper : b.screw ? under > -TOUCH_MM && (through || !a.screw || drivenInto(b, a))
     : through && under > TOUCH_MM && under < widthOf(b.seat, a.way) && front - back < widthOf(a.seat, a.way) / THIN && onAxis(a.seat, b.seat, a.way);
   return first && (onAxis(a.seat, b.seat, a.way) || inOneChannel(a.seat, b.seat, a.way));
 }
@@ -66,7 +71,7 @@ const off = (still: Vec, { at }: PartState): number => Math.hypot(...still.map((
 const along = (from: Vec, to: Vec): Vec | null => { const way = to.map((v, i) => v - (from[i] ?? 0)) as Vec, far = Math.hypot(...way); return far > 1e-3 ? way.map(v => v / far) as Vec : null; };
 export const linesOf = (page: BuildPage, part: string): readonly BuildMove[] => page.movesOf(part).filter(({ turn }) => !turn);
 export const wayOf = (page: BuildPage, part: string): Vec | null => along(linesOf(page, part).at(-1)?.from ?? page.start(part).at, page.end(part).at);
-export const oneScrewPerHole = (bodies: readonly Body[]): void => { for (const body of bodies.filter(one => one.screw && bodies.some(other => other.screw && deep(other) > deep(one) && inTheWay(one, other)))) body.screw = false; };
+export const oneScrewPerHole = (bodies: readonly Body[]): void => { for (const body of bodies.filter(one => one.screw && bodies.some(other => other.screw && deep(other) > deep(one) && inTheWay(one, other) && !drivenInto(one, other)))) body.screw = false; };
 export function bodiesOf(page: BuildPage, boxOf: BoxOf, cad?: CadOf): Body[] {
   const { last, there, went, units } = beforePage(page), named = new Map(page.order.flatMap((parts, slot) => parts.map(part => [part, slot] as const))), listed = new Map<string, number>();
   page.moves.forEach((move, i) => { for (const part of move.parts) if (!listed.has(part)) listed.set(part, i); });
@@ -79,12 +84,13 @@ export function bodiesOf(page: BuildPage, boxOf: BoxOf, cad?: CadOf): Body[] {
   });
   type Row = typeof rows[number];
   oneScrewPerHole(rows);
+  const washerOf = new Map(rows.map(row => [row, rows.find(screw => isWasher(row, screw))]));
   const slip = (a: Row, b: Row): number => Math.hypot(...a.go.map((v, i) => v - (b.go[i] ?? 0))), related = (a: Row, b: Row): boolean => mustGoFirst(a, b) || mustGoFirst(b, a), tied = new Set(rows.filter(row => rows.some(other => other !== row && other.screw && related(row, other)))), oneCart = (a: Row, b: Row): boolean => a.slot === b.slot && a.cart === b.cart && a.path === b.path && slip(a, b) < 0.05, joins = (a: Row, b: Row): boolean => a.slot === b.slot && a.arrives === b.arrives && !!a.seat && !!b.seat && touch(a.seat, b.seat) && !(a.way && roundsApart(a.seat, b.seat, a.way));
   const oneThing = (a: Row, b: Row): boolean => {
     if (a.slot !== b.slot || a.arrives !== b.arrives || a.path !== b.path) return false;
     if (a.units.some(unit => b.units.includes(unit)) || (a.seen && b.seen && (a.went || b.went) && (joins(a, b) || (b.screw && mustGoFirst(a, b)) || (a.screw && mustGoFirst(b, a))))) return slip(a, b) < (tied.has(a) || tied.has(b) ? STEP_MM : SLIP_MM);
     if (!joins(a, b)) return !a.seat && !b.seat && a.cart === b.cart;
-    return oneCart(a, b) && !a.screw && !b.screw && !((tied.has(a) || tied.has(b)) && related(a, b)) && (!a.way || !onAxis(a.seat as Outline, b.seat as Outline, a.way) || inside(a.seat as Outline, b.seat as Outline, a.way, a.slot !== undefined));
+    return oneCart(a, b) && washerOf.get(a) === washerOf.get(b) && !a.screw && !b.screw && !((tied.has(a) || tied.has(b)) && related(a, b)) && (!a.way || !onAxis(a.seat as Outline, b.seat as Outline, a.way) || inside(a.seat as Outline, b.seat as Outline, a.way, a.slot !== undefined));
   };
   const leg = ({ start, ms, from, to }: BuildMove): string => JSON.stringify([start, ms, to?.map((v, i) => Math.round(100 * (v - (from?.[i] ?? 0))))]), rides = new Map(rows.flatMap(row => { const [first, ...more] = row.lines, on = first && more.length ? rows.find(other => !other.screw && other.moves.length === 1 && other.lines[0] && leg(other.lines[0]) === leg(first) && joins(row, other)) : undefined; return on ? [[row, on] as const] : []; }));
   const things = gathered(rows.filter(row => !rides.has(row)), oneThing).flatMap(own => own.some(({ screw }) => screw) ? gathered(own, (a, b) => slip(a, b) < STEP_MM).flatMap(one => boltsOf(one)) : [own]), carts = gathered(things.filter(own => !own.some(row => row.screw || tied.has(row))).flat().filter(({ arrives, went }) => !arrives || went), oneCart).filter(cart => cart.some(({ went, nearer, go }) => (went && Math.hypot(...go) > GAP_MM) || !nearer));
@@ -128,7 +134,7 @@ export const layersOf = ({ bodies }: Hole, plates: Iterable<Body>): Hole[] => [0
 
 const apart = (a: Hole, b: Hole): number => Math.hypot(...a.at.map((v, i) => v - (b.at[i] ?? 0)));
 const isFar = (a: Hole, b: Hole, mm: number): boolean => Math.abs(apart(a, b) - mm) < 0.5;
-export const isMotor = (own: readonly Hole[]): boolean => own.length === 3 && own.some(a => { const [b, c] = own.filter(hole => hole !== a) as [Hole, Hole]; return MOTORS_MM.some(mm => isFar(a, b, mm) && isFar(a, c, mm) && isFar(b, c, mm * Math.SQRT2)); });
+export const isMotor = (own: readonly Hole[]): boolean => own.length === FULL ? own.some(one => isMotor(own.filter(hole => hole !== one))) : own.length === 3 && own.some(a => { const [b, c] = own.filter(hole => hole !== a) as [Hole, Hole]; return MOTORS_MM.some(mm => isFar(a, b, mm) && isFar(a, c, mm) && isFar(b, c, mm * Math.SQRT2)); });
 const onPlane = (a: Hole, b: Hole): boolean => { const way = a.bodies[0]?.way; return !!way && Math.abs(dot(a.at, way) - dot(b.at, way)) <= PLANE_MM; };
 export const bolted = ({ bodies }: Hole): boolean => bodies.some(({ screw }) => screw);
 const alike = (a: Hole, b: Hole): boolean => { const [one, two] = [a.bodies[0], b.bodies[0]]; return !!one && !!two && sameWay(one, two) && Math.abs(a.wide - b.wide) < WIDE_MM && bolted(a) === bolted(b); };
@@ -150,12 +156,12 @@ function shapesOf(all: readonly Hole[], level: (a: Hole, b: Hole) => boolean, fa
   const others = (own: readonly Hole[]): Hole[] => all.filter(one => !own.includes(one) && own.every(hole => level(one, hole))), near = (own: readonly Hole[]): number => LINE_MM + Math.min(...own.flatMap(a => own.flatMap(b => a === b ? [] : apart(a, b))));
   const shapes = [...rounds, ...corners].filter(({ own, mid, wide }) => others(own).every(one => from(mid, one) > wide / 2 + LINE_MM));
   type Shape = typeof shapes[number];
-  const factsOf = ({ bodies }: Hole): string[] => facts ? bodies.flatMap(({ holds = [], needs = [] }) => [...holds, ...needs]) : [], sharedBy = ([one, ...more]: readonly Hole[], of: (hole: Hole) => readonly string[]): number => one ? of(one).filter(part => more.every(hole => of(hole).includes(part))).length : 0, isDrive = (own: readonly Hole[]): boolean => isMotor(own.length < FULL ? own : [own[0], ...own.slice(2)] as Hole[]);
+  const factsOf = ({ bodies }: Hole): string[] => facts ? bodies.flatMap(({ holds = [], needs = [] }) => [...holds, ...needs]) : [], sharedBy = ([one, ...more]: readonly Hole[], of: (hole: Hole) => readonly string[]): number => one ? of(one).filter(part => more.every(hole => of(hole).includes(part))).length : 0;
   const alikeIn = (a: Shape, b: Shape): boolean => a.own.length === b.own.length && Math.abs(a.wide - b.wide) < WIDE_MM && Math.abs(near(a.own) - near(b.own)) < WIDE_MM, beside = ({ own }: Shape): Shape[] => shapes.filter(other => !other.own.some(hole => own.includes(hole)));
   const covers = (left: readonly Hole[]): Shape[][] => { const [hole] = left; return hole ? shapes.filter(({ own }) => own.includes(hole) && own.every(one => left.includes(one))).flatMap(shape => covers(left.filter(one => !shape.own.includes(one))).map(more => [shape, ...more])) : [[]]; };
   const whole = new Set(gathered(shapes, (a, b) => !beside(a).includes(b)).flatMap(own => { const holes = [...new Set(own.flatMap(shape => shape.own))], all = facts && sharedBy(holes, hole => hole.holds) ? [] : covers(holes); return all.length === 1 ? all.flat() : []; }));
-  const surer = (shape: Shape): number => 1000 * sharedBy(shape.own, factsOf) + 100 * Number(whole.has(shape)) + 10 * Number(isDrive(shape.own)) + beside(shape).filter(other => alikeIn(shape, other)).length, strays = (shape: Shape): Hole[] => others(shape.own).filter(one => !beside(shape).some(({ own }) => own.includes(one)) && shape.own.some(hole => apart(hole, one) <= near(shape.own)));
-  return shapes.flatMap(shape => shapes.every(other => other === shape || beside(shape).includes(other) || (!alikeIn(shape, other) && surer(shape) > surer(other))) && (isDrive(shape.own) || strays(shape).length < shape.own.length) ? [shape.own] : []);
+  const surer = (shape: Shape): number => 1000 * sharedBy(shape.own, factsOf) + 100 * Number(whole.has(shape)) + 10 * Number(isMotor(shape.own)) + beside(shape).filter(other => alikeIn(shape, other)).length, strays = (shape: Shape): Hole[] => others(shape.own).filter(one => !beside(shape).some(({ own }) => own.includes(one)) && shape.own.some(hole => apart(hole, one) <= near(shape.own)));
+  return shapes.flatMap(shape => shapes.every(other => other === shape || beside(shape).includes(other) || (!alikeIn(shape, other) && surer(shape) > surer(other))) && (isMotor(shape.own) || strays(shape).length < shape.own.length) ? [shape.own] : []);
 }
 function cut(groups: readonly Hole[][], plates: Iterable<Body>): Hole[][] {
   const top = ({ bodies }: Hole): number => Math.min(...bodies.map(({ head, seat, way }) => { const box = head ?? seat; return box && way ? reach(box, way)[0] : 0; })), off = (one: Hole, all: readonly Hole[]): number => Math.min(...all.map(other => Math.abs(top(one) - top(other))));
@@ -164,17 +170,17 @@ function cut(groups: readonly Hole[][], plates: Iterable<Body>): Hole[][] {
     return under.length && over.length ? [first, own.filter(one => !first.includes(one))] : [own];
   }), [...groups]);
 }
-export function patternsOf(holes: readonly Hole[], plates: Iterable<Body> = []): Hole[][] {
+export function patternsOf(holes: readonly Hole[], plates: Iterable<Body> = [], shaped = true): Hole[][] {
   const found = new Set<Hole[]>(), sides = new Map(holes.map(({ bodies }, i) => [holes[i] as Hole, [...plates].map(plate => Number(bodies.every(body => mustGoFirst(plate, body))) - Number(bodies.every(body => mustGoFirst(body, plate))))]));
   const level = (a: Hole, b: Hole): boolean => onPlane(a, b) && !sides.get(a)?.some((side, i) => side * (sides.get(b)?.[i] ?? 0) < 0), alone = (a: Hole, b: Hole): boolean => !!sides.get(a)?.some((side, i) => side > 0 && (sides.get(b)?.[i] ?? 0) <= 0);
   const places = gathered(holes, alike).flatMap(all => {
-    const own = shapesOf(all, level), loose = all.filter(hole => !own.flat().includes(hole)), next = new Map(loose.map(hole => [hole, Math.min(...loose.flatMap(other => other !== hole && level(hole, other) ? apart(hole, other) : []))]));
+    const own = shaped ? shapesOf(all, level) : [], loose = all.filter(hole => !own.flat().includes(hole)), next = new Map(loose.map(hole => [hole, Math.min(...loose.flatMap(other => other !== hole && level(hole, other) ? apart(hole, other) : []))]));
     for (const one of own) found.add(one);
     return [...own, ...gathered(loose, (a, b) => level(a, b) && !(alone(a, b) && alone(b, a)) && apart(a, b) <= NEIGHBOUR * Math.min(next.get(a) ?? 0, next.get(b) ?? 0))];
   });
   const onePart = (a: Hole[], b: Hole[]): boolean => !found.has(a) && !found.has(b) && Math.min(a.length, b.length) < FULL && a.some(one => b.some(other => one.holds.length > 0 && one.holds.length === other.holds.length && one.holds.every(part => other.holds.includes(part)) && alike(one, other) && level(one, other)));
   const whole = gathered(places, onePart).map(own => own.flat().sort((a, b) => holes.indexOf(a) - holes.indexOf(b)));
-  return cut(whole, plates).flatMap(part => whole.includes(part) ? [part] : patternsOf(part));
+  return cut(whole, plates).flatMap(part => whole.includes(part) ? [part] : patternsOf(part, [], shaped));
 }
 export const patternOrder = (pattern: readonly Hole[]): ReturnType<typeof crissCross> => crissCross(flat(pattern));
 export function goesAcross(pattern: readonly Hole[]): boolean {

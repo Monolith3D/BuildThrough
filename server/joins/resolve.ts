@@ -2541,7 +2541,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       models.push(...built.map(({ model }) => model));
       oneMotionPerFamily(project, models, kept.settled);
       const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)])), { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
-      batchesInTurn(project, models, teachingByJoin, segmentOf, kept.settled);
+      batchesInTurn(project, models, teachingByJoin, segmentOf, kept);
       problems.push(...batchProblems);
       const base = { graph, project, walk, uses, chainStart, branchParent, chapterOf, problems, samples: models, steps };
       for (const own of built) {
@@ -2649,31 +2649,37 @@ function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept
     for (const m of group) for (const [id, node] of m.nodes) {
       const turns = node.instances.flatMap(inst => inst.arrivals.map(a => settled(id, a)));
       if (!turns.some(dir => dir)) continue;
-      withArrivals(m, node, known, JSON.stringify(turns), (a, k) => { const dir = turns[k]; return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a; });
+      withArrivals(m, node, known, JSON.stringify(turns), () => (a, k) => { const dir = turns[k]; return dir ? { ...a, dir, ...(a.kind !== 'path' ? { legs: straightLegs({ ...a, dir }) } : {}) } : a; });
     }
   }
 }
 
-function withArrivals(m: SampleModel, node: NodeModel, known: Kept['settled'], key: string, to: (a: Arrival, k: number) => Arrival): void {
-  let k = 0;
-  const { id } = node.join, own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), key, () => ({ ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => to(a, k++)) })) }));
+function withArrivals(m: SampleModel, node: NodeModel, known: Kept['settled'], key: string, change: () => ((a: Arrival, k: number) => Arrival) | null): void {
+  const { id } = node.join, own = into(memoWeak(known, node, () => new Map<string, NodeModel>()), key, () => { const to = change(); let k = 0; return to ? { ...node, instances: node.instances.map(inst => ({ ...inst, arrivals: inst.arrivals.map(a => to(a, k++)) })) } : node; });
+  if (own === node) return;
   m.nodes.set(id, own);
   for (const inst of own.instances) for (const a of inst.arrivals) if (a.kind === 'unit' && a.unit) m.installedInto.set(a.unit, { join: id, into: inst.id, arrival: a });
 }
-function batchesInTurn(project: Project, models: readonly SampleModel[], teachings: ReadonlyMap<string, Teaching | undefined>, segmentOf: SegmentOf, known: Kept['settled']): void {
-  for (const [id, teaching] of teachings) if (teaching?.batches.some(({ length }) => length > 1)) for (const m of models) {
-    const node = m.nodes.get(id), turns = node?.instances.flatMap(({ arrivals }) => {
-      const lines = new Map<string, Arrival[]>(), turn = new Map<number, number>();
-      for (const a of inOrder(arrivals)) pushTo(lines, JSON.stringify([teaching.batches.findIndex(own => own.includes(a.input)), segmentOf(id, a.input)]), a);
-      for (const line of lines.values()) if (new Set(line.map(({ input }) => input)).size > 1) {
-        const leads = new Map<number, Arrival>();
-        for (const a of line) if (a.screw || !leads.has(a.order)) leads.set(a.order, a);
-        const orders = [...leads.keys()];
-        piecesInTurn({ project, seat: part => m.sample.seat(part) }, line).filter(a => leads.get(a.order) === a).forEach((a, i) => { turn.set(a.order, orders[i] ?? a.order); });
-      }
-      return arrivals.map(({ order }) => turn.get(order) ?? order);
-    });
-    if (node && turns?.length) withArrivals(m, node, known, `turns ${turns.join()}`, (a, k) => ({ ...a, order: turns[k] ?? a.order }));
+function batchesInTurn(project: Project, models: readonly SampleModel[], teachings: ReadonlyMap<string, Teaching | undefined>, segmentOf: SegmentOf, { settled, movable }: Kept): void {
+  for (const [id, teaching] of teachings) if (teaching?.batches.some(({ length }) => length > 1)) {
+    const lineOf = (input: number): string => JSON.stringify([teaching.batches.findIndex(own => own.includes(input)), segmentOf(id, input)]), taught = JSON.stringify(['turns', teaching.batches.map(own => own.map(input => [input, segmentOf(id, input)]))]);
+    for (const m of models) {
+      const node = m.nodes.get(id), all = node?.instances.flatMap(({ arrivals }) => arrivals) ?? [];
+      if (node && new Set(all.map(({ input }) => input)).size > 1) withArrivals(m, node, settled, taught + JSON.stringify(all.flatMap(({ occ }) => occ.flatMap(part => movable.has(realOf(part)) ? [m.sample.seat(part)?.world] : []))), () => {
+        const turn = new Map<Arrival, number>();
+        for (const { arrivals } of node.instances) {
+          const lines = new Map<string, Arrival[]>();
+          for (const a of inOrder(arrivals)) pushTo(lines, lineOf(a.input), a);
+          for (const line of lines.values()) if (new Set(line.map(({ input }) => input)).size > 1) {
+            const leads = new Map<number, Arrival>();
+            for (const a of line) if (a.screw || !leads.has(a.order)) leads.set(a.order, a);
+            const orders = [...leads.keys()], now = new Map(piecesInTurn({ project, seat: part => m.sample.seat(part) }, line).filter(a => leads.get(a.order) === a).map((a, i) => [a.order, orders[i] as number]));
+            for (const a of line) if (now.get(a.order) !== a.order) turn.set(a, now.get(a.order) as number);
+          }
+        }
+        return turn.size ? a => turn.has(a) ? { ...a, order: turn.get(a) as number } : a : null;
+      });
+    }
   }
 }
 

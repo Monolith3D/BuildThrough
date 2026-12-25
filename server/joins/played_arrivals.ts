@@ -1,4 +1,4 @@
-import { asOne, AT_ONCE, bodiesOf, bolted, boltsOf, fromAside, GAP_MM, goesAcross, holesOf, inTheWay, isMotor, isNeeded, layersOf, linesOf, mustGoFirst, oneByOne, oneScrewPerHole, onOneLine, patternOrder, patternsOf, platesOf, standsClear, stillAt, touches, wayOf, type Body, type BoxOf, type CadOf } from '../../core/arrivals.ts';
+import { asOne, AT_ONCE, bodiesOf, bolted, boltsOf, fromAside, GAP_MM, goesAcross, holesOf, inTheWay, isMotor, isNeeded, layersOf, linesOf, mustGoFirst, oneByOne, oneScrewPerHole, onOneLine, patternOrder, patternsOf, platesOf, standsClear, stillAt, touches, wayOf, type Body, type BoxOf, type CadOf, type Hole } from '../../core/arrivals.ts';
 import { SEATED, type BuildGuide, type BuildPage, type Guide, type PartState, type Vec } from '../../core/guide.ts';
 import { markList, readList } from '../../core/guide-lists.ts';
 import { beforePage } from '../../core/guide-past.ts';
@@ -65,13 +65,15 @@ function arrivals(page: BuildPage, plan: PagePlan, boxOf: BoxOf, cad: CadOf, nam
     if (same.length > AT_ONCE) note('GOES_IN_TOGETHER', `${same.length} pieces go in at the same moment from the same side (${name(same.flatMap(({ parts }) => parts))}): two at most`, [advice(same)]);
   }
   const plates = platesOf(all), whenOf = new Map(going.map(own => [own.body, own]));
-  const wrongWith: Again = still => patternsOf(holesOf(all.filter(body => !plates.has(body))).flatMap(hole => layersOf(hole, [...plates, ...still.map(body => ({ ...body, way: hole.bodies[0]?.way ?? null }))])), [...plates]).flatMap((pattern): Parameters<Note>[] => {
+  const timed = (pattern: readonly Hole[]): { hole: Hole; begin: number; end: number }[] => pattern.map(hole => { const own = hole.bodies.map(body => whenOf.get(body) as Going); return { hole, begin: Math.min(...own.map(({ begin }) => begin)), end: Math.max(...own.map(({ end }) => end)) }; }).sort((a, b) => a.begin - b.begin);
+  const wrongWith: Again = still => { const layers = holesOf(all.filter(body => !plates.has(body))).flatMap(hole => layersOf(hole, [...plates, ...still.map(body => ({ ...body, way: hole.bodies[0]?.way ?? null }))])), patterns = patternsOf(layers, [...plates]); return patterns.flatMap((pattern): Parameters<Note>[] => {
     if (pattern.length < 3 || !pattern.every(bolted)) return [];
-    const holes = pattern.map(hole => { const own = hole.bodies.map(body => whenOf.get(body) as Going); return { hole, begin: Math.min(...own.map(({ begin }) => begin)), end: Math.max(...own.map(({ end }) => end)) }; }).sort((a, b) => a.begin - b.begin), own = pattern.flatMap(hole => hole.bodies), named = page.order.flat(), names = name(own.flatMap(({ parts }) => parts));
+    const holes = timed(pattern), own = pattern.flatMap(hole => hole.bodies), named = page.order.flat(), names = name(own.flatMap(({ parts }) => parts));
+    const inWider = (): boolean => !isMotor(pattern) && patternsOf(layers, [...plates], false).some(wider => pattern.length < wider.length && pattern.every(hole => wider.includes(hole)) && patterns.every(own => own.length === pattern.length || !own.some(hole => wider.includes(hole))) && !pattern[0]?.holds.some(part => pattern.every(({ holds }) => holds.includes(part)) && !wider.every(({ holds }) => holds.includes(part))) && goesAcross(timed(wider).map(({ hole }) => hole)));
     const line = patternOrder(pattern).row || (pattern.length === 3 && !isMotor(pattern)), open = Math.max(...holes.map(({ begin }) => holes.filter(other => other.begin <= begin + 1 && other.end > begin + 1).length));
     if (open > (line ? AT_ONCE : 1)) return [['GOES_IN_TOGETHER', `the ${pattern.length} holes of one ${line ? 'row' : 'pattern'} are not finished one after another (${names})`, [advice(own), order()]]];
-    return line || goesAcross(holes.map(({ hole }) => hole)) ? [] : [['PATTERN_ORDER', `the ${pattern.length} holes of one pattern do not go across, opposite ones in pairs (${names})`, [own.some(unmarked) || own.some(({ parts }) => parts.some(part => named.includes(part))) ? advice(own) : 'the CAD says one part holds them all, which their places alone do not tell', order()]]];
-  });
+    return line || goesAcross(holes.map(({ hole }) => hole)) || inWider() ? [] : [['PATTERN_ORDER', `the ${pattern.length} holes of one pattern do not go across, opposite ones in pairs (${names})`, [own.some(unmarked) || own.some(({ parts }) => parts.some(part => named.includes(part))) ? advice(own) : 'the CAD says one part holds them all, which their places alone do not tell', order()]]];
+  }); };
   return wrongWith([]).length ? wrongWith : null;
 }
 
