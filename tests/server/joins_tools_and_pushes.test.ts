@@ -110,7 +110,7 @@ test('loose parts loaded short in line stay there until a later push', () => {
   const load = (short: number): Json => ({ id: 'load', chapter: 'Build', base: { part: { occ: ['carrier'] } }, inputs: [{ carrier: { occ: ['carrier'] }, stack: [{ occ: ['q1'] }, { occ: ['q2'] }], short, how: { kind: 'stack', dir: '+z', distance: 30, spread: 3 } }] });
   const reader = played(modelOf(design([box('carrier', 'carrier', 5, -1.5, [30, 10, 4]), box('q1', 'cube', 0, 0, [2, 2, 2]), box('q2', 'cube', 10, 0, [2, 2, 2])]), [load(5), push('seat', 'load', 'q1', 'q2')]));
   for (const id of ['q1', 'q2']) assert.deepEqual([went(pageOf(reader, 'js_load'), id)[1], went(pageOf(reader, 'js_seat'), id)], [[0, 0, 5], [[0, 0, 5], HOME]]);
-  assert.ok(pageOf(reader, 'js_load').movesOf('occ|q1').some(move => move.how.queue));
+  assert.deepEqual(pageOf(reader, 'js_load').order, [['occ|q1'], ['occ|q2']]);
   assert.ok(shapeProblems(load(30)).some(p => p.code === 'BAD_SHAPE' && p.message.includes('must be farther out')));
 });
 

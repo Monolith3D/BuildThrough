@@ -101,7 +101,7 @@ test('a line of loose parts turned with its carrier needs no screw, and each wai
   for (const [i, id] of [nut, clip].entries()) {
     const own = page.movesOf(`occ|${id}`), op = must(ops[i], id);
     assert.deepEqual([round(page.start(`occ|${id}`).at), round(page.end(`occ|${id}`).at), !!page.start(`occ|${id}`).turn], [round(must(op.stack?.unstaged, 'where it waits')), round(op.end.offset), true]);
-    assert.deepEqual([own.some(move => move.how.queue && move.how.gap && !move.how.screw), new Set(own.map(move => move.pool ?? move.cart)).size], [true, 1], 'its turn goes with it in one line');
+    assert.deepEqual([own.some(move => move.how.screw), new Set(own.map(move => move.cart)).size, page.order[i]], [false, 1, [`occ|${id}`]], 'its turn goes with it in its own place of the line');
   }
   assert.ok(presentOf(ops[0] as Operation).includes(clip), 'the first is checked against the second');
   assert.deepEqual(new Map(displacedOf(ops[0] as Operation)).get(clip), ops[1]?.start.offset.map((v, i) => v - (ops[0]?.frame[i] ?? 0)), 'where it waits');

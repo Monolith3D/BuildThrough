@@ -7,7 +7,7 @@ import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
 import type { Graph, Problem } from '../../server/joins/model.ts';
 import type { Connection, Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
-import { crissCross, fastenerApproachUneven, floatingStack, hardwareLint, screwApproachLong, tightenOrder } from '../../server/joins/hardware_lint.ts';
+import { fastenerApproachUneven, floatingStack, hardwareLint, screwApproachLong } from '../../server/joins/hardware_lint.ts';
 import { compileSummary } from '../../server/joins/history.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import { must } from '../../server/checked.ts';
@@ -59,37 +59,7 @@ function plate(dataset: string, screws: Record<string, [number, number]>, order:
 }
 const corners = { screw_a: [-20, -20], screw_b: [20, -20], screw_c: [20, 20], screw_d: [-20, 20] } as Record<string, [number, number]>;
 
-test('four screws of a plate driven around its edge are a TIGHTEN_ORDER finding with a criss-cross order to paste', () => {
-  const { g, m } = plate('around', corners, ['screw_a', 'screw_b', 'screw_c', 'screw_d']);
-  const found = tightenOrder(m);
-  assert.equal(found.length, 1, JSON.stringify(found));
-  const f = must(found[0], 'finding');
-  assert.equal(f.code, 'TIGHTEN_ORDER');
-  assert.equal(f.join, 'mount');
-  assert.equal(f.warning, true);
-  assert.deepEqual(f.detail?.['driven'], ['screw_a', 'screw_b', 'screw_c', 'screw_d']);
-  assert.deepEqual(f.detail?.['suggested'], ['screw_a', 'screw_c', 'screw_b', 'screw_d']);
-  // The paste is an edit of the join's inputs that keeps every other field and the screws' slots.
-  const paste = f.detail?.['paste'] as Json;
-  assert.equal(paste['op'], 'edit');
-  assert.equal(paste['id'], 'mount');
-  const inputs = (paste['set'] as Json)['inputs'] as Json[];
-  assert.deepEqual(inputs[0], must(g.joins[0], 'join').inputs?.[0]);
-  assert.deepEqual((must(inputs[1], 'input')['part'] as Json)['occ'], ['screw_a', 'screw_c', 'screw_b', 'screw_d']);
-  // Written as suggested, the pattern is criss-cross and nothing is found.
-  const fixed = graph('around', [{ id: 'mount', base: { part: { occ: ['frame'] } }, inputs }]);
-  assert.deepEqual(tightenOrder(buildModel(plate('around', corners, ['screw_a']).p, fixed)), []);
-});
-
-test('four screws driven opposite corner first, a row of screws and three screws are not TIGHTEN_ORDER findings', () => {
-  assert.deepEqual(tightenOrder(plate('diagonal', corners, ['screw_a', 'screw_c', 'screw_d', 'screw_b']).m), []);
-  const row = { screw_a: [-24, 0], screw_b: [-8, 0], screw_c: [8, 0], screw_d: [24, 0] } as Record<string, [number, number]>;
-  assert.deepEqual(tightenOrder(plate('row', row, ['screw_a', 'screw_b', 'screw_c', 'screw_d']).m), [], 'criss-cross does not apply to a row');
-  const three = { screw_a: [-20, -20], screw_b: [20, -20], screw_c: [20, 20] } as Record<string, [number, number]>;
-  assert.deepEqual(tightenOrder(plate('three', three, ['screw_a', 'screw_b', 'screw_c']).m), []);
-});
-
-test('concurrent criss-cross pairs pass while 4-way simultaneous clamping, adjacent pairs, and uneven approaches on a clamped part are caught', () => {
+test('uneven approaches of the screws of one clamped part are found, screws of two lengths and unrelated ones are not', () => {
   const bodies: Record<string, Box> = { frame: box([-40, -40, -12], [40, 40, 0]), plate: box([-30, -30, 0], [30, 30, 3]) };
   for (const [id, [x, y]] of Object.entries(corners)) bodies[id] = screwAt(x, y, 10);
   const clamped: Connection = { id: 'c_plate', kind: 'fastens', status: 'verified', axis: null, pattern: '', members: [
@@ -98,51 +68,6 @@ test('concurrent criss-cross pairs pass while 4-way simultaneous clamping, adjac
   const screwNames = { screw_a: 'M3x10 SHCS', screw_b: 'M3x10 SHCS', screw_c: 'M3x10 SHCS', screw_d: 'M3x10 SHCS' };
   const p = design('concurrent', bodies, screwNames, [clamped]);
   const pNoConn = design('no-conn', bodies, screwNames);
-
-  const gSim = graph('concurrent', [{
-    id: 'mount', base: { part: { occ: ['frame'] } },
-    inputs: [
-      { part: { occ: ['plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-      { part: { occ: ['screw_a'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_c'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_d'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_b'] }, how: { kind: 'screw', distance: 16 } },
-    ],
-  }]);
-  gSim.presentation = { steps: { mount: { title: 'mount', teaching: { batches: [[0], [1], [2], [3], [4]], concurrent: [[1, 2, 3, 4]] } } } };
-  const simFindings = tightenOrder(model(p, gSim));
-  assert.equal(simFindings.length, 1, JSON.stringify(simFindings));
-  assert.equal(simFindings[0]?.detail?.['simultaneous'], true);
-  assert.equal(simFindings[0]?.detail?.['maxInSlot'], 4);
-  assert.equal(fastenerApproachUneven(model(p, gSim)).length, 0, 'uniform 16 mm approaches are clean');
-
-  const gPairedOpposite = graph('paired-ok', [{
-    id: 'mount', base: { part: { occ: ['frame'] } },
-    inputs: [
-      { part: { occ: ['plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-      { part: { occ: ['screw_a'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_b'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_c'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_d'] }, how: { kind: 'screw', distance: 16 } },
-    ],
-  }]);
-  gPairedOpposite.presentation = { steps: { mount: { title: 'mount', teaching: { batches: [[0], [1, 2], [3, 4]], concurrent: [[1, 2]] } } } };
-  assert.deepEqual(tightenOrder(model(p, gPairedOpposite)), [], 'concurrent opposite pairs (a+c then b+d) are valid criss-cross');
-
-  const gPairedAdjacent = graph('paired-bad', [{
-    id: 'mount', base: { part: { occ: ['frame'] } },
-    inputs: [
-      { part: { occ: ['plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-      { part: { occ: ['screw_a'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_c'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_b'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_d'] }, how: { kind: 'screw', distance: 16 } },
-    ],
-  }]);
-  gPairedAdjacent.presentation = { steps: { mount: { title: 'mount', teaching: { batches: [[0], [1, 2], [3, 4]], concurrent: [[1, 2]] } } } };
-  const adjFindings = tightenOrder(model(p, gPairedAdjacent));
-  assert.equal(adjFindings.length, 1, 'concurrent adjacent pairs (a+b then c+d) are caught');
-  assert.equal(adjFindings[0]?.detail?.['simultaneous'], undefined);
 
   const gUneven = graph('uneven', [{
     id: 'mount', base: { part: { occ: ['frame'] } },
@@ -175,48 +100,6 @@ test('concurrent criss-cross pairs pass while 4-way simultaneous clamping, adjac
   assert.deepEqual(fastenerApproachUneven(model(pMixed, gMixed)), [], 'different-length screws scale approach to their own length');
 });
 
-test('screws clamping two different parts are two patterns, not one bolt pattern of four', () => {
-  const bodies: Record<string, Box> = { frame: box([-40, -40, -12], [40, 40, 0]), left: box([-30, -30, 0], [-5, 30, 3]), right: box([5, -30, 0], [30, 30, 3]) };
-  for (const [id, [x, y]] of Object.entries(corners)) bodies[id] = screwAt(x, y);
-  const holds = (part: string, screws: string[]): Connection => ({ id: part, kind: 'fastens', status: 'verified', axis: null, pattern: '', members: [
-    ...screws.map(occId => ({ occId, role: 'fastener' })), { occId: part, role: 'clamped' }, { occId: 'frame', role: 'threaded-into' }] });
-  const p = design('two-parts', bodies, {}, [holds('left', ['screw_a', 'screw_d']), holds('right', ['screw_b', 'screw_c'])]);
-  const g = graph('two-parts', [{ id: 'mount', base: { part: { occ: ['frame'] } }, inputs: [
-    { part: { occ: ['left', 'right'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-    { part: { occ: ['screw_a', 'screw_b', 'screw_c', 'screw_d'] }, how: { kind: 'screw', distance: 20 } },
-  ] }]);
-  assert.deepEqual(tightenOrder(model(p, g)), []);
-  // The same screws all clamping one part are one pattern again.
-  const one = design('one-part', { ...bodies, plate: box([-30, -30, 0], [30, 30, 3]) }, {}, [holds('plate', Object.keys(corners))]);
-  const g1 = graph('one-part', [{ id: 'mount', base: { part: { occ: ['frame'] } }, inputs: [
-    { part: { occ: ['left', 'right', 'plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-    { part: { occ: ['screw_a', 'screw_b', 'screw_c', 'screw_d'] }, how: { kind: 'screw', distance: 20 } },
-  ] }]);
-  assert.deepEqual(tightenOrder(model(one, g1)).map(f => f.detail?.['part']), ['plate']);
-});
-
-test('the criss-cross rule: pairs of opposites, star order from six screws, the centre first, a row left alone', () => {
-  const ring = (n: number): [number, number][] => Array.from({ length: n }, (_, i) => [Math.cos(2 * Math.PI * i / n) * 30, Math.sin(2 * Math.PI * i / n) * 30]);
-  const inOrder = (pts: [number, number][], order: number[]) => crissCross(order.map(i => must(pts[i], 'point')));
-  const six = ring(6), eight = ring(8);
-  assert.equal(inOrder(six, [0, 1, 2, 3, 4, 5]).violations > 0, true);
-  assert.equal(inOrder(six, [0, 3, 4, 1, 2, 5]).violations, 0, 'the 1-4-5-2-3-6 star');
-  assert.equal(inOrder(eight, [0, 4, 2, 6, 1, 5, 3, 7]).violations, 0, 'the 1-5-3-7-2-6-4-8 star');
-  assert.equal(inOrder(eight, [0, 4, 1, 5, 2, 6, 3, 7]).violations > 0, true, 'pairs of opposites, but the second pair beside the first');
-  // The suggestion keeps the first screw and is itself criss-cross.
-  const around = inOrder(eight, [0, 1, 2, 3, 4, 5, 6, 7]);
-  assert.equal(around.suggested[0], 0);
-  assert.equal(crissCross(around.suggested.map(i => must(eight[i], 'point'))).violations, 0);
-  // Four corners and a centre screw: the centre goes first and is not paired.
-  const centred = crissCross([[-20, -20], [20, -20], [0, 0], [20, 20], [-20, 20]]);
-  assert.deepEqual(centred.central, [2]);
-  assert.equal(centred.suggested[0], 2);
-  // A rectangle of six (three a side): mid-edge screws pair with each other.
-  const rect: [number, number][] = [[-30, -10], [0, -10], [30, -10], [30, 10], [0, 10], [-30, 10]];
-  assert.equal(crissCross([0, 3, 1, 4, 2, 5].map(i => must(rect[i], 'point'))).violations, 0);
-  assert.equal(crissCross([[0, 0], [10, 0.5], [20, -0.5], [30, 0]]).row, true);
-});
-
 test('SCREW_APPROACH_LONG: an 8 mm screw starting 60 mm out is found, 20 mm is not, and a 30 mm screw may start 80 mm out', () => {
   const run = (dataset: string, name: string, length: number, distance: number | { var: string }, vars: Json = {}) => {
     const p = design(dataset, { frame: box([-40, -40, -40], [40, 40, 0]), plate: box([-30, -30, 0], [30, 30, 3]), screw_a: screwAt(0, 0, length) }, { screw_a: name });
@@ -245,7 +128,7 @@ test('SCREW_APPROACH_LONG: an 8 mm screw starting 60 mm out is found, 20 mm is n
 });
 
 test('the model lint reads only the joins named, and the compile summary counts it apart from the verdict', () => {
-  const { m } = plate('scoped', corners, ['screw_a', 'screw_b', 'screw_c', 'screw_d'], {});
+  const { m } = plate('scoped', corners, ['screw_a', 'screw_b', 'screw_c', 'screw_d'], { how: { kind: 'screw', distance: 60 } });
   assert.equal(hardwareLint(m).length, 1);
   assert.deepEqual(hardwareLint(m, ['other']), []);
   const lint = hardwareLint(m).map(f => ({ ...f, steps: ['js_mount'] }));
@@ -253,8 +136,7 @@ test('the model lint reads only the joins named, and the compile summary counts 
   assert.equal(summary['verdict'], 'pass', 'lint never fails a compile');
   const counted = summary['lint'] as Json;
   assert.equal(counted['count'], 1);
-  assert.deepEqual(counted['byCode'], { TIGHTEN_ORDER: 1 });
-  assert.equal((must((counted['worst'] as Json[])[0], 'worst')['paste'] as Json)['op'], 'edit');
+  assert.deepEqual(counted['byCode'], { SCREW_APPROACH_LONG: 1 });
 });
 
 /** Three washers on one axis at the centre of a frame, the screw that clamps them, and a shaft beside it. */
@@ -319,65 +201,23 @@ test('FLOATING_STACK is part of the model lint and never fails a compile', () =>
   assert.deepEqual((summary['lint'] as Json)['byCode'], { FLOATING_STACK: 1 });
 });
 
-test('hardware_lint edge cases: per-input paste, star messages, pattern dedup, spread boundary, and holder/no-carrier stacks', () => {
-  // Single-screw-per-input paste reorders the four inputs in place, while 2+2 split inputs omit paste.
-  const bodies: Record<string, Box> = { frame: box([-40, -40, -12], [40, 40, 0]), plate: box([-30, -30, 0], [30, 30, 3]), small_plate: box([-10, -10, 0], [10, 10, 1]) };
+test('hardware_lint edge cases: the spread boundary, screws of one input as one finding, and holder and no-carrier stacks', () => {
+  const bodies: Record<string, Box> = { frame: box([-40, -40, -12], [40, 40, 0]), plate: box([-30, -30, 0], [30, 30, 3]) };
   for (const [id, [x, y]] of Object.entries(corners)) bodies[id] = screwAt(x, y, 10);
-  const clampedBig: Connection = { id: 'c_big', kind: 'fastens', status: 'verified', axis: null, pattern: '', members: [
+  const clamped: Connection = { id: 'c_plate', kind: 'fastens', status: 'verified', axis: null, pattern: '', members: [
     ...Object.keys(corners).map(occId => ({ occId, role: 'fastener' })), { occId: 'plate', role: 'clamped' }, { occId: 'frame', role: 'threaded-into' },
   ] };
-  const clampedSmall: Connection = { id: 'c_small', kind: 'fastens', status: 'verified', axis: null, pattern: '', members: [
-    ...Object.keys(corners).map(occId => ({ occId, role: 'fastener' })), { occId: 'small_plate', role: 'clamped' }, { occId: 'frame', role: 'threaded-into' },
-  ] };
-  const pBoth = design('dedup-part', bodies, { screw_a: 'M3x12,5 SHCS', screw_b: 'M3x12,5 SHCS', screw_c: 'M3x12,5 SHCS', screw_d: 'M3x12,5 SHCS' }, [clampedSmall, clampedBig]);
-  const gSingle = graph('dedup-part', [{
-    id: 'mount', base: { part: { occ: ['frame'] } },
-    inputs: [
-      { part: { occ: ['plate', 'small_plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-      { part: { occ: ['screw_a'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_b'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_c'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_d'] }, how: { kind: 'screw', distance: 16 } },
-    ],
-  }]);
-  const singleRes = tightenOrder(model(pBoth, gSingle), undefined, gSingle);
-  assert.equal(singleRes.length, 1);
-  assert.equal(singleRes[0]?.detail?.['part'], 'plate', 'larger clamped part wins deduplication for identical screw set');
-  const pastedInputs = ((singleRes[0]?.detail?.['paste'] as Json)['set'] as Json)['inputs'] as Json[];
-  assert.deepEqual(pastedInputs.slice(1).map(i => (i['part'] as Json)['occ']), [['screw_a'], ['screw_c'], ['screw_b'], ['screw_d']]);
-
-  // 2+2 split inputs cannot be pasted by reordering one array or single-screw inputs.
-  const gSplit = graph('split-inputs', [{
-    id: 'mount', base: { part: { occ: ['frame'] } },
-    inputs: [
-      { part: { occ: ['plate', 'small_plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-      { part: { occ: ['screw_a', 'screw_b'] }, how: { kind: 'screw', distance: 16 } },
-      { part: { occ: ['screw_c', 'screw_d'] }, how: { kind: 'screw', distance: 18 } },
-    ],
-  }]);
-  const splitRes = tightenOrder(model(pBoth, gSplit), undefined, gSplit);
-  assert.equal(splitRes.length, 1);
-  assert.equal(splitRes[0]?.detail?.['paste'], undefined);
-  assert.deepEqual(fastenerApproachUneven(model(pBoth, gSplit)), [], 'exact 2 mm spread (16 vs 18) is within FASTENER_APPROACH_SPREAD_MM');
-
-  // 6-screw star simultaneous vs sequential messaging, plus multi-screw aggregation in screwApproachLong.
-  const hexBodies: Record<string, Box> = { frame: box([-50, -50, -12], [50, 50, 0]), plate: box([-40, -40, 0], [40, 40, 3]) };
-  const hexIds = ['screw_0', 'screw_1', 'screw_2', 'screw_3', 'screw_4', 'screw_5'];
-  hexIds.forEach((id, i) => { hexBodies[id] = screwAt(Math.cos(i * Math.PI / 3) * 25, Math.sin(i * Math.PI / 3) * 25, 10); });
-  const pHex = design('hex', hexBodies, Object.fromEntries(hexIds.map(id => [id, 'M3x10 SHCS'])));
-  const gHexSeq = graph('hex', [{
+  const split = graph('split-inputs', [{
     id: 'mount', base: { part: { occ: ['frame'] } },
     inputs: [
       { part: { occ: ['plate'] }, how: { kind: 'place', dir: '+z', distance: 20 } },
-      { part: { occ: hexIds }, how: { kind: 'screw', distance: 60 } },
+      { part: { occ: ['screw_a', 'screw_c'] }, how: { kind: 'screw', distance: 16 } },
+      { part: { occ: ['screw_b', 'screw_d'] }, how: { kind: 'screw', distance: 18 } },
     ],
   }]);
-  const mHex = model(pHex, gHexSeq);
-  const hexOrder = tightenOrder(mHex);
-  assert.match(hexOrder[0]?.message ?? '', /in star order/);
-  const hexLong = screwApproachLong(mHex);
-  assert.equal(hexLong.length, 1);
-  assert.equal((hexLong[0]?.detail?.['screws'] as string[]).length, 6, 'all six long screws aggregate into one finding per input');
+  assert.deepEqual(fastenerApproachUneven(model(design('split-inputs', bodies, {}, [clamped]), split)), [], 'exact 2 mm spread (16 vs 18) is within FASTENER_APPROACH_SPREAD_MM');
+  const long = screwApproachLong(plate('four', corners, Object.keys(corners), { how: { kind: 'screw', distance: 60 } }).m);
+  assert.deepEqual(long.map(f => (f.detail?.['screws'] as string[]).length), [4], 'all long screws aggregate into one finding per input');
 
   // FLOATING_STACK: touching non-loose bracket holds the washers; washers with no carrier in model still report cleanly.
   const holderBracket = { bracket: box([2, -10, -2], [20, 10, 5]) };

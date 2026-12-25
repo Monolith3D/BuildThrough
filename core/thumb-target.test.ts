@@ -6,7 +6,7 @@ import { at, must } from './checked.js';
 import { model, open, type NamedPage } from './model.support.ts';
 
 const THREE = await import('three');
-const { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, frameProjectedSamples, thumbBufferIsBlank } = await import('./consumer-thumbs.js');
+const { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, frameProjectedSamples, stageJobs, thumbBufferIsBlank } = await import('./consumer-thumbs.js');
 const { REFERENCE_FOV_DEGREES, referenceFovDegrees } = await import('./reference-frame.js');
 const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.js');
 const { ST } = await import('./state.js');
@@ -96,6 +96,16 @@ test('the picture of a stage shows its last page at its end, framed in 4:3 as pl
   assert.notDeepEqual(picture([{ follows, tile: true }], desktop).from, last.from, 'the page picked for the tile is seen as it is');
   assert.deepEqual(picture([{ follows }], [360, 390]), last, 'a phone makes the same picture');
   assert.ok(referenceFovDegrees(360 / 390) > REFERENCE_FOV_DEGREES, 'although its own view is wider');
+});
+
+test('the tile of a stage is its first picked page, and one picked for the builds without a later one gives way to a later one', () => {
+  const picked = (...tiles: (true | 'else' | undefined)[]): string[] => {
+    const guide = open(tiles.map((_, at): NamedPage => ({ id: String(at), shows: ['a'] })));
+    guide.pages.forEach((page, i) => { const tile = tiles[i]; if (tile) page.tile = tile; });
+    openTestGuide(guide);
+    return stageJobs().map(({ page }) => page.id);
+  };
+  assert.deepEqual([picked(undefined, undefined), picked(true, true), picked('else', undefined), picked('else', 'else', true, undefined), picked(true, 'else', true)], [['1'], ['0'], ['0'], ['2'], ['0']]);
 });
 
 test('each picture of a stage is shown at once and gives the view back, and they stop when the project changes', { timeout: 20_000 }, async () => {

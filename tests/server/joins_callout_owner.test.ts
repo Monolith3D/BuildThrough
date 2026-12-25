@@ -134,12 +134,8 @@ test('held screws of a unit arriving second in a beat play in its slot',()=>{
   assert.deepEqual(problems,[]);
   const {guide,errors}=compileGraph(buildModel(withPost,graph));assert.deepEqual(errors,[]);
   const page=openPage(guide,'js_mount'),post=moveOf(page,'post'),body=moveOf(page,'body');
-  assert.ok(post.pool&&post.pool===body.pool,'the post and the carrier are one staggered train');
   assert.notEqual(post.cart,body.cart);
-  assert.deepEqual([post.slot,body.slot],[undefined,undefined]);
-  for(const screw of ['occ|screw_a','occ|screw_b'])for(const move of page.movesOf(screw)){
-    assert.notEqual(move.cart,body.cart,'a held screw keeps its own cart');
-    assert.equal(move.slot,body.cart,'and plays in its carrier slot');
-  }
+  assert.deepEqual(page.order.map(slot=>[...slot].sort()),[['occ|post'],['occ|body','occ|cargo','occ|screw_a','occ|screw_b']],'the carrier goes in whole after the post');
+  for(const screw of ['occ|screw_a','occ|screw_b'])for(const move of page.movesOf(screw))assert.notEqual(move.cart,body.cart,'a held screw keeps its own cart');
   assert.equal(linesOf(page,'occ|screw_a').length,1);
 });

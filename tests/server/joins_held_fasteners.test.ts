@@ -26,7 +26,7 @@ const standOff = (guide: BuildGuide, id: string, screw = 'screw1'): [Vec3, Vec3]
 const drivenHome = (guide: BuildGuide, screw: string): void => {
   const page = pageOf(guide, 'js_tighten'), [from, to] = went(page, screw);
   assert.deepEqual([from, to], [add(to, OFF), went(page, 'duct')[1]], `${screw} is driven home from where it stood off`);
-  assert.ok(page.movesOf(`occ|${screw}`).every(move => move.how.screw && move.how.stagger === 500), 'turning, one after the other');
+  assert.ok(page.movesOf(`occ|${screw}`).every(move => move.how.screw) && page.order.every(slot => slot.length === 1), 'turning, one after the other');
 };
 /** Every page starts each part where the page before left it, unless its carrier is brought in anew. */
 const continuous = (guide: BuildGuide, carrier: string, parts: string[]): string[] => guide.pages.flatMap((page, i) => {

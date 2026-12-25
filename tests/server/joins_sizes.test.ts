@@ -16,7 +16,8 @@ import { must } from '../../server/checked.ts';
 import { compileNow } from '../../server/joins/build.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem } from '../../server/joins/model.ts';
 import { loadProject, registryRow, sameSample, sizeRecipeFile } from '../../server/joins/project.ts';
-import { atSize, readSizeRecipe } from '../../server/joins/sizes.ts';
+import { arrivalProblems } from '../../server/joins/played_arrivals.ts';
+import { atSize, everyBuild, readSizeRecipe } from '../../server/joins/sizes.ts';
 import { PROJECTS_ENV, configureProjects } from '../../server/project_files.ts';
 import { box, design, graphOf, type Json, type Part, place, root } from './joins_boxes.support.ts';
 import './enclosure_fixture.support.ts';
@@ -141,6 +142,13 @@ test('a compile kept for the next build is made again once the sizes of the proj
   recipe.stretch.grow.x.build_x = 2;
   fs.writeFileSync(file, JSON.stringify(recipe));
   assert.notDeepEqual((await compile()).sizes, first.sizes);
+});
+
+test('pieces that go in together are judged at every size the project is offered in', async () => {
+  const project = withSizes(design([box('floor', 'floor', 0, -20, [800, 200, 20]), box('plate', 'plate', 0, 0, [250, 100, 10]), box('block', 'block', 200, 10)]), {
+    axis: 'size', families: { one: { tree: 'T', size: { build_x: 250 } } }, stretch: { box: { one: { min: [-125, -50, -5], max: [125, 50, 5] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 } } }, parts: { one: { plate: { x: ['min', 'max'], y: 'mid', z: 'min' } } } } as never, { build_x: [250, 600] });
+  const { made } = await sizedGuide(project, graphOf([{ id: 'load', chapter: 'Bench', base: { part: { occ: ['floor'] } }, inputs: [{ part: { occ: ['plate'] }, how: place('+z', 40) }, { part: { occ: ['block'] }, how: place('+z', 40) }] }], { load: { teaching: { batches: [[0], [1]], concurrent: [[0, 1]] } } })), wrong = (builds: typeof project.samples) => arrivalProblems(made.guide, project, builds, new Map()).map(({ code, sample }) => [code, sample]);
+  assert.deepEqual([wrong(project.samples), wrong(everyBuild(project))], [[], [['GOES_IN_TOGETHER', 'one at 600']]], 'side by side at the size of the CAD, one over the other at 600');
 });
 
 test('temporary tools at fixed places need no shift at any size', async () => {

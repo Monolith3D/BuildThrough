@@ -6,7 +6,6 @@ import { into, isRecord, pushTo } from './util.ts';
 
 export const GRAPH_FORMAT = 'monolith-join-graph-v2';
 export const SUPPLIED_TOUCH_MM = 0.1;
-export const STACK_SPREAD_MM = 12;
 export const AXES = ['x', 'y', 'z'] as const;
 const VERBS = ['join', 'given', 'reference', 'actuate', 'unscrew', 'retighten', 'prepare', 'inspect', 'smart', 'state', 'tool', 'push'] as const;
 const HOW_KINDS = ['place', 'screw', 'stack', 'slide', 'path'] as const;

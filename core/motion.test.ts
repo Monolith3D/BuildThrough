@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BuildGuide, GUIDE_FORMAT, type GuidePage, type PageLay, type PageMove, type PartState } from './guide.ts';
-import { followsLegs, placeAt, planPage } from './motion.ts';
+import { courseOf, followsLegs, placeAt, planPage, standsAt } from './motion.ts';
 
 const parts = ['a', 'b', 'c', 'plate'], spots: Record<string, number> = { a: 0, b: 10, c: 20, plate: 0 };
 const boxOf = (part: string, { at }: PartState): [number[], number[]] => { const x = spots[part] ?? 0; return [[x + at[0], at[1], at[2]], [x + 2 + at[0], 2 + at[1], 4 + at[2]]]; };
@@ -16,47 +16,46 @@ function page(moves: PageMove[], lay: PageLay[] = [], more: Partial<GuidePage> =
 const down = (of: number, how: PageMove['how']): PageMove => ({ of, start: 0, ms: 500, from: [0, 0, 30], to: [0, 0, 0], cart: 'screws', ...(how ? { how } : {}) });
 const up: PageLay[] = [{ of: 3, at: [0, 0, 30] }];
 
-test('parts that go together share one slot of time, a stagger puts them one after another', () => {
-  const together = planPage(page([down(3, undefined)], up), boxOf), apart = planPage(page([down(3, { stagger: 200 })], up), boxOf);
-  assert.deepEqual([...together.parts.values()].map(({ start }) => start), [0, 0, 0]);
-  assert.equal(together.span, 500);
-  assert.deepEqual(['a', 'b', 'c'].map(part => apart.parts.get(part)?.start).sort(), [0, 200, 400]);
-  assert.equal(apart.span, 900);
+test('the lists of a page go in one after another, the parts of one list together', () => {
+  const slotsOf = (...order: number[]) => { const { parts, span } = planPage(page([down(3, undefined)], up, { order }), boxOf); return [...['a', 'b', 'c'].map(part => parts.get(part)?.start), span]; };
+  assert.deepEqual(slotsOf(3), [0, 0, 0, 500]);
+  assert.deepEqual(slotsOf(2, 7), [500, 500, 0, 1000]);
+  assert.deepEqual(slotsOf(6, 2, 0, 1), [500, 1000, 0, 1500], 'a list this build has no part of takes no time');
 });
 
-test('a written order goes before the order of places', () => {
-  const plan = planPage(page([down(3, { stagger: 100, order: 5 })], up), boxOf);
-  assert.deepEqual(['c', 'a', 'b'].map(part => plan.parts.get(part)?.slot), [0, 1, 2]);
-});
-
-test('without a written order the part that ends furthest along goes first', () => {
-  const along: PageMove = { ...down(3, { stagger: 100 }), from: [-30, 0, 0] }, plan = planPage(page([along], [{ of: 3, at: [-30, 0, 0] }]), boxOf);
-  assert.deepEqual(['c', 'b', 'a'].map(part => plan.parts.get(part)?.slot), [0, 1, 2]);
-});
-
-test('of two written orders the one that names more of the parts on the page counts', () => {
-  const plan = planPage(page([down(0, { stagger: 100, order: 7 }), down(3, { stagger: 100, order: 5 })], up), boxOf);
-  assert.deepEqual(['c', 'a', 'b'].map(part => plan.parts.get(part)?.slot), [0, 1, 2]);
-});
-
-test('a screw held in a unit goes in with that unit', () => {
-  const go = (of: number, cart: string, slot?: string): PageMove => ({ ...down(of, { stagger: 500 }), pool: 'pair', cart, ...(slot ? { slot } : {}) });
-  const plan = planPage(page([go(0, 'rail'), go(1, 'unit'), go(2, 'held', 'unit')], up), boxOf);
-  assert.deepEqual(['a', 'b', 'c'].map(part => plan.parts.get(part)?.slot), [0, 1, 1]);
-});
-
-test('the screws of one group go in together, also in a build that has no other group of the step', () => {
-  const go = (of: number, cart: string): PageMove => ({ ...down(of, { stagger: 500 }), pool: 'step', cart });
-  const startsOf = (...moves: PageMove[]) => { const { parts } = planPage(page(moves, up), boxOf); return ['a', 'b'].map(part => parts.get(part)?.start); };
-  assert.deepEqual(startsOf(go(7, 'screws'), go(2, 'clamps')), [0, 0]);
-  assert.deepEqual(startsOf(go(7, 'screws'), go(6, 'clamps')), [0, 0], 'this build has no clamps');
-  assert.deepEqual(startsOf(go(7, 'screws')).sort(), [0, 500], 'the only group of a step goes in one by one');
-});
-
-test('a waiting row lines up behind the first part, one gap apart', () => {
-  const plan = planPage(page([down(3, { stagger: 500, queue: true, gap: 6, order: 5 })], up), boxOf), rows = ['c', 'a', 'b'].map(part => plan.parts.get(part)?.queue);
-  assert.deepEqual(rows.map(row => row?.offset), [0, 10, 20], 'each part is 4 long');
+const line = (part: string, { at }: PartState): [number[], number[]] => boxOf('a', { at: [at[0], at[1], at[2] + (spots[part] ?? 0)], turn: null, about: [0, 0, 0] });
+test('parts on one line wait behind the first, one gap apart, and side by side each waits at its own start', () => {
+  const queues = (how: PageMove['how'], boxes: typeof boxOf) => { const { parts } = planPage(page([down(3, how)], up, { order: [0, 1, 2] }), boxes); return ['a', 'b', 'c'].map(part => parts.get(part)?.queue); }, rows = queues({ gap: 16 }, line);
+  assert.deepEqual(rows.map(row => row?.offset), [0, 10, 20], 'each part is 4 long and 6 clear of the one before');
   assert.equal(rows[0]?.group, rows[2]?.group);
+  assert.deepEqual([queues({ gap: 0 }, line), queues(undefined, boxOf)], [[null, null, null], [null, null, null]]);
+});
+
+/** How high a part of a page stands at each of these moments. */
+const heights = (own: ReturnType<typeof page>, boxes: typeof boxOf, part: string, ...at: number[]): number[] => { const plan = planPage(own, boxes).parts.get(part) as Parameters<typeof courseOf>[2], course = courseOf(own, part, plan); return at.map(ms => Math.round(standsAt(own, part, course, ms).at[2] * 100) / 100); };
+
+test('a part that comes in two legs waits behind the one in front, and lands where it belongs', () => {
+  const own = page([{ ...down(0, undefined), cart: 'first' }, { of: 1, start: 0, ms: 500, from: [0, 0, 30], to: [0, 0, 10] }, { of: 1, start: 500, ms: 500, from: [0, 0, 10], to: [0, 0, 0] }], [{ of: 3, at: [0, 0, 30] }], { moving: 3, order: [0, 1] }), over: typeof boxOf = (_part, state) => boxOf('a', state), at = heights(own, over, 'b', 0, 500, 1000, 1500);
+  assert.deepEqual(at, [46, 34, 10, 0], '16 further out, one gap nearer once the first is in, then its own two legs');
+});
+
+test('a part behind one that first turns in its place moves up when that one goes in', () => {
+  const quarter = [0, 0, Math.SQRT1_2, Math.SQRT1_2] as [number, number, number, number], level = [0, 0, 0, 1] as [number, number, number, number], over: typeof boxOf = (_part, state) => boxOf('a', state);
+  const own = page([{ of: 0, start: 0, ms: 500, turn: [quarter, level], about: { at: [0, 0, 0] } }, { of: 0, start: 500, ms: 500, from: [0, 0, 20], to: [0, 0, 0] }, { ...down(1, undefined), from: [0, 0, 20] }], [{ of: 3, at: [0, 0, 20] }], { moving: 3, order: [0, 1] });
+  assert.deepEqual(heights(own, over, 'b', 0, 500, 750, 1000, 1500), [36, 36, 30, 24, 0]);
+});
+
+test('a part never gets nearer than its own start while others go in before it', () => {
+  const low = { a: 0, b: 1, c: 5 } as Record<string, number>, flat: typeof boxOf = (part, { at }) => [[at[0], at[1], at[2] + (low[part] ?? 0)], [at[0] + 8, at[1] + 8, at[2] + (low[part] ?? 0) + 1]];
+  const own = page([{ ...down(3, undefined), from: [0, 0, 15] }], [{ of: 3, at: [0, 0, 15] }], { order: [0, 1, 2] });
+  for (const part of ['a', 'b', 'c']) { const own2 = heights(own, flat, part, ...Array.from({ length: 31 }, (_, i) => i * 50)), begin = planPage(own, flat).parts.get(part)?.begin ?? 0; assert.ok(own2.every((height, i) => height >= 0 && (i * 50 > begin || height >= 15)), `${part}: ${own2.join()}`); }
+});
+
+test('a part moves up only by what the ones before it free, never into one that still stands there', () => {
+  const reach: Record<string, [number, number]> = { a: [0, 1], b: [4, 5], c: [-10, 8] }, rod: typeof boxOf = (part, { at }) => { const [low, high] = reach[part] ?? [0, 0]; return [[at[0], at[1], at[2] + low], [at[0] + 8, at[1] + 8, at[2] + high]]; };
+  const own = page([{ ...down(3, undefined), from: [0, 0, 20] }], [{ of: 3, at: [0, 0, 20] }], { order: [0, 1, 2] }), times = Array.from({ length: 21 }, (_, i) => i * 50), [b, c] = ['b', 'c'].map(part => heights(own, rod, part, ...times)) as [number[], number[]];
+  assert.ok(times.every((ms, i) => ms > 500 || (c[i] ?? 0) - 10 - ((b[i] ?? 0) + 5) > 1.95), 'both rings stand clear, the rod waits behind the outer one until that goes in');
+  assert.deepEqual([c[0], c[10], c[20]], [47, 47, 35]);
 });
 
 test('a screw turns, a part that stays where it is does not', () => {
@@ -66,13 +65,12 @@ test('a screw turns, a part that stays where it is does not', () => {
 });
 
 test('a screw with a known thread gets the time its turns take, the next one waits for it', () => {
-  const thread = { pitchMm: 0.8, travelMm: 4 }, near30 = [{ of: 3, at: [0, 0, 20] }] as PageLay[], near4 = [{ of: 3, at: [0, 0, 4] }] as PageLay[];
-  const go = (z: number, travelMm: number): PageMove => ({ ...down(3, { screw: true, thread: { ...thread, travelMm }, stagger: 500, queue: true, gap: 6, order: 5 }), from: [0, 0, z] });
-  const plan = planPage(page([go(20, 4)], near30), boxOf), row = ['c', 'a', 'b'].map(part => plan.parts.get(part));
-  assert.deepEqual(row.map(part => [part?.start, part?.ms]), [[0, 1500], [1500, 1500], [3000, 1500]], '5 turns of a quarter second and the way there');
+  const thread = { pitchMm: 0.8, travelMm: 4 }, stacked: typeof boxOf = (_part, state) => boxOf('a', state);
+  const go = (z: number, travelMm: number) => planPage(page([{ ...down(3, { screw: true, thread: { ...thread, travelMm }, gap: 6 }), from: [0, 0, z] }], [{ of: 3, at: [0, 0, z] }], { order: [2, 0, 1] }), stacked);
+  const plan = go(20, 4);
+  assert.deepEqual(['c', 'a', 'b'].map(part => [plan.parts.get(part)?.start, plan.parts.get(part)?.ms]), [[0, 1500], [1500, 1500], [3000, 1500]], '5 turns of a quarter second and the way there');
   assert.equal(plan.span, 4500);
-  const deep = planPage(page([go(4, 40)], near4), boxOf);
-  assert.deepEqual(['c', 'a', 'b'].map(part => deep.parts.get(part)?.ms), [1250, 2500, 3750], 'a screw that waits behind another in the same thread turns further');
+  assert.deepEqual(['c', 'a', 'b'].map(part => go(4, 40).parts.get(part)?.ms), [1250, 2500, 3750], 'a screw that waits behind another in the same thread turns further');
 });
 
 test('legs play one after another, and a turn goes about its point', () => {

@@ -17,10 +17,7 @@ export interface MoveHow {
   thread?: ScrewThread;
   ease?: 'linear' | 'smooth' | 'screw';
   feed?: true;
-  queue?: true;
   gap?: number;
-  stagger?: number;
-  order?: number;
 }
 export interface PageMove {
   of: number;
@@ -35,8 +32,6 @@ export interface PageMove {
   cart?: string;
   name?: string;
   owner?: string;
-  pool?: string;
-  slot?: string;
 }
 export interface PageMark { id?: string; of: number; faces?: unknown[] }
 export interface PageSet { id: string; of: number; name?: string; cart?: true }
@@ -56,6 +51,7 @@ export interface GuidePage {
   moves?: PageMove[];
   sets?: PageSet[];
   moving: number;
+  order?: number[];
   acts?: number;
   work?: number;
   marks?: PageMark[];
@@ -64,8 +60,9 @@ export interface GuidePage {
   focus?: number;
   keyed?: true;
   rests?: GizmoFace;
-  tile?: true;
+  tile?: true | 'else';
   cover?: { view?: PageView; focus?: number };
+  approved?: { said: string; on: string };
 }
 export interface GuideStage { id: string; label: string; phase?: string; graph?: true }
 export interface GuideCart { id: string; name?: string; unit?: true; at: [page: number, of: number, inside: string | null][] }
@@ -118,7 +115,7 @@ export interface GuideBuild {
   size?: Readonly<Record<string, number>> | null | undefined;
   spot?: ((part: string, point: Vec) => readonly number[] | null) | undefined;
 }
-export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: Omit<MoveHow, 'order'> & { order?: readonly string[] } }
+export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: MoveHow }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
 export interface BuildCart { id: string; name: string; unit: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
@@ -154,6 +151,7 @@ export class BuildPage {
   get shows(): readonly string[] { return this.guide.parts(this.page.shows); }
   get opens(): readonly string[] { return this.guide.parts(this.page.opens ?? this.page.shows); }
   get moving(): readonly string[] { return this.guide.parts(this.page.moving); }
+  get order(): readonly (readonly string[])[] { return (this.page.order ?? []).map(list => this.guide.parts(list)); }
   get about(): readonly string[] {
     const acts = this.guide.parts(this.page.acts ?? this.page.moving);
     return acts.length || !this.first || this.page.marks ? acts : this.shows;
@@ -168,15 +166,15 @@ export class BuildPage {
     return (this.page.drawn ?? []).flatMap(([part, from, to, start = 0, ms = 0]) => { const key = this.guide.part(part); return key ? [{ key, from, to, start, ms }] : []; });
   }
   get moves(): readonly BuildMove[] {
-    return this.memo.moves ??= (this.page.moves ?? []).flatMap(({ of, about, by, how: { order, ...how } = {}, ...move }) => {
+    return this.memo.moves ??= (this.page.moves ?? []).flatMap(({ of, about, by, how = {}, ...move }) => {
       const parts = this.guide.parts(of);
       if (!parts.length) return [];
       const [from, to, turn, point] = (by ?? []).map(at => this.guide.shift(at));
-      return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, ...(about ? { about: this.guide.spot(about, turn, point) } : {}), how: { ...how, ...(order === undefined ? {} : { order: this.guide.parts(order) }) } }];
+      return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, ...(about ? { about: this.guide.spot(about, turn, point) } : {}), how }];
     });
   }
   movesOf(part: string): readonly BuildMove[] {
-    const byPart = this.memo.byPart ??= this.moves.reduce((map, move) => { for (const key of move.parts) { const list = map.get(key); if (list) list.push(move); else map.set(key, [move]); } return map; }, new Map<string, BuildMove[]>());
+    const byPart = this.memo.byPart ??= [...this.moves].sort((a, b) => a.start - b.start).reduce((map, move) => { for (const key of move.parts) { const list = map.get(key); if (list) list.push(move); else map.set(key, [move]); } return map; }, new Map<string, BuildMove[]>());
     return byPart.get(part) ?? [];
   }
   start(part: string): PartState {
@@ -189,7 +187,7 @@ export class BuildPage {
     let end = ends.get(part);
     if (!end) {
       end = { ...this.start(part) };
-      for (const move of [...moves].sort((a, b) => a.start - b.start)) if (move.turn) { end.turn = move.turn[1]; end.about = move.about ?? ZERO; } else if (move.to) end.at = move.to;
+      for (const move of moves) if (move.turn) { end.turn = move.turn[1]; end.about = move.about ?? ZERO; } else if (move.to) end.at = move.to;
       ends.set(part, end);
     }
     return end;
@@ -245,6 +243,14 @@ export class BuildGuide {
   }
   private within(list: number): ReadonlySet<string> { return this.sets[list] ??= new Set(this.parts(list)); }
   stageOf(page: GuidePage): GuideStage { return this.guide.stages[page.stage] as GuideStage; }
+  get tiles(): readonly BuildPage[] {
+    const tiles = new Map<string, BuildPage>();
+    for (const page of this.pages) {
+      const held = tiles.get(page.stage.id)?.page.tile;
+      if (!held || (held === 'else' && page.page.tile)) tiles.set(page.stage.id, page);
+    }
+    return [...tiles.values()];
+  }
   find(id: string): BuildPage | null { return this.byId.get(id) ?? null; }
   shift(by: number | null | undefined): Vec | null {
     const { guide: { sizes }, build: { size } } = this;

@@ -111,9 +111,7 @@ export function storedCoversOf(project: string, { guide, pages: own }: BuildGuid
 }
 
 export function stageJobs(): ThumbnailJob[] {
-  const jobs = new Map<string, ThumbnailJob>();
-  for (const page of pages()) if (!jobs.get(page.stage.id)?.page.page.tile) jobs.set(page.stage.id, { g: page.stage.label, page });
-  return [...jobs.values()];
+  return (GUIDE_STATE.OPEN?.tiles ?? []).map(page => ({ g: page.stage.label, page }));
 }
 
 function beginCapture(): ThumbnailSession {
@@ -143,7 +141,7 @@ function borrowView(aspect: number): () => void {
 }
 
 function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
-  const cover = page.page.tile === true, previousCover = !!ST.coverRender;
+  const cover = !!page.page.tile, previousCover = !!ST.coverRender;
   const giveBack = borrowView(session.W / session.H);
   let framed = page.index;
   while (!cover && pages()[framed]?.follows && !pages()[framed]?.page.keyed) framed--;

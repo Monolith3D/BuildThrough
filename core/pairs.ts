@@ -1,7 +1,7 @@
 import { MEMBER_LIMIT } from './member-ids.js';
 import { cellsSelected, cellSelected, type MatrixRow } from './matrix-selection-domain.js';
 import { configCode, readCode, withDefaults, type BuildConfig, type MatrixDimension } from './build-lanes.js';
-import { dimensionCode } from './dimensions.js';
+import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import type { MatrixDocument } from './matrix-document.js';
 
 type When = Record<string, string[]>;
@@ -175,11 +175,13 @@ type Member = Pick<MemberMatrix,'id'> & { matrix: MatrixDocument | null };
 export function memberConfig(c: Combination, m: Member, cfg: BuildConfig): BuildConfig {
   return Object.fromEntries((m.matrix?.axes ?? []).map(a => [a.id,cfg[c.field(m.id + '.' + a.id)] ?? '']));
 }
-export function combinedCode(c: Combination, cfg: BuildConfig, size: Record<string,number> | null | undefined) {
-  return c.members.map(m => {
-    const local = memberConfig(c,m,cfg);
-    return [configCode(m.matrix,local),dimensionCode(m.matrix,size,local,m.matrix.dimensions)].filter(Boolean).join('-');
-  }).join('+');
+export function buildCode(matrix: MatrixDocument, cfg: BuildConfig, size: Record<string,number> | null | undefined) {
+  const c = matrix.combination, shared = effectiveDimensionValues(matrix,size,cfg);
+  const codes = (c?.members ?? [{id:'',matrix}]).map(m => {
+    const letters = configCode(m.matrix,c ? memberConfig(c,m,cfg) : cfg);
+    return letters && [letters,...matrixDimensions(m.matrix).map(({id}) => String(shared[id]))].join('-');
+  });
+  return codes.every(Boolean) ? codes.join('+') : '';
 }
 export function readBuildCode(matrix: MatrixDocument, code: string) {
   const c = matrix.combination, members = c?.members ?? [{id:'',matrix}], codes = c ? code.split('+') : [code];

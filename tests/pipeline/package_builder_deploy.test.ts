@@ -110,7 +110,7 @@ test('a withheld surface module may be imported lazily, never eagerly', SLOW, te
 
 test('the runtime asset scope verifier uses the artifact settings', temporary(directory => {
   const root = path.join(directory, 'bundle');
-  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { seq: 'example', derivedDir: 'variants/projects/example/derived' } } });
+  packager.writeJson(path.join(root, BUILDER_FILES.siteRegistry), { datasets: { example: { derivedDir: 'variants/projects/example/derived' } } });
   const settingsPath = path.join(root, 'variants/_settings/builder.json');
   packager.writeJson(settingsPath, { projectsHome: HOME, phaseSurfaces: { example: surfaceRecord({ 'builder.downloads-only': false }) } });
   const item = path.join(root, 'builder/downloads-entry.js');
