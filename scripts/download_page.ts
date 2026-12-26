@@ -116,6 +116,11 @@ export async function withholdFromProject(folder: string, project: string, withh
   return to;
 }
 
+function sizedOnPage({ at, lengths, sheets, cuts, supplies }: Row, parts: ReadonlySet<string>, asked: ReadonlySet<string>): Row {
+  const kept = (section: unknown, names: ReadonlySet<string>): Row => Object.fromEntries(Object.entries((section ?? {}) as Row).filter(([name, entry]) => names.has(name) && (section !== lengths || asked.has(String((entry as Row)['supply'])))));
+  return { at, lengths: kept(lengths, parts), sheets: kept(sheets, parts), cuts: kept(cuts, parts), supplies: kept(supplies, asked) };
+}
+
 export function configuredPage(source: PageSource): { page: DownloadPage; report: PageReport } {
   const { bom, withholding } = source, matrix = withholding ? withholding.matrix : source.matrix;
   if (!isRecord(matrix) || !Array.isArray(matrix['rows']) || !isRecord(bom) || !Array.isArray(bom['data']) || !isRecord(bom['occurrences']))
@@ -140,7 +145,9 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const sections = Array.isArray(matrix['sections']) ? (matrix['sections'] as Row[]).map(section => ({ id: section['id'], label: section['id'] })) : undefined;
   const table = isRecord(source.partNames) ? source.partNames : null;
   const key = source.partNameKey ?? ((name: string) => name);
-  const raw = new Set(data.map(row => String(row['name'] ?? '').trim()).filter(Boolean));
+  const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
+  const [parts, asked] = [data, supplies ?? []].map(list => new Set(list.map(row => String(row['name'] ?? '').trim()).filter(Boolean))) as [Set<string>, Set<string>];
+  const raw = new Set([...parts, ...asked]);
   const named = new Set([...raw].map(key));
   const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) => named.has(name) || (exact && raw.has(name)))) : value;
   const unlinked = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => {
@@ -149,7 +156,6 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     return [name, rest];
   })) : value;
   const partNames = table ? { ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined;
-  const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
   const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
     (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));
   const records = isRecord(source.copy) && isRecord(source.copy['records']) ? Object.entries(source.copy['records']).filter(([id]) => offered.has(id)) : [];
@@ -157,7 +163,7 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     format: DOWNLOAD_PAGE_FORMAT, project: source.project, label: source.label, ...(source.intro ? { intro: source.intro } : {}),
     configure: {
       matrix: { ...tree, rows, ...(sections ? { sections } : {}) },
-      bom: { schemaVersion: bom['schemaVersion'], data, occurrences, rules: { categories: { default: categories['default'], order: categories['order'] }, ...(supplies === undefined ? {} : { supplies }) } },
+      bom: { schemaVersion: bom['schemaVersion'], data, occurrences, rules: { categories: { default: categories['default'], order: categories['order'] }, ...(supplies === undefined ? {} : { supplies }), ...(isRecord(rules['sized']) ? { sized: sizedOnPage(rules['sized'], parts, asked) } : {}) } },
       ...(partNames ? { partNames } : {}), ...(records.length ? { copy: { version: 1, _rev: 0, records: Object.fromEntries(records) } } : {}),
     },
   };
