@@ -1,16 +1,19 @@
 // How far a reader has come: kept on the device for one configuration of each project, stage by stage, and asked about before it is lost.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Guide, GuidePage, Quat } from './guide.js';
+import type { SizeTable } from './size-recipe.js';
 
 globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as unknown as Location;
 const kept = new Map<string, string>();
 globalThis.localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } } as unknown as Storage;
 const { must } = await import('./checked.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
+const { BuildGuide } = await import('./guide.js');
 const { PROG_KEY } = await import('./progress-constants.js');
 const { installProjectLinks } = await import('./project-links.js');
 const { setConfiguration } = await import('./state-configuration.js');
-const { GUIDE_STATE } = await import('./state-guide.js');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
 const { setProject } = await import('./state-project.js');
@@ -74,14 +77,33 @@ test('the build a reader is on keeps its place, and a stage starts again when it
   assert.deepEqual(progForBuild().groups, {});
 });
 
-test('a stage changes with what its pages tell and move, not with how they are looked at', () => {
-  const page = { stage: 'Frame', id: 'f1', title: 'Mount it', shows: ['occ|a', 'occ|b'], moving: ['occ|a'], ms: 500 }, marks = (more: object, edit = (_page: { [field: string]: unknown }): void => {}) => { const guide = guideOf([{ ...page, ...more }] as Parameters<typeof guideOf>[0]); edit(guide.pages[0] as never); openTestGuide(guide); return must(liveGroups()['Frame'], 'the stage').fp; };
-  const move = (to: number[]) => (own: { [field: string]: unknown }) => { own['moves'] = [{ of: own['moving'], start: 0, ms: 500, from: [0, 0, 20], to }]; }, same = marks({}, move([0, 0, 0]));
-  const how = (more: object, lay: object = {}) => marks({}, own => { own['moves'] = [{ of: own['moving'], start: 0, ms: 500, turn: [[0, 0, 0, 1], [0, 0, 1, 0]], about: { at: [1, 0, 0] }, how: { screw: true, thread: { pitchMm: 0.5, travelMm: 6 } }, ...more }]; own['lay'] = [{ of: own['moving'], at: [0, 0, 20], ...lay }]; }), turned = how({});
-  assert.equal(marks({}, own => { move([0, 0, 0])(own); Object.assign(own, { view: { r: [0, 0, 0, 1] }, ms: 900, lead: 0 }); }), same, 'another camera or pace');
-  assert.equal(how({ start: 200, ms: 300 }), turned, 'nor when a piece moves or how fast');
-  for (const [what, changed] of [['what it turns about', how({ about: { at: [2, 0, 0] } })], ['its thread', how({ how: { screw: true, thread: { pitchMm: 0.7, travelMm: 6 } } })], ['where it waits', how({}, { at: [0, 0, 30] })]]) assert.notEqual(changed, turned, what);
-  for (const [what, changed] of [['its title', marks({ title: 'Screw it on' }, move([0, 0, 0]))], ['its text', marks({ text: 'From below.' }, move([0, 0, 0]))], ['its motion', marks({}, move([0, 0, 5]))]]) assert.notEqual(changed, same, what);
+test('a stage changes with what its pages say and do, not with what stands around, the camera or the pace', () => {
+  const turned = [[0, 0, 0, 1], [0, 0, 1, 0]] as [Quat, Quat], tables = (x: number): [SizeTable, SizeTable, SizeTable] => [[x], [0], [0]].map(values => ({ dims: [], values })) as unknown as [SizeTable, SizeTable, SizeTable];
+  const mark = (edit: (page: GuidePage, guide: Guide) => void = () => undefined): string => {
+    const guide = guideOf([{ stage: 'Frame', id: 'f1', title: 'Mount it', opens: ['occ|frame', 'belt|1'], shows: ['occ|frame', 'belt|1', 'occ|a', 'occ|b', 'tmpdup|c1'], moving: ['occ|a', 'occ|b'] }]), page = guide.pages[0] as GuidePage, own = page.moving, belt = guide.parts.indexOf('belt|1');
+    Object.assign(guide, { sizes: { grid: {}, shifts: [tables(1), tables(2)] }, copies: [{ id: 'c1', of: own, page: 0, copies: 2, offset: [0, 10, 0], by: [[0, null]] }], drawn: [{ key: 'belt|1', id: '1', kind: 'belt', descriptor: 'loose.json', initialState: 'loose' }] });
+    Object.assign(page, { order: [own], marks: [{ id: 'm', of: own, faces: [{ target: 'occ|a', faces: [1, 2] }] }], drawn: [[belt, 'loose', 'tight']], lay: [{ of: own, at: [0, 0, 20], by: 0 }],
+      moves: [{ of: own, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 0], by: [0, null, null, null] }, { of: own, start: 500, ms: 500, turn: turned, about: { at: [1, 0, 0], on: belt }, how: { screw: true, thread: { pitchMm: 0.5, travelMm: 6 } } }] });
+    edit(page, guide);
+    setGuide('GUIDE', guide);
+    setGuide('OPEN', new BuildGuide(guide, { config: {}, size: { bed: 250 }, has: () => true }));
+    return must(liveGroups()['Frame'], 'the stage').fp;
+  }, now = mark(), move = ({ moves }: GuidePage, at: number) => must(moves?.[at], 'move ' + at), lay = (page: GuidePage) => must(page.lay?.[0], 'the lay'), copy = (guide: Guide) => must(guide.copies[0], 'the copy');
+  const counts: Record<string, Parameters<typeof mark>[0]> = {
+    'its title': page => { page.title = 'Screw it on'; }, 'its text': page => { page.text = 'From below.'; }, 'that it follows the page before': page => { page.follows = true; },
+    'its parts': (page, guide) => { page.acts = guide.lists.push([0]) - 1; }, 'another part with the same number': (_page, guide) => { guide.parts[guide.parts.indexOf('occ|a')] = 'occ|a2'; }, 'the order of its pieces': (page, guide) => { page.order = [guide.lists.push([2]) - 1, guide.lists.push([3]) - 1]; },
+    'where a piece ends': page => { move(page, 0).to = [0, 0, 5]; }, 'where it comes from at this size': page => { move(page, 0).by = [1, null, null, null]; }, 'what it turns about': page => { move(page, 1).about = { at: [2, 0, 0] }; }, 'its thread': page => { move(page, 1).how = { screw: true, thread: { pitchMm: 0.7, travelMm: 6 } }; },
+    'where it waits': page => { lay(page).at = [0, 0, 30]; }, 'where it waits at this size': page => { lay(page).by = 1; }, 'the faces it points at': page => { page.marks = [{ id: 'm', of: page.moving, faces: [{ target: 'occ|a', faces: [1] }] }]; },
+    'how many lie beside it': (_page, guide) => { copy(guide).copies = 3; }, 'where they lie': (_page, guide) => { copy(guide).lay = [{ of: copy(guide).of, at: [0, 0, 30] }]; }, 'where they lie at this size': (_page, guide) => { copy(guide).by = [[1, null]]; },
+    'the state of a belt': page => { page.drawn = [[1, 'loose', 'open']]; }, 'the shape of a belt': (_page, guide) => { must(guide.drawn[0], 'the belt').descriptor = 'other.json'; },
+  };
+  for (const [what, edit] of Object.entries(counts)) assert.notEqual(mark(edit), now, what);
+  const around: typeof counts = {
+    'the camera': page => { Object.assign(page, { view: { r: [0, 0, 0, 1] }, focus: page.moving, keyed: true, rests: 'top', cover: {}, tile: true }); }, 'the pace': page => { Object.assign(page, { ms: 900, lead: 0 }); Object.assign(move(page, 1), { start: 200, ms: 300 }); },
+    'a part more that only stands there': (page, guide) => { page.shows = guide.lists.push([...must(guide.lists[page.shows], 'the parts'), guide.parts.push('occ|wall') - 1]) - 1; }, 'a belt that only hangs there': (page, guide) => { page.drawn?.push([guide.parts.push('belt|2') - 1, 'tight', 'tight']); },
+    'another numbering': (page, guide) => { guide.parts.unshift('occ|new'); guide.lists = guide.lists.map(list => list.map(at => at + 1)); page.drawn = [[2, 'loose', 'tight']]; move(page, 1).about = { at: [1, 0, 0], on: 2 }; },
+  };
+  for (const [what, edit] of Object.entries(around)) assert.equal(mark(edit), now, what);
 });
 
 test('only pages of the build count, and a stage goes on at the page that was seen last', () => {
