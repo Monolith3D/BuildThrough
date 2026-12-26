@@ -224,10 +224,11 @@ export async function loadIntroductionDocument(base: string): Promise<Introducti
   } catch (_) { return null; }
 }
 
+const alone = (): boolean => !MATRIX_STATE.MAT?.combination;
 export async function loadProjectIntroduction(available: boolean, base: string): Promise<void> {
   const project = projectLease();
   const load = beginIntroductionLoad();
-  const doc = available ? await loadIntroductionDocument(base) : null;
+  const doc = available && alone() ? await loadIntroductionDocument(base) : null;
   if (project.current() && load.current()) setBuilderDocs('INTRO', doc);
 }
 
@@ -236,7 +237,7 @@ export async function loadProjectPrimer(available: boolean, base: string, ensure
   const root = String(base || '').replace(/\/+$/, '');
   const path = root + '/primer.json';
   let primer: PrimerDocument | null = null;
-  if (available && root && !bundleLacksData(path)) {
+  if (available && alone() && root && !bundleLacksData(path)) {
     try {
       const response = await fetchData(path, fetchImpl);
       if (response.ok) {

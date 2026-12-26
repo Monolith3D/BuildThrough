@@ -1,18 +1,16 @@
-// How far a reader has come: kept for one configuration, one guide and one revision of it, and asked about before it is lost.
+// How far a reader has come: kept on the device for one configuration of each project, stage by stage, and asked about before it is lost.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as unknown as Location;
 const kept = new Map<string, string>();
 globalThis.localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } } as unknown as Storage;
-const { setPartners } = await import('./build-projects.js');
 const { must } = await import('./checked.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
-const { BUNDLE_VERSION, PROG_KEY } = await import('./progress-constants.js');
+const { PROG_KEY } = await import('./progress-constants.js');
 const { installProjectLinks } = await import('./project-links.js');
 const { setConfiguration } = await import('./state-configuration.js');
-const { loadedProject } = await import('./state-doubles.support.ts');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { GUIDE_STATE } = await import('./state-guide.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
 const { setProject } = await import('./state-project.js');
@@ -21,10 +19,11 @@ const { cfgCode } = await import('./util.js');
 
 type Stages = Record<string, [pages: number, parts: string]>;
 const guideWith = (stages: Stages, rev = 0) => guideOf(Object.entries(stages).flatMap(([stage, [count, parts]]) => Array.from({ length: count }, (_, i) => ({ stage, id: `${stage}_${i}`, opens: [`${parts}:${i ? i - 1 : 'base'}`], shows: [`${parts}:${i}`] }))), { rev });
-const save = (builds: object, more: object = { v: 2 }) => { kept.set(PROG_KEY, JSON.stringify({ ...more, builds })); };
+const save = (builds: object, more: object = { v: 2 }) => { kept.set(PROG_KEY + '|', JSON.stringify({ ...more, builds })); };
 const group = (n: number, r: number, fp?: string) => ({ n, r, ...(fp !== undefined && { fp }) }), build = (groups: object, ts = 10) => ({ tot: 3, ts, groups });
 /** Opens the build ALPHA-FAST with these stages and what was saved before. */
 function open(stages: Stages, saved: object = {}): void {
+  setProject('projKey', '');
   setMatrix('MAT', { version: 1, sections: [], axes: ['family', 'mode'].map(id => ({ id, values: [] })), rows: [] });
   setConfiguration('cfgSize', null);
   setConfiguration('treeCfg', { family: 'alpha', mode: 'fast' });
@@ -45,13 +44,26 @@ test('another configuration names what would be lost, and after the switch it is
   const { Frame, 'Z joint': joint } = liveGroups();
   assert.deepEqual([Frame?.n, joint?.n], [2, 5]);
   save({ 'beta-slow': build({ Frame: group(4, 2, Frame?.fp), 'Z joint': group(5, 1, joint?.fp), Removed: group(2, 1, 'removed') }) });
-  assert.deepEqual(progressSwitchImpact(), { keys: ['beta-slow'], total: 3, groups: ['Frame', 'Z joint', 'Removed'] });
+  assert.deepEqual([progressSwitchImpact(), progressForCode('beta-slow'), progressForCode('ALPHA-FAST')], [{ keys: ['beta-slow'], total: 3, groups: ['Frame', 'Z joint', 'Removed'] }, true, false]);
   switchProgressToCurrentBuild();
-  assert.deepEqual([readStore().builds, progForBuild().groups, progressSwitchImpact()], [{}, {}, NOTHING]);
+  assert.deepEqual([readStore().builds, progForBuild().groups, progressSwitchImpact(), progressForCode('beta-slow')], [{}, {}, NOTHING, false]);
   open({ Frame: [2, 'matte'] }, { 'beta-slow': build({ Frame: group(2, 1, markOf({ Frame: [2, 'printed'] })) }) });
   assert.deepEqual(progressSwitchImpact(), { keys: ['beta-slow'], total: 1, groups: ['Frame'] }, 'also a stage with other parts');
   switchProgressToCurrentBuild();
   assert.deepEqual(readStore().builds, {});
+});
+
+test('a look into another build, by its link, leaves what was reached in the own one', () => {
+  const stages: Stages = { Assembly: [8, 'assembly'] }, steps = [0, 1, 2, 5];
+  open(stages);
+  play(steps, 2);
+  setConfiguration('treeCfg', { family: 'alpha', mode: 'slow' });
+  play(steps, 1);
+  assert.deepEqual([progForBuild().groups['Assembly']?.r, progressSwitchImpact().total], [1, 1]);
+  setConfiguration('treeCfg', { family: 'alpha', mode: 'fast' });
+  assert.equal(progForBuild().groups['Assembly']?.r, 2);
+  switchProgressToCurrentBuild();
+  assert.deepEqual(Object.keys(readStore().builds), ['ALPHA-FAST'], 'only the switch that asked first ends the other');
 });
 
 test('the build a reader is on keeps its place, and a stage starts again when it changes', () => {
@@ -62,25 +74,27 @@ test('the build a reader is on keeps its place, and a stage starts again when it
   assert.deepEqual(progForBuild().groups, {});
 });
 
-test('only pages of the build count, and the next one to play is one of them', () => {
+test('only pages of the build count, and a stage goes on at the page that was seen last', () => {
   openTestGuide(guideOf([{ stage: 'Core', id: 'core_1', shows: ['keep'] }, { stage: 'Core', id: 'core_2', opens: ['keep'], shows: ['keep', 'drop'] }, { stage: 'Other', id: 'other_1', shows: ['drop'] }]), key => key === 'keep');
   assert.deepEqual(Object.entries(liveGroups()).map(([stage, { n }]) => [stage, n]), [['Core', 1]]);
   assert.equal(liveGroups(), liveGroups(), 'an open guide is read once');
   open({ Assembly: [8, 'assembly'] });
-  play([0, 1, 2, 5], 2);
-  const { n, r } = must(readStore().builds['ALPHA-FAST']?.groups['Assembly'], 'the stage');
-  assert.deepEqual([n, r, resumeFrom('Assembly', 0, 7, PLAYER_STATE.builderPlaySteps)], [4, 2, 5]);
+  const steps = [0, 1, 2, 5], after = (...places: number[]) => { places.forEach(place => { play(steps, place); }); const { n, r } = must(readStore().builds['ALPHA-FAST']?.groups['Assembly'], 'the stage'); return [n, r, resumeFrom('Assembly', 0, 7, PLAYER_STATE.builderPlaySteps)]; };
+  assert.deepEqual([after(0, 1, 2), after(1), after(5), after(1)], [[4, 2, 2], [4, 2, 1], [4, 3, 0], [4, 3, 0]], 'how far it was played never goes back, and one played to its end starts again');
 });
 
-test('a place in an older version of the guide does not count, and is not thrown away by reading it', () => {
-  const saved = { v: 3, stamp: { rev: 32, bundle: BUNDLE_VERSION } }, builds = { 'alpha-slow': build({ Frame: group(2, 1) }) };
-  open({});
-  save(builds, saved);
-  setGuide('GUIDE', guideWith({}, 32));
-  assert.deepEqual([progressForCode('alpha-slow'), progressSwitchImpact().total], [true, 1]);
-  setGuide('GUIDE', guideWith({}, 33));
-  assert.equal(progressForCode('alpha-slow'), false);
-  assert.deepEqual(JSON.parse(must(kept.get(PROG_KEY), 'the record')), { ...saved, builds });
+test('a new version of the guide keeps the place in every stage it left alone, and a record of a newer Builder is not touched', () => {
+  openTestGuide(guideWith({ Frame: [2, 'a'], Assembly: [4, 'b'] }, 32));
+  open({ Frame: [2, 'a'], Assembly: [4, 'b'] });
+  play([2, 3, 4, 5], 4);
+  openTestGuide(guideWith({ Frame: [3, 'new'], Assembly: [4, 'b'] }, 33));
+  assert.equal(progForBuild().groups['Assembly']?.r, 2);
+  openTestGuide(guideWith({ Frame: [3, 'new'], Assembly: [4, 'new'] }, 34));
+  assert.deepEqual(progForBuild().groups, {});
+  const newer = { v: 99, builds: { 'ALPHA-FAST': 'something new' } };
+  kept.set(PROG_KEY + '|', JSON.stringify(newer));
+  play([3, 4, 5, 6], 5);
+  assert.deepEqual([progForBuild().groups, JSON.parse(must(kept.get(PROG_KEY + '|'), 'the record'))], [{}, newer]);
 });
 
 test('projects without choices have the same code and still their own places', () => {
@@ -92,7 +106,9 @@ test('projects without choices have the same code and still their own places', (
   assert.deepEqual([cfgCode(), Object.keys(readStore().builds), progForBuild().groups['Assembly']?.r], ['ALL', ['first'], 2]);
   setProject('projKey', 'second');
   assert.deepEqual(progForBuild().groups, {});
-  setProject('projKey', '');
+  play([0, 1, 2, 3], 1);
+  setProject('projKey', 'first');
+  assert.equal(progForBuild().groups['Assembly']?.r, 2, 'another project does not end it');
 });
 
 test('in a build of two projects each guide has its place, and another configuration ends both', () => {
@@ -100,7 +116,6 @@ test('in a build of two projects each guide has its place, and another configura
   const show = (project: 'desk' | 'lamp') => { setProject('projKey', project); openTestGuide(guides[project]); }, both = ['desk', 'lamp'] as const, reached = () => progForBuild().groups['Assembly']?.r;
   open({});
   setMatrix('MAT', { ...matrix, axes: [], combination: { members: both.map(id => ({ id, label: id, matrix })), field: name => name } });
-  setPartners(both.map(id => loadedProject(id, { guide: guides[id] })));
   setConfiguration('treeCfg', { 'desk.size': 'S', 'lamp.size': 'S' });
   show('desk');
   const desk = { project: 'desk', open: GUIDE_STATE.OPEN };
@@ -113,7 +128,6 @@ test('in a build of two projects each guide has its place, and another configura
   recordReach(1);
   switchProgressToCurrentBuild();
   assert.deepEqual(both.map(project => { show(project); return [progressSwitchImpact().total, reached()]; }), [[0, undefined], [0, 1]], 'what was built in this one stays');
-  setPartners([]);
 });
 
 test('a place follows a project to its new name', () => {

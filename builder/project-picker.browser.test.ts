@@ -26,7 +26,8 @@ const BOOT = `
     if (location.search.includes('reorder')) { sort(); new MutationObserver(sort).observe(host, { childList: true }); }
   }`;
 const at = browserTests(base => ({
-  '/': moduleDocument('', '', BOOT), '/repo-target': '<!DOCTYPE html><title>Repo target</title>', '/framed': '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>', '/variants/_pairs/index.json': JSON.stringify(PAIRS), '/builder-version.json': JSON.stringify({ version: '2026.12.11', commit: 'abc1234' }),
+  '/': moduleDocument('', '', BOOT), '/start': moduleDocument('', '', "import 'builder/main.js';"), '/variants/_settings/builder.json': JSON.stringify({ version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, projectsHome: { main: 'https://example.org/#projects', dev: 'https://example.org/#projects' }, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true }, f: { 'builder.downloads-only': true } } }), '/repo-target': '<!DOCTYPE html><title>Repo target</title>', '/framed': '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>', '/variants/_pairs/index.json': JSON.stringify(PAIRS), '/builder-version.json': JSON.stringify({ version: '2026.12.11', commit: 'abc1234' }),
+  '/variants/_downloads/f.json': JSON.stringify({ format: 'builder-download-page-v1', project: 'f', label: 'Files', links: [{ label: 'Repository', href: base + '/repo-target', note: 'Where the files are.' }] }),
   '/variants/_downloads/r.json': JSON.stringify({ format: 'builder-download-page-v1', project: 'r', label: 'External Repo', intro: 'Hosted in its own repository.', links: [{ label: 'Repository', href: base + '/repo-target' }] }),
 }));
 
@@ -131,6 +132,12 @@ test('a card that leads out of the Builder looks like the others, opens its page
   assert.deepEqual([await tile(page, 'r').evaluate(el => el.classList.contains('locked')), await why(page, 'r'), await button(page, 'r').innerText(), await pick(page, 'r'), await picked(page)], [true, 'Opens outside the Builder.', 'Locked', false, '']);
   assert.equal(await picked(await open('?pick=r')), '');
 }));
+test('a page of files only leads back to the list it was opened from, not to another site', () => tabs(async (_open, context) => {
+  const page = await context.newPage();
+  await page.goto(at.base + '/start?lang=en#f');
+  assert.equal(await page.locator('a', { hasText: 'All projects' }).first().getAttribute('href'), at.base + '/start?lang=en');
+}));
+
 test('About opens over the list and goes back to it', () => tabs(async open => {
   const page = await open(), now = async () => [await page.title(), await page.locator('#aboutPanel').isVisible(), await tile(page, 'b').isVisible()];
   for (const back of [() => page.keyboard.press('Escape'), () => page.locator('#aboutHd .clink').click()]) {

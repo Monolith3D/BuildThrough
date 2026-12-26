@@ -1,7 +1,7 @@
 // The address of a page of the Builder: every form it has is read, and written again to the letter.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builderRouteUrl, currentAddress, formatBuilderHash, isConfigCode, parseBuilderHash, parseLegacyQuery, readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs, type BuilderRoute, type SavedRoute } from './builder-route.js';
+import { builderRouteUrl, currentAddress, formatBuilderHash, isConfigCode, keepPlace, lastPlace, parseBuilderHash, parseLegacyQuery, readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs, type BuilderRoute, type SavedRoute } from './builder-route.js';
 import { must } from './checked.js';
 import { installProjectLinks } from './project-links.js';
 
@@ -78,6 +78,24 @@ test('a link may name its projects in any order, each with its own code, and bec
   const read = (hash: string): (string | null)[] => { const { project, code } = readBuilderRoute({ hash }), url = currentAddress(new URL('https://example.org/' + hash)); return [project, code, url && new URL(url).hash]; };
   try {
     assert.deepEqual(['#chair+desk/C-D+A-B/top/4', '#chair+desk', '#desk+chair/A-B+C-D/top/4', '#desk+chair'].map(read), [['a1+b2', 'A-B+C-D', '#desk+chair/A-B+C-D/top/4'], ['a1+b2', '', '#desk+chair'], ['a1+b2', 'A-B+C-D', null], ['a1+b2', '', null]]);
+  } finally { installProjectLinks([]); }
+});
+
+test('a project opens again where its reader left it, a link with a build of its own opens that build', () => {
+  const kept = new Map<string, string>(), page = (hash: string) => ({ hash, search: '?builder=1', href: 'https://example.org/builder.html?builder=1' + hash }), back = (hash: string) => lastPlace(page(hash))?.replace('https://example.org/builder.html?builder=1', '') ?? null;
+  globalThis.localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } as unknown as Storage;
+  installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table'] }, { project: 'b2', slug: 'chair' }]);
+  try {
+    assert.equal(back('#desk'), null, 'nothing was opened before');
+    for (const hash of ['#desk/A-B/top/4', '#desk', '#desk/configure', '#desk/A-C/about', '']) keepPlace(page(hash));
+    assert.deepEqual(['#desk', '#table', '#desk/configure', '#desk/A-D', '#desk/deliverables', '#chair', '#desk+chair', ''].map(back), ['#desk/A-B/top/4', '#desk/A-B/top/4', '#desk/A-B/configure', null, null, null, null, null]);
+    keepPlace(page('#chair+desk/C-D+A-B/deliverables'));
+    assert.deepEqual([back('#desk+chair'), back('#desk+chair/configure'), back('#desk')], ['#desk+chair/A-B+C-D/deliverables', '#desk+chair/A-B+C-D/configure', '#desk/A-B/top/4'], 'a build of two projects has a place of its own');
+    kept.forEach((_, key) => { kept.set(key, '#%%%'); });
+    assert.equal(back('#desk'), null, 'a broken record opens the project');
+    globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); } } as unknown as Storage;
+    keepPlace(page('#desk/A-B'));
+    assert.equal(back('#desk'), null, 'and so does a browser that keeps nothing');
   } finally { installProjectLinks([]); }
 });
 
