@@ -18,6 +18,6 @@ export function screwTurn(progress: number, dist: number, thread = UNKNOWN_THREA
   if (!(dist > 1e-9)) return { threadProgress: 0, angle: 0 };
   const threaded = threadedMm(dist, thread), start = Math.max(0, 1 - threaded / dist);
   const threadProgress = Math.min(1, Math.max(0, (progress - start) / (1 - start || 1)));
-  const seen = Math.max(1, Math.floor(ms * (1 - (screwTimeSplit(dist, thread) ?? 0)) / SEEN_TURN_MS));
-  return { threadProgress, angle: threadProgress * Math.min(seen, turnsOver(threaded, thread)) * 2 * Math.PI };
+  const seen = ms * (1 - (screwTimeSplit(dist, thread) ?? 0)) / SEEN_TURN_MS;
+  return { threadProgress, angle: (threadProgress - 1) * Math.min(seen < 1 ? seen : Math.floor(seen), turnsOver(threaded, thread)) * 2 * Math.PI };
 }

@@ -124,7 +124,7 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   const { mesh, seat, p1 } = row, { at, turn: held, about: around, from, time, progress } = standsAt(page, row.key, row, tt, PLAYER_STATE.unison ?? null);
   let angle = 0;
   if (PLAYER_STATE.unison == null) {
-    if (row.screwLegs) { for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.ms, leg.from, leg.to, leg.thread); }
+    if (row.screwLegs) { for (const leg of row.screwLegs) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.ms, leg.from, leg.to, leg.thread); }
     else if (row.screw && row.spins) angle = screwed(time, row.plan.ms, from, p1, row.thread);
   }
   mesh.position.set(seat.x + at[0], seat.y + at[1], seat.z + at[2]);

@@ -94,15 +94,15 @@ test('a unit that comes along a path keeps the path and turns on its last leg', 
   assert.deepEqual([refused, op?.phases.map(ph => [ph.from.offset, ph.to.offset, ph.thread])], [[], [[[0, 40, 60], [0, 0, 60], undefined], [[0, 0, 60], [0, 0, 0], TURNS.thread]]]);
 });
 
-test('a unit whose thread is timed beside another part makes one turn, and is checked on that turn', () => {
-  const once = { pitchMm: 5, travelMm: 5 }, last = { screw: true, thread: once };
+test('a unit that goes in beside another part keeps its thread, and is checked on it', () => {
+  const last = { screw: true, thread: TURNS.thread };
   for (const [via, shown] of [[[[0, 40, 60], [0, 0, 60]], [[0, { ease: 'smooth' }], [500, { ...last, ease: 'screw' }]]], [[[0, 0, 60]], [[0, last]]]] as const) {
     const { project, model } = unit({}, { kind: 'path', dir: undefined, distance: undefined, via }), graph = structuredClone(model.graph), fit = must(graph.joins.find(join => join.id === 'fit'), 'fit');
     fit.inputs = [...fit.inputs ?? [], ...normalizeJoin({ id: 'more', base: { result: 'rest' }, inputs: [{ part: 'other', how: place('+x', 50) }] }, [])?.inputs ?? []];
     graph.presentation = { steps: { fit: { teaching: { batches: [[0], [1]], concurrent: [[0, 1]] } } } };
     const timed = buildModel(project, graph), op = must(sampleOf(timed).operations.get('fit')?.find(o => o.threadDriver), 'the unit');
     assert.deepEqual(movesIn(timed).filter(move => move.parts.includes('occ|nut')).map(move => [move.start, move.how]), shown);
-    assert.deepEqual([op.phases.at(-1)?.thread, turnsOf(checkPhases(op).filter(ph => ph.kind === 'turn'))], [once, [[5, 1]]]);
+    assert.deepEqual([op.phases.at(-1)?.thread, turnsOf(checkPhases(op).filter(ph => ph.kind === 'turn'))], [TURNS.thread, [[12, 15]]]);
   }
 });
 

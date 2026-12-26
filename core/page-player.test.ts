@@ -31,7 +31,7 @@ test('a screw turns clockwise seen from its head, whichever way it goes in', () 
     open([{ id: 'drive', shows: ['bolt'], moves: [go(['bolt'], from, { how: { screw: true } })] }]);
     at(0, 0.6, bolt);
     const { x, y, z, w } = bolt.quaternion;
-    assert.ok(w > 0 && x * from[0] + y * from[1] + z * from[2] < -1, `from ${from.join()}`);
+    assert.ok(Math.sign(w) * (x * from[0] + y * from[1] + z * from[2]) < -1, `from ${from.join()}`);
   }
 });
 

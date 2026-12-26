@@ -685,7 +685,6 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
   for (const [key, n] of Object.entries(teaching?.feed ?? {})) if (Number(key) >= inputCount || list.some(op => op.input === Number(key) && op.phases.length <= n)) {
     problems.push({ code: 'BAD_TEACHING', join: id, sample: label, message: `teaching.feed input ${key} needs an existing input and at least one assembly phase after its ${n} feeding phases` });
   }
-  concurrentThreads(list, teaching);
   const played = list.filter(op => !op.copy);
   if (played.length) {
     waitInLine(played, sm, problems, nameOf, join);
@@ -1428,18 +1427,9 @@ function operationOf(sm: SeenBuild, { id: joinId, returns: goesBack }: Join, ins
   };
 }
 
-function concurrentThreads(list: readonly Operation[], teaching: Teaching | undefined): void {
-  const inputs = new Set((teaching?.concurrent ?? []).flat().flatMap(batch => teaching?.batches[batch] ?? []));
-  for (const op of list) if (inputs.has(op.input)) op.phases = op.phases.map(ph => {
-    if (!ph.thread) return ph;
-    const { thread, ...rest } = ph, once = Math.min(UNKNOWN_THREAD.travelMm, thread.travelMm);
-    return unitThreadHinge(op, ph) ? { ...rest, thread: { pitchMm: once, travelMm: once } } : rest;
-  });
-}
-
 function turnedIn(ph: Phase, thread: ScrewThread): Phase[] {
   const dist = len(sub(ph.to.offset, ph.from.offset)), corner = screwProgress(screwTimeSplit(dist, thread) ?? 0, dist, thread), meets = phasePose(ph, corner);
-  const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle + screwTurn(1, dist, thread).angle } };
+  const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle - screwTurn(0, dist, thread).angle } };
   return corner > 1e-9 ? [{ ...ph, to: meets, permits: { ...ph.permits, seat: false, thread: false } }, turn] : [turn];
 }
 
