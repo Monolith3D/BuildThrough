@@ -12,7 +12,7 @@ interface PartKitDocument {
   contents?: Record<string, Record<string, number>>;
   countBy?: string
 }
-interface PartOrdering {
+export interface PartOrdering {
   spec?: string;
   shop?: string;
   pack?: number;

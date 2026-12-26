@@ -34,6 +34,7 @@ interface BomDetailOptions {
   inKit: boolean;
   origin?: string;
   kitName?: string;
+  offers?: readonly BomDetailLink[];
   links?: readonly BomDetailLink[];
   rowNote?: string
 }
@@ -159,14 +160,14 @@ const detailTextHtml = (detail: BomDetail | null, lead = ''): string => {
     + (detail.notes.length ? '<ul class="bomdrawer-notes">' + detail.notes.map(n => '<li class="delivnote">' + escHTML(n) + '</li>').join('') + '</ul>' : ''));
   return text ? '<div class="bomdrawer-text">' + text + '</div>' : '';
 };
-const detailLinksHtml = (detail: BomDetail, buyTitle: string): string => linkSectionHtml(buyTitle, detail.offers) + linkSectionHtml('GitHub source', detail.github);
+const detailLinksHtml = (detail: BomDetail | null, buyTitle: string, offers: readonly BomDetailLink[] = []): string => linkSectionHtml(buyTitle, [...detail?.offers ?? [], ...offers.filter(({ url }) => !detail?.offers.some(known => known.url === url))]) + linkSectionHtml('GitHub source', detail?.github ?? []);
 
 export function bomDetailHtml(o: BomDetailOptions): string {
   const text = detailTextHtml(o.detail, o.rowNote ? '<p class="bomdrawer-desc delivnote">' + escHTML(o.rowNote) + '</p>' : '');
   const identify = (o.preview ? '<div class="bomdrawer-preview"><canvas class="bomdrawer-canvas" role="img" aria-label="' + escHTML('3D view of ' + o.name) + '"></canvas></div>' : '') + text;
   const from = o.kitName ? 'Part of the ' + o.kitName : o.origin || '';
   const origin = from ? '<section class="bomdrawer-sec"><h4 class="t-section--sm">Source</h4><p class="bomdrawer-origin delivnote">' + escHTML(from) + '</p></section>' : '';
-  const sources = ((o.detail ? detailLinksHtml(o.detail, o.inKit ? 'Sold separately' : 'Buy this part') : '') || origin) + linkSectionHtml('Files', o.links || []);
+  const sources = (detailLinksHtml(o.detail, o.inKit ? 'Sold separately' : 'Buy this part', o.offers) || origin) + linkSectionHtml('Files', o.links || []);
   return (identify ? '<div class="bomdrawer-id">' + identify + '</div>' : '') + (sources ? '<div class="bomdrawer-src">' + sources + '</div>' : '');
 }
 

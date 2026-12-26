@@ -5,13 +5,13 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
-import { categoryDisplayName, orderHint, partOrdering, shopDisplayName } from '../core/part-names.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { categoryDisplayName, orderHint, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { copyText } from '../core/builder-copy.js';
 import { genQrSvg, shareLink } from '../core/chrome.js';
-import { actionDetailsEl, clickDownloadBlob, externalLinkHTML, FOLDER_MARK_HTML, htmlFragmentEl, setPageIntro, textBlockEl } from '../core/primitives.js';
+import { actionDetailsEl, clickDownloadBlob, externalLinkHTML, FOLDER_MARK_HTML, htmlFragmentEl, PARTS_PAGE, setPageIntro, textBlockEl } from '../core/primitives.js';
 import { PACKAGE_BOM_FOLDER, PACKAGE_BOM_NAME, PACKAGE_SHEET_NAME } from '../core/constants.js';
 import { THEME } from '../core/theme.js';
 import { isLocalHost } from '../core/deploy-flags.js';
@@ -27,7 +27,7 @@ import { bomDetail, bomDetailLinks, bomDrawerHtml, bomKitProductHtml, bomRowKey,
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
-import type { BomCategory, BuilderBomItem, LoadDeliverablesOptions, ReaderContext } from './reader-surfaces.js';
+import type { BomCategory, BuilderBomItem, LoadDeliverablesOptions, PartsWay, ReaderContext } from './reader-surfaces.js';
 
 interface FailureLike {
   kind: string;
@@ -64,6 +64,7 @@ interface BomRowDetail {
   index: number;
   origin: string;
   kitName: string;
+  offers: { label: string; url: string; meta: string }[];
   links: { label: string; url: string; meta: string }[]
 }
 interface BomTableState {
@@ -99,10 +100,8 @@ const DL_ZIP_CREEP = 0.985;
 const STEP_FOLDER = 'CAD';
 const BOM_LINK_MARK = '<span class="bomlink" role="img" aria-label="Links inside"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.9.9M9.4 6.6a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>';
 const BOM_3D_CUBE = '<span class="bom3d" role="img" aria-label="3D view"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg></span>';
-const SHEET_REWORDS: ReadonlyArray<readonly [string, string]> = [
-  ['This list updates automatically from the parts in your selected configuration.',
-    'Every part this configuration resolved to, as it stood when this sheet was made.']
-];
+const BOM_NOTE = 'This list updates automatically from the parts in your selected configuration.', BOM_SHOP_NOTE = BOM_NOTE + ' Open a group, then open a part to see shop links.';
+const SHEET_REWORDS: ReadonlyArray<readonly [string, string]> = [BOM_NOTE, BOM_SHOP_NOTE].map(note => [note, 'Every part this configuration resolved to, as it stood when this sheet was made.']);
 
 const nameWithMark = (name: string, mark: string): string => {
   const cut = name.trimEnd().search(/\S+$/);
@@ -213,7 +212,7 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
   const kitNames = new Map<string, string>();
   let drawers = 0, scope = '';
   const rowHtml = (it: BuilderBomItem, cat: string, kitId = ''): string => {
-    const ordering = it.kit || it.donor ? null : partOrdering(String(it.name || ''), bomRowNames(it));
+    const ordering = bomOrdering(it);
     const offer = ordering?.url ? [{ url: ordering.url, title: ordering.seller || '' }] : [];
     const qty = it.quantity != null ? (it.unit ? it.quantity + ' ' + esc(it.unit) : it.quantity + 'x') : '';
     const perKit = it.perKit && String(it.perKit) !== String(it.quantity) ? it.quantity + ' used \u00b7 ' + it.perKit + ' in the kit' : '';
@@ -232,9 +231,9 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
         + (info ? bomKitProductHtml(info) : '') + '<table class="bom"><tbody>' + members.map(m => rowHtml(m, cat, listedIn)).join('') + '</tbody></table></details></td></tr>';
     }
     const units = previews.unitFor(it);
-    const links = [...offer, ...bomItemLinks(it)];
+    const own = bomItemLinks(it), links = [...offer, ...own];
     const opens = units.length > 0 || info !== null || links.length > 0;
-    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', links: bomDetailLinks(links) });
+    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', offers: bomDetailLinks(offer), links: bomDetailLinks(own) });
     const label = opens
       ? '<button type="button" class="bomtoggle" id="bomtoggle-' + drawers + '" aria-expanded="false" data-bom-toggle="' + esc(key) + '">' + (units.length ? BOM_3D_CUBE : '') + '<span class="bomname">' + (links.length ? nameWithMark(name, BOM_LINK_MARK) : esc(name)) + '</span></button>'
       : esc(name);
@@ -453,7 +452,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
         if (!kit.contains(row)) kit.open = false;
       });
       const drawerId = 'bomdrawer-' + entry.index;
-      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, links: entry.links }));
+      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, offers: entry.offers, links: entry.links }));
       const drawerRow = row.nextElementSibling, report = currentPackageReport();
       if (drawerRow && report) markMissingFileRows(drawerRow, new Set(report.failures.map(f => String(f.url || ''))));
       row.classList.add('is-open');
@@ -568,7 +567,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (failure) {
       host.replaceChildren(failureDetails({ title: 'Bill of materials unavailable', message: 'The bill of materials could not be fetched.', failure }));
       if (cnt) cnt.textContent = '';
-      if (note) note.textContent = 'This list updates automatically from the parts in your selected configuration.';
+      if (note) note.textContent = BOM_NOTE;
       return;
     }
     const sections = bomSections();
@@ -583,7 +582,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const { kits, looseLines, looseParts } = bomCounts(cats);
     if (cnt) cnt.textContent = itemsAndParts(looseLines, looseParts) + (kits ? ' · ' + plural(kits, 'kit') : '');
     if (note) {
-      note.replaceChildren(htmlFragmentEl('This list updates automatically from the parts in your selected configuration.'));
+      note.textContent = hasShopLinks(cats) ? BOM_SHOP_NOTE : BOM_NOTE;
       appendBomDonorControl(note);
     }
     host.replaceChildren(htmlFragmentEl(renderBomSectionsHtml(sections, cats.length, catalogue, bomRows)));
@@ -740,7 +739,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
     buildBomTable();
     buildFilesSection();
     if (!SURFACES_STATE.delivOn) return;
-    R.markDownloadOpened();
     R.setJourney(projectSurfacePhase('builder.download'));
   }
   function bindResilienceActions(): void {
@@ -758,7 +756,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     });
   }
 
-  function enterDeliverables(): void {
+  function enterDeliverables(way?: PartsWay): void {
     if (!deliverables()) {
       R.openProject();
       return;
@@ -769,6 +767,10 @@ export function createDeliverablesScreen(R: ReaderContext) {
     setSurfaces('guideOn', false);
     setSurfaces('delivOn', true);
     enterSurface('deliverables', escapeKey(() => onDeliverablesEscape(R.api)));
+    if (way) {
+      $('delivBody')?.classList.toggle('listfirst', way === 'list');
+      $('delivPanel')?.scrollTo(0, 0);
+    }
     bomFresh = true;
     void loadCatalogue().then(s => {
       if (!s || JSON.stringify(s) === JSON.stringify(catalogue)) return;
@@ -778,17 +780,15 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const activePhase = projectSurfacePhase('builder.download');
     R.setJourney(activePhase);
     R.renderBuildChoiceStrip('delivChoiceStrip');
-    const deliverableIntro = packageWithheld() ? copyText('builder.page.download-bom', 'intro', 'The parts list for your selected configuration.') : 'Everything your configuration needs, generated from the resolved build.';
-    setPageIntro('delivHd', activePhase || 'Download', deliverableIntro);
+    setPageIntro('delivHd', PARTS_PAGE, packageWithheld() ? copyText('builder.page.download-bom', 'intro') : 'Everything your configuration needs, generated from the resolved build.');
     if (options.showDeliverablesCrumbs ? options.showDeliverablesCrumbs() : true) {
       setCrumbs('delivHd', [
         { label: 'All projects', onClick: gotoProjects, to: 'projects' },
         R.projectCrumb(),
-        { label: 'Download' }
+        { label: PARTS_PAGE }
       ]);
     }
     forgetFailedLoad();
-    R.markDownloadOpened();
     if (!BUILDER_DOCS_STATE._deliv) {
       $('bomTable')?.replaceChildren(textBlockEl('delivnote', 'Loading the bill of materials…'));
       $('pkgList')?.replaceChildren();

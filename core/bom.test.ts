@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -201,6 +201,9 @@ test('kits take what they hold, a machine taken apart gives what fits, and the r
   assert.match(csv, /^Part Name,Quantity,Category,Kit,Per Kit,Source,Where to buy,Order,Specification,Donor\r\n/, 'a note beside a number opens no column');
   for (const line of ['Kit,1,kit,,,,,,,', 'Screw,1,kit,Kit,1,,Fasteners,Order 1 pack of 10,,', 'Screw,1,reused,,,,,,,Donor A', 'Screw,1,self-sourced,,,,Fasteners,Order 1 pack of 10,,']) assert.ok(csv.split('\r\n').includes(line), line);
   assert.deepEqual(bomShopGroups([{ name: 'Screw', quantity: 1 }, { name: 'Screw', quantity: 1, donor: 'Donor A' }]).map(([shop, list]) => [shop, list.map(({ donor }) => donor)]), [['', ['Donor A']], ['f', [undefined]]], 'nobody has to order what the donor gives');
+  setPartNames({ version: 1, names: {}, ordering: { Screw: { url: 'https://shop.example/screw', seller: 'Shop' }, Nut: { hint: 'Any' } } });
+  const sold = (...rows: BomItem[]) => hasShopLinks([['self-sourced', rows]]), bought = { name: 'Screw' };
+  assert.deepEqual([sold({ name: 'Nut' }, bought), sold({ name: 'Kit', kit: { id: 'k', items: [bought] } }), sold({ name: 'Nut' }), sold({ ...bought, donor: 'Donor A' }), sold()], [true, true, false, false, false], 'a list has shop links where a row to buy has one, in a kit too');
 });
 
 test('the units of one part are shared out in the order they are built in, a kit assembly first', () => {

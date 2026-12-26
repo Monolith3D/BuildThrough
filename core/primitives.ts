@@ -184,17 +184,21 @@ export function setCrumbs(hostOrId: string | Element, segs: Crumb[]) {
 export const PHASES = ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', 'Verify'] as const;
 export type PhaseName = (typeof PHASES)[number];
 export const isPhaseName = (value: unknown): value is PhaseName => typeof value === 'string' && (PHASES as readonly string[]).includes(value);
-export function journeyHTML(active: string, phases: readonly string[] = PHASES, passed?: readonly string[]) {
-  const ordered: readonly string[] = Array.isArray(phases) ? PHASES.filter(p => phases.includes(p)) : PHASES;
-  const at = ordered.indexOf(active);
-  return ordered.map((lbl, i) => {
-    const now = lbl === active, done = !now && (passed ? passed.includes(lbl) : i < at), cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
-    return `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : (i + 1)}</span><span class="jlbl">${lbl}</span></span>`;
-  }).join('<span class="jsep"></span>');
+export const PARTS_PAGE = 'Parts & files';
+const PARTS_PHASE: PhaseName = 'Download';
+export const phaseLabel = (phase: string, partsPage = PARTS_PAGE): string => phase === PARTS_PHASE ? partsPage : phase;
+export function journeySteps(active: string, phases: readonly string[] = PHASES, passed?: readonly string[], partsPage?: string): Map<string, string> {
+  const ordered: readonly string[] = PHASES.filter(p => phases.includes(p));
+  const at = ordered.indexOf(active), steps = ordered.filter(p => p !== PARTS_PHASE);
+  return new Map(ordered.map((lbl, i) => {
+    const now = lbl === active, step = steps.indexOf(lbl) + 1, done = !now && step > 0 && (passed ? passed.includes(lbl) : i < at), cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
+    return [lbl, `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : step || DOWNLOAD_MARK_HTML}</span><span class="jlbl">${escHTML(phaseLabel(lbl, partsPage))}</span></span>`];
+  }));
 }
-export function setJourney(active: string, phases: readonly string[] = PHASES, passed?: readonly string[]) {
+export const journeyHTML = (...given: Parameters<typeof journeySteps>): string => [...journeySteps(...given).values()].join('<span class="jsep"></span>');
+export function setJourney(...given: Parameters<typeof journeySteps>) {
   document.querySelectorAll<HTMLElement>('.journey').forEach(el => {
-    el.innerHTML = journeyHTML(active, phases, passed);
+    el.innerHTML = journeyHTML(...given);
   });
 }
 

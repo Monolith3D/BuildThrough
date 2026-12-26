@@ -1,5 +1,5 @@
 import { THEME, type Theme } from '../core/theme.js';
-import { builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.js';
+import { builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, PARTS_PAGE, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.js';
 import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
 import { installAppHeight } from '../core/viewport.js';
 import { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.js';
@@ -78,7 +78,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
     </div>
     <div id="buildPanel" class="builder-page">
       ${builderPageTopHTML({ id: 'buildTop', journey: true, cornerHTML: ABOUT_CORNER_HTML, theme })}
-      ${builderPageIntroHTML({ id: 'buildHd', crumbs: true, kicker: 'Assemble', lead: 'Pick a stage to preview. Each tile plays that part of the build.' })}
+      ${builderPageIntroHTML({ id: 'buildHd', crumbs: true, kicker: 'Assemble', lead: '' })}
       <div id="buildChoiceStrip" class="build-choice-strip" aria-label="Current build choices" hidden></div>
       <div id="buildTiles"></div>
     </div>
@@ -105,7 +105,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
     </div>
     <div id="delivPanel" class="builder-page">
       ${builderPageTopHTML({ id: 'delivTop', journey: true, theme })}
-      ${builderPageIntroHTML({ id: 'delivHd', crumbs: true, kicker: 'Download', lead: 'Everything your configuration needs, generated from the resolved build.' })}
+      ${builderPageIntroHTML({ id: 'delivHd', crumbs: true, kicker: PARTS_PAGE, lead: '' })}
       <div id="delivChoiceStrip" class="build-choice-strip" aria-label="Current build choices" hidden></div>
       <div id="delivBody" class="builder-page-body">
         <div class="delivcol">

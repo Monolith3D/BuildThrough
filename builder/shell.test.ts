@@ -30,11 +30,13 @@ test('a head leaves out what it has no use for, and nothing stands in its place'
 });
 
 test('the steps at the top are the ones a project has, done before the one it is at and open after it', () => {
+  const PARTS = 'Parts &amp; files';
   const steps = (...given: Parameters<typeof journeyHTML>) => [...journeyHTML(...given).matchAll(/class="jstep ?(\w*)"[\s\S]*?class="jlbl">([^<]*)/g)].map(([, state, name]) => [name, state].filter(Boolean).join(' '));
-  assert.deepEqual(steps('Prepare'), ['Plan done', 'Configure done', 'Download done', 'Prepare active', 'Assemble', 'Verify']);
-  assert.deepEqual(steps('Assemble', ['Configure', 'Download', 'Assemble']), ['Configure done', 'Download done', 'Assemble active']);
-  assert.deepEqual(steps('Plan', ['Plan', 'Configure', 'Download', 'Assemble'], ['Configure']), ['Plan active', 'Configure done', 'Download', 'Assemble'], 'what is done keeps its check on a page before it');
-  assert.deepEqual(steps('Assemble', ['Configure', 'Download'], ['Configure', 'Download']), ['Configure done', 'Download done'], 'also where the step it is at has no place of its own');
+  assert.deepEqual(steps('Prepare'), ['Plan done', 'Configure done', PARTS, 'Prepare active', 'Assemble', 'Verify'], 'the parts are open all along and never done');
+  assert.deepEqual(steps('Assemble', ['Configure', 'Download', 'Assemble']), ['Configure done', PARTS, 'Assemble active']);
+  assert.deepEqual([...journeyHTML('Download', ['Configure', 'Download', 'Assemble']).matchAll(/class="jn">([^<]*)(<svg)?/g)].map(([, text, mark]) => mark ?? text), ['&#10003;', '<svg', '2'], 'so they count as no step');
+  assert.deepEqual(steps('Plan', ['Plan', 'Configure', 'Download', 'Assemble'], ['Configure']), ['Plan active', 'Configure done', PARTS, 'Assemble'], 'what is done keeps its check on a page before it');
+  assert.deepEqual(steps('Assemble', ['Configure', 'Download'], ['Configure', 'Download']), ['Configure done', PARTS], 'also where the step it is at has no place of its own');
 });
 
 test('until the start is over only the place for the model is visible, laid out as it will be', async () => {

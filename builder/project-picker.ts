@@ -6,7 +6,7 @@ import { evaluateSelection, type PairMatrix } from '../core/pairs.js';
 import { routeProjects } from '../core/builder-route.js';
 import { installCardFilm } from './card-film.js';
 import { mountStaticBuilderPage } from './shell.js';
-import { escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl } from '../core/primitives.js';
+import { escHTML as esc, PHASES, setCrumbs, setJourney, setPageIntro, tileEl } from '../core/primitives.js';
 import { THEME } from '../core/theme.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import { DATASETS } from '../core/datasets.js';
@@ -132,7 +132,7 @@ export function renderProjectPicker(items: PickItem[]): void {
   });
   setPageIntro('buildHd', 'Projects', !items.length ? 'No project is being served. Start the Builder with --projects <folder> to serve one.' : combinable ? 'Tap a project to open it, or select several to configure them together.' : 'Tap a project to open it.');
   setCrumbs('buildHd', []);
-  setJourney('Plan');
+  setJourney('Plan', PHASES.filter(phase => phase !== 'Verify'));
   const host = document.getElementById('buildTiles');
   if (!host) throw new Error('The Builder shell has no tile grid');
   const about = document.getElementById('aboutOpen');

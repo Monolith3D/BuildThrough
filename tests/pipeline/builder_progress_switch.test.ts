@@ -227,7 +227,7 @@ test('a guide page names its stage and step, marks the part that moves, lists wh
     await page.locator('#next').click()
     await page.locator('#pvNext .btile').waitFor({state: 'visible'})
     assert.deepEqual(await island(page), {head: ['1', 'Frame', '2 / 2', 'Add the tape'], says: [], moves: ['2xM3 Threaded Insert', '2xbond tape gusset'], marked: [], ring: false,
-      list: ['1xFL 250 back sheet', '1xFL 250 seal tape back'], next: 'Next stage2Latches1 stepPush the pins in4 partsPlay'}, 'equal parts are one row, and the list holds what the pages before brought')
+      list: ['1xFL 250 back sheet', '1xFL 250 seal tape back'], next: 'Next stage2Latches1 step4 partsPlay'}, 'equal parts are one row, and the list holds what the pages before brought')
     assert.equal(await page.locator('#next').isDisabled(), true)
     await page.locator('#pvNext .btile').click()
     await rests(page, '1 / 1')

@@ -621,7 +621,7 @@ async function pageView(width: number, look: (tab: Page, asked: string[]) => Pro
   }
 }
 
-test('a page opens on the Download step with the Configure options beside it, and every choice recounts its bill of materials', async () => {
+test('a page opens on its parts with the Configure options beside them, and every choice recounts its bill of materials', async () => {
   await pageView(1280, async (tab, asked) => {
     const seen = await tab.evaluate(() => ({
       kicker: document.querySelector('#delivHd .k')?.textContent,
@@ -633,10 +633,10 @@ test('a page opens on the Download step with the Configure options beside it, an
       packageColumn: !!document.getElementById('pkgCol'),
       canvas: document.getElementById('c')?.getBoundingClientRect().width ?? 0,
     }));
-    assert.equal(seen.kicker, 'Download');
+    assert.equal(seen.kicker, 'Parts & files');
     assert.equal(seen.count, '2 distinct items · 2 parts');
     assert.ok(!/heater/i.test(seen.lines), 'nothing of the withheld heater is counted');
-    assert.deepEqual(seen.options, ['Heater', 'Feet'], 'the Configure options sit in the side column of the Download page');
+    assert.deepEqual(seen.options, ['Heater', 'Feet'], 'the Configure options sit in the side column of the page');
     assert.deepEqual(seen.heater, ['None'], 'the withheld value is not offered');
     assert.deepEqual(seen.copy, ['Rolling feet.'], 'the options keep their copy');
     assert.equal(seen.packageColumn, false, 'no package is offered');
