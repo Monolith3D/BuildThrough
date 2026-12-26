@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
 import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile } from '../../server/project_files.ts';
-import { supplyRows } from '../../core/bom.js';
+import { memberBomRows, supplyRows, validateBomDocument } from '../../core/bom.js';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyCardFilms, copyDownloadPages, downloadPageFileProblem, selectCardFilms } from '../../pipeline/package_builder_deploy.ts';
@@ -281,18 +281,58 @@ test('a page keeps every line of the bill of materials by name and count, and no
   assert.deepEqual(configure.bom.rules.categories.order, ['sheet metal', 'self-sourced']);
 });
 
-test('a page asks for a supply in the builds that need it, and has none that only a withheld option value uses', async () => {
+test('a page asks for a supply in the builds that need it, keeps its names, ordering and sized rules, and strips withheld supplies and file links', async () => {
   const supply = (name: string, heater: string) => ({ id: name, section: 'OPT', kind: 'subassembly', cells: { heater: { [heater]: 'need' } }, smartObjects: ['supply|' + name, 'belt|' + name] });
-  const supplies = ['Tape', 'Foil', 'Glue'].map(name => ({ name, category: 'self-sourced', quantity: 1 }));
-  const heated = { ...HEATED, matrix: { ...HEATED.matrix, rows: [...HEATED.matrix.rows, supply('Tape', 'on'), supply('Foil', 'off')] }, bom: { ...HEATED.bom, rules: { ...HEATED.bom.rules, supplies } } };
+  const supplies = [
+    { name: 'Tape', category: 'self-sourced', quantity: 1 },
+    { name: 'Foil', category: 'self-sourced', quantity: 1 },
+    { name: 'Glue', category: 'self-sourced', unit: 'm', quantity: 2 },
+    { name: 'Edging', category: 'self-sourced', unit: 'm', quantityFrom: 'sizedLength' },
+  ];
+  const sized = {
+    at: { len: 600 },
+    lengths: { Foot: { mm: 'len', supply: 'Edging' }, 'PTC heater': { mm: 500, supply: 'Tape' } },
+    supplies: { Edging: { roundUpM: 1 }, Tape: { roundUpM: 1 } },
+    prints: { root: 'files/STLs/', files: { Cover: 'cover.stl' }, types: {}, occurrences: {} },
+  };
+  const partNames = {
+    version: 1,
+    shops: [{ id: 'fasteners', name: 'Fasteners' }, { id: 'belts', name: 'Belts' }],
+    names: { ...HEATED.partNames.names, Tape: 'Heater tape', Foil: 'Cold foil', Glue: 'Open belt, 6 mm', Edging: 'Rubber edging' },
+    callouts: { Glue: 'Belt', Tape: 'Tape' },
+    ordering: {
+      ...HEATED.partNames.ordering,
+      Tape: { shop: 'belts', seller: 'Shop T', url: 'https://example.com/tape', option: 'High temp' },
+      Glue: { shop: 'belts', seller: 'Shop A', url: 'https://example.com/belt', option: '6mm', pack: 2, spec: '2 m continuous', file: 'files/belt.step', fileLabel: 'STEP' },
+      Edging: { shop: 'belts', seller: 'Shop E', url: 'https://example.com/edging', option: '1 m' },
+    },
+  };
+  const heated = {
+    ...HEATED,
+    matrix: { ...HEATED.matrix, rows: [...HEATED.matrix.rows, supply('Tape', 'on'), supply('Foil', 'off')] },
+    bom: { ...HEATED.bom, rules: { ...HEATED.bom.rules, supplies, sized } },
+    partNames,
+  };
   const listed = ({ configure }: ReturnType<typeof configuredPage>['page'], heater: string) => { const { matrix, bom } = configure as unknown as { matrix: Parameters<typeof partsLeftOut>[0]; bom: Parameters<typeof supplyRows>[0] }; return supplyRows(bom, partsLeftOut(matrix, { heater, feet: 'r' })).map(row => row.name); };
   const { page } = configuredPage(heated);
   assert.deepEqual(downloadPageProblems(page, 'demo'), []);
-  assert.deepEqual([listed(page, 'on'), listed(page, 'off')], [['Tape', 'Glue'], ['Foil', 'Glue']]);
+  assert.deepEqual([listed(page, 'on'), listed(page, 'off')], [['Tape', 'Glue', 'Edging'], ['Foil', 'Glue', 'Edging']]);
   assert.ok(!JSON.stringify(page).includes('belt|'));
+  assert.ok(!JSON.stringify(page).includes('.stl') && !JSON.stringify(page).includes('.step'), 'neither prints nor supply file links leak');
   const without = configuredPage({ ...heated, withholding: await withholdOptions('demo', heated.matrix, { heater: ['on'] }) }).page;
-  assert.ok(!JSON.stringify(without).includes('Tape'));
-  assert.deepEqual(listed(without, 'off'), ['Foil', 'Glue']);
+  assert.deepEqual(downloadPageProblems(without, 'demo'), []);
+  assert.ok(!JSON.stringify(without).includes('Tape') && !JSON.stringify(without).includes('PTC'));
+  assert.deepEqual(listed(without, 'off'), ['Foil', 'Glue', 'Edging']);
+  const cfg = without.configure as { bom: Parameters<typeof memberBomRows>[0]['source']; partNames: { names: Dict; callouts: Dict; ordering: Record<string, Dict> } };
+  assert.deepEqual(validateBomDocument(cfg.bom), []);
+  assert.equal(cfg.partNames.names['Glue'], 'Open belt, 6 mm');
+  assert.equal(cfg.partNames.callouts['Glue'], 'Belt');
+  assert.deepEqual(cfg.partNames.ordering['Glue'], { shop: 'belts', seller: 'Shop A', url: 'https://example.com/belt', option: '6mm', pack: 2, spec: '2 m continuous' });
+  assert.equal(cfg.partNames.names['Edging'], 'Rubber edging');
+  assert.equal(cfg.partNames.ordering['Edging']?.['url'], 'https://example.com/edging');
+  const rows = memberBomRows({ project: '', partNames: null, source: cfg.bom, manifest: null, occurrences: ['occ_cover', 'occ_nut_c', 'occ_foot'], geometryMeta: {}, material: '', leftOut: new Set(['supply|Tape']), size: null, sets: 1 });
+  assert.deepEqual(rows.find(r => r.name === 'Edging'), { category: 'self-sourced', name: 'Edging', quantity: 1, unit: 'm' });
+  assert.equal(rows.find(r => r.name === 'Foot'), undefined, 'sized length row collapses into its supply');
 });
 
 test('a page preserves option when predicates so allowed configurations stay identical, while stripping matrix.source', () => {
