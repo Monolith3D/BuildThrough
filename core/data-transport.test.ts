@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { cardFilmSources } from './card-films.js';
 import { bundleLacksData, dataResourceURL, fetchData, runtimeResourceURL, staticBundleId } from './data-transport.js';
 import { isLocalReview, localPathsShown } from './deploy-flags.js';
 
@@ -93,6 +94,9 @@ test('a file keeps its address until its content changes, and what arrives is wh
     assert.equal((await fetchGuide('sample')).guide, guide);
     assert.deepEqual(asked, [{ url, options: { cache: 'default', integrity: SRI } }]);
   }
+  const films = cardFilmSources('sample').map(({ path }) => path);
+  page({ bundle: ID, data: { [FILE]: HASH, ...Object.fromEntries(films.map(film => [film, HASH])) }, version: 2 });
+  assert.deepEqual(films.map(film => dataResourceURL(film)), ['webm', 'mp4'].map(kind => `variants/_films/sample.${HASH}.${kind}`), 'a release may hold every kind of film');
   await assert.rejects(fetchData(FILE, () => Promise.reject(new TypeError('integrity mismatch'))), /Reload the current release/);
   const stopped = new DOMException('cancelled', 'AbortError');
   await assert.rejects(fetchData(FILE, () => Promise.reject(stopped)), error => error === stopped);

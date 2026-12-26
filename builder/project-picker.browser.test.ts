@@ -13,7 +13,7 @@ const PROJECTS = ['a', 'b', 'c', 'd', 'e'], PAIRS = [['a', 'b'], ['b', 'c'], ['b
 const BOOT = `
   const [{ DATASETS }, { setSettings }, { readBuilderRoute }, picker] = await Promise.all(['core/datasets.js', 'core/state-settings.js', 'core/builder-route.js', 'builder/project-picker.js'].map(url => import(url)));
   for (const id of ${JSON.stringify(PROJECTS)}) DATASETS[id] = { label: id.toUpperCase(), base: '/cards/' + id };
-  setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true } }, cardFilms: { a: {}, b: { round: 1 }, e: {} } });
+  setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true } }, cardFilms: { a: {}, b: { round: 1 }, d: {}, e: {} } });
   const items = await picker.installProjectPicker(), { project } = readBuilderRoute(location);
   if (project) document.body.dataset.opened = project;
   else {
@@ -33,7 +33,10 @@ const at = browserTests(base => ({
 async function tabs(run: (open: (query?: string) => Promise<Page>, context: BrowserContext) => Promise<void>, options: BrowserContextOptions = { viewport: { width: 1280, height: 900 } }): Promise<void> {
   const context = await at.browser.newContext(options), errors: string[] = [];
   await context.route('**/cards/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>' }));
-  await context.route('**/variants/_films/*', route => route.request().url().endsWith('/e.mp4') ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: 'video/mp4', body: FILM }));
+  await context.route('**/variants/_films/*', route => {
+    const [, id = '', kind] = /(\w+)\.(webm|mp4)$/.exec(route.request().url()) ?? [];
+    return id === 'e' ? route.fulfill({ status: 404 }) : route.fulfill({ body: kind === 'mp4' ? FILM : id === 'd' ? 'no film' : FULL_COLOUR });
+  });
   context.setDefaultTimeout(10_000);
   context.on('weberror', error => { errors.push(String(error.error())); });
   try {
@@ -46,7 +49,7 @@ async function tabs(run: (open: (query?: string) => Promise<Page>, context: Brow
   } finally { await context.close(); }
   assert.deepEqual(errors, []);
 }
-const FILM = readFileSync(new URL('../tests/fixtures/card-film.mp4', import.meta.url));
+const film = (kind: string) => readFileSync(new URL('../tests/fixtures/card-film.' + kind, import.meta.url)), FILM = film('mp4'), FULL_COLOUR = film('webm');
 const tile = (page: Page | Frame, id: string) => page.locator(`#buildTiles [data-item="${id}"]`), button = (page: Page, id: string) => tile(page, id).locator('.pv-open'), pill = (page: Page, says: string) => page.locator('#buildTiles .pick-pill', { hasText: says });
 const picked = (page: Page) => page.locator('#buildTiles .projtile.picked').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.item).sort().join(''));
 const why = async (page: Page, id: string) => (await tile(page, id).locator('.facts').innerText()).trim();
@@ -157,13 +160,16 @@ test('a card plays its film while it is pointed at, runs home when let go, and l
     assert.ok(after.rate > 1 && Math.abs(after.time - (2 - before)) < .3, `${id}: letting go at ${String(before)} turns to the same picture on the way home, not ${String(after.time)}`);
     await plays(page);
   }
-  assert.deepEqual(films, ['/variants/_films/a.mp4', '/variants/_films/b.mp4'], 'each film loads once, when its card is pointed at');
+  assert.deepEqual(films, ['/variants/_films/a.webm', '/variants/_films/b.webm'], 'each film loads once, when its card is pointed at');
   for (const id of ['a', 'b']) { await tile(page, id).hover(); await plays(page, id); }
   await page.mouse.move(1, 1);
   await tile(page, 'c').hover();
   await plays(page);
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/e.mp4')), tile(page, 'e').hover()]);
   await plays(page);
+  await tile(page, 'd').hover();
+  await plays(page, 'd');
+  assert.deepEqual(films.slice(-2), ['/variants/_films/d.webm', '/variants/_films/d.mp4'], 'a browser that cannot play the first format takes the other');
 }));
 test('a film follows the keyboard, and stays away with reduced motion', () => tabs(async open => {
   const page = await open();

@@ -1,6 +1,7 @@
 export const CARD_FILMS_DIR = 'variants/_films/';
 export const CARD_FILMS_INDEX = 'films.json';
-export const cardFilmPath = (project: string): string => `${CARD_FILMS_DIR}${project}.mp4`;
+const CARD_FILM_TYPES = { webm: 'video/webm; codecs="vp09.01.30.08"', mp4: 'video/mp4' };
+export const cardFilmSources = (project: string): { path: string; type: string }[] => Object.entries(CARD_FILM_TYPES).map(([suffix, type]) => ({ path: `${CARD_FILMS_DIR}${project}.${suffix}`, type }));
 
 export interface CardFilm { round?: number }
 

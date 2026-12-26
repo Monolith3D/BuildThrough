@@ -740,13 +740,13 @@ test('a bundle ships the films of the projects it offers, and a listed film that
   temporary(dir => {
     const films = path.join(dir, 'films'), out = path.join(dir, 'out');
     write(path.join(films, 'films.json'), { tool: {}, widget: { round: 6 }, elsewhere: {} });
-    write(path.join(films, 'tool.mp4'), 'film');
-    write(path.join(films, 'widget.mp4'), 'film');
+    const files = ['tool.webm', 'tool.mp4', 'widget.webm', 'widget.mp4'];
+    for (const file of [...files, 'elsewhere.webm']) write(path.join(films, file), 'film');
     const listed = selectCardFilms(films, ['tool', 'widget', 'plain']);
     assert.deepEqual(listed, { tool: {}, widget: { round: 6 } });
-    assert.deepEqual(copyCardFilms(out, films, listed), ['variants/_films/tool.mp4', 'variants/_films/widget.mp4']);
-    assert.deepEqual(fs.readdirSync(path.join(out, 'variants', '_films')).sort(), ['tool.mp4', 'widget.mp4']);
-    assert.throws(() => copyCardFilms(out, films, selectCardFilms(films, ['elsewhere'])), /card film elsewhere: .* is missing/);
+    assert.deepEqual(copyCardFilms(out, films, listed), files.map(file => 'variants/_films/' + file));
+    assert.deepEqual(fs.readdirSync(path.join(out, 'variants', '_films')).sort(), [...files].sort());
+    assert.throws(() => copyCardFilms(out, films, selectCardFilms(films, ['elsewhere'])), /card film elsewhere: .*elsewhere\.mp4 is missing/);
     write(path.join(films, 'films.json'), { tool: { round: 0 } });
     assert.throws(() => selectCardFilms(films, ['tool']), /tool may hold only "round"/);
     assert.throws(() => selectCardFilms(path.join(dir, 'nowhere'), []), /must map projects to their films/);

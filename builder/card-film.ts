@@ -1,4 +1,4 @@
-import { cardFilmPath, type CardFilm } from '../core/card-films.js';
+import { cardFilmSources, type CardFilm } from '../core/card-films.js';
 import { fetchData } from '../core/data-transport.js';
 
 const WAIT = 140, REST = 260, FADE = 200, HOMEWARD = 1.6, STUCK = 1500, LAST = .1;
@@ -16,7 +16,7 @@ function createPlayer({ card, cover, project, film }: Entry): Player {
   video.setAttribute('aria-hidden', 'true');
   let url = '', homeward = false, backward = false, shown = false, gone = false, at = -1, since = 0;
   const round = (): number => film.round ?? video.duration;
-  const run = (): void => { video.play().catch(() => { drop(); }); };
+  const run = (): void => { video.play().catch(() => { if (!video.error) drop(); }); };
   const turn = (): void => {
     video.currentTime = Math.max(0, Math.min(video.duration - .01, video.duration - video.currentTime + 1 / 60));
     backward = !backward;
@@ -69,17 +69,25 @@ function createPlayer({ card, cover, project, film }: Entry): Player {
     run();
   });
   video.addEventListener('playing', () => { if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(show); else show(); }, { once: true });
-  video.addEventListener('error', drop, { once: true });
+  const sources = cardFilmSources(project).filter(({ type }) => video.canPlayType(type));
+  const load = async (): Promise<void> => {
+    const source = sources.shift();
+    if (!source || shown) { drop(); return; }
+    try {
+      const response = await fetchData(source.path);
+      if (!response.ok) throw new Error(`${source.path} HTTP ${response.status}`);
+      const film = await response.blob();
+      if (gone) return;
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(film);
+      video.src = url;
+      run();
+    } catch { await load(); }
+  };
+  video.addEventListener('error', () => { void load(); });
   cover.append(video);
   players.set(card, player);
-  void fetchData(cardFilmPath(project)).then(async response => {
-    if (!response.ok) throw new Error(`${project} film HTTP ${response.status}`);
-    const film = await response.blob();
-    if (gone) return;
-    url = URL.createObjectURL(film);
-    video.src = url;
-    run();
-  }).catch(drop);
+  void load();
   return player;
 }
 
