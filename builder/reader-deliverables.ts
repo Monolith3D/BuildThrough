@@ -730,7 +730,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       setProg('Packing the files…', DL_ZIP_CREEP, true);
       clickDownloadBlob(await zip.generateAsync({ type: 'blob' }), snapshot.zipFileName);
       const files = (total - failed.length) + (stepMade ? 1 : 0) + generated.length;
-      setProg('Downloaded \u00b7 the build sheet' + (files || total ? ', the BOM and ' + plural(files, 'file') : ' and the BOM') + '.', 1, false, failed.length > 0 || !!stepNote);
+      setProg('Downloaded \u00b7 the build sheet' + (files ? ', the BOM and ' + plural(files, 'file') : ' and the BOM') + '.', 1, false, failed.length > 0 || !!stepNote);
       packageReport = { dataset: snapshot.dataset, build: snapshot.buildId, failures: failed, stepNote, stepMade };
       renderFilesFailures();
       buildPackageCard();
