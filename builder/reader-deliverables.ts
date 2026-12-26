@@ -78,6 +78,7 @@ interface BomTableState {
 type ElLookup = (id: string) => HTMLElement | null;
 
 const plural = (n: number, word: string): string => n + ' ' + word + (n === 1 ? '' : 's');
+const itemsAndParts = (items: number, parts: number): string => plural(items, 'distinct item') + (parts ? ' · ' + plural(parts, 'part') : '');
 const bumpCount = (map: Map<string, number>, key: string) => { map.set(key, (map.get(key) || 0) + 1); };
 const fetchText = (url: string): Promise<string> => url ? fetch(url).then(r => r.ok ? r.text() : '').catch(() => '') : Promise.resolve('');
 const errorStatus = (e: unknown): string | number => e && typeof e === 'object' && 'status' in e && (typeof e.status === 'string' || typeof e.status === 'number') ? e.status : '';
@@ -228,7 +229,7 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
       const listedIn = it.kit.id;
       kitNames.set(listedIn, it.name);
       return '<tr class="bomkit" data-bom-key="' + esc(key) + '"><td class="qty">' + qty + '</td><td colspan="2" data-tick="' + esc(it.name) + '"><details class="bomkitlist"><summary><span class="kitname">' + esc(it.name) + '</span>'
-        + '<span class="kitcount">' + plural(members.length, 'distinct item') + ' · ' + plural(held, 'part') + '</span></summary>'
+        + '<span class="kitcount">' + itemsAndParts(members.length, held) + '</span></summary>'
         + (info ? bomKitProductHtml(info) : '') + '<table class="bom"><tbody>' + members.map(m => rowHtml(m, cat, listedIn)).join('') + '</tbody></table></details></td></tr>';
     }
     const units = previews.unitFor(it);
@@ -244,12 +245,12 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
     const q = its.reduce((a, it) => a + countedParts(it), 0);
     const count = cat === 'CAD assembly (.STEP)' ? its.length + ' assembl' + (its.length === 1 ? 'y' : 'ies')
       : its.length > 0 && its.every(it => !!it.kit) ? plural(its.reduce((s, it) => s + (Number(it.quantity) || 1), 0), 'kit')
-        : plural(its.length, 'distinct item') + ' · ' + plural(q, 'part');
+        : itemsAndParts(its.length, q);
     const body = bomShopGroups(its).map(([shop, list]) => {
       const table = '<table class="bom"><tbody>' + list.map(it => rowHtml(it, cat)).join('') + '</tbody></table>';
       if (!shop) return table;
       const sq = list.reduce((a, it) => a + countedParts(it), 0);
-      return '<details class="bomshop" open data-bom-shop="' + esc(scope + cat + '|' + shop) + '"><summary><span class="bomshop-name">' + esc(shopDisplayName(shop, bomRowNames(list[0]))) + '</span><span class="bccount">' + plural(list.length, 'distinct item') + (sq ? ' · ' + plural(sq, 'part') : '') + '</span></summary>' + table + '</details>';
+      return '<details class="bomshop" open data-bom-shop="' + esc(scope + cat + '|' + shop) + '"><summary><span class="bomshop-name">' + esc(shopDisplayName(shop, bomRowNames(list[0]))) + '</span><span class="bccount">' + itemsAndParts(list.length, sq) + '</span></summary>' + table + '</details>';
     }).join('');
     return '<details class="bomcat" data-bom-cat="' + esc(scope + cat) + '"><summary><span class="bcname">' + esc(categoryDisplayName(cat, bomRowNames(its[0]))) + '</span><span class="bccount">' + count + '</span></summary>' + body + '</details>';
   };
@@ -583,7 +584,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       return;
     }
     const { kits, looseLines, looseParts } = bomCounts(cats);
-    if (cnt) cnt.textContent = plural(looseLines, 'distinct item') + ' · ' + plural(looseParts, 'part') + (kits ? ' · ' + plural(kits, 'kit') : '');
+    if (cnt) cnt.textContent = itemsAndParts(looseLines, looseParts) + (kits ? ' · ' + plural(kits, 'kit') : '');
     if (note) {
       note.replaceChildren(htmlFragmentEl('This list updates automatically from the parts in your selected configuration.'));
       appendBomDonorControl(note);
@@ -625,6 +626,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (cnt) cnt.textContent = plural(ordered.filter(([folder, count]) => (missing.get(folder) || 0) < count).length + 3, 'item');
   }
 
+  const packable = (): boolean => !packageWithheld() && R.currentProjectSurfaceIds().has('builder.download');
+
   function buildFilesSection(): void {
     const btn = $('dlPkg') as HTMLButtonElement | null;
     if (!btn) return;
@@ -641,19 +644,18 @@ export function createDeliverablesScreen(R: ReaderContext) {
     }
     else {
       buildPackageCard();
-      const packable = offeredFileParts().length > 0 || offeredWholeBuild() || generatedPackageFiles().length > 0;
-      if (!ST._dlBusy) setProg(packable || held ? '' : 'No linked files for this build.', null);
-      btn.disabled = !packable || !!ST._dlBusy;
+      if (!ST._dlBusy) setProg('', null);
+      btn.disabled = !packable() || !!ST._dlBusy;
     }
     onFilesSection(btn);
     renderFilesFailures();
   }
 
   function captureBuildSnapshot() {
+    if (!packable()) return null;
     const rows = (offeredFileParts() as DeliveryFileRow[]).map(row => ({ ...row }));
     const wholeBuild = offeredWholeBuild();
-    const generated = packageWithheld() ? [] : generatedPackageFiles().map(file => ({ ...file }));
-    if (!rows.length && !wholeBuild && !generated.length) return null;
+    const generated = generatedPackageFiles().map(file => ({ ...file }));
     const dataset = PROJECT_STATE.DS, datasetKey = String(PROJECT_STATE.projKey || '');
     const names = packageSheetNames(String(PROJECT_STATE.projKey || ''), projectLabel(), buildName());
     const label = names.label;
@@ -736,7 +738,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
       zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, link, qrSvg, checklist, new Set(failed.map(m => String(m.url || ''))), stepNote));
       setProg('Packing the files…', DL_ZIP_CREEP, true);
       clickDownloadBlob(await zip.generateAsync({ type: 'blob' }), snapshot.zipFileName);
-      setProg('Downloaded \u00b7 the build sheet, the BOM and ' + plural((total - failed.length) + (stepMade ? 1 : 0) + generated.length, 'file') + '.', 1, false, failed.length > 0 || !!stepNote);
+      const files = (total - failed.length) + (stepMade ? 1 : 0) + generated.length;
+      setProg('Downloaded \u00b7 the build sheet' + (files || total ? ', the BOM and ' + plural(files, 'file') : ' and the BOM') + '.', 1, false, failed.length > 0 || !!stepNote);
       packageReport = { dataset: snapshot.dataset, build: snapshot.buildId, failures: failed, stepNote, stepMade };
       renderFilesFailures();
       buildPackageCard();

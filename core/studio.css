@@ -224,6 +224,8 @@
   @media(max-width:980px){
     #delivBody, #aboutBody, #primerBody{ grid-template-columns:minmax(0,1fr); }
     :is(#delivBody,#aboutBody) .delivcol-side{ order:-1; }
+    #delivChoiceStrip{ order:1; margin:0 auto var(--builder-page-body-bottom); }
+    #pkgList{ order:1; }
     #primerBody .delivcol-side{ display:contents; }
     #primerBody .delivcol-side > .delivsec{ order:1; }
     #primerGo{ order:-1; }
@@ -382,6 +384,8 @@
   .partdlg .bomdrawer-links a > svg{ flex:0 0 auto; width:12px; height:12px; }
   .dev-touch :is(#delivBody,#aboutBody,#primerBody){ grid-template-columns:minmax(0,1fr); }
   .dev-touch :is(#delivBody,#aboutBody) .delivcol-side{ order:-1; }
+  .dev-touch #delivChoiceStrip{ order:1; margin:0 auto var(--builder-page-body-bottom); }
+  .dev-touch #pkgList{ order:1; }
   .dev-touch #primerBody .delivcol-side{ display:contents; }
   .dev-touch #primerBody .delivcol-side > .delivsec{ order:1; }
   .dev-touch #primerGo{ order:-1; }
