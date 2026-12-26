@@ -14,6 +14,9 @@ test('what a project needs leads to what was picked, a project that nothing lead
   const pairs: PairMatrix[] = [...links, { projects: ['c','d'], rows: [] }, { projects: ['x','y'], rows: [] }];
   assert.deepEqual([['a','d'], ['x','a'], ['a','x'], ['a','alone'], ['alone','b']].map(ids => evaluateSelection(ids, pairs)),
     ['d needs c to connect.', 'a cannot connect to this selection.', 'x cannot connect to this selection.', 'alone cannot connect to this selection.', 'b cannot connect to this selection.']);
+  assert.equal(evaluateSelection(['a','d','c'], pairs), 'd needs b to connect.', 'not one that is picked already');
+  const refused: PairMatrix[] = [{ projects: ['a','b'], rows: [{ cells: { pair: { both: 'out' } }, reason: 'Pick one of the two.' }] }, { projects: ['b','c'], rows: [] }];
+  assert.deepEqual([evaluateSelection(['a','c'], refused), evaluateSelection(['a','b'], refused)], ['c cannot connect to this selection.', 'Pick one of the two.'], 'two that never go together lead nowhere');
 });
 test('a veto wins across pairs and competing replacements refuse in either order', () => {
   const target = {project:'b', occurrences:['part']};

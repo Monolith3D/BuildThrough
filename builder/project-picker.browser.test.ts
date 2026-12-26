@@ -101,6 +101,12 @@ test('the card picked last opens the whole selection, so nobody has to scroll ba
   assert.deepEqual([await here('b').count(), await here('c').count(), await here('d').count()], [1, 1, 0]);
   await here('c').click();
   assert.equal(await opened(page), 'b+c');
+  const bridge = await open();
+  await several(bridge);
+  assert.ok(await pick(bridge, 'd', 'b', 'a'));
+  assert.ok(await button(bridge, 'b').isDisabled(), 'the others need it, so it stays picked');
+  await tile(bridge, 'b').getByText('Configure together').click();
+  assert.equal(await opened(bridge), 'a+b+d', 'and it opens them as well');
 }));
 test('a selection in the address keeps every pick, says what is missing, and takes one more', () => tabs(async open => {
   const page = await open('?pick=d,a'), go = page.locator('.pick-go');

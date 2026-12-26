@@ -310,7 +310,7 @@ test('a build without a file of its own still downloads its build sheet and its 
   await own.waitForFunction(() => document.getElementById('dlProg')?.textContent?.startsWith('Downloaded'));
   assert.deepEqual([Object.keys(packed).filter(name => !name.endsWith('/')), await own.locator('#dlProg').textContent()], [['BOM/BOM.csv', 'NOTICE.txt', 'checklist.js', 'Build_sheet.html'], 'Downloaded · the build sheet and the BOM.']);
   await does({ rows: ROWS, guide: ONE, ...CHOSEN, bom: [], bare: true }, ['enterDeliverables']);
-  assert.equal(await button.isEnabled(), false, 'with nothing on the list there is nothing to download');
+  assert.deepEqual([await button.isEnabled(), await own.locator('#pkgList .pkgrow').count(), await own.locator('#pkgCount').textContent()], [false, 0, ''], 'with nothing on the list there is nothing to download, and nothing is listed');
 });
 const JSZip = zipReader as { loadAsync(data: Buffer): Promise<{ files: Record<string, { async(type: 'string'): Promise<string> }> }> };
 /** Stands in for the worker that makes the STEP file of the whole build: it keeps which files it is asked for, and is done with `stats` when the test lets it finish. */

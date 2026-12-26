@@ -593,10 +593,12 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (kept) restoreBomTableState(host, kept);
   }
 
+  const packable = (): boolean => !packageWithheld() && R.currentProjectSurfaceIds().has('builder.download');
+
   function buildPackageCard(): void {
     const list = $('pkgList'), cnt = $('pkgCount');
     if (!list) return;
-    if (packageWithheld()) {
+    if (!packable() || bomFailure() || bomNativeIssue()) {
       list.replaceChildren();
       if (cnt) cnt.textContent = '';
       return;
@@ -626,27 +628,16 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (cnt) cnt.textContent = plural(ordered.filter(([folder, count]) => (missing.get(folder) || 0) < count).length + 3, 'item');
   }
 
-  const packable = (): boolean => !packageWithheld() && R.currentProjectSurfaceIds().has('builder.download');
-
   function buildFilesSection(): void {
     const btn = $('dlPkg') as HTMLButtonElement | null;
     if (!btn) return;
     const held = packageWithheld(), column = $('pkgCol');
     if (column) column.hidden = held;
-    if (held) buildPackageCard();
-    if (bomFailure()) {
-      setProg(held ? '' : 'Retry loading the bill of materials to prepare the package.', null, false, false, true);
-      btn.disabled = true;
-    }
-    else if (bomNativeIssue()) {
-      setProg(held ? '' : 'Resolve the BOM issue before packaging files.', null);
-      btn.disabled = true;
-    }
-    else {
-      buildPackageCard();
-      if (!ST._dlBusy) setProg('', null);
-      btn.disabled = !packable() || !!ST._dlBusy;
-    }
+    buildPackageCard();
+    if (bomFailure()) setProg(held ? '' : 'Retry loading the bill of materials to prepare the package.', null, false, false, true);
+    else if (bomNativeIssue()) setProg(held ? '' : 'Resolve the BOM issue before packaging files.', null);
+    else if (!ST._dlBusy) setProg('', null);
+    btn.disabled = !packable() || !!bomFailure() || !!bomNativeIssue() || !!ST._dlBusy;
     onFilesSection(btn);
     renderFilesFailures();
   }

@@ -311,7 +311,7 @@ export function createStagesScreen(R: ReaderContext) {
   }
   function journeyPhases(): PhaseName[] {
     const planned = R.introductionAvailable() || R.primerAvailable() || questionsListed();
-    const open = guideSections().filter(({ state }) => state === 'open'), guided = open.some(({ runs, part, partner }) => runs.length > 0 || (part?.guide === false && !partner));
+    const open = guideSections().filter(({ state }) => state === 'open'), guided = open.some(({ runs }) => runs.length > 0);
     const prepares = open.some(({ runs, partner }) => runs.some(run => pagePhase((partner?.open.pages ?? pages())[run.start] as BuildPage) === 'Prepare'));
     return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : phase === 'Prepare' ? prepares : guided);
   }

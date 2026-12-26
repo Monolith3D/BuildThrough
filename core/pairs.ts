@@ -54,12 +54,12 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
     if (projects.some(id => reached.has(id))) projects.forEach(id => reached.add(id));
   const missing = ids.find(id => !reached.has(id));
   if (missing) {
-    const met = new Set([missing]), ways = [[missing]];
-    for (const way of ways) for (const { projects } of pairs) {
+    const met = new Set([missing]), ways = [[missing]], joins = pairs.filter(p => !p.rows.some(row => !row.target && !row.when && row.cells.pair?.both === 'out'));
+    for (const way of ways) for (const { projects } of joins) {
       const next = projects.includes(way.at(-1) ?? '') ? projects.find(id => !met.has(id)) : undefined;
       if (next) { met.add(next); ways.push([...way, next]); }
     }
-    const via = ways.find(way => reached.has(way.at(-1) ?? ''))?.[1];
+    const via = ways.find(way => reached.has(way.at(-1) ?? ''))?.find(id => !ids.includes(id));
     return via ? label(missing) + ' needs ' + label(via) + ' to connect.' : label(missing) + ' cannot connect to this selection.';
   }
   const limits = new Map<string, [number, number]>();
