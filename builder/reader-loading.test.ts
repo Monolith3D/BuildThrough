@@ -18,7 +18,7 @@ const { loadDeliverables } = createReaderSurfaces({ $: () => null, enterSurface(
 interface Ask { url: string; cache?: string; answer(value: unknown, status?: number): void }
 let asked: Ask[] = [];
 globalThis.fetch = ((url: string, { cache }: { cache?: string }) => new Promise(resolve => {
-  asked.push({ url, ...(cache && { cache }), answer(value, status = 200) { resolve({ ok: status === 200, status, json: () => Promise.resolve(value) }); } });
+  asked.push({ url, ...(cache && { cache }), answer(value, status = 200) { resolve({ ok: status === 200, status, headers: new Headers(), json: () => Promise.resolve(value) }); } });
 })) as unknown as typeof fetch;
 /** Everything that is already answered has run. */
 const settle = () => new Promise<void>(resolve => { setImmediate(resolve); });
