@@ -130,7 +130,7 @@ EXTERNAL ENGINES, CONFIGURED AND NOT DISTRIBUTED
 
 Exact geometry checks while authoring use engines that you install yourself
 and select through configuration (see the contributing guide). This
-repository and a packaged Builder contain neither of them. The nightly Windows
+repository and a packaged Builder contain neither of them. The nightly geometry
 job of .github/workflows/checks.yml installs them on its runner only,
 SolidCraft from its official release and OCP from PyPI.
 

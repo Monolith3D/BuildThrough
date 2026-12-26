@@ -174,19 +174,20 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - if: steps.chromium.outputs.cache-hit != 'true'
         run: node node_modules/playwright/cli.js install chromium
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/step-kernel
           key: step-kernel-${{ hashFiles('scripts/cache-step-kernel.ts') }}
-      # The OpenCascade bindings from PyPI, in a cached virtual environment.
+      # The OpenCascade bindings from PyPI, in a cached virtual environment. It links to the Python that made it.
       - id: venv
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/occt-venv
-          key: occt-venv-${{ runner.os }}-py3.11-${{ hashFiles('scripts/ci/requirements-native.txt') }}
+          key: occt-venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('scripts/ci/requirements-native.txt') }}
       - if: steps.venv.outputs.cache-hit != 'true'
         run: |
           python -m venv ~/occt-venv
