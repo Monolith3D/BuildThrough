@@ -1,10 +1,9 @@
 # The repository's checks. One Linux job, `checks`, checks a pull request into main once it is
 # ready for review, running only what its change needs (scripts/ci/plan.ts). A draft runs nothing.
 # The merge queue runs the same job once more on the change as it will land on the newest main.
-# The nightly run and a manual run check main fully, and also run the native geometry tests and the
-# Windows-only tests on a Windows runner. No separately configured secret is used: private CAD
-# sources, private records and the private-term list stay on the machines that have them, and the
-# tests that need them skip here with a reason.
+# The nightly run and a manual run check main fully, and also run the native geometry tests with their
+# engines. No separately configured secret is used: private CAD sources, private records and the
+# private-term list stay on the machines that have them, and the tests that need them skip here with a reason.
 name: Checks
 
 on:
@@ -146,20 +145,16 @@ jobs:
         name: Enabled release package
         run: node pipeline/package_builder_deploy.ts --out "$RUNNER_TEMP/builder" --report "$RUNNER_TEMP/package.json"
 
-  # Nightly and manual runs only, never a pull request or the merge queue. The native CAD worker reads its memory through the Windows API,
-  # so the native geometry tests and the WINDOWS_ONLY files of scripts/ci/plan.ts run here,
-  # with OpenCascade from PyPI and SolidCraft from its official release, until they run on Linux.
-  windows:
-    name: Native geometry and Windows-only tests
+  # Nightly and manual runs only, never a pull request or the merge queue: the tests that need the native
+  # geometry engines, with OpenCascade from PyPI and SolidCraft from its official release.
+  geometry:
+    name: Native geometry tests
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
-    runs-on: windows-2025
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
     env:
-      SOLIDCRAFT: 0.18.4
-      SOLIDCRAFT_SHA256: 25b4f7e6a2089f12ffbd84d66a33808ddf3c883c9b4b121539af34a075523062
+      SOLIDCRAFT: 0.73.0
+      SOLIDCRAFT_SHA256: 7ac0b38256450bc4579180b43885e1dad7d8a4d64adb0f0e459bbb84c2e9e168
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,7 +170,7 @@ jobs:
       - id: chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/AppData/Local/ms-playwright
+          path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - if: steps.chromium.outputs.cache-hit != 'true'
         run: node node_modules/playwright/cli.js install chromium
@@ -186,7 +181,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/step-kernel
           key: step-kernel-${{ hashFiles('scripts/cache-step-kernel.ts') }}
-          enableCrossOsArchive: true
       # The OpenCascade bindings from PyPI, in a cached virtual environment.
       - id: venv
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -196,7 +190,7 @@ jobs:
       - if: steps.venv.outputs.cache-hit != 'true'
         run: |
           python -m venv ~/occt-venv
-          ~/occt-venv/Scripts/python.exe -m pip install --no-cache-dir -r scripts/ci/requirements-native.txt
+          ~/occt-venv/bin/python -m pip install --no-cache-dir -r scripts/ci/requirements-native.txt
       # SolidCraft from the official release, pinned and checked against its SHA256SUMS.txt.
       - id: solidcraft
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -206,28 +200,29 @@ jobs:
       - if: steps.solidcraft.outputs.cache-hit != 'true'
         run: |
           base="https://github.com/tangency-labs/solidcraft/releases/download/v${SOLIDCRAFT}"
-          archive="solidcraft-${SOLIDCRAFT}-windows-x64-portable.zip"
+          archive="solidcraft-cli-${SOLIDCRAFT}-linux-x86_64.tar.gz"
           cd "$RUNNER_TEMP"
           curl -fsSL -O "$base/$archive" -O "$base/SHA256SUMS.txt"
           grep " $archive\$" SHA256SUMS.txt | sha256sum -c -
           echo "$SOLIDCRAFT_SHA256  $archive" | sha256sum -c -
-          7z x -y -o"$HOME/solidcraft" "$archive" > /dev/null
+          mkdir -p ~/solidcraft
+          tar -xzf "$archive" -C ~/solidcraft
       - name: Engines
         run: |
-          cli=$(find ~/solidcraft -type f -name solidcraft-cli.exe | head -n 1)
+          cli=$(find ~/solidcraft -type f -name solidcraft-cli | head -n 1)
           test -n "$cli"
           "$cli" --version
-          python=~/occt-venv/Scripts/python.exe
+          python=~/occt-venv/bin/python
           "$python" -c "import OCP, numpy, scipy; print('OCP', OCP.__version__)"
           {
-            echo "SOLIDCRAFT_CLI=$(cygpath -w "$cli")"
-            echo "STUDIO_NATIVE_OCCT_PYTHON=$(cygpath -w "$python")"
-            echo "JOINS_OCCT_PYTHON=$(cygpath -w "$python")"
+            echo "SOLIDCRAFT_CLI=$cli"
+            echo "STUDIO_NATIVE_OCCT_PYTHON=$python"
+            echo "JOINS_OCCT_PYTHON=$python"
           } >> "$GITHUB_ENV"
       - name: Tests
         timeout-minutes: 25
         env:
-          FILES: ${{ steps.plan.outputs.windows_files }}
+          FILES: ${{ steps.plan.outputs.native_files }}
           JOINS_LANES: '1'
           STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
         # One file at a time: the native engines are sized for a single file here.

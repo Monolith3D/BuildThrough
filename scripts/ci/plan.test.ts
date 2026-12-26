@@ -6,11 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { affectedSelection, changedFiles, globExpression, main, outputs, plan, summary, WINDOWS_ONLY } from './plan.ts';
+import { affectedSelection, changedFiles, globExpression, main, outputs, plan, summary } from './plan.ts';
 import * as affected from '../affected.ts';
-
-// No test file is Windows-only today, so these cases hold one fixture file in the list.
-WINDOWS_ONLY['builder/ui-primitives.computed.test.ts'] = 'a fixture reason';
 
 /** A throwaway checkout with these test files and their contents. */
 function fixture(files: Record<string, string>): string {
@@ -27,7 +24,6 @@ const TESTS = {
   'scripts/run_js_tests.ts': "const TEST_DIRS = ['core', 'builder', 'scripts', 'tests/server', 'tests/pipeline'];\nconst TEST_SUFFIXES = ['.test.ts'];\n",
   'core/a.test.ts': "import x from './a.ts';",
   'builder/b.test.ts': "import { chromium } from 'playwright';",
-  'builder/ui-primitives.computed.test.ts': '// system font pixel sizes',
   'tests/server/joins.test.ts': 'const cli = process.env.SOLIDCRAFT_CLI;',
   'tests/server/lan_companion.test.ts': "import { companion } from '../../server/lan.ts';",
   'tests/pipeline/package.test.ts': "const SLOW = { skip: FULL ? false : 'full only: a slow case' };",
@@ -35,7 +31,6 @@ const TESTS = {
   'tests/pipeline/runner.test.ts': "write(\"test('x', { skip: full ? false : 'full only: y' }, () => {});\");",
 };
 const ALL = Object.keys(TESTS).filter(file => file.endsWith('.test.ts'));
-const LINUX = ALL.filter(file => file !== 'builder/ui-primitives.computed.test.ts');
 const ROOT = fixture(TESTS);
 
 type Affected = ReturnType<typeof affectedSelection>;
@@ -56,12 +51,12 @@ test('globs: ** spans folders, * stays in one, **/ also matches the root', () =>
   assert.ok(!globExpression('tsconfig*.json').test('a/tsconfig.json'));
 });
 
-test('nightly and manual runs check everything, the native and Windows-only tests on Windows', () => {
+test('nightly and manual runs check everything, the native geometry tests with their engines', () => {
   for (const event of ['schedule', 'workflow_dispatch']) {
     const result = out(plan({ event, base: null }, ROOT, { changedFiles: () => [], affectedSelection: () => NOTHING }));
     assert.equal(result['mode'], 'full');
-    assert.equal(result['tests'], LINUX.join(' '));
-    assert.equal(result['windows_files'], 'builder/ui-primitives.computed.test.ts tests/server/joins.test.ts');
+    assert.equal(result['tests'], ALL.join(' '));
+    assert.equal(result['native_files'], 'tests/server/joins.test.ts');
     assert.equal(result['packaging'], 'true');
     // The file with full-only cases, not the one that only names them in a fixture.
     assert.equal(result['full_files'], 'tests/pipeline/package.test.ts');
@@ -69,20 +64,20 @@ test('nightly and manual runs check everything, the native and Windows-only test
   }
 });
 
-test('a pull request never runs on Windows, and documentation the selector reaches nothing from runs no test', () => {
+test('a pull request runs no native geometry job, and documentation the selector reaches nothing from runs no test', () => {
   const docs = out(pr(['README.md', 'docs/system-map.md']));
-  assert.deepEqual([docs['tests'], docs['packaging'], docs['windows_files'], docs['browser'], docs['garden']], ['', 'false', '', 'false', 'true']);
+  assert.deepEqual([docs['tests'], docs['packaging'], docs['native_files'], docs['browser'], docs['garden']], ['', 'false', '', 'false', 'true']);
   const queued = (changed: string[]) => out(plan({ event: 'merge_group', base: 'b' }, ROOT, { changedFiles: () => changed, affectedSelection: () => NOTHING }));
   assert.deepEqual(queued(['README.md']), docs, 'the merge queue plans a change as its pull request did');
   assert.deepEqual(queued(['server/joins/solidcraft.ts']), out(pr(['server/joins/solidcraft.ts'])));
   const code = out(pr(['server/joins/solidcraft.ts']));
-  assert.equal(code['windows_files'], '');
+  assert.equal(code['native_files'], '');
 });
 
-test('a change the selector cannot follow runs every Linux test', () => {
+test('a change the selector cannot follow runs every test', () => {
   const why = 'nothing names builder/island.png, so what reads it cannot be found';
   const result = out(pr(['builder/island.png'], { full: why, javascript: [] }));
-  assert.equal(result['tests'], LINUX.join(' '));
+  assert.equal(result['tests'], ALL.join(' '));
   assert.equal(result['browser'], 'true');
   // As a foundation change does, it also runs packaging.
   assert.deepEqual([result['packaging'], result['full_files']], ['true', 'tests/pipeline/package.test.ts']);
@@ -91,7 +86,7 @@ test('a change the selector cannot follow runs every Linux test', () => {
 test('a change to how the checks run checks everything', () => {
   for (const file of ['.github/workflows/checks.yml', 'scripts/ci/plan.ts', 'pnpm-lock.yaml', 'scripts/cache-step-kernel.ts', 'scripts/ci/requirements.txt']) {
     const result = out(pr([file]));
-    assert.equal(result['tests'], LINUX.join(' '), file);
+    assert.equal(result['tests'], ALL.join(' '), file);
     assert.equal(result['packaging'], 'true', file);
   }
 });
@@ -116,13 +111,10 @@ test('with the selector, its selection narrows the tests', () => {
   // A selected test with full-only cases runs packaging, since the test step skips those cases.
   const packaged = pr(['core/x.ts'], { full: null, javascript: [{ file: 'tests/pipeline/package.test.ts', reason: 'imports it' }] });
   assert.equal(packaged.packaging, 'tests/pipeline/package.test.ts has full-only cases');
-  // A selected Windows-only test stays off the Linux run.
-  const windows = pr(['builder/ui.ts'], { full: null, javascript: [{ file: 'builder/ui-primitives.computed.test.ts', reason: 'imports it' }] });
-  assert.equal(out(windows)['tests'], '');
   const companion = pr(['server/lan.ts'], { full: null, javascript: [{ file: 'tests/server/lan_companion.test.ts', reason: 'imports it' }] });
   assert.equal(out(companion)['tests'], 'tests/server/lan_companion.test.ts');
   const every = pr(['core/x.ts'], { full: 'a shared foundation changed', javascript: [] });
-  assert.equal(out(every)['tests'], LINUX.join(' '));
+  assert.equal(out(every)['tests'], ALL.join(' '));
 });
 
 test('Chromium follows indirect browser imports without widening the selected tests', () => {
@@ -151,16 +143,14 @@ test('the summary names each step and why', () => {
   const text = summary(pr(['builder/x.png'], { full: 'nothing names builder/x.png', javascript: [] }));
   assert.match(text, /\| JavaScript tests \| 6 file\(s\) \| selected by every test \|/);
   assert.match(text, /\| Packaging, with --full \| yes \| nothing names builder\/x\.png \|/);
-  assert.match(text, /\| Native geometry and Windows-only tests, Windows \| no \| nightly only \|/);
+  assert.match(text, /\| Native geometry tests \| no \| nightly only \|/);
   assert.match(text, /\| Garden: the size ratchet \| yes \| every pull request \|/);
-  assert.match(text, /`builder\/ui-primitives\.computed\.test\.ts` runs only on Windows/);
-  assert.doesNotMatch(text, /lan_companion.*runs only on Windows/);
 });
 
 test('the plan and a local --affected run share one foundation list and test discovery', () => {
   for (const file of ['.github/workflows/checks.yml', 'scripts/ci/plan.ts', 'eslint.config.js', 'scripts/ci/requirements.txt', 'scripts/affected.ts']) {
     assert.ok(affected.matches(file, affected.FOUNDATION), file);
-    assert.equal(out(pr([file]))['tests'], LINUX.join(' '), file);
+    assert.equal(out(pr([file]))['tests'], ALL.join(' '), file);
   }
   assert.deepEqual(affected.jsTestFiles(ROOT), ALL);
 });
@@ -194,14 +184,14 @@ test('changedFiles, summary branches, pull_request without base, and CLI main', 
   assert.equal(noBase.garden, false);
   assert.match(noBase.reason, /pull_request run checks everything/);
 
-  // summary renders no-tests, no-packaging, nightly windows, and no-changed-files branches.
+  // summary renders no-tests, no-packaging, nightly geometry, and no-changed-files branches.
   const emptyPr = summary(pr(['README.md']));
   assert.match(emptyPr, /<details><summary>1 changed file\(s\)<\/summary>/);
   assert.match(emptyPr, /\| JavaScript tests \| no \| none reached by this change \|/);
   assert.match(emptyPr, /\| Packaging, with --full \| no \| not reached by this change \|/);
   const fullSummary = summary(noBase);
   assert.doesNotMatch(fullSummary, /<details>/);
-  assert.match(fullSummary, /\| Native geometry and Windows-only tests, Windows \| 2 file\(s\) \| the nightly run \|/);
+  assert.match(fullSummary, /\| Native geometry tests \| 1 file\(s\) \| the nightly run \|/);
   assert.match(fullSummary, /\| Garden: the size ratchet \| no \| pull requests only \|/);
 
   // changedFiles reads real git diff relative to root and throws on invalid refs.
