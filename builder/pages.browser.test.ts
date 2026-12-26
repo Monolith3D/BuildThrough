@@ -382,11 +382,15 @@ test('a download says what did not arrive: in the folder it belongs to, and in t
     return own.evaluate(([step, noted]) => ({ step, noted, warns: document.querySelector('#dlProg')?.classList.contains('warn'), says: [...document.querySelectorAll('#filesFailures .delivmiss')].map(line => line.textContent).slice(1), folders: [...document.querySelectorAll('#pkgList .pkgfolder')].map(row => row.textContent).filter(row => /CAD|STLs/.test(row ?? '')) }), [Object.keys(files).some(name => name.endsWith('.step')), sheet.includes('The whole-build STEP')] as const);
   };
   const sides = ['STLs1 file', 'STLs/Sides1 of 2 files'];
-  const whole = 'CADthe whole build, one STEP file', partly = ['The whole-build STEP is not complete: 1 of its 2 part files could not be read.'], none = ['The whole-build STEP could not be made, so it is not in the zip. Its part files could not be read.'];
+  const whole = 'CADthe whole build, one STEP file', partly = ['The whole-build STEP could not be made, so it is not in the zip. 1 of its 2 part files could not be read.'], none = ['The whole-build STEP could not be made, so it is not in the zip. Its part files could not be read.'];
   assert.deepEqual(await download([{ url: 'a' }, { url: 'b' }], 2), { step: true, noted: false, warns: true, says: [], folders: [whole, ...sides] });
-  assert.deepEqual(await download([{ url: 'a' }, { url: 'b', error: 'it could not be downloaded (HTTP 500)' }], 1), { step: true, noted: true, warns: true, says: partly, folders: [whole, ...sides] });
+  assert.deepEqual(await download([{ url: 'a' }, { url: 'b', error: 'it could not be downloaded (HTTP 500)' }], 1), { step: false, noted: true, warns: true, says: partly, folders: ['CADnot downloaded', ...sides] }, 'a STEP file that is not whole is not in the zip');
   assert.deepEqual(await download([{ url: 'a', error: 'it is not published (HTTP 404)' }], 0), { step: false, noted: true, warns: true, says: none, folders: ['CADnot downloaded', ...sides] });
   lost = /nothing/;
   const all = ['STLs1 file', 'STLs/Sides2 files'], alone = await download([{ url: 'a' }, { url: 'b', error: 'it could not be downloaded (HTTP 500)' }], 1);
-  assert.deepEqual([alone.warns, alone.noted, alone.folders], [true, true, [whole, ...all]], 'the STEP file alone is reason enough to say so');
+  assert.deepEqual([alone.step, alone.warns, alone.noted, alone.folders], [false, true, true, ['CADnot downloaded', ...all]], 'the STEP file alone is reason enough to say so');
+  let refusals = 2;
+  await own.route('**/files/*Cover*', route => refusals-- > 0 ? route.abort() : route.fulfill({ body: 'file' }));
+  await own.evaluate(async () => { const url = '/core/patient-read.js', { patience } = await import(url) as { patience: { wait(): Promise<void> } }; patience.wait = () => Promise.resolve(); });
+  assert.deepEqual([await download([{ url: 'a' }, { url: 'b' }], 2), refusals], [{ step: true, noted: false, warns: false, says: [], folders: [whole, ...all] }, -1], 'a connection that comes back loses nothing');
 });

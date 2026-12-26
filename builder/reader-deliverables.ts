@@ -21,6 +21,7 @@ import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
 import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
+import { patientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
 import { bomDetail, bomDetailLinks, bomDrawerHtml, bomKitProductHtml, bomRowKey, catalogueRecordFor, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
@@ -698,18 +699,17 @@ export function createDeliverablesScreen(R: ReaderContext) {
           const made = await assembleBuildStep(p => setProg(p.text + '…', DL_LIB + (DL_STEP_TO - DL_LIB) * p.fraction), { fileName: snapshot.stepFileName, snapshot: snapshot.stepContext });
           zip.folder(STEP_FOLDER).file(made.fileName, made.step.slice().buffer);
           stepMade = true;
-          if (made.unread.files) stepNote = 'The whole-build STEP is not complete: ' + made.unread.files + ' of its ' + plural(made.unread.of, 'part file') + ' could not be read.';
         } catch (error) {
           console.error('[package] the whole-build STEP could not be made', error);
           stepNote = 'The whole-build STEP could not be made, so it is not in the zip. ' + stepFailureReason(error);
         }
       }
-      const failed: FailureLike[] = [];
+      const failed: FailureLike[] = [], read = patientReader();
       let done = 0;
       const total = rows.length;
       const fetchOne = async (row: DeliveryFileRow): Promise<void> => {
         try {
-          zip.folder(packageFolder(row)).file(packagedFileName(row), await fetchWithTimeout(signal => fetch(rawFileUrl(row.url), { signal }), r => r.arrayBuffer()));
+          zip.folder(packageFolder(row)).file(packagedFileName(row), await read(() => fetchWithTimeout(signal => fetch(rawFileUrl(row.url), { signal }), r => r.arrayBuffer())));
         }
         catch (e) {
           failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || fileName(row.url), folder: packageFolder(row) }));

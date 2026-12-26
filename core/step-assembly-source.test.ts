@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import type { MatrixDocument } from './build-resolve.js';
 import type { SectionProfile } from './profile-sweep.js';
 import { at, must } from './checked.js';
+import { patience } from './patient-read.js';
 import type { AssemblyInput } from './step-assembly/assembler.js';
 
 globalThis.location = { search: '', pathname: '/builder.html', hostname: 'localhost', href: 'http://localhost:8785/builder.html' } as unknown as Location;
@@ -15,7 +16,7 @@ const { setModel } = await import('./state-model.js');
 const { setProject } = await import('./state-project.js');
 const { registerGeneratedStepAdapter } = await import('./step-assembly/adapters/index.js');
 const { sectionCurveLoops, srgbToLinear, treeName } = await import('./step-assembly/assembler.js');
-const { assembleBuildStep, captureStepAssemblyContext, missingFromStats, SOURCE_MIRROR, stepFailureReason } = await import('./step-assembly/client.js');
+const { assembleBuildStep, captureStepAssemblyContext, missingFromStats, stepFailureReason } = await import('./step-assembly/client.js');
 const { instantiateKernel } = await import('./step-assembly/kernel.js');
 const { fileFrame, matchParts, partKey } = await import('./step-assembly/match.js');
 const { invertRigid, multiply } = await import('./matrix.js');
@@ -77,13 +78,11 @@ test('the sections extrusions and rails are drawn from close, and colours are re
   assert.deepEqual([0, 0.5, 1].map(value => Math.round(srgbToLinear(value) * 1e6)), [0, 214041, 1e6]);
 });
 
-test('what the file lacks is named by its file, or counted', () => {
-  const file = SOURCE_MIRROR + 'ExampleOrg/Hardware_Kits/main/CAD/a.step', shown = (name: string) => ({ name, shown: true }), parts = [{ ...shown('Mount-A'), file }, shown('MGN12H'), shown('MGN12H'), shown('T-nut'), shown('T-nut')];
-  const stats = { sources: [{ url: file, label: 'Kit front mount', error: 'it is not published (HTTP 404)' }, { url: SOURCE_MIRROR + 'ExampleOrg/Project_CAD/main/CAD/b.step', label: 'X endstop' }], unplaced: [0, 1, 2] };
-  const missing = (more: object, kits?: string) => missingFromStats({ ...stats, ...more } as unknown as Parameters<typeof missingFromStats>[0], parts, kits).map(({ what, kit = null, count = null }) => [what, kit, count]);
-  assert.deepEqual([missing({}, 'ExampleOrg/Hardware_Kits'), missing({})], [true, false].map(kit => [['Kit front mount', kit, null], ['MGN12H', null, 2]]), 'only the repository a project calls its kits is one');
-  assert.deepEqual(missing({ unplaced: [], unfitted: [3, 4] }).slice(1), [['T-nut', null, 2]], 'a part no file fits is never drawn askew');
-  assert.match(must(missingFromStats({ ...stats, unplaced: [], unfitted: [3] } as unknown as Parameters<typeof missingFromStats>[0], parts)[1], 'the nut').reason, /shape the Builder draws/);
+test('the parts no published file holds are named and counted', () => {
+  const parts = ['Mount-A', 'MGN12H', 'MGN12H', 'T-nut', 'T-nut'].map(name => ({ name })), missing = (unplaced: number[], unfitted?: number[]) => missingFromStats({ unplaced, ...(unfitted && { unfitted }) }, parts);
+  assert.deepEqual(missing([0, 1, 2]).map(({ what, count }) => [what, count]), [['Mount-A', 1], ['MGN12H', 2]]);
+  assert.deepEqual(missing([], [3, 4]).map(({ what, count }) => [what, count]), [['T-nut', 2]], 'a part no file fits is never drawn askew');
+  assert.match(must(missing([], [3])[0], 'the nut').reason, /shape the Builder draws/);
 });
 
 test('a reader is told why there is no STEP, without file names, paths or addresses', () => {
@@ -174,6 +173,7 @@ test('a STEP job that takes too long or is cancelled ends, and the next one star
   assert.equal(stopped.of.ended, true);
 });
 test('belts that could not be read are an error and not a file without belts', async () => {
+  patience.wait = () => Promise.resolve();
   openProject('stations', STATIONS, { stepAdapter: 'station-files' });
   worker(url => url.endsWith('smart_objects.json') ? 500 : null);
   await assert.rejects(assembleBuildStep(() => undefined, { timeoutMs: 1000 }), /smart_objects\.json HTTP 500/);
