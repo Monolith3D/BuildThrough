@@ -27,7 +27,7 @@ interface PickItem {
   links?: CardLink[];
 }
 const labelOf = (id: string) => DATASETS[id]?.label || id;
-const reasonFor = (items: PickItem[]) => evaluateSelection(items.map(i => i.id), pairs, labelOf);
+const reasonFor = (items: PickItem[]) => evaluateSelection(items.map(i => i.id), pairs, id => items.find(i => i.id === id)?.label ?? labelOf(id));
 
 async function loadPages(): Promise<PageTile[]> {
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;

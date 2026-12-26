@@ -146,6 +146,12 @@ test('a card that leads out of the Builder looks like the others, opens its page
   await several(page);
   assert.deepEqual([await tile(page, 'r').evaluate(el => el.classList.contains('locked')), await why(page, 'r'), await button(page, 'r').innerText(), await pick(page, 'r'), await picked(page)], [true, 'Opens outside the Builder.', 'Locked', false, '']);
   assert.equal(await picked(await open('?pick=r')), '');
+  await page.route('**/variants/_downloads/r.json', async route => { const answer = await route.fetch(); await route.fulfill({ json: { ...await answer.json() as object, files: [{ name: 'Plates', path: 'variants/_downloads/r/plates.zip', bytes: 9, sha256: 'a'.repeat(64) }] } }); });
+  await page.reload();
+  await tile(page, 'r').waitFor();
+  await several(page);
+  await pick(page, 'b');
+  assert.equal(await why(page, 'r'), 'External Repo cannot connect to this selection.', 'a page of files goes by its name as well');
 }));
 test('About opens over the list and goes back to it', () => tabs(async open => {
   const page = await open(), now = async () => [await page.title(), await page.locator('#aboutPanel').isVisible(), await tile(page, 'b').isVisible()];
