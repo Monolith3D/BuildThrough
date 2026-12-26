@@ -161,7 +161,7 @@ function slideDistance(): number {
 function lay(scene: Scene): void {
   if (shown && (shown.registry !== scene.registry || shown.revision !== scene.revision || shownEpoch !== sceneEpoch())) shown = null;
   for (const mesh of shown ? shown.rows.map(row => row.mesh) : allMeshes()) mesh.visible = false;
-  for (const { mesh } of scene.rows) { mesh.visible = true; }
+  for (const { mesh } of scene.rows) mesh.visible = true;
   showPartners(scene.context);
   shown = scene;
   shownFit = !!ST.fitPass;
