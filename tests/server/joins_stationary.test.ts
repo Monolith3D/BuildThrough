@@ -230,6 +230,17 @@ test('a build shows only the steps it has, and goes on from the state its own st
   assert.deepEqual(same({ one: 'wrapped' }), [[['js_one', 'start wrapped'], ['js_lid', 'wrapped tight']], [['js_two'], ['js_lid', 'start tight']]]);
 });
 
+test('a belt changes on the first page a build has of a step, also where that is a later batch', () => {
+  const kits = design([box('plate', 'plate', 0, 0, [100, 40, 4]), box('one', 'one', -30, 4), box('two', 'two', 30, 4), box('lid', 'lid', 0, 30)], [['one'], ['two'], ['one', 'two']].map(own => ({ params: { kit: own.join('+') }, parts: ['plate', ...own, 'lid'] })));
+  const model = modelOf(kits, [
+    { id: 'belt', verb: 'smart', descriptor: 'test/belt-v1', initial: 'start', chapter: 'Assemble' },
+    { id: 'both', chapter: 'Assemble', base: { part: { occ: ['plate'] } }, inputs: ['one', 'two'].map(part => ({ part: { occ: [part] }, how: place('+z', 30) })), sets: { belt: 'wrapped' } },
+    { id: 'lid', chapter: 'Assemble', base: { result: 'both' }, inputs: [{ part: { occ: ['lid'] }, how: place('+z', 30) }], sets: { belt: 'tight' } },
+  ], { both: { teaching: { batches: [[0], [1]] } } }), { guide } = guideOf(model);
+  const seen = (kit: string): unknown[] => openAt(guide, model, kit).pages.map(page => [page.id, ...page.drawn.map(({ from, to }) => `${from} ${to}`), page.moving.includes('belt|belt')]), lid = ['js_lid', 'wrapped tight', true];
+  assert.deepEqual(['one', 'two', 'one+two'].map(seen), [[['js_both', 'start wrapped', true], lid], [['js_both_b2', 'start wrapped', true], lid], [['js_both', 'start wrapped', true], ['js_both_b2', 'wrapped wrapped', false], lid]]);
+});
+
 test('a belt step after a tool was pushed out no longer shows the tool, and an unknown belt is refused', () => {
   const pins = design([box('block', 'block', 30, 10, [20, 20, 20]), box('pin', 'pin', 0, 10, [4, 4, 20])], [{ params: { mount: 'E' }, parts: ['block', 'pin'] }]);
   const joins = (descriptor: string): Json[] => [{ id: 'guide', verb: 'tool', chapter: 'Assemble', base: { part: { occ: ['block'] } }, inputs: [{ part: { occ: ['pin'] }, how: place('-z', 40) }] }, { id: 'push', chapter: 'Assemble', base: { result: 'guide' }, inputs: [{ part: { occ: ['pin'] }, how: place('+z', 25) }] },
