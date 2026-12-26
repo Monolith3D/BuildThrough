@@ -1,12 +1,14 @@
 import { staticBundleId } from './data-transport.js';
 import { DEFAULT_DEPLOY_FLAGS, deploymentFlagAllowsSurface, type DeployFlags } from './phase-surface-policy.js';
+import { PARTS_PAGE } from './primitives.js';
 export { DEFAULT_DEPLOY_FLAGS } from './phase-surface-policy.js';
 
 export const LOCKED_LABEL = 'Not available yet';
 export const WITHHELD_PATH_TITLE = 'Assembly guide';
 export const WITHHELD_PATH_NOTE = 'This build has no assembly guide';
 export const UNWRITTEN_GUIDE_INTRO = 'This build is yours to look at, but it has no assembly guide.';
-export const WITHHELD_PATH_INTRO = UNWRITTEN_GUIDE_INTRO + ' Its parts list is in Download.';
+export const WITHHELD_PATH_INTRO = UNWRITTEN_GUIDE_INTRO + ' Open ' + PARTS_PAGE + ' for its parts list.';
+export const NO_GUIDE_NOTE = 'No assembly guide yet. Open ' + PARTS_PAGE + ' for its parts and cut files.';
 export const WITHHELD_PATH_BOM_INTRO = WITHHELD_PATH_INTRO;
 export const WITHHELD_PATH_NO_DOWNLOAD_INTRO = UNWRITTEN_GUIDE_INTRO;
 export const LOCAL_PATHS_PARAM = 'allpaths';

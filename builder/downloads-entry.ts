@@ -162,7 +162,7 @@ function showFileProject(project: string, page: DownloadPage): (routeView: strin
       });
       setCrumbs('primerHd', pageCrumbs(page.label));
       setPageIntro('primerHd', primer.title, primer.lead);
-      setJourney('Plan', phases);
+      setJourney('Plan', phases, undefined, 'Download');
       renderPrimer(document, primer, { config: null, linkShown: link => !!link.href || link.to === 'deliv' }, primerOpened);
       const go = document.getElementById('primerGo');
       if (go) {
@@ -185,7 +185,7 @@ function showFileProject(project: string, page: DownloadPage): (routeView: strin
         ]
         : pageCrumbs(page.label));
       setPageIntro('delivHd', 'Download', page.intro || '');
-      setJourney('Download', phases);
+      setJourney('Download', phases, undefined, 'Download');
       document.title = (primer ? 'Download · ' : '') + page.label + ' | ' + THEME.name;
       const panel = document.getElementById('delivPanel');
       if (panel) panel.scrollTop = 0;

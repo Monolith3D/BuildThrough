@@ -824,6 +824,8 @@ const MATRIX_ROWS: Row[] = [
     ['the package card leads a single column', '#pkgCol', { order: '-1' }, { 'desktop laptop': { order: '0' } }],
     ['in a single column its button stands before its list', '#pkgList', { order: '1' }, { 'desktop laptop': { order: '0' } }],
     ['and the choices of the build end the page', '#delivChoiceStrip', { order: '1' }, { 'desktop laptop': { order: '0' } }]),
+  ...across({ body: BUILDER + ' deliv', mark: [['#delivBody', 'listfirst']] },
+    ['the parts list leads for who asked for it', '#pkgCol', { order: '0' }]),
   ...across({ body: BUILDER + ' about' },
     ['the About page columns', '#aboutBody', { 'grid-template-columns': /^[\d.]+px$/, 'padding-top': '18px', 'padding-bottom': '40px' },
       { desktop: { 'grid-template-columns': '816px 404px' }, laptop: { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ } }],

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
-import type { Page, Route } from 'playwright';
+import type { Page } from 'playwright';
 import zipReader from '../assets/vendor/jszip-3.10.1.mjs';
 import { guideOf } from '../core/guide.support.ts';
 import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
@@ -92,12 +92,12 @@ const ONE = guideOf([{ stage: 'Frame', id: 's1', title: 'Mount bracket', shows: 
 
 const UNWRITTEN = guideOf([]), CHOSEN = { axes: SIZE, config: { size: 'S' } }, KEPT = { ...CHOSEN, rows: [...ROWS, { id: 'opt_s', name: 'Small', kind: 'option', section: 'Frame', cells: {}, optAxis: 'size', optCode: 'S', guide: false }] };
 
-test('a page has a tile for what the project has, and the first stage waits for the download there is', async () => {
+test('a page has a tile for what the project has, and the first stage is open whatever there is to fetch', async () => {
   const cases: [string, Given, string[]][] = [
     ['nothing to choose and no files', {}, ['stagetile ready']],
     ['a stage that is not ready to be shown', { guide: guideOf([{ stage: 'Frame', id: 's1', shows: ['occ|a'] }, { stage: 'Panel', id: 's2', shows: ['occ|a'] }]), later: 'Panel' }, ['stagetile ready', 'soontile locked']],
-    ['nothing to choose, with files', { bom: ['a'] }, ['delivtile', 'stagetile seqlocked']],
-    ['a parts list on its way', { bom: 'loading' }, ['delivtile', 'stagetile seqlocked']],
+    ['nothing to choose, with files', { bom: ['a'] }, ['delivtile', 'stagetile ready']],
+    ['a parts list on its way', { bom: 'loading' }, ['delivtile', 'stagetile ready']],
     ['no guide yet, its parts are made by a generator', { guide: UNWRITTEN, generated: true }, ['soontile locked']],
     ['no guide yet, with files', { guide: UNWRITTEN, bom: ['a'] }, ['delivtile', 'soontile locked']],
     ['nothing chosen yet', { axes: SIZE, configured: false }, ['cfgtile']],
@@ -111,7 +111,7 @@ test('a page has a tile for what the project has, and the first stage waits for 
   for (const [name, given, tiles] of cases) {
     const page = await open({ rows: ROWS, guide: ONE, ...given });
     assert.deepEqual(page.tiles, tiles, name);
-    if (tiles.includes('soontile locked') && !given.generated && !given.later) assert.equal(page.lead.includes('Download'), tiles.includes('delivtile'), name + ': the words point at Download only when it is there');
+    if (tiles.includes('soontile locked') && !given.generated && !given.later) assert.equal(page.lead.includes('Parts & files'), tiles.includes('delivtile'), name + ': the words point at the parts only when they are there');
   }
 });
 test('the tile to choose with says what the project says, or something true of any project', async () => {
@@ -120,30 +120,32 @@ test('the tile to choose with says what the project says, or something true of a
   const [plain] = (await open(given)).says;
   assert.ok(plain && !/printer/i.test(plain), plain);
 });
-test('the page says where the build stands, and the bar keeps the check of what is done, on a page before it too', async () => {
+const ORDER = 'Follow the stages in order.', START = ORDER + ' Start with ', NEXT = ORDER + ' Your next stage is ';
+test('the page names the stage to play next, and the bar keeps the check of what is done, on a page before it too', async () => {
   const guide = guideOf([{ stage: 'Parts', id: 's1', title: 'Press in the inserts', shows: ['occ|a'] }, { stage: 'Parts', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }, { stage: 'Frame', id: 's3', title: 'Mount the bracket', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|c'] }], { stages: [{ id: 'parts', label: 'Parts', phase: 'Prepare' }, { id: 'frame', label: 'Frame' }] });
-  const own = await page(), given = { ...CHOSEN, guide, rows: parts('a', 'b', 'c'), bom: ['a', 'b', 'c'], primer: true }, stands = async (...calls: [string, ...unknown[]][]) => { const { lead, bar } = await does(null, ...calls); return [lead.split('.')[0], ...bar]; }, plays = async (stage: number) => { await own.locator('.stagetile').nth(stage).dispatchEvent('click'); return stands(['buildBuildTiles']); };
+  const own = await page(), given = { ...CHOSEN, guide, rows: parts('a', 'b', 'c'), bom: ['a', 'b', 'c'], primer: true }, stands = async (...calls: [string, ...unknown[]][]) => { const { lead, bar } = await does(null, ...calls); return [lead, ...bar]; }, plays = async (stage: number) => { await own.locator('.stagetile').nth(stage).dispatchEvent('click'); return stands(['buildBuildTiles']); };
   const start = await open(given);
   assert.deepEqual(start.says.slice(-2), ['First step: Press in the inserts', 'Mount the bracket'], 'the title of a step is no description of its stage');
-  assert.deepEqual([start.lead.split('.')[0], ...start.bar], ['Download your package first: the files, the BOM and your configuration', 'Plan done', 'Configure done', 'Download active', 'Prepare', 'Assemble', 'Verify']);
-  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Download', 'Prepare', 'Assemble', 'Verify']);
-  assert.deepEqual(await stands(['applyView', 'builder'], ['applyView', 'deliv'], ['applyView', 'builder']), ['Get the parts ready first', 'Plan done', 'Configure done', 'Download done', 'Prepare active', 'Assemble', 'Verify']);
-  assert.deepEqual(await plays(0), ['Pick a stage to preview', 'Plan done', 'Configure done', 'Download done', 'Prepare done', 'Assemble active', 'Verify'], 'what is prepared is behind the reader');
-  assert.deepEqual(await plays(1), ['You have played every stage', 'Plan done', 'Configure done', 'Download done', 'Prepare done', 'Assemble done', 'Verify active']);
-  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Download done', 'Prepare done', 'Assemble done', 'Verify']);
+  const first = [START + '1 Parts.', 'Plan done', 'Configure done', 'Parts & files', 'Prepare active', 'Assemble', 'Verify'];
+  assert.deepEqual([start.lead, ...start.bar], first);
+  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Parts & files', 'Prepare', 'Assemble', 'Verify']);
+  assert.deepEqual(await stands(['applyView', 'builder'], ['applyView', 'deliv'], ['applyView', 'builder']), first, 'a look at the parts is no step of the assembly');
+  assert.deepEqual(await plays(0), [NEXT + '2 Frame.', 'Plan done', 'Configure done', 'Parts & files', 'Prepare done', 'Assemble active', 'Verify'], 'what is prepared is behind the reader');
+  assert.deepEqual(await plays(1), ['You have played every stage. Replay any of them to check your build.', 'Plan done', 'Configure done', 'Parts & files', 'Prepare done', 'Assemble done', 'Verify active']);
+  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Parts & files', 'Prepare done', 'Assemble done', 'Verify']);
 });
 test('the page says nothing about a build it does not know yet, and checks nothing off that was not done', async () => {
-  const bar = async (given: Given, ...calls: [string, ...unknown[]][]): Promise<string[]> => { const start = await open(given), { lead, bar: steps } = calls.length ? await does(null, ...calls) : start; return [lead.split('.')[0] ?? '', ...steps]; }, pick = 'Pick a stage to preview';
-  assert.deepEqual(await bar({ rows: ROWS, guide: ONE, ...CHOSEN, waits: true }), [pick, 'Configure done', 'Assemble active', 'Verify'], 'a build that is still worked out is at no stage of its own');
-  assert.deepEqual(await bar({ rows: ROWS, ...CHOSEN, bom: ['a'] }), [pick, 'Configure done', 'Download'], 'nor is one whose guide is not there yet');
+  const bar = async (given: Given, ...calls: [string, ...unknown[]][]): Promise<string[]> => { const start = await open(given), { lead, bar: steps } = calls.length ? await does(null, ...calls) : start; return [lead, ...steps]; };
+  assert.deepEqual(await bar({ rows: ROWS, guide: ONE, ...CHOSEN, waits: true }), [ORDER, 'Configure done', 'Assemble active', 'Verify'], 'a build that is still worked out is at no stage of its own');
+  assert.deepEqual(await bar({ rows: ROWS, ...CHOSEN, bom: ['a'] }), [ORDER, 'Configure done', 'Parts & files'], 'nor is one whose guide is not there yet');
   const unwritten = guideOf([]);
-  for (const [given, over, stands] of [[{ bom: 'failed' }, 'Download', 'Download active'], [{ flags: { deliverables: false } }, 'Assemble', 'Download']] as const) { const { over: head, bar: steps } = await open({ rows: ROWS, guide: unwritten, ...CHOSEN, ...given }); assert.deepEqual([head, ...steps], [over, 'Configure done', stands], 'a download nobody could open is not done, and one that is not offered is no place to stand'); }
+  for (const [given, over, stands] of [[{ bom: 'failed' }, 'Parts & files', 'Parts & files active'], [{ flags: { deliverables: false } }, 'Assemble', 'Parts & files']] as const) { const { over: head, bar: steps } = await open({ rows: ROWS, guide: unwritten, ...CHOSEN, ...given }); assert.deepEqual([head, ...steps], [over, 'Configure done', stands], 'a download nobody could open is not done, and one that is not offered is no place to stand'); }
   for (const given of [{ bom: 'failed' as const }, { flags: { deliverables: false } }]) {
     await open({ rows: ROWS, guide: ONE, ...CHOSEN, primer: true, ...given });
-    for (const [call, own] of [[['redrawProject'], ['Plan done', 'Configure done', 'Download', 'Assemble active', 'Verify']], [['applyView', 'primer'], ['Plan active', 'Configure done', 'Download', 'Assemble', 'Verify']]] as [[string, ...unknown[]], string[]][]) assert.deepEqual((await does(null, call)).bar, own, 'nor with a guide, on any page');
+    for (const [call, own] of [[['redrawProject'], ['Plan done', 'Configure done', 'Parts & files', 'Assemble active', 'Verify']], [['applyView', 'primer'], ['Plan active', 'Configure done', 'Parts & files', 'Assemble', 'Verify']]] as [[string, ...unknown[]], string[]][]) assert.deepEqual((await does(null, call)).bar, own, 'nor with a guide, on any page');
   }
-  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'], ['applyView', 'deliv'])).slice(1), ['Plan done', 'Configure done', 'Download active', 'Assemble', 'Verify'], 'a guide without a part to prepare has no such step');
-  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'])).slice(1), ['Plan done', 'Configure done', 'Download done', 'Assemble active', 'Verify'], 'and says the same on the page of the build');
+  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'], ['applyView', 'deliv'])).slice(1), ['Plan done', 'Configure done', 'Parts & files active', 'Assemble', 'Verify'], 'a guide without a part to prepare has no such step');
+  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'])).slice(1), ['Plan done', 'Configure done', 'Parts & files', 'Assemble active', 'Verify'], 'and says the same on the page of the build');
   const untitled = guideOf([{ stage: 'Frame', id: 's1', shows: ['occ|a'] }, { stage: 'Frame', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }]);
   assert.equal((await open({ rows: ROWS, guide: untitled, ...CHOSEN })).says.at(-1), '', 'no words around a title that is not there');
 });
@@ -153,6 +155,19 @@ test('a locked download opens nothing and says so', async () => {
   assert.deepEqual([await tile.getAttribute('aria-disabled'), await tile.locator('.pv').textContent()], ['true', 'Not available yet']);
   await tile.dispatchEvent('click');
   assert.deepEqual((await does(null)).log, ['builder']);
+});
+test('the parts tile says what is behind it and leads to each in one press, and to the list alone where nothing is offered to fetch', async () => {
+  const own = await page(), given: Given = { rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], names: { version: 1, names: {}, ordering: { a: { url: 'https://shop.example/a', seller: 'Shop' } } } }, tile = own.locator('.delivtile');
+  const lands = () => own.evaluate(() => ({ view: String((window as unknown as InPage).api.curView?.()), first: document.querySelector('#delivBody.listfirst') ? 'list' : 'files', lead: document.querySelector('#delivHd .lead')?.textContent, note: document.querySelector('#bomNote')?.textContent }));
+  for (const [name, first, press] of [['Parts list', 'list', 'Enter'], ['Files', 'files', ' ']] as const) {
+    assert.equal((await open(given)).says[1], '1 item · shop links · 1 file');
+    assert.deepEqual([await tile.getAttribute('role'), await tile.locator('button').allTextContents()], [null, ['Parts list', 'Files']]);
+    await tile.getByRole('button', { name }).press(press);
+    await own.locator('#bomTable details.bomcat').first().waitFor({ state: 'attached' });
+    assert.deepEqual(await lands(), { view: 'deliv', first, lead: 'The parts list with shop links and the files to download for your chosen options.', note: 'The parts list for this build. Open a group, then open a part to see shop links.' }, name);
+  }
+  assert.equal((await open({ ...given, names: { version: 1, names: {} }, bare: true })).says[1], '1 item', 'no shop links and no files where there are none');
+  assert.deepEqual([await tile.getAttribute('role'), await tile.locator('button').count(), await tile.locator('.pv').textContent()], ['button', 0, 'Open']);
 });
 test('a parts list that did not load is asked for again when the page opens again, and only then', async () => {
   const own = await page(), asks: number[] = [], says = (what: RegExp) => own.locator('.delivtile .meta', { hasText: what }).waitFor(), list = '**/projects/demo/bom.json';
@@ -169,38 +184,22 @@ test('a parts list that did not load is asked for again when the page opens agai
   await own.waitForFunction(() => !/did not load|Loading/.test(document.querySelector('.delivtile')?.textContent ?? 'Loading'));
   assert.deepEqual(asks, [503, 503, 200]);
 });
-test('a download that failed or cannot be used was not opened, on every page and while it is asked for again, and is once the retry on its own page brings it', async () => {
-  const own = await page(), bar = async (view: string): Promise<string | undefined> => (await does(null, ['applyView', view])).bar.find(step => step.startsWith('Download')), held: Route[] = [];
-  const kept = () => own.evaluate(() => Object.keys(localStorage).filter(key => key.includes('download-opened')).length), list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', geomId: '', quantity: 1, category: 'Parts' }], occurrences: { a: { item: 'bracket' } } };
-  let holds = false, answers = false;
-  await own.route('**/projects/demo/bom.json', route => { if (holds) held.push(route); else return answers ? route.fulfill({ json: list }) : route.fulfill({ status: 503 }); return undefined; });
-  for (const given of [{}, { rows: [{ ...ROWS[0], files: [{ url: 'files/bracket.step' }] }] }] as Given[]) {
-    holds = false;
-    await open({ rows: ROWS, guide: ONE, ...CHOSEN, bom: 'failed', primer: true, ...given });
-    await does(null, ['applyView', 'deliv']);
-    await own.waitForFunction(() => !!document.querySelector('#bomTable .deliv-failure'));
-    holds = true;
-    const asked = [await bar('primer'), await bar('builder'), await bar('primer')];
-    holds = false;
-    for (const route of held.splice(0)) await route.fulfill({ status: 503 });
-    await does(null, ['applyView', 'builder']);
-    await own.locator('.delivtile .meta', { hasText: /did not load/ }).waitFor({ state: 'attached' });
-    assert.deepEqual([...asked, await bar('builder'), await bar('primer')].filter(step => step?.includes('done')), []);
-    await does(null, ['applyView', 'deliv']);
-    await own.waitForFunction(() => !!document.querySelector('#bomTable .deliv-failure'));
-    answers = true;
-    await own.locator('#bomTable [data-deliv-retry]').dispatchEvent('click');
-    await own.locator('#bomTable details.bomcat').first().waitFor({ state: 'attached' });
-    answers = false;
-    assert.deepEqual([await kept(), await bar('deliv'), await bar('builder'), await bar('primer')], [1, 'Download active', 'Download done', 'Download done'], 'the retry opened it');
-    for (const [bom, step] of [['other', 'Download'], ['a', 'Download done']] as const) {
-      await open({ rows: ROWS, guide: ONE, ...CHOSEN, primer: true, ...given, bom: [bom] });
-      if (bom === 'other') assert.deepEqual((await does(null)).tiles, ['primertile', 'cfgtile', 'delivtile', 'stagetile ready'], 'a list with a problem keeps no stage locked');
-      await does(null, ['applyView', 'deliv']);
-      await own.waitForFunction(ok => ok === !document.querySelector('#bomTable .deliv-failure') && !/Loading/.test(document.querySelector('#bomTable')?.textContent ?? ''), bom === 'a');
-      assert.deepEqual([await bar('builder'), await bar('primer'), await kept()], [step, step, bom === 'a' ? 1 : 0], `a parts list of ${bom}`);
-    }
+test('the parts page is no step of the assembly: opened, failed or asked for again, it leaves the stages as they are', async () => {
+  const own = await page(), stands = async (...calls: [string, ...unknown[]][]) => { const { tiles, lead, bar } = await does(null, ...calls); return { stages: tiles.filter(tile => tile.startsWith('stagetile')), lead, bar }; };
+  const list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', geomId: '', quantity: 1, category: 'Parts' }], occurrences: { a: { item: 'bracket' } } }, two = guideOf([{ stage: 'Frame', id: 's1', shows: ['occ|a'] }, { stage: 'Panel', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }]);
+  let answers = false;
+  await own.route('**/projects/demo/bom.json', route => answers ? route.fulfill({ json: list }) : route.fulfill({ status: 503 }));
+  const first = { stages: ['stagetile ready', 'stagetile seqlocked'], lead: START + '1 Frame.', bar: ['Plan done', 'Configure done', 'Parts & files', 'Assemble active', 'Verify'] };
+  for (const [name, given] of [['its list and its files', { bom: ['a'] }], ['its list alone', { bom: ['a'], bare: true }], ['a list with a problem', { bom: ['other'] }], ['a list that did not load', { bom: 'failed' }]] as [string, Given][]) {
+    await open({ rows: ROWS, guide: two, ...CHOSEN, primer: true, ...given });
+    assert.deepEqual([await stands(), await stands(['applyView', 'deliv'], ['applyView', 'builder'])], [first, first], name);
   }
+  await does(null, ['applyView', 'deliv']);
+  await own.waitForFunction(() => !!document.querySelector('#bomTable .deliv-failure'));
+  answers = true;
+  await own.locator('#bomTable [data-deliv-retry]').dispatchEvent('click');
+  await own.locator('#bomTable details.bomcat').first().waitFor({ state: 'attached' });
+  assert.deepEqual(await stands(['applyView', 'builder']), first, 'the retry on its own page brought it');
 });
 test('a stage that is not ready to be shown keeps its part of the build open', async () => {
   const own = await page(), list = [{ id: 'parts', label: 'Parts', phase: 'Prepare' as const }, { id: 'frame', label: 'Frame' }, { id: 'panel', label: 'Panel' }], played = async (first: string, later: string): Promise<string[]> => {
@@ -208,10 +207,10 @@ test('a stage that is not ready to be shown keeps its part of the build open', a
     await does(null, ['applyView', 'deliv'], ['applyView', 'builder']);
     await own.locator('.stagetile').first().dispatchEvent('click');
     const { over, lead, bar } = await does(null, ['buildBuildTiles']), before = (await does(null, ['applyView', 'primer'])).bar;
-    return [over, lead.split('.')[0] ?? '', ...bar.slice(3), ...before.slice(3)];
+    return [over, lead, ...bar.slice(3), ...before.slice(3)];
   };
-  assert.deepEqual(await played('Frame', 'Panel'), ['Assemble', 'Pick a stage to preview', 'Assemble active', 'Verify', 'Assemble', 'Verify']);
-  assert.deepEqual(await played('Parts', 'Frame'), ['Assemble', 'Pick a stage to preview', 'Prepare done', 'Assemble active', 'Verify', 'Prepare done', 'Assemble', 'Verify']);
+  assert.deepEqual(await played('Frame', 'Panel'), ['Assemble', ORDER, 'Assemble active', 'Verify', 'Assemble', 'Verify']);
+  assert.deepEqual(await played('Parts', 'Frame'), ['Assemble', ORDER, 'Prepare done', 'Assemble active', 'Verify', 'Prepare done', 'Assemble', 'Verify']);
 });
 test('a stage counts the parts it adds: not those from before, not one the build leaves out, not a copy that only shows a way', async () => {
   const guide = guideOf([
@@ -225,14 +224,14 @@ test('a stage counts the parts it adds: not those from before, not one the build
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };
   const cases: [string, Given, string, string[]][] = [
-    ['options and nothing else', { ...choice, configured: false }, 'config', ['Configure', 'Download']],
-    ['options still on their way', { ...choice, configured: false, waits: true }, 'builder', ['Configure', 'Download']],
-    ['something to read first', { ...choice, configured: false, primer: true }, 'builder', ['Plan', 'Configure', 'Download']],
-    ['a guide and a download', { ...choice, guide: ONE }, 'builder', ['Configure', 'Download', 'Assemble', 'Verify']],
-    ['chosen, without a guide', choice, 'deliv', ['Configure', 'Download']],
-    ['chosen, its guide is still coming', { ...KEPT, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Download']],
-    ['the other choice, whose guide is there', { ...KEPT, config: { size: 'L' }, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Download', 'Assemble', 'Verify']],
-    ['nothing to choose and no guide', none, 'deliv', ['Download']],
+    ['options and nothing else', { ...choice, configured: false }, 'config', ['Configure', 'Parts & files']],
+    ['options still on their way', { ...choice, configured: false, waits: true }, 'builder', ['Configure', 'Parts & files']],
+    ['something to read first', { ...choice, configured: false, primer: true }, 'builder', ['Plan', 'Configure', 'Parts & files']],
+    ['a guide and a download', { ...choice, guide: ONE }, 'builder', ['Configure', 'Parts & files', 'Assemble', 'Verify']],
+    ['chosen, without a guide', choice, 'deliv', ['Configure', 'Parts & files']],
+    ['chosen, its guide is still coming', { ...KEPT, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Parts & files']],
+    ['the other choice, whose guide is there', { ...KEPT, config: { size: 'L' }, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Parts & files', 'Assemble', 'Verify']],
+    ['nothing to choose and no guide', none, 'deliv', ['Parts & files']],
     ['a page that leads nowhere', { rows: ROWS, axes: none.axes, guide: UNWRITTEN }, 'builder', []],
   ];
   for (const [name, given, view, steps] of cases) {
@@ -298,7 +297,7 @@ test('what is measured in metres is no count of parts, and a zero is left out on
   const foam: Given = { rows: parts('a', 'foam', 'tape'), guide: ONE, ...CHOSEN, bom: ['a', 'foam', 'tape'], units: { foam: 'm', tape: 'm' }, categories: { foam: 'Soft', tape: 'Soft' } }, own = await page(), counts = () => own.locator('#bomCount, .bccount').allTextContents();
   const tile = async (given: Given) => (await open(given)).says[1];
   const solid: Given = { rows: [{ id: 'r', name: 'Bracket', section: 'Frame', cells: {}, occurrences: ['occ|alpha.step'], files: [{ url: 'files/alpha.step' }] }], guide: ONE, ...CHOSEN, bom: ['alpha.step'] };
-  assert.deepEqual([await tile({ ...foam, bare: true }), await tile(foam), await tile(solid)], ['3 distinct items', '3 files · 3 distinct items', '2 files · 1 distinct item'], 'the whole build in one STEP file is a file too');
+  assert.deepEqual([await tile({ ...foam, bare: true }), await tile(foam), await tile(solid)], ['3 items', '3 items · 3 files', '1 item · 2 files'], 'the whole build in one STEP file is a file too');
   await does(foam, ['enterDeliverables']);
   assert.deepEqual((await counts()).sort(), ['1 distinct item · 1 part', '2 distinct items', '3 distinct items · 1 part']);
 });

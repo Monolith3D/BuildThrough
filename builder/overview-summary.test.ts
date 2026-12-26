@@ -54,11 +54,11 @@ test('overview choice rows', () => {
 // A BOM ROW IS AN ITEM. "Lines" is a spreadsheet word, and beside "parts" nobody could tell which
 // number was which - one item can be forty parts.
 test('a BOM row is an item', () => {
-  assert.equal(deliverablesMeta({files:2,lines:3}), '2 files · 3 distinct items');
-  assert.equal(deliverablesMeta({files:1,lines:1}), '1 file · 1 distinct item');
-  assert.equal(deliverablesMeta({files:0,lines:21}), '21 distinct items', 'no files are not counted');
-  assert.equal(deliverablesMeta({files:1,lines:6,kits:1}), '1 file · 5 distinct items · 1 kit', 'a kit is counted as a kit, as the BOM total counts it');
-  assert.equal(deliverablesMeta({files:1,lines:7,kits:3,kitRows:2}), '1 file · 5 distinct items · 3 kits', 'kits count by how many the build needs: one main kit and two sub-assembly kits are 3 kits on two rows');
+  assert.equal(deliverablesMeta({files:2,lines:3}), '3 items · 2 files');
+  assert.equal(deliverablesMeta({files:1,lines:1,shops:true}), '1 item · shop links · 1 file', 'what is behind the page, the links to buy it too');
+  assert.equal(deliverablesMeta({files:0,lines:21}), '21 items', 'no files are not counted');
+  assert.equal(deliverablesMeta({files:1,lines:6,kits:1}), '5 items · 1 kit · 1 file', 'a kit is counted as a kit, as the BOM total counts it');
+  assert.equal(deliverablesMeta({files:1,lines:7,kits:3,kitRows:2}), '5 items · 3 kits · 1 file', 'kits count by how many the build needs: one main kit and two sub-assembly kits are 3 kits on two rows');
 });
 
 test('a stage picture goes into the tile of its own stage, once', () => {

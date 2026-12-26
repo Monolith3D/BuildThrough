@@ -3,6 +3,7 @@ import { PROJECT_STATE } from './state-project.js';
 import { loadBuilderDoc } from './doc-loader.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
+import { PARTS_PAGE } from './primitives.js';
 import { THEME } from './theme.js';
 
 type BuilderCopyField = 'title' | 'intro' | 'body' | 'note';
@@ -20,15 +21,15 @@ const DEFAULT_COPY: Readonly<Record<string, Partial<Record<BuilderCopyField, str
   'builder.tile.introduction': { title: 'Introduction', note: 'What it is, and which build fits' },
   'builder.tile.guide': { title: 'Guided setup', note: 'No answers assumed' },
   'builder.tile.configure': { title: 'Configure your build', note: 'Review selected options' },
-  'builder.tile.prepare': { title: 'Download', note: 'Files, BOM & your config' },
+  'builder.tile.prepare': { title: PARTS_PAGE },
   'builder.tile.withheld-path': { title: 'Assembly guide', note: 'This build has no assembly guide' },
   'builder.page.configure': { intro: 'Start by configuring your build. Your choices generate the stages, the files and the BOM.' },
-  'builder.page.prepare': { intro: 'Get the parts ready first. Each tile plays that part of the build.' },
   'builder.page.verify': { intro: 'You have played every stage. Replay any of them to check your build.' },
-  'builder.page.assemble': { intro: 'Pick a stage to preview. Each tile plays that part of the build.' },
-  'builder.page.download-bom': { intro: 'The parts list for your selected configuration.' },
-  'builder.page.bom-first': { intro: 'Review your parts list in Download first. The stages open after it.' },
-  'builder.page.download-first': { intro: 'Download your package first: the files, the BOM and your configuration. The stages open after it.' },
+  'builder.page.assemble': { intro: 'Follow the stages in order.' },
+  'builder.page.first-stage': { intro: 'Follow the stages in order. Start with {next}.' },
+  'builder.page.next-stage': { intro: 'Follow the stages in order. Your next stage is {next}.' },
+  'builder.page.download-bom': { intro: 'The parts list{shops} for your chosen options, with no files to download.' },
+  'builder.page.download': { intro: 'The parts list{shops} and the files to download for your chosen options.' },
 };
 
 const copyDocValid = (doc: unknown): doc is BuilderCopyDocument => !!doc && typeof doc === 'object' && !!(doc as Partial<BuilderCopyDocument>).records && typeof (doc as Partial<BuilderCopyDocument>).records === 'object';

@@ -13,7 +13,7 @@ import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import type { PartDetails } from './part-details.js';
-import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument } from './part-names.js';
+import { categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js';
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
@@ -518,6 +518,8 @@ export function memberBomRows(member: BomMember): BomItem[] {
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
 export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
+export const bomOrdering = (row: BomItem): PartOrdering | null => row.kit || row.donor ? null : partOrdering(String(row.name || ''), bomRowNames(row));
+export const hasShopLinks = (categories: ReadonlyArray<readonly [string, readonly BomItem[]]>): boolean => categories.some(([, rows]) => rows.some(row => !!bomOrdering(row)?.url || !!row.kit?.items.some(item => !!bomOrdering(item)?.url)));
 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
 interface BuildList { of: readonly unknown[]; rows: BomItem[]; issue: typeof ST._bomNativeIssue; files?: GeneratedPackageFile[] }
@@ -778,7 +780,7 @@ export function linkedBomIdentities(): Set<string> {
 export const itemDisplayName = (_category: string, name: string, source?: PartNamesDocument | null) => tablePartName(name, source) || prettyBomName(name);
 
 export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]]> {
-  const names = bomRowNames(items[0]), shopOf = (item: T): string => item.kit || item.donor ? '' : String(partOrdering(String(item.name || ''), bomRowNames(item))?.shop || '');
+  const names = bomRowNames(items[0]), shopOf = (item: T): string => String(bomOrdering(item)?.shop || '');
   if (!items.some(shopOf)) return [['', items]];
   const groups = new Map<string, T[]>([['', []], ...partShops(names).map(s => [s.id, [] as T[]] as [string, T[]])]);
   for (const item of items) groups.get(shopOf(item))?.push(item);

@@ -39,6 +39,7 @@ import type { IntroductionSurface, IntroductionSurfaceOptions } from './introduc
 import { runsOf, createStagesScreen } from './reader-stages.js';
 import { createDeliverablesScreen } from './reader-deliverables.js';
 
+export type PartsWay = 'list' | 'files';
 export type RoutedView = 'builder' | 'guide' | 'intro' | 'config' | 'deliv' | 'about' | 'primer' | 'preview';
 export type ModeKeyResult = true | 'handled';
 export type ReaderSurfaceId = 'builder' | 'guide' | 'intro' | 'config' | 'deliverables' | 'about' | 'primer' | 'builder-preview';
@@ -165,12 +166,11 @@ export interface ReaderContext {
   exitBuilder: () => void;
   buildBuildTiles: () => void;
   renderBuildChoiceStrip: (hostId?: string) => void;
-  markDownloadOpened: () => void;
   loadDeliverables: (opts?: LoadDeliverablesOptions) => Promise<unknown>;
   bomCounts: (cats: readonly BomCategory[]) => { lines: number; parts: number; kitRows: number; kits: number; looseLines: number; looseParts: number };
   bindResilienceActions: () => void;
   forgetFailedLoad: () => void;
-  enterDeliverables: () => void;
+  enterDeliverables: (way?: PartsWay) => void;
   exitDeliverables: () => void;
   api: unknown;
 }
