@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.location = ({ search: '', pathname: '/builder.html', hostname: 'localhost' }) as unknown as Location;
-const { setPartNames, tablePartName, validPartNamesDocument, orderHint, partOrdering, partShops, shopDisplayName } = await import('./part-names.js');
+const { setPartNames, tablePartName, validPartNamesDocument, orderHint, orderingWords, partOrdering, partShops, shopDisplayName } = await import('./part-names.js');
 const { itemDisplayName, bomCsv, bomShopGroups } = await import('./bom.js');
 const { manualNameForComp } = await import('./callout-name.js');
 const { setBuilderDocs } = await import('./state-builder-docs.js');
@@ -16,6 +16,18 @@ test('before a table: neutral restyled CAD names', () => {
 test('the CSV prints the names a reader sees', () => {
   setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [], occurrences: {} } });
   assert.match(bomCsv(), /^Part Name,Quantity,Category,Kit,Per Kit,Source/);
+});
+
+test('a row says what a part is, how to order it stands apart, and neither says anything twice', () => {
+  const at = { seller: 'Shop', url: 'https://shop.example/a' }, words = (name: string, more: object, quantity?: number) => { const { says, order } = orderingWords(name, { ...at, ...more }, quantity); return [says, order]; };
+  assert.deepEqual(words('Stepper with 45mm long shaft', { option: 'AB-12CD34-56(X90R) (Q3-56-X90R)', spec: 'AB 12CD34-56(X90R), 48 mm body, Ø5 mm shaft, X90R long-shaft configuration.' }), ['48 mm body, Ø5 mm shaft.', 'Option: AB-12CD34-56(X90R) (Q3-56-X90R)'], 'an order code belongs to the order');
+  assert.deepEqual(words('Axial fan', { option: 'FFB0361-R00 (19000 RPM)', spec: 'Axial fan, 36 x 36 mm, Maker FFB0361 or equal, 12 V. Never from 24 V.', pack: 2 }, 3), ['36 x 36 mm, 12 V. Never from 24 V.', 'Option: FFB0361-R00 (19000 RPM) · Maker FFB0361 or equal · Order 2 packs of 2'], 'what the code says besides goes with it');
+  assert.deepEqual(words('Bearing, 695 W5', { spec: '695 W5, Ø5 mm bore, for the plate (3 mm, flat) only. W5, Ø13.' }), ['Ø5 mm bore, for the plate (3 mm, flat) only. Ø13.', ''], 'the name is not repeated, and a bracket stays whole');
+  assert.deepEqual(words('Rail set 150mm', { spec: 'Rail, 150 mm, with one carriage.' }), ['With one carriage.', '']);
+  assert.deepEqual(words('Hex nut M3', { spec: 'Hex nut, M3.' }), ['', '']);
+  const belt = (option: string) => words('Open belt', { option, hint: 'Select Size 6mm and Length 2m.', spec: 'Reinforced (LL-2X RF), 2 mm pitch' })[1];
+  assert.deepEqual([belt('Size: 6mm, Length: 2m'), belt('Size: 6mm, Length: 2m or 4m')], ['Option: Size: 6mm, Length: 2m', 'Option: Size: 6mm, Length: 2m or 4m · Select Size 6mm and Length 2m.'], 'a hint that picks one of several stays');
+  assert.deepEqual([orderingWords('Pin', { hint: 'Cut to length', spec: 'Smooth steel' }), orderingWords('Pin', null)], [{ says: 'Smooth steel', order: 'Cut to length' }, { says: '', order: '' }]);
 });
 
 const orderingShops = [{ id: 'fasteners', name: 'Fastener shop' }, { id: 'mechanical', name: 'Mechanical parts shop' }];
