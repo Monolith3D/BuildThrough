@@ -1,6 +1,6 @@
 import { DATASETS } from '../core/datasets.js';
 import { installProjectLinks } from '../core/project-links.js';
-import { currentAddress, readBuilderRoute } from '../core/builder-route.js';
+import { currentAddress, keepPlace, lastPlace, readBuilderRoute } from '../core/builder-route.js';
 import { loadBuilderSettings } from '../core/builder-settings.js';
 import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
 import { DOWNLOADS_SURFACE } from '../core/download-page.js';
@@ -29,19 +29,18 @@ try {
     if (address) history.replaceState(history.state, '', address);
   };
   redirect();
-  window.addEventListener('hashchange', redirect);
-  window.addEventListener('popstate', redirect);
+  const place = lastPlace();
+  if (place) { history.replaceState(history.state, '', place); redirect(); }
+  keepPlace();
+  for (const moved of ['hashchange', 'popstate']) window.addEventListener(moved, () => { redirect(); keepPlace(); });
   const route = readBuilderRoute(location);
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
-  if (route.project && configuredSurfaceEnabled(DOWNLOADS_SURFACE, route.project, surfaces)) {
-    await (await import('./downloads-entry.js')).bootDownloads(route.project);
-  } else {
-    const picker = projectsListedHere() ? await import('./project-picker.js') : null;
-    const items = picker ? await picker.installProjectPicker() : [];
-    if (picker && !route.project) picker.renderProjectPicker(items);
-    else if (!admittedProject(route)) leaveForProjects({ replace: true });
-    else await import('./app.js');
-  }
+  const picker = projectsListedHere() ? await import('./project-picker.js') : null;
+  const items = picker ? await picker.installProjectPicker() : [];
+  if (route.project && configuredSurfaceEnabled(DOWNLOADS_SURFACE, route.project, surfaces)) await (await import('./downloads-entry.js')).bootDownloads(route.project);
+  else if (picker && !route.project) picker.renderProjectPicker(items);
+  else if (!admittedProject(route)) leaveForProjects({ replace: true });
+  else await import('./app.js');
 } catch (error) {
   document.getElementById('loadOverlay')?.remove();
   document.body.classList.add('bootfailed');

@@ -1,7 +1,7 @@
 import { THEME } from '../core/theme.js';
 import { mountStaticBuilderPage } from './shell.js';
 import { bomCsv } from '../core/bom.js';
-import { builderRouteUrl, readBuilderRoute, routeConfigCode } from '../core/builder-route.js';
+import { builderRouteUrl, readBuilderRoute, routeConfigCode, writeAddress } from '../core/builder-route.js';
 import { applyCfgCode, defCfg, normalizeCfg } from '../core/config-resolve.js';
 import { buildConfigPanel } from '../core/config-ui.js';
 import { fetchData, readJsonSnapshot, runtimeResourceURL } from '../core/data-transport.js';
@@ -192,7 +192,7 @@ function showFileProject(project: string, page: DownloadPage): (routeView: strin
     }
     if (push) {
       const nextUrl = builderRouteUrl({ project, view: view === 'deliv' ? 'deliv' : 'primer' }, { preserveBuilder: true });
-      if (nextUrl !== location.href) history.pushState({ view }, '', nextUrl);
+      if (nextUrl !== location.href) writeAddress(nextUrl, { view }, true);
     }
   };
 
@@ -264,7 +264,7 @@ function showConfigured(project: string, page: DownloadPage, configure: NonNulla
   surfaces.enterDeliverables();
   setCrumbs('delivHd', pageCrumbs(page.label));
   const syncUrl = (): void => {
-    history.replaceState(history.state, '', builderRouteUrl({ project, code: cfgCode(), view: 'deliv' }));
+    writeAddress(builderRouteUrl({ project, code: cfgCode(), view: 'deliv' }));
   };
   const counted = (): void => {
     surfaces.renderBuildChoiceStrip('delivChoiceStrip');

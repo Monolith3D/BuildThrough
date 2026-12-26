@@ -47,7 +47,7 @@ import { leaveForProjects } from '../core/projects-home.js';
 import { isPhaseSurfaceAvailable, projectSurfacePhase } from '../core/phase-surfaces.js';
 import { mountShellHTML } from '../core/primitives.js';
 import { otherBuildsProgress, progressForCode, progressSwitchImpact, switchProgressToCurrentBuild } from '../core/store.js';
-import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
+import { builderRouteUrl, readBuilderRoute, writeAddress } from '../core/builder-route.js';
 import { clearFaceHighlights } from '../core/face-highlights.js';
 import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
@@ -246,7 +246,7 @@ function syncBuildUrl() {
   try {
     const current = readBuilderRoute(location), code = cfgCode();
     if (current.view === 'intro' || !code || (!CONFIGURATION_STATE.configured && current.view !== 'config')) return;
-    history.replaceState(history.state, '', builderRouteUrl({ project: current.project || PROJECT_STATE.projKey || '', code, view: current.view === 'projects' ? 'builder' : current.view, stage: current.stage, step: current.step }));
+    writeAddress(builderRouteUrl({ project: current.project || PROJECT_STATE.projKey || '', code, view: current.view === 'projects' ? 'builder' : current.view, stage: current.stage, step: current.step }));
   } catch (_) {}
 }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BuildMatrix } from '../core/build-lanes.js';
 
-const { loadProjectPrimer } = await import('./reader-surfaces.js');
+const { loadProjectIntroduction, loadProjectPrimer } = await import('./reader-surfaces.js');
 const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('../core/state-builder-docs.js');
 const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js');
 
@@ -39,10 +39,18 @@ test('a primer is checked against a matrix that loads only after boot asks for i
   assert.equal(loaded()?.title, 'Before you build', 'a valid primer loads');
 });
 
-test('a project with the page switched off never asks for its file', async () => {
-  let asked = 0;
-  setBuilderDocs('PRIMER', null);
-  await loadProjectPrimer(false, 'variants/projects/demo', () => Promise.resolve(null), () => { asked++; return served(primer(['4']))(''); });
-  assert.equal(asked, 0);
-  assert.equal(loaded(), null);
+test('a project with the page switched off never asks for its file, nor does a build of several projects', async () => {
+  const both = { ...matrix, combination: { members: ['demo', 'other'].map(id => ({ id, label: id, matrix })), field: (name: string) => name } };
+  for (const [available, MAT] of [[false, null], [true, both]] as const) {
+    let asked = 0;
+    setMatrix('MAT', MAT as never);
+    setBuilderDocs('PRIMER', null);
+    setBuilderDocs('INTRO', null);
+    const ask: typeof fetch = () => { asked++; return served(primer(['4']))(''); }, before = globalThis.fetch;
+    globalThis.fetch = ask;
+    try { await Promise.all([loadProjectPrimer(available, 'variants/projects/demo', () => Promise.resolve(matrix as never), ask), loadProjectIntroduction(available, 'variants/projects/demo')]); }
+    finally { globalThis.fetch = before; }
+    assert.deepEqual([asked, loaded(), BUILDER_DOCS_STATE.INTRO], [0, null, null], 'what one project says about itself alone is not said of a build with others');
+  }
+  setMatrix('MAT', null);
 });

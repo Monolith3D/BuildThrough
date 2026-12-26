@@ -71,7 +71,7 @@ async function buildWithProgress(): Promise<Page> {
   if (await page.locator('.dok').isVisible()) await page.locator('.dok').click()
   await page.locator('#pvTitle').waitFor({state: 'visible'})
   await page.waitForFunction(() => ['Play', 'Replay'].includes(document.getElementById('playLbl')?.textContent?.trim() ?? ''))
-  await page.waitForFunction(() => Object.keys((JSON.parse(sessionStorage.getItem('monolith_builder_progress_v2') || '{}') as {builds?: Record<string, unknown>}).builds || {}).length > 0)
+  await page.waitForFunction(() => Object.keys((JSON.parse(Object.entries(localStorage).find(([key]) => key.startsWith('monolith_builder_progress_v2'))?.[1] as string || '{}') as {builds?: Record<string, unknown>}).builds || {}).length > 0)
   await page.locator('#pvExitTop').click()
   await page.locator('#buildTiles .cfgtile').waitFor({state: 'visible'})
   return page
@@ -103,7 +103,7 @@ test('a refresh in Configure still asks before a changed build replaces the guid
     await switchDialog(page).locator('.dthird').click()
     await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
     assert.equal(codeOf(page.url()), started, 'Discard changes goes back to the build with the progress')
-    const kept = await page.evaluate(() => Object.keys((JSON.parse(sessionStorage.getItem('monolith_builder_progress_v2') || '{}') as {builds?: Record<string, unknown>}).builds || {}))
+    const kept = await page.evaluate(() => Object.keys((JSON.parse(Object.entries(localStorage).find(([key]) => key.startsWith('monolith_builder_progress_v2'))?.[1] as string || '{}') as {builds?: Record<string, unknown>}).builds || {}))
     assert.deepEqual(kept, [started], 'and its progress is kept')
   } finally { await page.context().close() }
 })
@@ -136,8 +136,37 @@ test('Done without a change, and after a refresh, asks nothing', async () => {
   } finally { await page.context().close() }
 })
 
+test('a project opened again after its tab was closed shows the page seen last, and its stage goes on there', async () => {
+  const first = await buildWithProgress(), context = first.context()
+  try {
+    await first.locator('#buildTiles .stagetile').first().click()
+    await first.locator('#pvTitle').waitFor({state: 'visible'})
+    await first.evaluate(() => { location.hash = location.hash.replace(/\/1$/, '/2') })
+    await first.waitForFunction(() => document.getElementById('pvStep')?.textContent === '2 / 2')
+    const seen = new URL(first.url()).hash
+    await first.close()
+    const page = await context.newPage()
+    page.setDefaultTimeout(30_000)
+    await page.goto(server.base + '/builder.html')
+    await page.locator('#buildTiles .projtile').first().click()
+    await page.locator('#pvTitle').waitFor({state: 'visible'})
+    assert.equal(new URL(page.url()).hash, seen)
+    await page.locator('#pvExitTop').click()
+    await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
+    assert.doesNotMatch(await page.locator('#buildTiles .stagetile').first().innerText(), /Locked/i, 'what was reached is open')
+    const build = new URL(page.url()).hash, again = async (leave: () => Promise<unknown>, says: string) => {
+      await leave()
+      await page.locator('#buildTiles .projtile').first().click()
+      await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
+      assert.equal(new URL(page.url()).hash, build, says)
+    }
+    await again(() => page.locator('#buildHd').getByText('All projects').click(), 'All projects is a way out like any other')
+    await again(() => page.goBack(), 'and so is the Back of the browser')
+  } finally { await context.close() }
+})
+
 test('a project with only options opens in Configure, and no Back or address brings its skipped page back', async () => {
-  const page = await newPage(1440)
+  let page = await newPage(1440)
   page.setDefaultTimeout(30_000)
   const configure = () => page.locator('#cfgDone').waitFor({state: 'visible'}), build = () => page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
   const steps = () => page.locator('.journey:visible .jlbl').allTextContents()
@@ -160,7 +189,9 @@ test('a project with only options opens in Configure, and no Back or address bri
     await build()
     assert.equal(codeOf(page.url()), first)
 
-    await page.goto('about:blank')
+    await page.context().close()
+    page = await newPage(1440)
+    page.setDefaultTimeout(30_000)
     await page.goto(server.base + '/builder.html' + project)
     await configure()
     await page.locator('#cfgSel [data-detail-key="family"] button[data-val]:not(.on)').first().click()

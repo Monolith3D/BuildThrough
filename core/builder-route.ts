@@ -134,6 +134,28 @@ export function currentAddress(loc: URL | Location, moved: (route: SavedRoute) =
   return builderRouteUrl(next, { href: loc.href, preserveBuilder: true });
 }
 
+const PLACE_KEY = 'monolith_builder_place|';
+
+export function keepPlace(loc: Pick<Location, 'hash' | 'search'> = location): void {
+  const { project, code, view } = readBuilderRoute(loc), guide = new URLSearchParams(loc.search).get('guide');
+  if (project && code && view !== 'about') try { localStorage.setItem(PLACE_KEY + project, (guide ? '?guide=' + guide : '') + loc.hash); } catch (_) {}
+}
+export function writeAddress(url: string, state: unknown = history.state, push = false): void {
+  if (push) history.pushState(state, '', url); else history.replaceState(state, '', url);
+  keepPlace();
+}
+
+export function lastPlace(loc: Pick<Location, 'hash' | 'search' | 'href'> = location): string | null {
+  const route = readBuilderRoute(loc);
+  if (!route.project || route.code || (route.view !== 'builder' && route.view !== 'config')) return null;
+  try {
+    const kept = new URL(localStorage.getItem(PLACE_KEY + route.project) || '#', loc.href), seen = readBuilderRoute({ hash: kept.hash }), href = new URL(loc.href), guide = kept.searchParams.get('guide');
+    if (seen.project !== route.project || !seen.code) return null;
+    if (guide && route.view === 'builder') href.searchParams.set('guide', guide);
+    return builderRouteUrl(route.view === 'config' ? { ...route, code: seen.code } : seen, { href: href.href, preserveBuilder: true });
+  } catch (_) { return null; }
+}
+
 export function formatBuilderHash(route: Partial<BuilderRoute>): string {
   const project = String(route.project || '').trim();
   if (!project || route.view === 'projects') return '';

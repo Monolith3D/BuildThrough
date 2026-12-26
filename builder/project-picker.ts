@@ -1,6 +1,6 @@
 import { projectKeys, projectSlug, projectId } from '../core/project-links.js';
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
-import { builderRouteUrl, readBuilderRoute } from '../core/builder-route.js';
+import { builderRouteUrl, readBuilderRoute, type BuilderRouteView } from '../core/builder-route.js';
 import { installProjectSelectorHooks, setPairs, pairs, projectSelectorOffered } from '../core/project-selector.js';
 import { evaluateSelection, type PairMatrix } from '../core/pairs.js';
 import { routeProjects } from '../core/builder-route.js';
@@ -77,10 +77,10 @@ const boot = (address: string, { replace = false }: { replace?: boolean } = {}):
   if (replace) history.replaceState(null, '', address); else history.pushState(null, '', address);
   location.reload();
 };
-function openItems(picked: PickItem[]) {
+function openItems(picked: PickItem[], view: BuilderRouteView = 'config') {
   if (!picked.length || reasonFor(picked)) return;
   const project = picked.map(i => i.id).sort().join('+');
-  boot(builderRouteUrl({project, view:picked.length > 1 ? 'config' : 'builder'}, {href:pickerAddress(), preserveBuilder:true}));
+  boot(builderRouteUrl({project, view}, {href:pickerAddress(), preserveBuilder:true}));
 }
 
 export async function installProjectPicker(): Promise<PickItem[]> {
@@ -215,7 +215,7 @@ export function renderProjectPicker(items: PickItem[]): void {
           draw();
         }
         else if (item.links) tile.querySelector<HTMLAnchorElement>('.pv a')?.click();
-        else openItems([item]);
+        else openItems([item], 'builder');
       });
       tile.querySelector<HTMLImageElement>('.project-thumb')?.addEventListener('error', e => (e.target as HTMLElement).remove());
       const film = locked || !item.cover ? undefined : SETTINGS_STATE.BUILDER_SETTINGS?.cardFilms?.[item.id], picture = tile.querySelector<HTMLElement>('.projectcover');
