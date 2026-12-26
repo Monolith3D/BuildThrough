@@ -24,7 +24,6 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
   const nav=await import('./builder/app-stage-nav.js');
   const {CURSOR_STATE}=await import('./core/state-cursor.js');
   const {showPage}=await import('./core/page-player.js');
-  const {runMs}=await import('./core/motion.js');
   const goes=m=>m.turn?m.turn[2]!=null||JSON.stringify(m.turn[0])!==JSON.stringify(m.turn[1]):JSON.stringify(m.from)!==JSON.stringify(m.to),steps=[];
   for(let index=CURSOR_STATE.cur;index!=null;index=nav.chainNext(index)){
     const scene=showPage(index,0),rows=[];
@@ -32,7 +31,7 @@ export const PLAYED_SCHEDULE_JS = `(async()=>{
       const {start,ms,offset,queue}=r.plan;
       if(r.smart){rows.push({key:r.key,set:'',channel:'smart',start,duration:ms});continue;}
       const moves=scene.page.movesOf(r.key),lead=moves.find(m=>m.cart)||moves[0]||{},set=lead.cart||r.key,row=(channel,from,duration)=>rows.push({key:r.key,set,channel,start:from,duration});
-      if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,runMs(m));});
+      if(r.legs)moves.forEach(m=>{if(!m.turn&&goes(m))row('translation',m.start+offset,m.ms);});
       else if(r.far>1e-3)row('translation',start,ms);
       const [first]=queue?.feed||[];
       if(first&&start>first[0])row('feed',first[0],start-first[0]);

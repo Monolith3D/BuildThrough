@@ -64,13 +64,20 @@ test('a screw turns, a part that stays where it is does not', () => {
   assert.equal(plan.parts.get('b')?.screw, false);
 });
 
-test('a screw with a known thread gets the time its turns take, the next one waits for it', () => {
+test('a screw with a known thread takes the time of its move, however far it turns', () => {
   const thread = { pitchMm: 0.8, travelMm: 4 }, stacked: typeof boxOf = (_part, state) => boxOf('a', state);
   const go = (z: number, travelMm: number) => planPage(page([{ ...down(3, { screw: true, thread: { ...thread, travelMm }, gap: 6 }), from: [0, 0, z] }], [{ of: 3, at: [0, 0, z] }], { order: [2, 0, 1] }), stacked);
-  const plan = go(20, 4);
-  assert.deepEqual(['c', 'a', 'b'].map(part => [plan.parts.get(part)?.start, plan.parts.get(part)?.ms]), [[0, 1500], [1500, 1500], [3000, 1500]], '5 turns of a quarter second and the way there');
-  assert.equal(plan.span, 4500);
-  assert.deepEqual(['c', 'a', 'b'].map(part => go(4, 40).parts.get(part)?.ms), [1250, 2500, 3750], 'a screw that waits behind another in the same thread turns further');
+  for (const plan of [go(20, 4), go(4, 40)]) {
+    assert.deepEqual(['c', 'a', 'b'].map(part => [plan.parts.get(part)?.start, plan.parts.get(part)?.ms]), [[0, 500], [500, 500], [1000, 500]]);
+    assert.equal(plan.span, 1500);
+  }
+});
+
+test('a piece quicker than the page goes in within its own time, and the next one follows at once', () => {
+  const quick = page([{ ...down(0, undefined), ms: 250 }, { ...down(1, { screw: true }), ms: 250 }, down(2, { screw: true })], [{ of: 5, at: [0, 0, 30] }], { moving: 5, order: [0, 1, 2] }), plan = planPage(quick, boxOf);
+  assert.deepEqual([...['a', 'b', 'c'].map(part => [plan.parts.get(part)?.start, plan.parts.get(part)?.ms]), plan.span], [[0, 250], [250, 250], [500, 500], 1000]);
+  assert.deepEqual([heights(quick, boxOf, 'a', 0, 125, 250), heights(quick, boxOf, 'b', 250, 375, 500)], [[30, 15, 0], [30, 5, 0]], 'a screw is quick to its thread and slow in it here too');
+  assert.equal(followsLegs(quick, 'a'), false);
 });
 
 test('legs play one after another, and a turn goes about its point', () => {

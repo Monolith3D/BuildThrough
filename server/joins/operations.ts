@@ -1,8 +1,7 @@
 import { gathered, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
 import { joined, moved } from '../../core/outlines.ts';
-import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwRunMs, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
+import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
 import { at as elemAt, must } from '../checked.ts';
-import { BEAT_MS } from '../guide_file.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { type Join, type Problem, type Teaching, benchInspection, literalOf } from './model.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
@@ -118,7 +117,6 @@ const sortedTimes = (values: Iterable<number>): number[] => [...new Set([...valu
 const isScrewPhase = (op: Operation, ph: Phase): boolean => ph.screwIn ?? (op.phases.length === 1 && op.screw);
 const screwOf = (op: Operation, ph: Phase): ScrewThread | null => isScrewPhase(op, ph) ? ph.thread ?? UNKNOWN_THREAD : null;
 export const unitThreadHinge = (op: Operation, ph: Phase): OpHinge | null => ph.thread && op.threadDriver ? op.hinge : null;
-const playedBeats = (ph: Phase): number => ph.thread ? screwRunMs(BEAT_MS, len(sub(ph.to.offset, ph.from.offset)), ph.thread) / BEAT_MS : 1;
 interface SeenBuild { sample: { seat: (part: string) => Seat | undefined; label: string; narration: Pick<ReadonlyMap<string, Occurrence>, 'get'> } }
 const orientedBox = (sm: SeenBuild, op: Operation, p: string): Box | null => {
   const raw = sm.sample.seat(p)?.box;
@@ -844,15 +842,14 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
   const remove = (op: Operation, peer: Operation): void => { books.of.get(op)?.changes.push([false, peer.movers]); };
   for (const { beats } of groups) for (const beat of beats) {
     if (!beat.moves.some(m => m.train !== undefined || m.ops.filter(op => stateMove(op)).length > 1) && new Set(beat.moves.flatMap(m => m.ops.map(bodyOf))).size < 2) continue;
-    const played: { op: Operation; ph: Phase; train: number; start: number; beats: number; screw: ScrewThread | null; box: Box | null }[] = [];
+    const played: { op: Operation; ph: Phase; train: number; start: number; screw: ScrewThread | null; box: Box | null }[] = [];
     const count = new Map<number, number>();
     for (const move of beat.moves) {
       const train = move.train ?? 0, k = move.at ?? count.get(train) ?? 0;
-      const timed = move.at !== undefined, phases = move.ops.flatMap(op => op.phases[move.phase] ?? []);
-      count.set(train, k + (timed ? 1 : Math.max(1, ...phases.map(playedBeats))));
+      count.set(train, k + 1);
       for (const op of move.ops) {
         const ph = op.phases[move.phase];
-        if (ph) played.push({ op, ph, train, start: k, beats: timed ? 1 : playedBeats(ph), screw: screwOf(op, ph), box: swept(op, ph) });
+        if (ph) played.push({ op, ph, train, start: k, screw: screwOf(op, ph), box: swept(op, ph) });
       }
     }
     const completePairs = new Map<Operation, Set<Operation>>();
@@ -914,8 +911,8 @@ function concurrentPathsApart(list: Operation[], groups: readonly InstanceBeats[
         if (!commonTurn) problems.push({ code: 'CONCURRENT_PATHS_MEET', join: a.op.join, sample: sm.sample.label, message: `${a.op.join}: ${nameOf(a.op.movers[0] ?? '')} and ${nameOf(b.op.movers[0] ?? '')} ${bodies ? 'move at once as bodies of their own' : 'play at once in concurrent trains'} whose paths could meet while ${turns(a.op, a.ph) ? 'both turn' : 'the second turns'}: their clearance cannot be swept`, alternatives: [bodies ? 'move these bodies one after the other: a join each' : 'play these batches one after the other (drop them from teaching.concurrent)'] });
         continue;
       }
-      const at = (t: typeof x, time: number): Pose => playedPose(t.ph, (time - t.start) / t.beats, t.screw);
-      const sampled = (t: typeof x): number[] => playedSamples(t.ph, t.screw).map(f => t.start + f * t.beats);
+      const at = (t: typeof x, time: number): Pose => playedPose(t.ph, time - t.start, t.screw);
+      const sampled = (t: typeof x): number[] => playedSamples(t.ph, t.screw).map(f => t.start + f);
       const sharedEase = captive && a.start === b.start && !a.screw && !b.screw && !turns(a.op, a.ph) && !turns(b.op, b.ph);
       const times = sharedEase ? [a.start, a.start + 1] : sortedTimes([...sampled(a), ...sampled(b)]);
       const finish = b.ph.to.offset;
@@ -964,10 +961,10 @@ function pushedApart(list: Operation[]): void {
     const lp = l.phases[0];
     const pp = p.phases[0];
     if (!lp || !pp) continue;
-    const screw = pp.screwIn || p.screw ? pp.thread ?? UNKNOWN_THREAD : null, beats = playedBeats(pp);
-    const times = sortedTimes([...playedSamples(pp, screw).map(f => f * beats), ...playedSamples(lp, null)]);
+    const screw = pp.screwIn || p.screw ? pp.thread ?? UNKNOWN_THREAD : null;
+    const times = sortedTimes([...playedSamples(pp, screw), ...playedSamples(lp, null)]);
     const finish = lp.to.offset;
-    const relative = relativePhases(times, time => playedPose(pp, time / beats, screw), time => playedPose(lp, time, null), finish, p.frame, (from, to) => ({ ...pp, kind: Math.abs(to.angle - from.angle) > 1e-9 ? 'turn' : 'line', from, to, label: `${pp.label}, pushing out its stand-in`, weight: len(sub(to.offset, from.offset)) }));
+    const relative = relativePhases(times, time => playedPose(pp, time, screw), time => playedPose(lp, time, null), finish, p.frame, (from, to) => ({ ...pp, kind: Math.abs(to.angle - from.angle) > 1e-9 ? 'turn' : 'line', from, to, label: `${pp.label}, pushing out its stand-in`, weight: len(sub(to.offset, from.offset)) }));
     if (relative.phases.length) addConcurrent(p, l, finish, relative.phases.map((ph, n) => n || !own ? { ...ph, permits: { ...ph.permits, seat: false } } : ph));
   }
 }

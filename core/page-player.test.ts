@@ -8,7 +8,7 @@ import type { Quat, Vec } from './guide.js';
 import { at, draw, model, open, partner, thing, type NamedPage } from './model.support.ts';
 
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { heldUnit, queuePeers, showJobs, showPage, spanOf, threadedMs, unitAt, unitsOf } = await import('./page-player.js');
+const { heldUnit, queuePeers, showJobs, showPage, spanOf, unitAt, unitsOf } = await import('./page-player.js');
 const { markSceneForeign } = await import('./scene-epoch.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE } = await import('./state-model.js');
@@ -81,7 +81,7 @@ test('every screw of a row takes half of its time for the last 5 mm', () => {
 test('a row that waits for a long thread moves up at the pace of the screw in front', () => {
   const { b, c } = model({ a: HOME, b: HOME, c: HOME });
   open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 20], { how: { screw: true, gap: 6, thread: { pitchMm: 0.8, travelMm: 4 } } })], order: oneByOne }]);
-  assert.deepEqual([0, 750, 1500, 2250, 3000].map(ms => at(0, ms / 4500, b, c).map(([, , z = 0]) => Math.round(z * 100) / 100)), [[36, 52], [33, 49], [30, 46], [2.4, 43], [0, 40]]);
+  assert.deepEqual([0, 250, 500, 750, 1000].map(ms => at(0, ms / 1500, b, c).map(([, , z = 0]) => Math.round(z * 100) / 100)), [[36, 52], [33, 49], [30, 46], [4, 43], [0, 40]]);
 });
 
 test('a part that only turns needs no point of its own to turn about', () => {
@@ -89,12 +89,6 @@ test('a part that only turns needs no point of its own to turn about', () => {
   a.userData.baseQuat = a.quaternion.clone();
   open([{ id: 'turn', shows: ['a'], moves: [{ parts: ['a'], start: 0, ms: 500, turn: [quarter, level], about: { at: HOME } }] }]);
   assert.deepEqual(at(0, 0, a), [[0, 0, 0, ...quarter]]);
-});
-
-test('a threaded part played by itself takes all its legs, a plain one the time of the page', () => {
-  model({ a: HOME, b: [9, 0, 0] });
-  open([{ id: 'legs', ms: 1000, shows: ['a', 'b'], moves: [go(['a'], [0, 9, 20], { to: [0, 0, 20] }), go(['a'], [0, 0, 20], { start: 500, how: { screw: true, ease: 'screw', thread: { pitchMm: 0.8, travelMm: 4 } } }), go(['b'], [0, 0, 20])] }]);
-  assert.deepEqual([threadedMs(page(), ['a']), threadedMs(page(), ['b'])], [2000, 0]);
 });
 
 test('one unit played by itself leaves the parts that wait behind it where they are', () => {
@@ -135,12 +129,12 @@ test('a part that turns on its way in turns about its own point, at the pace it 
   assert.deepEqual([at(0, 0, a), at(0, 0.25, a), at(1, 0, a)], [[[15, 0, 0, ...quarter]], [[12.5, 0, 0, 0, 0, 0.55557, 0.83147]], [[5, 0, 0, ...level]]]);
 });
 
-test('a unit goes round the thread it is screwed into, by one turn for each pitch, and lies straight at its seat', () => {
+test('a unit goes round the thread it is screwed into, and lies straight at its seat', () => {
   const { shaft, clip } = model({ shaft: HOME, clip: [10, 0, 0] }), close = (mesh: THREE.Mesh, x: number, z: number): void => assert.ok(mesh.position.distanceTo(new THREE.Vector3(x, 0, z)) < 1e-6, JSON.stringify(mesh.position));
   open([{ id: 'thread', shows: ['shaft', 'clip'], moves: [go(['shaft', 'clip'], [0, 0, 20], { about: { at: HOME }, how: { screw: true, thread: { pitchMm: 0.8, travelMm: 4 } } })] }]);
-  assert.equal(spanOf(page()), 1500, '5 turns of a quarter second and the way there');
-  showPage(0, 1 - 125 / 1500);
-  close(shaft, 0, 0.4); close(clip, -10, 0.4);
+  assert.equal(spanOf(page()), 500, 'its turns take no time of their own');
+  showPage(0, 1 - 5 / 18);
+  close(shaft, 0, 2); close(clip, -10, 2);
   assert.ok(clip.quaternion.angleTo(shaft.quaternion) < 1e-6, 'both have turned as one piece');
   showPage(0, 1);
   close(shaft, 0, 0); close(clip, 10, 0);
