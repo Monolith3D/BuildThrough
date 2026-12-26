@@ -7,7 +7,6 @@ import { gitText, runText } from '../script_utils.ts';
 export { FOUNDATION, globExpression, matches };
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const PACKAGING = ['pipeline/**', `${DATA_DIR}**`, 'scripts/*.ts'];
-export const WINDOWS_ONLY: Record<string, string> = {};
 
 const ENGINE = /STUDIO_NATIVE_OCCT_PYTHON|JOINS_OCCT_PYTHON|SOLIDCRAFT_CLI|nativePython|engines\.support|joins\/solidcraft/;
 const FULL_ONLY = /^(?:const \w+\s*=\s*\{|[ \t]*(?:test|it|describe|suite)\([^\n]*\{)[^\n]*\?\s*[^:\n]+\s*:\s*['"]full only/m;
@@ -20,7 +19,7 @@ export interface Plan {
   tests: string[];
   packaging: string | null;
   full: string[];
-  windows: string[];
+  native: string[];
   garden: boolean
 }
 export interface PlanInput { event: string; base: string | null }
@@ -37,23 +36,22 @@ export const affectedSelection = (root: string, base: string): AffectedDocument 
 export function plan(input: PlanInput, root: string = ROOT, hooks: { changedFiles: typeof changedFiles; affectedSelection: typeof affectedSelection } = { changedFiles, affectedSelection }): Plan {
   const all = jsTestFiles(root);
   const fullOnly = testsMatching(root, all, FULL_ONLY);
-  const linux = (files: string[]): string[] => files.filter(f => !(f in WINDOWS_ONLY));
   if (!['pull_request', 'merge_group'].includes(input.event) || !input.base) {
     const why = `a ${input.event} run checks everything`;
-    return { mode: 'full', reason: why, changed: [], selector: 'every test', tests: linux(all), packaging: why, full: fullOnly, windows: all.filter(f => f in WINDOWS_ONLY || testsMatching(root, [f], ENGINE).length > 0), garden: false };
+    return { mode: 'full', reason: why, changed: [], selector: 'every test', tests: all, packaging: why, full: fullOnly, native: testsMatching(root, all, ENGINE), garden: false };
   }
   const changed = hooks.changedFiles(root, input.base);
   const first = (globs: string[]): string | undefined => changed.find(f => matches(f, globs));
   const reason = 'a pull request checks what its change needs';
   const foundation = first(FOUNDATION);
-  if (foundation) return { mode: 'selected', reason, changed, selector: 'every test', tests: linux(all), packaging: `${foundation} decides how every check runs`, full: fullOnly, windows: [], garden: true };
+  if (foundation) return { mode: 'selected', reason, changed, selector: 'every test', tests: all, packaging: `${foundation} decides how every check runs`, full: fullOnly, native: [], garden: true };
   const affected = hooks.affectedSelection(root, input.base);
   const tests = affected.full === null ? affected.javascript.map(t => t.file) : all;
   const selector: Plan['selector'] = affected.full === null ? 'scripts/check.ts --affected' : 'every test';
   const packaged = first(PACKAGING);
   const fullCases = changed.find(f => fullOnly.includes(f)) ?? (affected.full === null ? tests.find(f => fullOnly.includes(f)) : undefined);
   const packaging = affected.full ?? (packaged ? `${packaged} is packaged` : fullCases ? `${fullCases} has full-only cases` : null);
-  return { mode: 'selected', reason, changed, selector, tests: linux(tests), packaging, full: packaging ? fullOnly : [], windows: [], garden: true };
+  return { mode: 'selected', reason, changed, selector, tests, packaging, full: packaging ? fullOnly : [], native: [], garden: true };
 }
 
 function needsBrowser(root: string, files: string[]): boolean {
@@ -74,7 +72,7 @@ export function outputs(result: Plan, root: string = ROOT): string[] {
   return [
     `mode=${result.mode}`, `tests=${result.tests.join(' ')}`, `browser=${needsBrowser(root, [...result.tests, ...result.full])}`,
     `packaging=${result.packaging !== null}`,
-    `full_files=${result.full.join(' ')}`, `windows_files=${result.windows.join(' ')}`, `garden=${String(result.garden)}`,
+    `full_files=${result.full.join(' ')}`, `native_files=${result.native.join(' ')}`, `garden=${String(result.garden)}`,
   ];
 }
 
@@ -85,9 +83,8 @@ export function summary(result: Plan): string {
     '| Repository, datasets, typechecks, lint ratchet, HTTP smoke | yes | every run |',
     `| JavaScript tests | ${result.tests.length ? `${result.tests.length} file(s)` : 'no'} | ${result.tests.length ? `selected by ${result.selector}` : 'none reached by this change'} |`,
     `| Packaging, with --full | ${result.packaging !== null ? 'yes' : 'no'} | ${result.packaging ?? 'not reached by this change'} |`,
-    `| Native geometry and Windows-only tests, Windows | ${result.windows.length ? `${result.windows.length} file(s)` : 'no'} | ${result.windows.length ? 'the nightly run' : 'nightly only'} |`,
+    `| Native geometry tests | ${result.native.length ? `${result.native.length} file(s)` : 'no'} | ${result.native.length ? 'the nightly run' : 'nightly only'} |`,
     `| Garden: the size ratchet | ${result.garden ? 'yes' : 'no'} | ${result.garden ? 'every pull request' : 'pull requests only'} |`);
-  for (const [file, why] of Object.entries(WINDOWS_ONLY)) lines.push(`- \`${file}\` runs only on Windows: ${why}`);
   return lines.join('\n') + '\n';
 }
 
