@@ -315,14 +315,14 @@ test('a build without a file of its own still downloads its build sheet and its 
 const JSZip = zipReader as { loadAsync(data: Buffer): Promise<{ files: Record<string, { async(type: 'string'): Promise<string> }> }> };
 /** Stands in for the worker that makes the STEP file of the whole build: it keeps which files it is asked for, and is done with `stats` when the test lets it finish. */
 const stepMaker = async (): Promise<unknown> => (await page()).evaluate(() => {
-  const w = window as unknown as { asked: string[]; stats: object; made(): void; finish(): void; Worker: unknown };
+  const w = window as unknown as { asked: string[]; stats: { sources?: object[] }; made(): void; finish(): void; Worker: unknown };
   w.asked = [];
   w.stats = {};
   w.Worker = class {
     onmessage?: (event: { data: object }) => void;
-    postMessage({ id, input }: { id: number; input: { sources: { url: string }[] } }) {
+    postMessage({ id, input }: { id: number; input: { sources: { url: string; id?: string }[] } }) {
       w.asked.push(...input.sources.map(({ url }) => url.split('/').at(-1) ?? ''));
-      w.finish = () => this.onmessage?.({ data: { type: 'done', id, step: new TextEncoder().encode('ISO-10303-21;'), stats: { sources: [], placedFromFiles: 1, placedReused: 0, unplaced: [], generated: [], ...w.stats }, kernel: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: true, wasmBytes: 0, cold: false, instanceMs: 0 } } });
+      w.finish = () => this.onmessage?.({ data: { type: 'done', id, step: new TextEncoder().encode('ISO-10303-21;'), stats: { placedFromFiles: 1, placedReused: 0, unplaced: [], generated: [], ...w.stats, sources: (w.stats.sources ?? []).map(source => ({ id: input.sources[0]?.id ?? input.sources[0]?.url, ...source })) }, kernel: { fetchMs: 0, initMs: 0, totalMs: 0, fromCache: true, wasmBytes: 0, cold: false, instanceMs: 0 } } });
       w.made();
     }
     terminate() { /* nothing runs */ }
@@ -370,6 +370,7 @@ test('a download says what did not arrive: in the folder it belongs to, and in t
   let lost = /Plate/;
   await own.route('**/files/*', route => lost.test(route.request().url()) ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
   await stepMaker();
+  let packed: string[] = [];
   const download = async (sources: { url: string; error?: string }[], placedFromFiles: number) => {
     await does(given, ['enterDeliverables']);
     const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(async stats => {
@@ -378,6 +379,7 @@ test('a download says what did not arrive: in the folder it belongs to, and in t
       await w.api.downloadPackage?.();
     }, { sources, placedFromFiles })]);
     const { files } = await JSZip.loadAsync(readFileSync(await saved.path()));
+    packed = Object.keys(files);
     const sheet = await files['Build_sheet.html']?.async('string') ?? '';
     return own.evaluate(([step, noted]) => ({ step, noted, warns: document.querySelector('#dlProg')?.classList.contains('warn'), says: [...document.querySelectorAll('#filesFailures .delivmiss')].map(line => line.textContent).slice(1), folders: [...document.querySelectorAll('#pkgList .pkgfolder')].map(row => row.textContent).filter(row => /CAD|STLs/.test(row ?? '')) }), [Object.keys(files).some(name => name.endsWith('.step')), sheet.includes('The whole-build STEP')] as const);
   };
@@ -391,6 +393,9 @@ test('a download says what did not arrive: in the folder it belongs to, and in t
   assert.deepEqual([alone.step, alone.warns, alone.noted, alone.folders], [false, true, true, ['CADnot downloaded', ...all]], 'the STEP file alone is reason enough to say so');
   let refusals = 2;
   await own.route('**/files/*Cover*', route => refusals-- > 0 ? route.abort() : route.fulfill({ body: 'file' }));
+  let ticks = 1;
+  await own.route('**/package/checklist.js', route => ticks-- > 0 ? route.abort() : route.continue());
   await own.evaluate(async () => { const url = '/core/patient-read.js', { patience } = await import(url) as { patience: { wait(): Promise<void> } }; patience.wait = () => Promise.resolve(); });
   assert.deepEqual([await download([{ url: 'a' }, { url: 'b' }], 2), refusals], [{ step: true, noted: false, warns: false, says: [], folders: [whole, ...all] }, -1], 'a connection that comes back loses nothing');
+  assert.ok(packed.includes('checklist.js') && ticks < 0, 'nor the tick boxes of the sheet');
 });

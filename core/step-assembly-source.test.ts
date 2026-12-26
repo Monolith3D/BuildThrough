@@ -111,7 +111,7 @@ class StandIn {
 /** `files` answers by address: nothing for a file that is not there, a number for the status of a failed answer. */
 function worker(files: (url: string) => unknown = () => null) {
   StandIn.jobs = [];
-  const respond = (url: string | URL) => { const doc = files(String(url)), status = typeof doc === 'number' ? doc : doc ? 200 : 404; return Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(doc) }); };
+  const respond = (url: string | URL) => { const doc = files(String(url)), status = typeof doc === 'number' ? doc : doc ? 200 : 404; return Promise.resolve({ ok: status === 200, status, headers: new Headers(), json: () => Promise.resolve(doc) }); };
   Object.assign(globalThis, { Worker: StandIn, fetch: respond });
   return {
     /** The job with this number, once it is there. */

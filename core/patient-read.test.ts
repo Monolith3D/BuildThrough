@@ -1,7 +1,7 @@
 // Trying a read again: what may pass is asked for again for a while, what will not is told at once, and a package waits only once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { patience, patientReader } from './patient-read.js';
+import { answered, isAbsent, patience, patientReader } from './patient-read.js';
 
 const failed = (more: object = {}, name = 'TypeError') => Object.assign(new Error('failed'), { name }, more);
 /** Runs `work` on a clock of its own, where only waiting takes time. */
@@ -29,6 +29,11 @@ test('a file that does not exist, a document nobody can read and a cancelled rea
   }
   assert.deepEqual(waited, []);
 }));
+
+test('a web page instead of a file is a file that is not there, as on a site that answers every address', () => {
+  const give = (status: number, type: string) => () => answered(new Response('x', { status, headers: { 'Content-Type': type } }), 'a.json'), told = (ask: () => unknown) => { try { ask(); return null; } catch (error) { return [(error as Error).message, isAbsent(error)]; } };
+  assert.deepEqual([give(200, 'application/json'), give(200, 'text/html; charset=utf-8'), give(404, 'text/plain'), give(403, 'text/html'), give(503, 'text/plain')].map(told), [null, ['a.json HTTP 404', true], ['a.json HTTP 404', true], ['a.json HTTP 403', false], ['a.json HTTP 503', false]]);
+});
 
 test('without a connection a package waits once, and then says of every file that it is not there', () => onOwnClock(async waited => {
   const read = patientReader(), gone = reads([failed({ status: 404 })]), tries: number[] = [];

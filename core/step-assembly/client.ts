@@ -19,11 +19,11 @@ import { hiddenParts, type ConfigureHidden } from '../configure-hidden.js';
 import { standsOf, type DatumSpanShift } from '../build-scene.js';
 import { stepAdapterFor } from './adapters/index.js';
 import { RECIPE_LINK, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
-import { sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type RailPart, type StepSource } from './assembler.js';
+import { lacksParts, sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type RailPart, type StepSource } from './assembler.js';
 import { IDENTITY16, multiply, type Matrix16 } from '../matrix.js';
 import { toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
-import { mayPass, patientReader, type PatientReader } from '../patient-read.js';
+import { answered, isAbsent, patientReader, type PatientReader } from '../patient-read.js';
 
 export const STEP_DOWNLOAD_SURFACE = 'builder.step-download';
 export const SOURCE_MIRROR = 'https://raw.githubusercontent.com/';
@@ -142,8 +142,7 @@ export const stepDownloadFileName = (): string => buildDownloadStem() + '.step';
 
 async function fetchJson(url: string, noStore = false): Promise<unknown> {
   const response = await (staticBundleId() && !/^https?:\/\//i.test(url) ? fetchData(url) : fetch(url, noStore ? { cache: 'no-store' } : {}));
-  if (!response.ok) throw Object.assign(new Error(url.split('/').pop() + ' HTTP ' + response.status), { status: response.status });
-  return response.json();
+  return answered(response, url.split('/').pop()).json();
 }
 
 async function fetchSmartObjects(base: string): Promise<unknown> {
@@ -151,8 +150,7 @@ async function fetchSmartObjects(base: string): Promise<unknown> {
   if (bundleLacksData(path)) return null;
   const response = await (staticBundleId() ? fetchData(path) : fetch(path));
   if (response.status === 404) return null;
-  if (!response.ok) throw Object.assign(new Error('smart_objects.json HTTP ' + response.status), { status: response.status });
-  return response.json();
+  return answered(response, 'smart_objects.json').json();
 }
 
 const DEVELOPER_DETAIL = /https?:\/\/|[\\/]|\b[\w.-]+\.(?:json|step|stp|glb|gltf|wasm|m?js|ts|hdr)\b/i;
@@ -316,11 +314,11 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
 }
 const runAdapterManifest = async (mc: StepAssemblyContext, unread: Set<string>, read: PatientReader): Promise<StepManifest> => mc.adapter.manifest({
   ...mc, unread, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await read(() => fetchSmartObjects(mc.base)),
-  fetchJson: path => read(() => fetchJson(path, true)).catch((error: unknown) => { if (mayPass(error)) unread.add(path); throw error; }),
+  fetchJson: path => read(() => fetchJson(path, true)).catch((error: unknown) => { if (!isAbsent(error)) unread.add(path); throw error; }),
 });
-function refusePartial(unread: ReadonlySet<string>, sources: readonly { url: string; error?: string | undefined }[]): void {
-  const why = sources.flatMap(({ url, error }) => error ? [[url, error]] : []), lost = new Set([...unread, ...why.map(([url]) => url)]), of = new Set([...unread, ...sources.map(({ url }) => url)]).size;
-  if (lost.size) throw new Error(lost.size === of ? 'Its part files could not be read.' : `${String(lost.size)} of its ${String(of)} part files could not be read.`, { cause: [...unread, ...why.map(row => row.join(': '))] });
+function unreadError(lost: readonly { url: string; error?: string | undefined }[], sources: readonly { url: string }[]): Error {
+  const urls = new Set(lost.map(({ url }) => url)), of = new Set([...urls, ...sources.map(({ url }) => url)]).size;
+  return new Error(urls.size === of ? 'Its part files could not be read.' : `${String(urls.size)} of its ${String(of)} part files could not be read.`, { cause: lost.map(({ url, error }) => url + ': ' + String(error)) });
 }
 
 export async function assembleBuildStep(onProgress: (progress: StepDownloadProgress) => void = () => {}, options: StepAssemblyOptions = {}): Promise<AssembledStep> {
@@ -335,7 +333,7 @@ export async function assembleBuildStep(onProgress: (progress: StepDownloadProgr
     ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context, unread, read) }))))
     : await runAdapterManifest(context, unread, read);
   const { sources, parts, extrusions, rails, belts } = manifest.input;
-  refusePartial(unread, sources);
+  if (unread.size) throw unreadError([...unread].map(url => ({ url, error: 'it could not be read' })), sources);
   if (![sources, parts, extrusions, rails, belts].some(list => list.length)) throw new Error('This build links no published subassembly files to read.');
   if (!context.members?.length && context.groupNames) manifest.input.groupNames = { ...context.groupNames };
   if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
@@ -372,8 +370,9 @@ resolve, reject, cleanup, progress: message => {
     }
   });
   const stats = done.stats as AssemblyStats;
-  refusePartial(unread, stats.sources);
-  if (!stats.placedFromFiles && !stats.placedReused && !stats.generated.length) throw new Error('No published file carries any of its parts.');
+  const lost = stats.sources.filter(({ error }) => error), empty = !stats.placedFromFiles && !stats.placedReused && !stats.generated.length;
+  if (lost.length && (empty || lacksParts(manifest.input, stats))) throw unreadError(lost, stats.sources);
+  if (empty) throw new Error('No published file carries any of its parts.');
   return {
     step: done.step as Uint8Array, fileName, size: manifest.size, missing: [...manifest.missing, ...missingFromStats(stats, manifest.input.parts)], stats,
     kernel: done.kernel as AssembledStep['kernel'], wallMs: Math.round(performance.now() - t0)

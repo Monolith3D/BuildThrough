@@ -388,6 +388,8 @@ if(!missing.length){
       const {oc:fresh}=await instantiateKernel(compiled), {step,stats}=await assembleStep(fresh,input,{fetchFile,whole:true});
       assert.deepEqual([step.length,stats.generated.length],[0,0],'nothing is drawn or written when only a whole file is wanted');
     }
+    const without={...input,parts:input.parts.filter(({name})=>!['Kit plate','Missing bracket'].includes(name))}, {oc:fresh}=await instantiateKernel(compiled), {step,stats}=await assembleStep(fresh,without,{fetchFile,whole:true});
+    assert.deepEqual([step.length>0,stats.placedFromFiles,stats.generated.length],[true,2,4],'a lost file that was to bring nothing stops nothing');
   });
 
   test('a file that holds no part, or parts nobody can read, says so',async()=>{

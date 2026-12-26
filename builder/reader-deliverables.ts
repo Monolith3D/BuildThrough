@@ -21,7 +21,7 @@ import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
 import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
-import { patientReader } from '../core/patient-read.js';
+import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
 import { bomDetail, bomDetailLinks, bomDrawerHtml, bomKitProductHtml, bomRowKey, catalogueRecordFor, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
@@ -37,7 +37,6 @@ interface FailureLike {
   name?: string;
   folder?: string
 }
-interface ErrorWithStatus extends Error { status?: number }
 interface FailureDetailsOptions {
   title: string;
   message: string;
@@ -81,7 +80,7 @@ type ElLookup = (id: string) => HTMLElement | null;
 const plural = (n: number, word: string): string => n + ' ' + word + (n === 1 ? '' : 's');
 const itemsAndParts = (items: number, parts: number): string => plural(items, 'distinct item') + (parts ? ' · ' + plural(parts, 'part') : '');
 const bumpCount = (map: Map<string, number>, key: string) => { map.set(key, (map.get(key) || 0) + 1); };
-const fetchText = (url: string): Promise<string> => url ? fetch(url).then(r => r.ok ? r.text() : '').catch(() => '') : Promise.resolve('');
+const fetchText = (url: string, read: PatientReader): Promise<string> => url ? read(async () => answered(await fetch(url)).text()).catch(() => '') : Promise.resolve('');
 const errorStatus = (e: unknown): string | number => e && typeof e === 'object' && 'status' in e && (typeof e.status === 'string' || typeof e.status === 'number') ? e.status : '';
 const errorMessage = (e: unknown): string => String((e && typeof e === 'object' && 'message' in e ? e.message : '') || e || 'fetch failed');
 const fetchFailure = (kind: string, url: string, err: unknown, status: string | number = ''): FailureLike => ({ kind, url: url || '', status: status || errorStatus(err), message: errorMessage(err) });
@@ -151,8 +150,7 @@ async function fetchWithTimeout<T>(run: (signal: AbortSignal) => Promise<Respons
   try {
     return await Promise.race([(async () => {
       const r = await run(controller.signal);
-      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status) as ErrorWithStatus, { status: r.status });
-      return read(r);
+      return read(answered(r));
     })(), deadline]);
   } finally { clearTimeout(timer); }
 }
@@ -297,12 +295,10 @@ function publicBuildLink(): string {
   } catch (_) { return ''; }
 }
 
-async function blobDataUrl(url: string): Promise<string> {
+async function blobDataUrl(url: string, read: PatientReader): Promise<string> {
   try {
     if (!url) return '';
-    const res = await fetch(url);
-    if (!res.ok) return '';
-    const blob = await res.blob();
+    const blob = await read(async () => answered(await fetch(url)).blob());
     return await new Promise<string>(resolve => {
       const reader = new FileReader();
       reader.onload = () => resolve(String((reader.result as string | null) || ''));
@@ -344,10 +340,10 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   });
 }
 
-async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, link: string, qrSvg: string, checklist: string, failedUrls: ReadonlySet<string> = new Set(), stepNote = ''): Promise<string> {
+async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, read: PatientReader, link: string, qrSvg: string, checklist: string, failedUrls: ReadonlySet<string> = new Set(), stepNote = ''): Promise<string> {
   const [cssParts, lockupSvg, thumbData] = await Promise.all([
-    Promise.all(sheet.stylesheetHrefs.map(fetchText)), fetchText(sheet.lockupHref),
-    sheet.thumbShot ? Promise.resolve(sheet.thumbShot) : blobDataUrl(sheet.thumbFallbackUrl),
+    Promise.all(sheet.stylesheetHrefs.map(href => fetchText(href, read))), fetchText(sheet.lockupHref, read),
+    sheet.thumbShot ? Promise.resolve(sheet.thumbShot) : blobDataUrl(sheet.thumbFallbackUrl, read),
   ]);
   const markCss = lockupSvg ? '.lockup[data-lockup="' + sheet.lockupId + '"]{background-image:url("data:image/svg+xml;utf8,' + encodeURIComponent(lockupSvg) + '")}' : '';
   const shareHtml = '<div class="pkgshare">' + (sheet.mark && markCss ? sheet.mark.outerHTML : '')
@@ -724,9 +720,9 @@ export function createDeliverablesScreen(R: ReaderContext) {
       zip.file(PACKAGE_NOTICE_NAME, snapshot.noticeText);
       generated.forEach(file => zip.folder(file.folder).file(file.name, file.text));
       const link = snapshot.publicLink;
-      const [qrSvg, checklist] = await Promise.all([link ? genQrSvg(link).catch(() => '') : Promise.resolve(''), fetchText(runtimeResourceURL('assets/package/checklist.js'))]);
+      const [qrSvg, checklist] = await Promise.all([link ? genQrSvg(link).catch(() => '') : Promise.resolve(''), fetchText(runtimeResourceURL('assets/package/checklist.js'), read)]);
       if (checklist) zip.file('checklist.js', checklist);
-      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, link, qrSvg, checklist, new Set(failed.map(m => String(m.url || ''))), stepNote));
+      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, read, link, qrSvg, checklist, new Set(failed.map(m => String(m.url || ''))), stepNote));
       setProg('Packing the files…', DL_ZIP_CREEP, true);
       clickDownloadBlob(await zip.generateAsync({ type: 'blob' }), snapshot.zipFileName);
       const files = (total - failed.length) + (stepMade ? 1 : 0) + generated.length;
