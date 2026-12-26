@@ -17,7 +17,7 @@ export interface SafeViewport {
 
 const BAND_COVERAGE = 0.6, MIN_SAFE = 0.3;
 const CHROME_SELECTORS = '.play,#pvCap,#pvTop,.bartop,.builder-page-top,#orientBar,#orTop';
-const POINTER_SELECTORS = '#pvIsland,#cfgBar,#introCol,#cfgHd';
+const ISLAND_SELECTORS = '#pvIsland,#cfgBar,#introCol';
 let _frame: SafeViewport | null = null, _signature = '';
 const _size = new THREE.Vector2();
 
@@ -32,7 +32,7 @@ function measure(): SafeViewport | null {
   let bottom = H;
   let left = 0;
   let right = W;
-  document.querySelectorAll(sceneAreaActive() ? CHROME_SELECTORS : CHROME_SELECTORS + ',' + POINTER_SELECTORS).forEach(el => {
+  document.querySelectorAll(sceneAreaActive() ? CHROME_SELECTORS : CHROME_SELECTORS + ',' + ISLAND_SELECTORS).forEach(el => {
     if (el === canvas) return;
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || '1') <= 0.01) return;

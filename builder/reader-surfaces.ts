@@ -777,7 +777,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
     enterGuide, exitGuide, introductionAvailable, enterIntroduction, exitIntroduction, introductionBack, introductionRouteChanged,
     enterAbout, exitAbout, enterPrimer, exitPrimer, primerAvailable, redrawPrimer, renderBuildChoiceStrip: R.renderBuildChoiceStrip,
     applyMatrixBuild, applyView, curDepth, curView, syncPreviewRoute, enterRoutePreview, finishInitialRoute,
-    hasProjectConfig, hasResolvedBuild, histBack, histPush, histReplace, initialRouteView, previewRouteAvailable, projectLabel, projectCrumbs3, setJourney: R.setJourney, routeView, takeOnlyBuild, setCrumbs, viewUrl, wireTile, gotoProjects,
+    hasProjectConfig, hasResolvedBuild, histBack, histPush, histReplace, initialRouteView, previewRouteAvailable, projectLabel, setJourney: R.setJourney, routeView, takeOnlyBuild, setCrumbs, viewUrl, wireTile, gotoProjects,
   };
   R.api = api;
   return api;

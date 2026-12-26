@@ -329,7 +329,6 @@ function enterConfig() {
     enterSurface('config', configModeKey);
     buildCfgBar();
     applyCfgPreview(true);
-    readerSurfaces.setCrumbs('cfgHd', readerSurfaces.projectCrumbs3('Configure'));
     configureShowcase.enter(performance.now());
     syncConfigureShowcaseButton($('vcSpin'), configureShowcase);
     setDocTitle();
