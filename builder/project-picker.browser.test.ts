@@ -26,7 +26,7 @@ const BOOT = `
     if (location.search.includes('reorder')) { sort(); new MutationObserver(sort).observe(host, { childList: true }); }
   }`;
 const at = browserTests(base => ({
-  '/': moduleDocument('', '', BOOT), '/start': moduleDocument('', '', "import 'builder/main.js';"), '/variants/_settings/builder.json': JSON.stringify({ version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, projectsHome: { main: 'https://example.org/#projects', dev: 'https://example.org/#projects' }, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true }, f: { 'builder.downloads-only': true } } }), '/repo-target': '<!DOCTYPE html><title>Repo target</title>', '/framed': '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>', '/variants/_pairs/index.json': JSON.stringify(PAIRS), '/builder-version.json': JSON.stringify({ version: '2026.12.11', commit: 'abc1234' }),
+  '/': moduleDocument('', '', BOOT), '/start': moduleDocument('', '', "import 'builder/main.js';"), '/moved': moduleDocument('', '<script type="application/json" id="builder-plugins">{"version":1,"modules":["./plugins/moved/index.js"]}</script>', "import 'builder/main.js';"), '/variants/_settings/builder.json': JSON.stringify({ version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, projectsHome: { main: 'https://example.org/#projects', dev: 'https://example.org/#projects' }, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true }, f: { 'builder.downloads-only': true } } }), '/repo-target': '<!DOCTYPE html><title>Repo target</title>', '/framed': '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe src="/" width="350" height="4000"></iframe>', '/variants/_pairs/index.json': JSON.stringify(PAIRS), '/builder-version.json': JSON.stringify({ version: '2026.12.11', commit: 'abc1234' }),
   '/variants/_downloads/f.json': JSON.stringify({ format: 'builder-download-page-v1', project: 'f', label: 'Files', links: [{ label: 'Repository', href: base + '/repo-target', note: 'Where the files are.' }] }),
   '/variants/_downloads/r.json': JSON.stringify({ format: 'builder-download-page-v1', project: 'r', label: 'External Repo', intro: 'Hosted in its own repository.', links: [{ label: 'Repository', href: base + '/repo-target' }] }),
 }));
@@ -136,6 +136,16 @@ test('a page of files only leads back to the list it was opened from, not to ano
   const page = await context.newPage();
   await page.goto(at.base + '/start?lang=en#f');
   assert.equal(await page.locator('a', { hasText: 'All projects' }).first().getAttribute('href'), at.base + '/start?lang=en');
+}));
+test('a project opens again in the build its last one became, and Configure opens its choices', () => tabs(async (open, context) => {
+  await context.route('**/plugins/moved/index.js', route => route.fulfill({ contentType: 'text/javascript', body: "export const resolveSavedRoute = ({ project, code }) => code === 'A-B' ? { project, code: 'A-C' } : null;" }));
+  const page = await context.newPage(), start = async (address: string) => { await page.goto(at.base + address); await page.locator('a', { hasText: 'All projects' }).first().waitFor(); return new URL(page.url()).hash; };
+  assert.deepEqual([await start('/start#f/A-B/top/2'), await start('/moved#f')], ['#f/A-B/top/2', '#f/A-C/top/2']);
+  const list = await open();
+  await several(list);
+  await pick(list, 'b');
+  await pill(list, 'Configure').click();
+  assert.deepEqual([await opened(list), new URL(list.url()).hash], ['b', '#b/configure']);
 }));
 
 test('About opens over the list and goes back to it', () => tabs(async open => {

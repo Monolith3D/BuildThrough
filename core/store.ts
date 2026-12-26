@@ -3,7 +3,6 @@ import { PLAYER_STATE } from './state-player.js';
 import { GUIDE_STATE, pages } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
-import { must } from './checked.js';
 import { PROG_KEY, PROG_V, isBuilderDeploy } from './progress-constants.js';
 import { routeConfigCode } from './builder-route.js';
 import { isPhaseName } from './primitives.js';
@@ -63,9 +62,10 @@ export function liveGroups(open: BuildGuide | null = GUIDE_STATE.OPEN): Record<s
   if (!open) return {};
   const known = live.get(open);
   if (known) return known;
-  const lists = listSigsOf(open.guide), stages = new Map<string, string[]>();
-  for (const { id, stage: { label }, page: { title, text, follows, shows, opens = shows, moves = [] } } of open.pages)
-    stages.set(label, [...stages.get(label) ?? [], JSON.stringify([id, title, text, follows, lists[opens], lists[shows], moves.map(({ of, from, to, turn }) => [lists[of], from, to, turn])])]);
+  const { guide } = open, lists = listSigsOf(guide), part = (at: unknown) => JSON.stringify(guide.parts[Number(at)]), stages = new Map<string, string[]>();
+  const told = (name: string, value: unknown): unknown => name === 'ms' || name === 'start' || name === 'ease' ? undefined : name === 'of' || name === 'opens' || name === 'shows' ? lists[Number(value)] : name === 'on' ? part(value) : name === 'by' || name === 'aboutBy' ? [value as number | null].flat().map(at => open.shift(at)) : value;
+  for (const { stage: { label }, page: { id, title, text, follows, shows, opens = shows, lay, moves, order = [], drawn = [] } } of open.pages)
+    stages.set(label, [...stages.get(label) ?? [], JSON.stringify({ id, title, text, follows, opens, shows, lay, moves, order: order.map(at => lists[at]), drawn: drawn.map(([at, from, to]) => [part(at), from, to]) }, told)]);
   const groups = Object.fromEntries([...stages].map(([g, sigs]) => [g, { n: sigs.length, fp: sigs.length + ':' + hashSig(sigs.join('~')).toString(36) }]));
   live.set(open, groups);
   return groups;
@@ -99,17 +99,7 @@ function writeStore(mut: (store: ProgressStore) => void, guide = shownGuide()) {
     mut(s);
     s.v = PROG_V;
     if (s.builds[k]) s.builds[k].ts = Date.now();
-    try { area.setItem(name, JSON.stringify(s)); } catch {
-      const ks = Object.keys(s.builds).filter(x => x !== k).sort((a, b) => (must(s.builds[a], 'build ' + a).ts || 0) - (must(s.builds[b], 'build ' + b).ts || 0));
-      while (ks.length) {
-        const oldest = ks.shift();
-        if (oldest) delete s.builds[oldest];
-        try {
-          area.setItem(name, JSON.stringify(s));
-          break;
-        } catch (_) {}
-      }
-    }
+    area.setItem(name, JSON.stringify(s));
   } catch (_) {}
 }
 

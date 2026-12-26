@@ -30,7 +30,7 @@ try {
   };
   redirect();
   const place = lastPlace();
-  if (place) history.replaceState(history.state, '', place);
+  if (place) { history.replaceState(history.state, '', place); redirect(); }
   keepPlace();
   for (const moved of ['hashchange', 'popstate']) window.addEventListener(moved, () => { redirect(); keepPlace(); });
   const route = readBuilderRoute(location);

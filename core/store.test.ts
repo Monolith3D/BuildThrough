@@ -77,7 +77,10 @@ test('the build a reader is on keeps its place, and a stage starts again when it
 test('a stage changes with what its pages tell and move, not with how they are looked at', () => {
   const page = { stage: 'Frame', id: 'f1', title: 'Mount it', shows: ['occ|a', 'occ|b'], moving: ['occ|a'], ms: 500 }, marks = (more: object, edit = (_page: { [field: string]: unknown }): void => {}) => { const guide = guideOf([{ ...page, ...more }] as Parameters<typeof guideOf>[0]); edit(guide.pages[0] as never); openTestGuide(guide); return must(liveGroups()['Frame'], 'the stage').fp; };
   const move = (to: number[]) => (own: { [field: string]: unknown }) => { own['moves'] = [{ of: own['moving'], start: 0, ms: 500, from: [0, 0, 20], to }]; }, same = marks({}, move([0, 0, 0]));
+  const how = (more: object, lay: object = {}) => marks({}, own => { own['moves'] = [{ of: own['moving'], start: 0, ms: 500, turn: [[0, 0, 0, 1], [0, 0, 1, 0]], about: { at: [1, 0, 0] }, how: { screw: true, thread: { pitchMm: 0.5, travelMm: 6 } }, ...more }]; own['lay'] = [{ of: own['moving'], at: [0, 0, 20], ...lay }]; }), turned = how({});
   assert.equal(marks({}, own => { move([0, 0, 0])(own); Object.assign(own, { view: { r: [0, 0, 0, 1] }, ms: 900, lead: 0 }); }), same, 'another camera or pace');
+  assert.equal(how({ start: 200, ms: 300 }), turned, 'nor when a piece moves or how fast');
+  for (const [what, changed] of [['what it turns about', how({ about: { at: [2, 0, 0] } })], ['its thread', how({ how: { screw: true, thread: { pitchMm: 0.7, travelMm: 6 } } })], ['where it waits', how({}, { at: [0, 0, 30] })]]) assert.notEqual(changed, turned, what);
   for (const [what, changed] of [['its title', marks({ title: 'Screw it on' }, move([0, 0, 0]))], ['its text', marks({ text: 'From below.' }, move([0, 0, 0]))], ['its motion', marks({}, move([0, 0, 5]))]]) assert.notEqual(changed, same, what);
 });
 
@@ -100,6 +103,11 @@ test('a new version of the guide keeps the place in every stage it left alone, a
   assert.deepEqual(progForBuild().groups, {});
   play([3, 4, 5, 6], 3);
   assert.deepEqual([progForBuild().groups['Assembly']?.r, resumeFrom('Assembly', 3, 6, [3, 4, 5, 6])], [0, 3], 'a changed stage opened by its link starts at the page that was seen, not at what was reached in the old one');
+  const before = kept.get(PROG_KEY + '|'), put = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => { if (Object.keys((JSON.parse(value) as { builds: object }).builds).length > 1) throw new Error('full'); put(key, value); };
+  setConfiguration('treeCfg', { family: 'beta', mode: 'fast' });
+  try { play([3, 4, 5, 6], 3); } finally { localStorage.setItem = put; setConfiguration('treeCfg', { family: 'alpha', mode: 'fast' }); }
+  assert.equal(kept.get(PROG_KEY + '|'), before, 'a device without room keeps what it has');
   const newer = { v: 99, builds: { 'ALPHA-FAST': 'something new' } };
   kept.set(PROG_KEY + '|', JSON.stringify(newer));
   play([3, 4, 5, 6], 5);
