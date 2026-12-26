@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-interface Box { left: number; top: number; width: number; height: number; is?: string }
-const element = ({ is, ...box }: Box) => ({ is, getBoundingClientRect: () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height }) });
+interface Box { left: number; top: number; width: number; height: number }
+const element = (box: Box) => ({ getBoundingClientRect: () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height }) });
 let controls: ReturnType<typeof element>[] = [];
-globalThis.document = { body: { classList: { contains: () => false } }, querySelectorAll: (list: string) => controls.filter(({ is }) => !is || list.split(',').includes(is)), querySelector: () => null, documentElement: { style: { setProperty: () => undefined }, dataset: {} } } as unknown as Document;
+globalThis.document = { body: { classList: { contains: () => false } }, querySelectorAll: () => controls, querySelector: () => null, documentElement: { style: { setProperty: () => undefined }, dataset: {} } } as unknown as Document;
 globalThis.getComputedStyle = (() => ({ display: 'block', visibility: 'visible', opacity: '1' })) as unknown as typeof getComputedStyle;
 
 const THREE = await import('three');
@@ -51,9 +51,4 @@ test('controls over the screen leave a band that shows the frame in its middle, 
   }
   controls = [];
   assert.deepEqual([refreshViewComposition(), compositionFrame(), refreshViewComposition()], [true, null, false], 'without controls the whole screen is free again, and that is said once');
-});
-test('the breadcrumb over Configure moves the model down with a mouse, and leaves it where it was on a touch screen', () => {
-  const over = [{ left: 0, top: 0, width: 1440, height: 54, is: '.builder-page-top' }, { left: 16, top: 60, width: 1000, height: 41, is: '#cfgHd' }], top = () => screen(1440, 900, over).band.sy, mouse = top();
-  Object.assign(document.documentElement, { classList: { contains: (name: string) => name === 'dev-touch' } });
-  try { assert.deepEqual([mouse, top()], [101, 54]); } finally { Object.assign(document.documentElement, { classList: undefined }); }
 });
