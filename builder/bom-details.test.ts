@@ -86,6 +86,7 @@ test('an open row prints its picture, its words as words, every seller, and its 
   const shop = { label: 'Shop', url: 'https://shop.example/bearing', meta: '' }, buys = (title: string) => id(canvas('Bearing')) + from(links(title, link(shop.label, shop.url)), own);
   is(bomDetailHtml({ ...bare, origin: 'Motion', offers: [shop], links: files }), buys('Buy this part'), 'where to buy it is no file');
   is(bomDetailHtml({ ...bare, inKit: true, offers: [shop], links: files }), buys('Sold separately'));
+  is(bomDetailHtml({ ...bare, offers: [shop], order: 'Option: <A>' }), id(canvas('Bearing')) + from(links('Buy this part', link(shop.label, shop.url)).replace('</ul>', '</ul><p class="bomdrawer-order delivnote">Option: &lt;A&gt;</p>')), 'how to order it stands under its shop');
   is(bomDetailHtml({ ...base, offers: [{ ...shop, url: must(SCREW.offers[0], 'a seller').url }] }), id(canvas('Screw &lt;b&gt;'), words) + from(sold('Buy this part')), 'a seller the catalogue names is named once');
   is(bomDetailHtml({ ...bare, preview: false, origin: 'Motion' }), from(section('Source', '<p class="bomdrawer-origin delivnote">Motion</p>')));
   is(bomKitProductHtml(must(bomDetail(KIT, 'Hardware Kit'), 'the kit')), `<div class="bomkit-product"><div class="bomdrawer-in">${from(links('Buy this kit', ...KIT.offers.map(({ label, url }) => link(label, url))))}</div></div>`);

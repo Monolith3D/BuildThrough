@@ -6,7 +6,7 @@ import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.j
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
 import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
-import { categoryDisplayName, orderHint, shopDisplayName } from '../core/part-names.js';
+import { categoryDisplayName, orderingWords, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { copyText } from '../core/builder-copy.js';
@@ -64,6 +64,7 @@ interface BomRowDetail {
   index: number;
   origin: string;
   kitName: string;
+  order: string;
   offers: { label: string; url: string; meta: string }[];
   links: { label: string; url: string; meta: string }[]
 }
@@ -216,9 +217,9 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
     const offer = ordering?.url ? [{ url: ordering.url, title: ordering.seller || '' }] : [];
     const qty = it.quantity != null ? (it.unit ? it.quantity + ' ' + esc(it.unit) : it.quantity + 'x') : '';
     const perKit = it.perKit && String(it.perKit) !== String(it.quantity) ? it.quantity + ' used \u00b7 ' + it.perKit + ' in the kit' : '';
-    const detail = [perKit, it.donor, ordering?.option ? 'Option: ' + ordering.option : '', orderHint(ordering, it.quantity), ordering?.spec, it.description, it.note].filter(Boolean).map(v => esc(v)).join(' · ');
     const key = bomRowKey(scope + cat, it, kitId);
-    const name = itemDisplayName(cat, it.name, bomRowNames(it));
+    const name = itemDisplayName(cat, it.name, bomRowNames(it)), { says, order } = orderingWords(name, ordering, it.quantity);
+    const detail = [perKit, it.donor, offer.length ? '' : order, says, it.description, it.note].filter(Boolean).map(v => esc(v)).join(' · ');
     const tickText = String(name) + [it.perKit ? it.perKit + ' per kit' : '', it.description, it.note].filter(Boolean).map(String).join(' - ');
     const info = bomDetail(catalogueRecordFor(catalogue, owner, it), it.kit ? it.name : name);
     if (it.kit) {
@@ -233,11 +234,11 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
     const units = previews.unitFor(it);
     const own = bomItemLinks(it), links = [...offer, ...own];
     const opens = units.length > 0 || info !== null || links.length > 0;
-    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', offers: bomDetailLinks(offer), links: bomDetailLinks(own) });
+    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', order, offers: bomDetailLinks(offer), links: bomDetailLinks(own) });
     const label = opens
       ? '<button type="button" class="bomtoggle" id="bomtoggle-' + drawers + '" aria-expanded="false" data-bom-toggle="' + esc(key) + '">' + (units.length ? BOM_3D_CUBE : '') + '<span class="bomname">' + (links.length ? nameWithMark(name, BOM_LINK_MARK) : esc(name)) + '</span></button>'
       : esc(name);
-    return '<tr' + (opens ? ' class="bomrow"' : '') + '><td class="qty">' + qty + '</td><td data-tick="' + esc(tickText) + '">' + label + (detail ? '<div class="delivnote">' + detail + '</div>' : '') + '</td><td class="filescell">' + links.map(s => externalLinkHTML(s.url, s.title || 'Source')).join(' ') + '</td></tr>';
+    return '<tr' + (opens ? ' class="bomrow"' : '') + '><td class="qty">' + qty + '</td><td data-tick="' + esc(tickText) + '">' + label + (detail ? '<div class="delivnote">' + detail + '</div>' : '') + '</td><td class="filescell">' + links.map(s => externalLinkHTML(s.url, s.title || 'Source')).join(' ') + (offer.length && order ? '<span class="delivnote">' + esc(order) + '</span>' : '') + '</td></tr>';
   };
   const categoryHtml = ([cat, its]: BomCategory): string => {
     const q = its.reduce((a, it) => a + countedParts(it), 0);
@@ -452,7 +453,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
         if (!kit.contains(row)) kit.open = false;
       });
       const drawerId = 'bomdrawer-' + entry.index;
-      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, offers: entry.offers, links: entry.links }));
+      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links }));
       const drawerRow = row.nextElementSibling, report = currentPackageReport();
       if (drawerRow && report) markMissingFileRows(drawerRow, new Set(report.failures.map(f => String(f.url || ''))));
       row.classList.add('is-open');

@@ -311,6 +311,20 @@ test('a parts list has one group per shop after the rows of no shop, and keeps w
   await does(null, ['buildBomTable']);
   assert.deepEqual(await list(), { ...rest, shut: ['Linear motion'], focus: 'Fasteners' });
 });
+test('a row says what the part is, its shop says how to order it, and the sheet prints both', async () => {
+  await shared?.close();
+  shared = undefined;
+  const own = await page(), given: Given = { rows: parts('a'), guide: ONE, ...CHOSEN, bom: ['a'], bare: true, names: { version: 1, names: { a: 'Fan' }, ordering: { a: { seller: 'Shop', url: 'https://shop.example/a', option: 'FFB0361-R00', pack: 2, spec: 'Maker FFB0361, 12 V' } } } }, order = 'Option: FFB0361-R00 · Maker FFB0361 · Order 1 pack of 2';
+  await does(given, ['enterDeliverables']);
+  await own.locator('#bomTable summary').first().click();
+  await own.locator('.bomtoggle').click();
+  assert.deepEqual([await own.locator('tr.bomrow td > div.delivnote').textContent(), await own.locator('.bomdrawer-src').textContent()], ['12 V', 'Buy this partShop' + order]);
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]), { files: packed } = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = await at.browser.newPage();
+  await sheet.setContent(String(await packed['Build_sheet.html']?.async('string')));
+  assert.deepEqual(await sheet.locator('#bomTable tr:has(> td.filescell)').evaluateAll(rows => rows.map(row => [row.querySelector('td > div.delivnote')?.textContent, row.querySelector('.filescell')?.textContent])), [['12 V', 'Shop' + order]]);
+  assert.match(String(await packed['BOM/BOM.csv']?.async('string')), /FFB0361-R00,Order 1 pack of 2,"Maker FFB0361, 12 V"/, 'the table for the shop keeps every field');
+  await sheet.close();
+});
 test('what is measured in metres is no count of parts, and a zero is left out on the tile and on the page', async () => {
   const foam: Given = { rows: parts('a', 'foam', 'tape'), guide: ONE, ...CHOSEN, bom: ['a', 'foam', 'tape'], units: { foam: 'm', tape: 'm' }, categories: { foam: 'Soft', tape: 'Soft' } }, own = await page(), counts = () => own.locator('#bomCount, .bccount').allTextContents();
   const tile = async (given: Given) => (await open(given)).says[1];
