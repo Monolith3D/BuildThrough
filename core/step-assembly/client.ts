@@ -140,15 +140,15 @@ export function buildDownloadStem(): string {
 }
 export const stepDownloadFileName = (): string => buildDownloadStem() + '.step';
 
-async function fetchJson(url: string, noStore = false): Promise<unknown> {
-  const response = await (staticBundleId() && !/^https?:\/\//i.test(url) ? fetchData(url) : fetch(url, noStore ? { cache: 'no-store' } : {}));
+async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
+  const response = await (staticBundleId() && !/^https?:\/\//i.test(url) ? fetchData(url, (path, options) => fetch(path, { ...options, signal })) : fetch(url, { cache: 'no-store', signal }));
   return answered(response, url.split('/').pop()).json();
 }
 
-async function fetchSmartObjects(base: string): Promise<unknown> {
+async function fetchSmartObjects(base: string, signal: AbortSignal): Promise<unknown> {
   const path = base + 'smart_objects.json';
   if (bundleLacksData(path)) return null;
-  const response = await (staticBundleId() ? fetchData(path) : fetch(path));
+  const response = await (staticBundleId() ? fetchData(path, (url, options) => fetch(url, { ...options, signal })) : fetch(path, { signal }));
   if (response.status === 404) return null;
   return answered(response, 'smart_objects.json').json();
 }
@@ -313,8 +313,8 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   return Object.freeze({ ...lead, members: Object.freeze(members), ...(misplaced ? { misplaced } : {}) });
 }
 const runAdapterManifest = async (mc: StepAssemblyContext, unread: Set<string>, read: PatientReader): Promise<StepManifest> => mc.adapter.manifest({
-  ...mc, unread, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await read(() => fetchSmartObjects(mc.base)),
-  fetchJson: path => read(() => fetchJson(path, true)).catch((error: unknown) => { if (!isAbsent(error)) unread.add(path); throw error; }),
+  ...mc, unread, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await read(({ signal }) => fetchSmartObjects(mc.base, signal)),
+  fetchJson: path => read(({ signal }) => fetchJson(path, signal)).catch((error: unknown) => { if (!isAbsent(error)) unread.add(path); throw error; }),
 });
 function unreadError(lost: readonly { url: string; error?: string | undefined }[], sources: readonly { url: string }[]): Error {
   const urls = new Set(lost.map(({ url }) => url)), of = new Set([...urls, ...sources.map(({ url }) => url)]).size;

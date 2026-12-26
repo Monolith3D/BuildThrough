@@ -80,7 +80,7 @@ type ElLookup = (id: string) => HTMLElement | null;
 const plural = (n: number, word: string): string => n + ' ' + word + (n === 1 ? '' : 's');
 const itemsAndParts = (items: number, parts: number): string => plural(items, 'distinct item') + (parts ? ' · ' + plural(parts, 'part') : '');
 const bumpCount = (map: Map<string, number>, key: string) => { map.set(key, (map.get(key) || 0) + 1); };
-const fetchText = (url: string, read: PatientReader): Promise<string> => url ? read(async () => answered(await fetch(url)).text()).catch(() => '') : Promise.resolve('');
+const fetchText = (url: string, read: PatientReader): Promise<string> => url ? read(async ({ signal }) => answered(await fetch(url, { signal })).text()).catch(() => '') : Promise.resolve('');
 const errorStatus = (e: unknown): string | number => e && typeof e === 'object' && 'status' in e && (typeof e.status === 'string' || typeof e.status === 'number') ? e.status : '';
 const errorMessage = (e: unknown): string => String((e && typeof e === 'object' && 'message' in e ? e.message : '') || e || 'fetch failed');
 const fetchFailure = (kind: string, url: string, err: unknown, status: string | number = ''): FailureLike => ({ kind, url: url || '', status: status || errorStatus(err), message: errorMessage(err) });
@@ -298,7 +298,7 @@ function publicBuildLink(): string {
 async function blobDataUrl(url: string, read: PatientReader): Promise<string> {
   try {
     if (!url) return '';
-    const blob = await read(async () => answered(await fetch(url)).blob());
+    const blob = await read(async ({ signal }) => answered(await fetch(url, { signal })).blob());
     return await new Promise<string>(resolve => {
       const reader = new FileReader();
       reader.onload = () => resolve(String((reader.result as string | null) || ''));
@@ -705,7 +705,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       const total = rows.length;
       const fetchOne = async (row: DeliveryFileRow): Promise<void> => {
         try {
-          zip.folder(packageFolder(row)).file(packagedFileName(row), await read(() => fetchWithTimeout(signal => fetch(rawFileUrl(row.url), { signal }), r => r.arrayBuffer())));
+          zip.folder(packageFolder(row)).file(packagedFileName(row), await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
         }
         catch (e) {
           failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || fileName(row.url), folder: packageFolder(row) }));

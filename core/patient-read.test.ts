@@ -21,6 +21,18 @@ test('a connection that comes back within ten seconds loses nothing', () => onOw
   assert.deepEqual([one.count(), waited], [5, [500, 1500, 3000, 5000]]);
 }));
 
+test('a read that hangs is given up after half a minute and asked for again, one that keeps arriving goes on', () => onOwnClock(async waited => {
+  const { limit } = patience, limits: { ms: number; run: () => void; off: boolean }[] = [], signals: AbortSignal[] = [];
+  patience.limit = (ms, run) => { const own = { ms, run, off: false }; limits.push(own); return () => { own.off = true; }; };
+  try {
+    const answer = patientReader()(({ signal, moving }) => { moving(); return signals.push(signal) > 1 ? Promise.resolve('there') : new Promise<string>(() => undefined); });
+    assert.deepEqual(limits.map(({ ms, off }) => [ms, off]), [[30_000, true], [30_000, false]], 'what arrives starts the half minute again');
+    limits[1]?.run();
+    assert.equal(await answer, 'there');
+    assert.deepEqual([signals.map(({ aborted }) => aborted), waited, limits.every(({ off }) => off)], [[true, false], [500], true]);
+  } finally { patience.limit = limit; }
+}));
+
 test('a file that does not exist, a document nobody can read and a cancelled read are not asked for again', () => onOwnClock(async waited => {
   for (const error of [failed({ status: 404 }), failed({ status: 403 }), failed({}, 'SyntaxError'), failed({}, 'AbortError')]) {
     const one = reads([error]);

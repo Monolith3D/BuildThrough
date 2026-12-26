@@ -187,16 +187,19 @@ test('a STEP file of a build holds all its parts or there is none, and what coul
 });
 
 test('a document that did not load is missed even by an adapter that goes on without it, and tried again first', async () => {
-  const { wait } = patience, answer = globalThis.fetch, swallows: StepAdapter = { ...boxes, id: 'swallows', manifest: async context => { await context.fetchJson('p/foot/section.json').catch(() => null); return boxes.manifest(context); } };
+  const { wait, limit } = patience, answer = globalThis.fetch, swallows: StepAdapter = { ...boxes, id: 'swallows', manifest: async context => { await context.fetchJson('p/foot/section.json').catch(() => null); return boxes.manifest(context); } };
   openBuild('foot', filed(only({ ...everyAlignment(200), pairs: [] }, 'foot')));
   configure();
   offer('foot');
+  let giveUp = (): void => undefined;
   patience.wait = () => Promise.resolve();
-  const broken = -1, page = -2, make = async (...answers: number[]) => {
+  patience.limit = (_ms, run) => { giveUp = run; return () => undefined; };
+  const broken = -1, page = -2, hangs = -3, make = async (...answers: number[]) => {
     let asked = 0;
     globalThis.fetch = ((url: string | URL) => {
       if (!String(url).endsWith('section.json')) return answer(url);
       const says = answers[Math.min(asked++, answers.length - 1)] ?? 200;
+      if (says === hangs) { queueMicrotask(giveUp); return new Promise<Response>(() => undefined); }
       return Promise.resolve(new Response(says === page ? '<!doctype html>' : says === broken ? '{"half' : '{}', { status: Math.max(200, says), headers: { 'Content-Type': says === page ? 'text/html' : 'application/json' } }));
     }) as typeof fetch;
     const snapshot = captureStepAssemblyContext({ fileName: 'build.step' });
@@ -204,8 +207,8 @@ test('a document that did not load is missed even by an adapter that goes on wit
     catch (error) { return [(error as Error).message, asked]; }
   }, partly = '1 of its 2 part files could not be read.';
   try {
-    assert.deepEqual([await make(200), await make(503, 500, 200)], [['build.step', 1], ['build.step', 3]], 'a server that comes back');
-    assert.deepEqual([await make(503), await make(403), await make(broken)], [[partly, 5], [partly, 1], [partly, 1]], 'lost for good, whether or not it was worth another try');
+    assert.deepEqual([await make(200), await make(503, 500, 200), await make(hangs, 200)], [['build.step', 1], ['build.step', 3], ['build.step', 2]], 'a server that comes back');
+    assert.deepEqual([await make(503), await make(403), await make(broken), await make(hangs)], [[partly, 5], [partly, 1], [partly, 1], [partly, 5]], 'lost for good, whether or not it was worth another try');
     assert.deepEqual([await make(404), await make(page)], [['build.step', 1], ['build.step', 1]], 'a document the project does not have is no loss');
-  } finally { patience.wait = wait; globalThis.fetch = answer; }
+  } finally { Object.assign(patience, { wait, limit }); globalThis.fetch = answer; }
 });
