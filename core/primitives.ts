@@ -187,17 +187,18 @@ export const isPhaseName = (value: unknown): value is PhaseName => typeof value 
 export const PARTS_PAGE = 'Parts & files';
 const PARTS_PHASE: PhaseName = 'Download';
 export const phaseLabel = (phase: string, partsPage = PARTS_PAGE): string => phase === PARTS_PHASE ? partsPage : phase;
-export function journeyHTML(active: string, phases: readonly string[] = PHASES, passed?: readonly string[], partsPage?: string) {
-  const ordered: readonly string[] = Array.isArray(phases) ? PHASES.filter(p => phases.includes(p)) : PHASES;
+export function journeySteps(active: string, phases: readonly string[] = PHASES, passed?: readonly string[], partsPage?: string): Map<string, string> {
+  const ordered: readonly string[] = PHASES.filter(p => phases.includes(p));
   const at = ordered.indexOf(active), steps = ordered.filter(p => p !== PARTS_PHASE);
-  return ordered.map((lbl, i) => {
+  return new Map(ordered.map((lbl, i) => {
     const now = lbl === active, step = steps.indexOf(lbl) + 1, done = !now && step > 0 && (passed ? passed.includes(lbl) : i < at), cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
-    return `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : step || DOWNLOAD_MARK_HTML}</span><span class="jlbl">${escHTML(phaseLabel(lbl, partsPage))}</span></span>`;
-  }).join('<span class="jsep"></span>');
+    return [lbl, `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : step || DOWNLOAD_MARK_HTML}</span><span class="jlbl">${escHTML(phaseLabel(lbl, partsPage))}</span></span>`];
+  }));
 }
-export function setJourney(active: string, phases: readonly string[] = PHASES, passed?: readonly string[], partsPage?: string) {
+export const journeyHTML = (...given: Parameters<typeof journeySteps>): string => [...journeySteps(...given).values()].join('<span class="jsep"></span>');
+export function setJourney(...given: Parameters<typeof journeySteps>) {
   document.querySelectorAll<HTMLElement>('.journey').forEach(el => {
-    el.innerHTML = journeyHTML(active, phases, passed, partsPage);
+    el.innerHTML = journeyHTML(...given);
   });
 }
 

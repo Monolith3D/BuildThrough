@@ -21,15 +21,13 @@ const DEFAULT_COPY: Readonly<Record<string, Partial<Record<BuilderCopyField, str
   'builder.tile.introduction': { title: 'Introduction', note: 'What it is, and which build fits' },
   'builder.tile.guide': { title: 'Guided setup', note: 'No answers assumed' },
   'builder.tile.configure': { title: 'Configure your build', note: 'Review selected options' },
-  'builder.tile.prepare': { title: PARTS_PAGE },
+  'builder.tile.prepare': { title: PARTS_PAGE, note: 'Files, BOM & your config' },
   'builder.tile.withheld-path': { title: 'Assembly guide', note: 'This build has no assembly guide' },
   'builder.page.configure': { intro: 'Start by configuring your build. Your choices generate the stages, the files and the BOM.' },
-  'builder.page.verify': { intro: 'You have played every stage. Replay any of them to check your build.' },
   'builder.page.assemble': { intro: 'Follow the stages in order.' },
   'builder.page.first-stage': { intro: 'Follow the stages in order. Start with {next}.' },
   'builder.page.next-stage': { intro: 'Follow the stages in order. Your next stage is {next}.' },
-  'builder.page.download-bom': { intro: 'The parts list{shops} for your chosen options, with no files to download.' },
-  'builder.page.download': { intro: 'The parts list{shops} and the files to download for your chosen options.' },
+  'builder.page.download-bom': { intro: 'The parts list for your selected configuration.' },
 };
 
 const copyDocValid = (doc: unknown): doc is BuilderCopyDocument => !!doc && typeof doc === 'object' && !!(doc as Partial<BuilderCopyDocument>).records && typeof (doc as Partial<BuilderCopyDocument>).records === 'object';

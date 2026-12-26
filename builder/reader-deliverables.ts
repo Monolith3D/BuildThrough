@@ -5,7 +5,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, configuredBom, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
 import { categoryDisplayName, orderHint, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -100,7 +100,7 @@ const DL_ZIP_CREEP = 0.985;
 const STEP_FOLDER = 'CAD';
 const BOM_LINK_MARK = '<span class="bomlink" role="img" aria-label="Links inside"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.9.9M9.4 6.6a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>';
 const BOM_3D_CUBE = '<span class="bom3d" role="img" aria-label="3D view"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg></span>';
-const BOM_NOTE = 'The parts list for this build.', BOM_SHOP_NOTE = BOM_NOTE + ' Open a group, then open a part to see shop links.';
+const BOM_NOTE = 'This list updates automatically from the parts in your selected configuration.', BOM_SHOP_NOTE = BOM_NOTE + ' Open a group, then open a part to see shop links.';
 const SHEET_REWORDS: ReadonlyArray<readonly [string, string]> = [BOM_NOTE, BOM_SHOP_NOTE].map(note => [note, 'Every part this configuration resolved to, as it stood when this sheet was made.']);
 
 const nameWithMark = (name: string, mark: string): string => {
@@ -567,7 +567,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (failure) {
       host.replaceChildren(failureDetails({ title: 'Bill of materials unavailable', message: 'The bill of materials could not be fetched.', failure }));
       if (cnt) cnt.textContent = '';
-      if (note) note.textContent = bomNote();
+      if (note) note.textContent = BOM_NOTE;
       return;
     }
     const sections = bomSections();
@@ -582,7 +582,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const { kits, looseLines, looseParts } = bomCounts(cats);
     if (cnt) cnt.textContent = itemsAndParts(looseLines, looseParts) + (kits ? ' · ' + plural(kits, 'kit') : '');
     if (note) {
-      note.textContent = bomNote();
+      note.textContent = hasShopLinks(cats) ? BOM_SHOP_NOTE : BOM_NOTE;
       appendBomDonorControl(note);
     }
     host.replaceChildren(htmlFragmentEl(renderBomSectionsHtml(sections, cats.length, catalogue, bomRows)));
@@ -739,12 +739,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
     buildBomTable();
     buildFilesSection();
     if (!SURFACES_STATE.delivOn) return;
-    pageIntro();
     R.setJourney(projectSurfacePhase('builder.download'));
   }
-  const shops = (): boolean => !!BUILDER_DOCS_STATE._deliv && !bomNativeIssue() && hasShopLinks(configuredBom());
-  const bomNote = (): string => shops() ? BOM_SHOP_NOTE : BOM_NOTE;
-  const pageIntro = (): void => { setPageIntro('delivHd', PARTS_PAGE, copyText(packageWithheld() ? 'builder.page.download-bom' : 'builder.page.download', 'intro').replace('{shops}', shops() ? ' with shop links' : '')); };
   function bindResilienceActions(): void {
     const root = document.body as HTMLBodyElement & { _builderResilienceBound?: boolean };
     if (!root || root._builderResilienceBound) return;
@@ -784,7 +780,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const activePhase = projectSurfacePhase('builder.download');
     R.setJourney(activePhase);
     R.renderBuildChoiceStrip('delivChoiceStrip');
-    pageIntro();
+    setPageIntro('delivHd', PARTS_PAGE, packageWithheld() ? copyText('builder.page.download-bom', 'intro') : 'Everything your configuration needs, generated from the resolved build.');
     if (options.showDeliverablesCrumbs ? options.showDeliverablesCrumbs() : true) {
       setCrumbs('delivHd', [
         { label: 'All projects', onClick: gotoProjects, to: 'projects' },

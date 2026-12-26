@@ -876,6 +876,10 @@ body.builder #buildTiles > .build-part-head{ grid-column:1/-1; display:flex; ali
 body.builder #buildTiles .build-part-body{ display:contents; }
 body.builder #buildTiles .build-part-body[hidden]{ display:none; }
 body.builder #buildTiles .build-part-body > .build-choice-strip{ grid-column:1/-1; width:100%; max-width:none; margin:0; }
+body.builder #buildTiles .build-phase{ grid-column:1/-1; margin:6px 0 0; display:flex; align-items:center; gap:14px; font:inherit; }
+.build-phase::after{ content:''; flex:1; height:1px; background:linear-gradient(to right,rgba(var(--accent-rgb),.34),rgba(255,255,255,.06) 40%,rgba(255,255,255,.05)); }
+.build-phase .jstep{ font-size:var(--m-ui-type-section); font-weight:600; }
+.build-phase .jn{ width:22px; height:22px; }
 body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size:var(--ctl-label-size); color:var(--low); }
 .delivsec .bompart-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0; padding:14px var(--card-pad-x) 8px; border-top:1px solid var(--line); font:600 12px/1.2 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
 .delivsec .bompart-head .bccount{ font-family:inherit; text-transform:none; letter-spacing:0; font-weight:500; color:var(--low); }
