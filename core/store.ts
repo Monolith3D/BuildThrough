@@ -60,12 +60,12 @@ function partMarksOf(guide: Guide): PartMarks {
   partMarks.set(guide, marks);
   return marks;
 }
-const AROUND_THE_WORK = new Set(['stage', 'page', 'opens', 'shows', 'lead', 'start', 'ms', 'ease', 'view', 'focus', 'keyed', 'rests', 'tile', 'cover', 'approved']);
+const LIST_NUMBERS = new Set(['of', 'standsFor', 'moving', 'acts', 'work']), AROUND_THE_WORK = new Set(['stage', 'page', 'opens', 'shows', 'lead', 'start', 'ms', 'ease', 'view', 'focus', 'keyed', 'rests', 'tile', 'cover', 'approved']);
 function pageMark(open: BuildGuide, page: GuidePage): string {
   const { guide } = open, { parts, lists } = partMarksOf(guide), copies = guide.copies.filter(copy => guide.pages[copy.page] === page && open.parts(copy.of).length > 0);
   return JSON.stringify({ drawn: [], ...page, copies }, (name, value: unknown) => {
     if (AROUND_THE_WORK.has(name)) return undefined;
-    if (name === 'of' || name === 'moving' || name === 'acts' || name === 'work') return lists[value as number];
+    if (LIST_NUMBERS.has(name)) return lists[value as number];
     if (name === 'order' && Array.isArray(value)) return (value as number[]).map(at => lists[at]);
     if (name === 'drawn') return (value as [number, string, string][]).flatMap(([at, from, to]) => from === to ? [] : [[parts[at], from, to]]);
     if (name === 'on') return parts[value as number];
