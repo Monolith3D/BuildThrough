@@ -288,7 +288,7 @@
   .bomdrawer-origin::first-letter{ text-transform:uppercase; }
   .bomdrawer-links > li{ min-width:0; display:flex; align-items:baseline; justify-content:space-between; gap:12px; font-size:var(--bom-link-size); line-height:var(--bom-row-lh); }
   table.bom .bomdrawer-links a{ white-space:normal; overflow-wrap:anywhere; }
-  .bomdrawer-in .bomdrawer-order{ margin:6px 0 0; font-size:var(--m-ui-type-meta); line-height:18px; color:var(--low); }
+  .bomdrawer-in .delivnote.bomdrawer-order{ margin:6px 0 0; font-size:var(--m-ui-type-meta); line-height:18px; color:var(--low); }
   .bomdrawer-meta{ flex:0 0 auto; font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:var(--bom-meta-size); color:var(--low); }
   .bomdrawer-in .delivnote{ font-size:var(--bom-desc-size); line-height:var(--bom-desc-lh); }
   .bomkit-product{ margin:10px 0 4px; }
