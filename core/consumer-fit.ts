@@ -344,14 +344,14 @@ export function dropTransition(): void {
   invalidate();
 }
 
-const FADE_FROM = 0.4, FADE_TO = 0.9;
+const FADE_FROM = 0.55, FADE_TO = 0.95;
 export function renderTransition(T: PageTransition, p: number): void {
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
   const flatFrom = orthographicAt(T.fromPage), flatTo = orthographicAt(T.toPage);
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
   arrangePages();
-  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [];
+  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [], rest: THREE.Object3D[] = [];
   const together = !T.crossSlide && T.framingDiffers && !!T.sharedCenterFrom && !!T.sharedCenterTo;
   ST.camera.position.lerpVectors(T.camFrom.pos, T.camTo.pos, whole);
   ST.controls.target.lerpVectors(T.camFrom.target, T.camTo.target, whole);
@@ -372,10 +372,10 @@ export function renderTransition(T: PageTransition, p: number): void {
     if (from && first && (T.crossSlide || !to)) place(meshes, from, -T.slideD * leaving);
     else if (to && !from && !T.crossSlide && faded > 0) { place(meshes, to, 0); fresh.push(...meshes); }
     else if (to && last && T.crossSlide) place(meshes, to, T.slideD * (1 - arriving));
-    else if (from && to && !T.crossSlide) meshes.forEach((mesh, i) => { mesh.visible = true; mesh.position.lerpVectors(at(from, i), at(to, i), last ? arriving : 0); });
+    else if (from && to && !T.crossSlide) { meshes.forEach((mesh, i) => { mesh.visible = true; mesh.position.lerpVectors(at(from, i), at(to, i), last ? arriving : 0); }); rest.push(...meshes); }
     else for (const mesh of meshes) mesh.visible = false;
   }
-  if (fresh.length && faded < 1) T.arriving = { parts: fresh, share: faded }; else delete T.arriving;
+  if (fresh.length && faded < 1) T.arriving = { parts: fresh, rest, share: faded }; else delete T.arriving;
   if (!T.crossSlide && T.sharedCenterFrom && T.sharedCenterTo) {
     T.settle = together ? whole : last ? arriving : 0;
     pinSharedCenter(T, cell, wantedCenter(T, T.sharedCenterFrom, T.sharedCenterTo, { pos: ST.camera.position.clone(), target: ST.controls.target.clone() }));

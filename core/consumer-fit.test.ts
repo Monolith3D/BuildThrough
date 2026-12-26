@@ -195,8 +195,8 @@ test('parts of the old page leave to the left first, the model turns, and the ne
   open([{ id: 'one', shows: ['keep', 'old'], focus, view: view() }, { id: 'two', shows: ['keep', 'fresh'], focus, view: view(90) }]);
   const T = leave(0, 1), now = (p: number) => { renderTransition(T, p); return [...[old, fresh].map(mesh => mesh.visible && Math.sign(Math.round(onScreen(mesh)[0] * 1e3))), keep.visible, T.arriving && [T.arriving.parts.length, Math.round(T.arriving.share * 10) / 10]]; }, turned = () => Math.round(cell().quaternion.angleTo(new THREE.Quaternion()) * 180 / Math.PI);
   assert.deepEqual([now(0.2), turned()], [[-1, false, true, undefined], 0]);
-  assert.deepEqual([now(0.65), turned()], [[false, 0, true, [1, 0.5]], 89]);
-  assert.deepEqual([now(0.9), turned()], [[false, 0, true, undefined], 90], 'there in full before the page begins');
+  assert.deepEqual([now(0.75), turned()], [[false, 0, true, [1, 0.5]], 90]);
+  assert.deepEqual([now(0.96), turned()], [[false, 0, true, undefined], 90], 'there in full before the page begins');
   assert.deepEqual([now(1), turned()], [[false, 0, true, undefined], 90]);
 });
 
@@ -209,22 +209,22 @@ test('a stage that plays again slides its last page out and its first one in, al
 
 test('new parts fade in where their way begins, however the step is told, and only a page with nothing of the old one slides', () => {
   const { a, unit } = model({ keep: HOME, unit: [0, -40, 0], a: [0, 40, 0] }), moves = [{ parts: ['a'], start: 0, ms: 500, from: [0, 0, 30] as Vec, to: HOME }];
-  const turn = (pages: Parameters<typeof open>[0]) => { open(pages); const T = leave(0, 1); return [T.crossSlide, ...[0.3, 0.65, 0.95].map(p => { renderTransition(T, p); return a.visible && [Math.round(a.position.x), a.position.y, a.position.z, T.arriving ? Math.round(T.arriving.share * 10) / 10 : 1]; })]; };
+  const turn = (pages: Parameters<typeof open>[0]) => { open(pages); const T = leave(0, 1); return [T.crossSlide, ...[0.3, 0.75, 0.96].map(p => { renderTransition(T, p); return a.visible && [Math.round(a.position.x), a.position.y, a.position.z, T.arriving ? Math.round(T.arriving.share * 10) / 10 : 1]; })]; };
   const waits = [false, false, [0, 40, 30, 0.5], [0, 40, 30, 1]], old = { id: 'one', shows: ['keep'] }, next = { id: 'two', shows: ['keep', 'a'], moves };
   assert.deepEqual([turn([old, next]), turn([old, next, { id: 'more', shows: ['keep', 'a'], follows: true }])], [waits, waits], 'in one movement or in two');
   assert.deepEqual(turn([{ id: 'bench', shows: ['unit'] }, { id: 'two', shows: ['unit', 'keep', 'a'], moves }]), waits, 'what was built on the bench stays, and all around it fades in');
   assert.ok(unit.visible);
-  const [scene, before, sliding] = turn([{ id: 'bench', shows: ['unit'] }, next]);
-  assert.deepEqual([scene, before, sliding, a.position.x > 0], [true, false, false, true], 'nothing stays, so the new scene slides in');
+  const [scene, before, ...sliding] = turn([{ id: 'bench', shows: ['unit'] }, next]);
+  assert.deepEqual([scene, before, sliding.map(spot => Array.isArray(spot) && (spot[0] ?? 0) > 0 && spot[3])], [true, false, [1, 1]], 'nothing stays, so the new scene slides in');
 });
 
 test('a project the guide is built into comes in like any new part, and as long as it stays the scene does not slide', () => {
   model({ bench: HOME, keep: [0, 40, 0], other: [0, -40, 0], 'occ|dummy': [0, 0, 20] });
-  const beside = partner('dummy'), turn = (from: number, to: number) => { const T = leave(from, to); return [T.crossSlide, ...[0.3, 0.65, 0.95].map(p => { renderTransition(T, p); return beside.visible && [Math.sign(Math.round(beside.position.x)), !!T.arriving?.parts.includes(beside)]; })]; };
+  const beside = partner('dummy'), turn = (from: number, to: number) => { const T = leave(from, to); return [T.crossSlide, ...[0.3, 0.75, 0.96].map(p => { renderTransition(T, p); return beside.visible && [Math.sign(Math.round(beside.position.x)), !!T.arriving?.parts.includes(beside)]; })]; };
   open([{ id: 'bench', shows: ['bench'] }, { id: 'alone', shows: ['keep'] }, { id: 'in place', shows: ['keep', 'occ|dummy'] }, { id: 'goes on', shows: ['other', 'occ|dummy'] }]);
   assert.deepEqual(turn(1, 2), [false, false, [0, true], [0, false]], 'it fades in around what stays');
   assert.deepEqual(turn(2, 3), [false, [0, false], [0, false], [0, false]], 'it stays, though every part of the guide changes');
-  assert.deepEqual(turn(0, 2), [true, false, false, [1, false]], 'it slides in with a new scene');
+  assert.deepEqual(turn(0, 2), [true, false, [1, false], [1, false]], 'it slides in with a new scene');
   showPage(2, 0);
   assert.deepEqual([beside.visible, beside.position.toArray()], [true, HOME], 'a turn that is broken off leaves it in its place');
 });

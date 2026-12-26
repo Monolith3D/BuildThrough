@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export interface Arriving { parts: readonly THREE.Object3D[]; share: number }
+export interface Arriving { parts: readonly THREE.Object3D[]; rest: readonly THREE.Object3D[]; share: number }
 export type FadeRenderer = Pick<THREE.WebGLRenderer, 'autoClear' | 'copyFramebufferToTexture' | 'domElement' | 'render'>;
 
 const before = { value: null as THREE.FramebufferTexture | null }, eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -13,18 +13,28 @@ const picture = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMa
 picture.frustumCulled = false;
 let size = [0, 0];
 
-export function drawArriving(renderer: FadeRenderer, scene: THREE.Scene, camera: THREE.Camera, { parts, share }: Arriving): void {
-  const { width, height } = renderer.domElement, { autoClear } = renderer, show = (visible: boolean): void => { for (const part of parts) part.visible = visible; };
+const show = (objects: readonly THREE.Object3D[], visible: boolean): void => { for (const object of objects) object.visible = visible; };
+function seeThrough(objects: readonly THREE.Object3D[]): boolean {
+  let found = false;
+  for (const object of objects) object.traverse(part => { if (part instanceof THREE.Mesh) found ||= [part.material as THREE.Material | THREE.Material[]].flat().some(({ transparent }) => transparent); });
+  return found;
+}
+
+export function drawArriving(renderer: FadeRenderer, scene: THREE.Scene, camera: THREE.Camera, { parts, rest, share }: Arriving): void {
+  const { width, height } = renderer.domElement, { autoClear } = renderer, drawn = seeThrough(rest) ? [] : rest;
   if (!before.value || size.join() !== [width, height].join()) {
     before.value?.dispose();
     before.value = new THREE.FramebufferTexture(width, height);
     size = [width, height];
   }
-  show(false);
+  show(parts, false);
   renderer.render(scene, camera);
   renderer.copyFramebufferToTexture(before.value);
-  show(true);
+  show(parts, true);
+  show(drawn, false);
+  renderer.autoClear = !drawn.length;
   renderer.render(scene, camera);
+  show(drawn, true);
   picture.material.blendAlpha = 1 - share;
   renderer.autoClear = false;
   renderer.render(picture, eye);
