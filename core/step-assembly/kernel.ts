@@ -29,7 +29,7 @@ const openKernelCache = () => {
   }
 };
 
-async function readWithProgress(response: Response, onProgress?: (progress: KernelProgress) => void): Promise<Uint8Array> {
+export async function readWithProgress(response: Response, onProgress?: (progress: KernelProgress) => void): Promise<Uint8Array> {
   if (!response.body || !onProgress) return new Uint8Array(await response.arrayBuffer());
   const reader = response.body.getReader(), chunks: Uint8Array[] = [];
   let loaded = 0;

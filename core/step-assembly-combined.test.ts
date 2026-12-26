@@ -12,6 +12,7 @@ const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./st
 const { fetchRowRecipes } = await import('./step-assembly/adapter.js');
 const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
 const { IDENTITY16 } = await import('./matrix.js');
+const { patience } = await import('./patient-read.js');
 const { partial } = await import('./state-doubles.support.ts');
 const { beamLength, beamSizes, configure, drawnFrom, everyAlignment, matrixAt, only, openBuild, tree } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
@@ -33,7 +34,7 @@ globalThis.Worker = class {
 const files: Record<string, unknown> = {};
 globalThis.fetch = ((url: string | URL) => {
   const doc = files[String(url).split('/').pop() ?? ''];
-  return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc) });
+  return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, headers: new Headers(), json: () => Promise.resolve(doc) });
 }) as unknown as typeof fetch;
 
 const offer = (...ids: string[]) => setSettings('BUILDER_SETTINGS', partial<BuilderSettingsDocument>({ phaseSurfaces: Object.fromEntries(ids.map(id => [id, { [STEP_DOWNLOAD_SURFACE]: true }])) }));
@@ -157,25 +158,57 @@ test('a single project keeps the plain names of its files', async () => {
   assert.deepEqual([sources.map(({ id }) => id), missing.length], [['box'], 1]);
 });
 
-test('a STEP file with nothing in it is no STEP file, and what could not be read is counted file by file', async () => {
+test('a STEP file of a build holds all its parts or there is none, and what could not be read is counted file by file', async () => {
   const recipes: StepAdapter = { ...boxes, id: 'recipes', manifest: async context => { await fetchRowRecipes({ ...context, matrix: { rows: [{ id: 'r', name: 'R', section: 'S', cells: {}, files: [{ url: 'CAD/Recipes/side.json' }] }] } as never }, { config: {}, rows: ['r'] }); return boxes.manifest(context); } };
   openBuild('foot', filed(only({ ...everyAlignment(200), pairs: [] }, 'foot')));
   configure();
   offer('foot');
   const make = async (stats: object, adapter = boxes) => {
     answered = stats;
+    posted = null;
     const snapshot = captureStepAssemblyContext({ fileName: 'build.step' });
-    try { return (await assembleBuildStep(() => undefined, { snapshot: snapshot && { ...snapshot, adapter } })).unread; }
+    try { return (await assembleBuildStep(() => undefined, { snapshot: snapshot && { ...snapshot, adapter } })).fileName; }
     catch (error) { return (error as Error).message; }
     finally { answered = {}; }
   };
-  const empty = { placedFromFiles: 0 }, file = (url: string, error?: string) => ({ url, label: url, ...(error ? { error } : {}) });
+  const empty = { placedFromFiles: 0 }, file = (id: string, error?: string) => ({ url: 'files/' + id, id, label: id, ...(error ? { error } : {}) }), box = file('box'), lost = file('box', 'HTTP 404');
   assert.equal(await make(empty), 'No published file carries any of its parts.');
-  assert.equal(await make({ ...empty, sources: [file('a', 'HTTP 404'), file('b')] }), 'Its part files could not be read.');
-  assert.deepEqual(await make({ ...empty, placedReused: 1, sources: [file('a')] }), { files: 0, of: 1 }, 'a part placed again is in the file too');
-  assert.deepEqual(await make({ sources: [file('a', 'HTTP 404'), file('a', 'HTTP 404'), file('b')] }), { files: 1, of: 2 }, 'one file is one, however often it is used');
-  assert.deepEqual(await make({ sources: [file('a')] }, recipes), { files: 1, of: 2 }, 'a recipe that does not arrive takes its parts with it');
-  assert.equal(await make(empty, recipes), 'Its part files could not be read.');
+  assert.equal(await make({ ...empty, sources: [lost] }), 'Its part files could not be read.');
+  assert.equal(await make({ ...empty, placedReused: 1, sources: [box] }), 'build.step', 'a part placed again is in the file too');
+  assert.equal(await make({ sources: [lost, lost, file('b')] }), '1 of its 2 part files could not be read.', 'one file is one, however often it is used');
+  assert.equal(await make({ sources: [box, file('spare', 'HTTP 404')] }), 'build.step', 'a lost file that was to bring nothing is no loss');
+  assert.deepEqual([await make({}, recipes), posted], ['1 of its 2 part files could not be read.', null], 'a recipe that does not arrive takes its parts with it, and nothing is put together in vain');
   const alone: StepAdapter = { ...recipes, manifest: async context => { const { input, ...rest } = await recipes.manifest(context); return { ...rest, input: { ...input, sources: [], parts: [], extrusions: [], rails: [], belts: [] } }; } };
-  assert.equal(await make(empty, alone), 'Its part files could not be read.', 'also when the build is made of recipes only');
+  assert.equal(await make({}, alone), 'Its part files could not be read.', 'also when the build is made of recipes only');
+  // Parts taken out of a file one by one: the first is one of the file, then a nut any file may hold, and a bracket whose file nobody named.
+  const loose: StepAdapter = { ...boxes, id: 'loose', manifest: async context => { const { input, ...rest } = await boxes.manifest(context), [first] = input.parts, { file: _file, ...plain } = must(first, 'a part'); return { ...rest, input: { ...input, sources: input.sources.map(({ seats: _seats, ...source }) => source), parts: [must(first, 'a part'), { ...plain, name: 'nut' }, { ...plain, name: 'bracket', at: IDENTITY16 }] } }; } };
+  const why = async (stats: object) => (await make({ sources: [lost, file('b')], ...stats }, loose)) === 'build.step';
+  assert.deepEqual([await why({}), await why({ unplaced: [1] }), await why({ unplaced: [0] }), await why({ unfitted: [0] }), await why({ unplaced: [2] })], [true, true, false, false, false], 'what counts is whether a part of the lost file has no body');
+});
+
+test('a document that did not load is missed even by an adapter that goes on without it, and tried again first', async () => {
+  const { wait, limit } = patience, answer = globalThis.fetch, swallows: StepAdapter = { ...boxes, id: 'swallows', manifest: async context => { await context.fetchJson('p/foot/section.json').catch(() => null); return boxes.manifest(context); } };
+  openBuild('foot', filed(only({ ...everyAlignment(200), pairs: [] }, 'foot')));
+  configure();
+  offer('foot');
+  let giveUp = (): void => undefined;
+  patience.wait = () => Promise.resolve();
+  patience.limit = (_ms, run) => { giveUp = run; return () => undefined; };
+  const broken = -1, page = -2, hangs = -3, make = async (...answers: number[]) => {
+    let asked = 0;
+    globalThis.fetch = ((url: string | URL) => {
+      if (!String(url).endsWith('section.json')) return answer(url);
+      const says = answers[Math.min(asked++, answers.length - 1)] ?? 200;
+      if (says === hangs) { queueMicrotask(giveUp); return new Promise<Response>(() => undefined); }
+      return Promise.resolve(new Response(says === page ? '<!doctype html>' : says === broken ? '{"half' : '{}', { status: Math.max(200, says), headers: { 'Content-Type': says === page ? 'text/html' : 'application/json' } }));
+    }) as typeof fetch;
+    const snapshot = captureStepAssemblyContext({ fileName: 'build.step' });
+    try { return [(await assembleBuildStep(() => undefined, { snapshot: snapshot && { ...snapshot, adapter: swallows } })).fileName, asked]; }
+    catch (error) { return [(error as Error).message, asked]; }
+  }, partly = '1 of its 2 part files could not be read.';
+  try {
+    assert.deepEqual([await make(200), await make(503, 500, 200), await make(hangs, 200)], [['build.step', 1], ['build.step', 3], ['build.step', 2]], 'a server that comes back');
+    assert.deepEqual([await make(503), await make(403), await make(broken), await make(hangs)], [[partly, 5], [partly, 1], [partly, 1], [partly, 5]], 'lost for good, whether or not it was worth another try');
+    assert.deepEqual([await make(404), await make(page)], [['build.step', 1], ['build.step', 1]], 'a document the project does not have is no loss');
+  } finally { Object.assign(patience, { wait, limit }); globalThis.fetch = answer; }
 });

@@ -1,5 +1,6 @@
-import { compileKernel, instantiateKernel, type CompiledKernel } from './kernel.js';
+import { compileKernel, instantiateKernel, readWithProgress, type CompiledKernel } from './kernel.js';
 import { assembleStep, type AssemblyInput } from './assembler.js';
+import { patientReader, type Watch } from '../patient-read.js';
 
 interface AssembleMessage { type: 'assemble'; id: number; input: AssemblyInput }
 let compiled: Promise<CompiledKernel> | null = null;
@@ -8,11 +9,11 @@ const post = (message: unknown, transfer: Transferable[] = []) => {
   (self as unknown as { postMessage: (m: unknown, t: Transferable[]) => void }).postMessage(message, transfer);
 };
 
-async function fetchFile(url: string): Promise<Uint8Array> {
+async function fetchFile(url: string, { signal, moving }: Watch): Promise<Uint8Array> {
   let response: Response;
-  try { response = await fetch(url); } catch (_) { throw new Error('it could not be downloaded'); }
-  if (!response.ok) throw new Error(response.status === 404 ? 'it is not published (HTTP 404)' : 'it could not be downloaded (HTTP ' + response.status + ')');
-  return new Uint8Array(await response.arrayBuffer());
+  try { response = await fetch(url, { signal }); } catch (_) { throw new Error('it could not be downloaded'); }
+  if (!response.ok) throw Object.assign(new Error(response.status === 404 ? 'it is not published (HTTP 404)' : 'it could not be downloaded (HTTP ' + response.status + ')'), { status: response.status });
+  return readWithProgress(response, moving);
 }
 
 async function assemble({ id, input }: AssembleMessage) {
@@ -28,7 +29,8 @@ async function assemble({ id, input }: AssembleMessage) {
     compiled = null;
     throw error;
   }
-  const { step, stats } = await assembleStep(oc, input, { fetchFile, progress: p => post({ type: 'progress', id, ...p }) });
+  const read = patientReader();
+  const { step, stats } = await assembleStep(oc, input, { whole: true, fetchFile: url => read(watch => fetchFile(url, watch)), progress: p => post({ type: 'progress', id, ...p }) });
   post({ type: 'done', id, step, stats, kernel: { ...kernel.timings, cold, instanceMs: initMs } }, [step.buffer]);
 }
 

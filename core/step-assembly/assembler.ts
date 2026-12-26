@@ -33,6 +33,10 @@ export interface StepSource {
   partName?: string;
 }
 export const sourceId = (source: { url: string; id?: string }) => source.id || source.url;
+export function lacksParts({ sources, parts }: Pick<AssemblyInput, 'sources' | 'parts'>, { sources: read, unplaced, unfitted = [] }: Pick<AssemblyStats, 'sources' | 'unplaced' | 'unfitted'>): boolean {
+  const lost = new Set(read.flatMap(({ id, error }) => error ? [id] : []));
+  return lost.size > 0 && (sources.some(source => source.seats && lost.has(sourceId(source))) || [...unplaced, ...unfitted].some(i => { const { file, at: baseline } = at(parts, i); return file ? lost.has(file) : !!baseline; }));
+}
 export interface BuildPart {
   key: string;
   name: string;
@@ -111,6 +115,7 @@ export interface AssemblyProgress {
 }
 export interface AssemblyIO {
   fetchFile: (url: string) => Promise<Uint8Array>;
+  whole?: boolean;
   progress?: (progress: AssemblyProgress) => void
 }
 export interface GeneratedStat {
@@ -390,6 +395,8 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       return { source, stat, bytes, leaves: [], colors: new Map(), frame: null, matched: [], members: new Set<number>() };
     }));
     mark('fetchFiles', t);
+    const inVain = () => io.whole === true && lacksParts(input, stats);
+    if (inVain()) return { step: new Uint8Array(), stats };
     t = now();
 
     const kernelFiles = new Map<string, KernelFile | null>(), transferred = new Map<string, TopoDS_Shape | null>();
@@ -684,6 +691,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       io.progress?.({ phase: 'read', done: ++readsDone, total: readsTotal, label: read.source.label });
     }
     for (const { stat, hollow } of sources) if (hollow) stat.error ??= 'nothing in it could be read';
+    if (inVain()) return { step: new Uint8Array(), stats };
 
     t = now();
     for (const read of sources) {
@@ -732,6 +740,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
     });
     stats.unplaced.sort((a, b) => a - b);
     mark('placeParts', t);
+    if (inVain()) return { step: new Uint8Array(), stats };
 
     const geometry = new Geometry(oc, o);
     const generatedTotal = (input.extrusions || []).length + (input.rails || []).length + (input.belts || []).length;
