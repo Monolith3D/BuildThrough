@@ -146,6 +146,27 @@ export function orderHint(ordering: PartOrdering | null | undefined, quantity: n
   return [packs ? `Order ${packs} pack${packs === 1 ? '' : 's'} of ${ordering.pack}` : '', ordering.hint || ''].filter(Boolean).join('. ');
 }
 
+const GLUE = /^(?:select|for|example|and|one|configuration)$/i, SIZE = /^\(?\D?\d+(?:[.,]\d+)?(?:[x\u00d7]\D?\d+(?:[.,]\d+)?)*(?:mm|cm|m|v|w|a|g|kg|nm|t)?\)?$/i;
+const spaced = (text: string): string => ' ' + text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\d(?=[a-z])|[a-z](?=\d)/g, '$& ').trim() + ' ';
+const wordsOf = (text: string): string[] => text.replace(/(\d)\s+(?=(?:mm|cm|m|v|w|a|g|kg|nm|t)\b)/gi, '$1').split(/\s+/).filter(word => /[a-z0-9]/i.test(word));
+const said = (text: string, before: string): boolean => wordsOf(text).every(word => GLUE.test(word) || before.includes(spaced(word)));
+const sentences = (text: string): string[] => text.split(/(?<=\.)\s+/).filter(Boolean);
+export function orderingWords(name: string, ordering: PartOrdering | null, quantity?: number | null): { says: string; order: string } {
+  const { spec = '', option = '' } = ordering ?? {}, title = spaced(name), shop = spaced(option), moved: string[] = [];
+  const isOrderCode = (word: string): boolean => word.length > 3 && /\d/.test(word) && /[a-z]/i.test(word) && !SIZE.test(word) && shop.includes(spaced(word)) && !title.includes(spaced(word));
+  const says = sentences(spec).flatMap(sentence => {
+    const clauses = sentence.replace(/\.$/, '').split(/,\s+(?![^(]*\))/), kept = clauses.filter(clause => {
+      if (said(clause, title)) return false;
+      if (!wordsOf(clause).some(isOrderCode)) return true;
+      if (!said(clause, title + shop)) moved.push(clause);
+      return false;
+    }), text = kept.join(', ');
+    return text ? [(kept[0] === clauses[0] ? text : text.charAt(0).toUpperCase() + text.slice(1)) + (sentence.endsWith('.') ? '.' : '')] : [];
+  }).join(' ');
+  const hint = sentences(orderHint(ordering, quantity)).filter(sentence => !option || / or /.test(option) || !said(sentence, title + shop)).join(' ');
+  return { says, order: [option && 'Option: ' + option, ...moved, hint].filter(Boolean).join(' \u00b7 ') };
+}
+
 async function readNames(path: string): Promise<PartNamesDocument | null> {
   if (bundleLacksData(path)) return null;
   try {
