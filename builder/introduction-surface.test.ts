@@ -62,7 +62,7 @@ function introduce(sides: Record<string, Side>, doc: IntroductionDocument, start
   for (const id of doc.pages.flatMap(page => page.selectors ?? [])) {
     const row=el('intro-paths', panel), values=(choiceOf(doc, id) ?? MATRIX_STATE.MAT?.axes.find(axis => axis.id === id))?.values ?? [];
     row.dataset.axis=id;
-    row.appendChild(mkFusedSeg(id, values.map(({ code, label }) => ({ value: code, label: String(label) })), undefined, () => undefined, row as never, {}) as unknown as FakeDomElement);
+    row.appendChild(mkFusedSeg(id, values.map(({ code, label }) => ({ value: code, label: String(label) })), undefined, () => undefined, row as never) as unknown as FakeDomElement);
   }
   const surface=createIntroductionSurface({ panel: () => panel as never, column: () => null, pages: () => [], nav: () => nav as never, cta: () => null, choiceButtons: () => panel.querySelectorAll('.stab') as never });
   assert.deepEqual(surface.enter(doc, start), { errors: [] });

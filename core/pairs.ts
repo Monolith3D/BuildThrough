@@ -45,7 +45,7 @@ export const activePairs = (ids: string[], pairs: PairMatrix[]) =>
   pairs.filter(p => p.projects.every(id => ids.includes(id))).sort((a,b) => a.projects.join('+').localeCompare(b.projects.join('+')));
 
 export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: (id: string) => string = id => id): string {
-  const ids = [...new Set(picked)].sort();
+  const ids = [...new Set(picked)];
   if (ids.length > MEMBER_LIMIT) return 'Too many projects selected.';
   if (ids.length < 2) return '';
   const active = activePairs(ids, pairs);
@@ -54,8 +54,12 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
     if (projects.some(id => reached.has(id))) projects.forEach(id => reached.add(id));
   const missing = ids.find(id => !reached.has(id));
   if (missing) {
-    const links = pairs.filter(p => p.projects.includes(missing)).flatMap(p => p.projects).filter(id => !ids.includes(id));
-    const via = links.find(id => pairs.some(p => p.projects.includes(id) && p.projects.some(other => reached.has(other)))) ?? links.sort()[0];
+    const met = new Set([missing]), ways = [[missing]];
+    for (const way of ways) for (const { projects } of pairs) {
+      const next = projects.includes(way.at(-1) ?? '') ? projects.find(id => !met.has(id)) : undefined;
+      if (next) { met.add(next); ways.push([...way, next]); }
+    }
+    const via = ways.find(way => reached.has(way.at(-1) ?? ''))?.[1];
     return via ? label(missing) + ' needs ' + label(via) + ' to connect.' : label(missing) + ' cannot connect to this selection.';
   }
   const limits = new Map<string, [number, number]>();
