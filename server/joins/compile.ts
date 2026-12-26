@@ -205,7 +205,7 @@ class Compiler {
     rows.forEach((row, n) => {
       const here = played.map((own, b) => { const at = (rowsOf[b] as number[]).indexOf(row); return at < 0 ? undefined : own[at]; }), plays = (b: number): boolean => here[b] !== undefined, opens = first && n === 0;
       const extra = scene.map((own, b) => plays(b) && own?.size ? this.bits(own).freeze() : this.none), shows = here.map((page, b) => page?.shows.union(extra[b] as PartSet));
-      const stated = extra.map(own => n === 0 && set.length ? this.bits(set.filter(key => own.has(key))).freeze() : this.none), marked = n === 0 ? marks : [];
+      const enters = (b: number): boolean => rowsOf[b]?.[0] === row, stated = extra.map((own, b) => set.length && enters(b) ? this.bits(set.filter(key => own.has(key))).freeze() : this.none), marked = n === 0 ? marks : [];
       const moving = here.map((page, b) => page && page.legs.reduce((all, leg) => all.addAll(leg.parts), this.bits(stated[b])).freeze()), targets = !copied && join.verb === 'inspect' && join.base && join.parts?.length ? here.map((page, b) => page && this.subject(join, states[b], samples[b] as SampleModel, page)) : null;
       const acts = here.map((page, b) => {
         if (!page) return undefined;
@@ -231,8 +231,8 @@ class Compiler {
       }
       if (!copied && !explicit) addTo(this.heads, join.id, `class${step.cls + 1}:${head}`);
       const id = rowId(step.key, row), lay = this.laysOf(here.map(page => page?.lay), plays), moves = this.moves(here, plays), order = Array.from({ length: Math.max(0, ...here.map(page => page?.order.length ?? 0)) }, (_, k) => book.fold(here.map(page => page?.order[k]), plays, byKey)), sets = this.sets(step, row, here, plays), movingList = book.fold(moving, this.everywhere, byKey), actsList = book.fold(acts, this.everywhere, byKey), chained = follows || explicit;
-      const listed = book.fold(shows, plays), before = this.rows.length === starts ? was : this.states;
-      const drawn = [...this.drawn.keys()].flatMap(key => book.apart(samples.map(({ sample }, b): [string, string] | null | undefined => shows[b]?.has(key) ? [stateOf(key, before[b]), stateOf(key, this.states[b])] : plays(b) && !sample.without?.has(key) ? null : undefined))
+      const listed = book.fold(shows, plays);
+      const drawn = [...this.drawn.keys()].flatMap(key => book.apart(samples.map(({ sample }, b): [string, string] | null | undefined => shows[b]?.has(key) ? [stateOf(key, (enters(b) ? was : this.states)[b]), stateOf(key, this.states[b])] : plays(b) && !sample.without?.has(key) ? null : undefined))
         .flatMap(({ value, only }): [number, string, string][] => value ? [[book.part(key, only), ...value]] : [])).sort(([one], [other]) => one - other);
       if (this.rows.length === starts) for (const [pattern, own] of lays) this.addCopy(pattern, stage, starts, step, own);
       for (const part of new Set(here.flatMap(own => [...own?.debut ?? []].filter(isStandIn)))) {
