@@ -7,7 +7,7 @@ import { createThumbCaptureTarget, type ThumbCaptureTarget } from '../core/thumb
 import { effectiveMatrixMm } from '../core/placement.js';
 import { configureIso } from '../core/camera-fit.js';
 import { applyEnvironment, setPartHighlight } from '../core/appearance.js';
-import { meshOpacity, occurrenceRegistryKey } from '../core/util.js';
+import { occurrenceRegistryKey } from '../core/util.js';
 import { builderPixelRatio } from '../core/scene.js';
 import { bomItemLinks, configuredBom, type BomItem } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
@@ -170,7 +170,6 @@ function buildBodies(occurrenceIds: readonly string[]): Bodies | null {
         mesh.add(copy);
         return copy;
       });
-      meshOpacity(mesh, 1);
       pivot.add(mesh);
     }
   }

@@ -63,8 +63,3 @@ export function syncTransparentEdges(mesh: THREE.Mesh): void {
   }
   refreshTransparentEdges(mesh);
 }
-
-export function fadeTransparentEdges(mesh: THREE.Mesh, alpha: number): void {
-  const edges = overlays.get(mesh);
-  if (edges) edges.material.opacity = 0.6 * alpha;
-}

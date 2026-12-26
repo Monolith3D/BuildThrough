@@ -56,7 +56,6 @@ test('Configure restores the canonical assembled state',()=>{
   assert.deepEqual(turned.quaternion.toArray(),must(turned.userData.baseQuat,'the turned base rotation').toArray(),'Configure removes an authored step rotation, not only a screw spin');
   assert.equal(turned.visible,true,'Configure keeps the step-rotated part visible in the assembled view');
   assert.equal(selected.visible,true,'Configure keeps selected build geometry visible');
-  assert.equal((selected.material as import('three').Material).opacity,0.75,'Configure restores the material base opacity');
   assert.equal(excluded.visible,false,'Configure hides supplementary geometry');
   assert.deepEqual(excluded.position.toArray(),[4,5,6],'hidden supplementary geometry is canonical before it can be shown later');
   assert.equal(unselected.visible,false,'Configure hides geometry outside the selected build');

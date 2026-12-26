@@ -19,7 +19,7 @@ import { copiesRevision } from './copies.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
 import { applySmartObjectRuntimeRow, entranceOffset, unwindTurned, type SmartObjectRuntimeRow } from './smart-objects.js';
-import { clamp, meshOpacity } from './util.js';
+import { clamp } from './util.js';
 
 export interface PlayUnit { keys: string[]; win: [number, number] }
 export interface PlayJob { step?: number; win?: [number, number]; q?: number; keys?: string[] }
@@ -162,7 +162,7 @@ function slideDistance(): number {
 function lay(scene: Scene): void {
   if (shown && (shown.registry !== scene.registry || shown.revision !== scene.revision || shownEpoch !== sceneEpoch())) shown = null;
   for (const mesh of shown ? shown.rows.map(row => row.mesh) : allMeshes()) mesh.visible = false;
-  for (const { mesh } of scene.rows) { mesh.visible = true; meshOpacity(mesh, 1); }
+  for (const { mesh } of scene.rows) { mesh.visible = true; }
   showPartners(scene.context);
   shown = scene;
   shownFit = !!ST.fitPass;

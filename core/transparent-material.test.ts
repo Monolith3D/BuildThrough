@@ -10,7 +10,6 @@ const { setModel }=await import('./state-model.js');
 const { setSettings }=await import('./state-settings.js');
 const { applyMaterials, setPartHighlight, setupLight, LIGHT0 }=await import('./appearance.js');
 const { normalizeLightSettings }=await import('./environment.js');
-const { meshOpacity }=await import('./util.js');
 const { CLEAR_OPACITY_FLOOR, syncTransparentEdges }=await import('./transparent-material.js');
 
 function fixture(opacity:number){
@@ -118,19 +117,10 @@ test('translucent opacity above the floor is retained and returning to opaque re
   assert.deepEqual(material.color.toArray(),[1,1,1]);
 });
 
-test('part fading and highlighting restore the displayed transparent base without changing focus geometry',()=>{
+test('highlighting restores the displayed transparent base without changing focus geometry',()=>{
   const {mesh,material}=fixture(0.05);
-  const edges=mesh.children[0] as import('three').LineSegments<import('three').EdgesGeometry,import('three').LineBasicMaterial>;
   const base=material.color.toArray();
   const bounds=new THREE.Box3().setFromObject(mesh);
-  meshOpacity(mesh,0.25);
-  assert.equal(material.opacity,CLEAR_OPACITY_FLOOR*0.25);
-  assert.equal(edges.material.opacity,0.15);
-  meshOpacity(mesh,0);
-  assert.equal(edges.material.opacity,0);
-  meshOpacity(mesh,1);
-  assert.equal(material.opacity,CLEAR_OPACITY_FLOOR);
-  assert.equal(edges.material.opacity,0.6);
   globalThis.document=({documentElement:{}}) as Document;
   globalThis.getComputedStyle=(()=>({getPropertyValue:()=> 'rgb(169, 133, 221)'})) as unknown as typeof getComputedStyle;
   ST._selEm=new THREE.Color();

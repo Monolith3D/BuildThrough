@@ -190,14 +190,14 @@ test('when the next page looks at something else the view moves over evenly, wit
   assert.ok(Math.max(...depths) < Math.max(first, last) * 1.05 && Math.min(...depths) > Math.min(first, last) * 0.95, 'no dive');
 });
 
-test('parts of the old page leave to the left first, the model turns, and the new ones come in from the right last', () => {
-  const { old, fresh } = model({ keep: HOME, old: [0, 40, 0], fresh: [0, -40, 0] }), focus = ['keep'];
+test('parts of the old page leave to the left first, the model turns, and the new ones fade in at their place', () => {
+  const { keep, old, fresh } = model({ keep: HOME, old: [0, 40, 0], fresh: [0, -40, 0] }), focus = ['keep'];
   open([{ id: 'one', shows: ['keep', 'old'], focus, view: view() }, { id: 'two', shows: ['keep', 'fresh'], focus, view: view(90) }]);
-  const T = leave(0, 1), now = (p: number) => { renderTransition(T, p); return [old, fresh].map(mesh => mesh.visible && Math.sign(Math.round(onScreen(mesh)[0] * 1e3))); }, turned = () => Math.round(cell().quaternion.angleTo(new THREE.Quaternion()) * 180 / Math.PI);
-  assert.deepEqual([now(0.2), turned()], [[-1, false], 0]);
-  assert.deepEqual([now(0.5), turned()], [[false, false], 45]);
-  assert.deepEqual([now(0.8), turned()], [[false, 1], 90]);
-  assert.deepEqual([now(1), turned()], [[false, 0], 90]);
+  const T = leave(0, 1), now = (p: number) => { renderTransition(T, p); return [...[old, fresh].map(mesh => mesh.visible && Math.sign(Math.round(onScreen(mesh)[0] * 1e3))), keep.visible, T.arriving && [T.arriving.parts.length, Math.round(T.arriving.share * 10) / 10]]; }, turned = () => Math.round(cell().quaternion.angleTo(new THREE.Quaternion()) * 180 / Math.PI);
+  assert.deepEqual([now(0.2), turned()], [[-1, false, true, undefined], 0]);
+  assert.deepEqual([now(0.65), turned()], [[false, 0, true, [1, 0.5]], 89]);
+  assert.deepEqual([now(0.9), turned()], [[false, 0, true, undefined], 90], 'there in full before the page begins');
+  assert.deepEqual([now(1), turned()], [[false, 0, true, undefined], 90]);
 });
 
 test('a stage that plays again slides its last page out and its first one in, also what both show', () => {
@@ -207,12 +207,15 @@ test('a stage that plays again slides its last page out and its first one in, al
   assert.deepEqual(slid, [-1, false, 1, 0]);
 });
 
-test('parts that wait in a row fade in where they wait', () => {
-  const { a } = model({ keep: HOME, a: [0, 40, 0] }), moves = [{ parts: ['a'], start: 0, ms: 500, from: [0, 0, 30] as Vec, to: HOME }];
-  const guide = open([{ id: 'one', shows: ['keep'] }, { id: 'two', shows: ['keep', 'a'], moves }, { id: 'more', shows: ['keep', 'a'], follows: true }]);
-  Object.assign(guide.stages[0] ?? {}, { graph: true });
-  const T = leave(0, 1), now = (p: number) => { renderTransition(T, p); return a.visible && [a.position.x, a.position.z, Math.round((a.material as THREE.Material).opacity * 10) / 10]; };
-  assert.deepEqual([0.5, 5 / 6, 1].map(now), [false, [0, 30, 0.5], [0, 30, 1]]);
+test('new parts fade in where their way begins, however the step is told, and only a page with nothing of the old one slides', () => {
+  const { a, unit } = model({ keep: HOME, unit: [0, -40, 0], a: [0, 40, 0] }), moves = [{ parts: ['a'], start: 0, ms: 500, from: [0, 0, 30] as Vec, to: HOME }];
+  const turn = (pages: Parameters<typeof open>[0]) => { open(pages); const T = leave(0, 1); return [T.crossSlide, ...[0.3, 0.65, 0.95].map(p => { renderTransition(T, p); return a.visible && [Math.round(a.position.x), a.position.y, a.position.z, T.arriving ? Math.round(T.arriving.share * 10) / 10 : 1]; })]; };
+  const waits = [false, false, [0, 40, 30, 0.5], [0, 40, 30, 1]], old = { id: 'one', shows: ['keep'] }, next = { id: 'two', shows: ['keep', 'a'], moves };
+  assert.deepEqual([turn([old, next]), turn([old, next, { id: 'more', shows: ['keep', 'a'], follows: true }])], [waits, waits], 'in one movement or in two');
+  assert.deepEqual(turn([{ id: 'bench', shows: ['unit'] }, { id: 'two', shows: ['unit', 'keep', 'a'], moves }]), waits, 'what was built on the bench stays, and all around it fades in');
+  assert.ok(unit.visible);
+  const [scene, before, sliding] = turn([{ id: 'bench', shows: ['unit'] }, next]);
+  assert.deepEqual([scene, before, sliding, a.position.x > 0], [true, false, false, true], 'nothing stays, so the new scene slides in');
 });
 
 test('what a belt stands for takes no part in a transition', () => {

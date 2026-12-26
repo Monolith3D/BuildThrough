@@ -1,3 +1,4 @@
+import { drawArriving } from '../core/arrival-fade.js';
 import { syncCameraLayers } from '../core/project-plugins.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
@@ -131,7 +132,8 @@ function frame(now = performance.now()): void {
     if (!introduction.active()) ensureViewComposition(ST.camera);
     if (ST.renderer && ST.scene && ST.camera) {
       syncCameraLayers(ST.camera);
-      ST.renderer.render(ST.scene, ST.camera);
+      const arriving = PLAYER_STATE.pvTrans && 'arriving' in PLAYER_STATE.pvTrans ? PLAYER_STATE.pvTrans.arriving : undefined;
+      if (arriving) drawArriving(ST.renderer, ST.scene, ST.camera, arriving); else ST.renderer.render(ST.scene, ST.camera);
     }
   }
   if (builderFramesActive(now) || controlsMoved || cameraChanged || ST.needsRender > 0 || PLAYER_STATE._fade.size) requestBuilderFrame();
