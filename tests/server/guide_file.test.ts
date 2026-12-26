@@ -28,6 +28,8 @@ test('a file with something missing is refused in plain words', () => {
   assert.deepEqual([[['loose', 'tight']], [['loose', 'loose']]].map(drawn => refused((_own, page) => { page.ms = 900; page.moves = [move]; page.drawn = drawn.map(([from = '', to = '']) => [0, from, to]); }).length), [0, 1], 'a belt that is pulled tight takes its time, one that only lies there does not');
   assert.deepEqual(refused((_own, page) => { page.ms = 900; delete page.moves; }), [], 'a page to look at stays as long as it says');
   assert.deepEqual(refused((_own, page) => { page.ms = 1000; page.moves = [{ ...move, of: 1 }, { ...move, of: 1, start: 500 }]; }), [], 'a page may say how long its legs take');
+  assert.deepEqual(refused((_own, page) => { page.moves = [{ ...move, of: 1, ms: 180 }, { ...move, of: 1, start: 180, ms: 170 }, { ...move, of: 1, start: 350, ms: 250 }]; }), [], 'a piece may be quicker than a beat, its next leg follows at once');
+  assert.deepEqual(refused((_own, page) => { page.ms = 400; page.moves = [{ ...move, ms: 400 }]; }), [], 'a page with one quick piece ends when that is in');
   for (const [said, change] of [
     ['page fit names list 99, which is missing', (_own, page) => { page.shows = 99; }],
     ['list 0 names part 99, which is missing', own => { own.lists[0] = [99]; }],
@@ -37,9 +39,14 @@ test('a file with something missing is refused in plain words', () => {
     ['page fit names list 99, which is missing', (_own, page) => { page.order = [99]; }],
     ['page fit move 0 says when it goes (pool, stagger): name the pieces, page.order says what goes after what, the engine does the rest', (_own, page) => { page.moves = [{ ...move, pool: 'row', how: { gap: 6, stagger: 500 } } as PageMove]; }],
     ['page fit takes 900 ms, its moves 500: a page that moves something has a time of its own only while something drawn on it changes', (_own, page) => { page.ms = 900; page.moves = [move]; }],
-    ['page fit move 0 takes 200 ms: every move takes 500, the engine gives a screw the time its turns need', (_own, page) => { page.moves = [{ ...move, ms: 200 }]; }],
-    ['page fit move 0 starts at 500 ms: a piece starts at 0, and only its own later legs follow in steps of 500, each after one that moves it', (_own, page) => { page.moves = [{ ...move, of: 1, start: 500 }]; }],
-    ['page fit move 1 starts at 500 ms: a piece starts at 0, and only its own later legs follow in steps of 500, each after one that moves it', (_own, page) => { page.moves = [{ of: 1, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 20] }, { ...move, of: 1, start: 500 }]; }],
+    ['page fit move 0 takes 3000 ms: a move takes 500 or less, a screw too, however many turns it makes', (_own, page) => { page.moves = [{ ...move, ms: 3000 }]; }],
+    ['page fit move 0 takes 0 ms: a move takes 500 or less, a screw too, however many turns it makes', (_own, page) => { page.moves = [{ ...move, ms: 0 }]; }],
+    ['page fit move 0 takes 200 ms: a move takes 500 or less, a screw too, however many turns it makes', (_own, page) => { page.moves = [{ ...move, ms: '200' as never }]; }],
+    ['page fit move 0 starts at -500 ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends', (own, page) => { own.lists.push([]); page.moves = [{ ...move, of: own.lists.length - 1, start: -500 }]; }],
+    ['page fit move 1 starts at 200 ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends', (_own, page) => { page.moves = [{ ...move, of: 1, ms: 200 }, { ...move, of: 1, start: '200' as never, ms: 200 }]; }],
+    ['page fit move 1 starts at 500 ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends', (_own, page) => { page.moves = [{ ...move, of: 1, ms: 200 }, { ...move, of: 1, start: 500 }]; }],
+    ['page fit move 0 starts at 500 ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends', (_own, page) => { page.moves = [{ ...move, of: 1, start: 500 }]; }],
+    ['page fit move 1 starts at 500 ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends', (_own, page) => { page.moves = [{ of: 1, start: 0, ms: 500, from: [0, 0, 20], to: [0, 0, 20] }, { ...move, of: 1, start: 500 }]; }],
     ['page fit is approved without what was said, the day (2026-01-31) and the order it is about', (_own, page) => { page.approved = { said: 'Leave it', on: 'last week' }; }],
     ['page look needs an id of its own', (_own, page) => { page.id = 'look'; }],
     ['page fit view must be 4 numbers', (_own, page) => { page.view = { r: [0, 0, 1] as never }; }],

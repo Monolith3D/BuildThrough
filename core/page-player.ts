@@ -13,8 +13,8 @@ import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { initSpin, seatedCorners } from './meshlib.js';
 import { outlineAt, outlineBy, type Outline } from './outlines.js';
-import { courseOf, matters, planPage, runMs, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
-import { screwProgress, screwTurn, type ScrewThread } from './motion-progress.js';
+import { courseOf, matters, planPage, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
+import { seenTurn, type ScrewThread } from './motion-progress.js';
 import { copiesRevision } from './copies.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
@@ -90,7 +90,7 @@ function sceneOf(page: BuildPage): Scene {
       if (context.replaced.has(key) || !claimOccurrenceSlot(owners, key)) continue;
       const course = courseOf(page, key, part), moves = page.movesOf(key), lines = moves.filter(move => !turns(move)), origin = part.start - Math.min(...lines.map(move => move.start));
       rows.push({ ...course, key, mesh, seat: (context.seated && mesh.userData.placedSeat || mesh.userData.seat) as THREE.Vector3, moves: course.far > 1e-3 || course.legs || moves.some(turns), spins: moves.some(({ how }) => how.screw),
-        screwLegs: course.legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: runMs(move), from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, about: lines.find(move => move.how.thread)?.about });
+        screwLegs: course.legs ? lines.filter(move => move.how.screw).map(move => ({ start: origin + move.start, ms: move.ms, from: move.from as Vec, to: move.to as Vec, thread: move.how.thread })) : null, about: lines.find(move => move.how.thread)?.about });
     }
   });
   rows.push(...smart);
@@ -110,10 +110,10 @@ function allMeshes(): THREE.Mesh[] {
 const spin = new THREE.Quaternion(), axis = new THREE.Vector3(), offset = new THREE.Vector3(), slide = new THREE.Vector3(), point = new THREE.Vector3(), turn = new THREE.Quaternion(), about = new THREE.Vector3(), screenRight = new THREE.Vector3();
 interface Frame { page: BuildPage; tt: number; slideBy: number }
 
-function screwed(time: number, from: Vec, to: Vec, thread?: ScrewThread): number {
+function screwed(time: number, ms: number, from: Vec, to: Vec, thread?: ScrewThread): number {
   const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
   if (far <= 1e-9) return 0;
-  const { angle } = screwTurn(screwProgress(clamp(time, 0, 1), far, thread), far, thread);
+  const angle = seenTurn(clamp(time, 0, 1), ms, far, thread);
   if (angle) axis.set((to[0] - from[0]) / far, (to[1] - from[1]) / far, (to[2] - from[2]) / far);
   return angle;
 }
@@ -124,8 +124,8 @@ function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   const { mesh, seat, p1 } = row, { at, turn: held, about: around, from, time, progress } = standsAt(page, row.key, row, tt, PLAYER_STATE.unison ?? null);
   let angle = 0;
   if (PLAYER_STATE.unison == null) {
-    if (row.screwLegs) { for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.from, leg.to, leg.thread); }
-    else if (row.screw && row.spins) angle = screwed(time, from, p1, row.thread);
+    if (row.screwLegs) { for (const leg of row.screwLegs) if (tt > leg.start) angle += screwed((tt - leg.start) / Math.max(1, leg.ms), leg.ms, leg.from, leg.to, leg.thread); }
+    else if (row.screw && row.spins) angle = screwed(time, row.plan.ms, from, p1, row.thread);
   }
   mesh.position.set(seat.x + at[0], seat.y + at[1], seat.z + at[2]);
   if (!angle && slideBy && mesh.parent) { entranceOffset(slide, mesh.parent, slideBy, screenRight, progress); mesh.position.add(slide); }
@@ -221,11 +221,6 @@ export function unitsOf(page: BuildPage, keys: Iterable<string>): PlayUnit[] {
   if (still.length) add([0, span], [0, span], still);
   return [...units.values()].sort((a, b) => a.win[0] - b.win[0] || a.win[1] - b.win[1]);
 }
-
-export const threadedMs = (page: BuildPage, keys: readonly string[]): number => Math.max(0, ...keys.filter(key => page.movesOf(key).some(move => move.how.thread)).map(key => {
-  const plan = planOf(page).parts.get(key);
-  return plan ? plan.end - plan.begin : 0;
-}));
 
 export function queuePeers(page: BuildPage, keys: Iterable<string>): string[] {
   const { parts } = planOf(page), wanted = new Set(keys), rows = new Set([...wanted].flatMap(key => parts.get(key)?.queue?.group ?? []));
