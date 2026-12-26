@@ -346,6 +346,7 @@ export function dropTransition(): void {
 
 const FADE_FROM = 0.55, FADE_TO = 0.95;
 export function renderTransition(T: PageTransition, p: number): void {
+  delete T.arriving;
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
   const flatFrom = orthographicAt(T.fromPage), flatTo = orthographicAt(T.toPage);
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
@@ -375,7 +376,7 @@ export function renderTransition(T: PageTransition, p: number): void {
     else if (from && to && !T.crossSlide) { meshes.forEach((mesh, i) => { mesh.visible = true; mesh.position.lerpVectors(at(from, i), at(to, i), last ? arriving : 0); }); rest.push(...meshes); }
     else for (const mesh of meshes) mesh.visible = false;
   }
-  if (fresh.length && faded < 1) T.arriving = { parts: fresh, rest, share: faded }; else delete T.arriving;
+  if (fresh.length && faded < 1) T.arriving = { parts: fresh, rest, share: faded };
   if (!T.crossSlide && T.sharedCenterFrom && T.sharedCenterTo) {
     T.settle = together ? whole : last ? arriving : 0;
     pinSharedCenter(T, cell, wantedCenter(T, T.sharedCenterFrom, T.sharedCenterTo, { pos: ST.camera.position.clone(), target: ST.controls.target.clone() }));
