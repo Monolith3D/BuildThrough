@@ -22,10 +22,8 @@ type Family = 'FL' | 'FI';
 
 export const DATASET = 'enclosure';
 const HERE = import.meta.dirname;
-const ROOT = path.resolve(HERE, '..', '..', '..');
-const rel = (file: string): string => path.relative(ROOT, file).split(path.sep).join('/');
-const PROJECT_DIR = path.join(HERE, 'projects', DATASET);
-const JOINS_DIR = path.join(HERE, '_joins', DATASET);
+const PROJECT_DIR = path.join(HERE, 'model');
+const JOINS_DIR = path.join(HERE, 'guide', 'joins');
 
 /** The stored samples: family, build x, y, z and the CAD tree that holds each. The first of a family is its reference. */
 const SAMPLES: { family: Family; x: number; y: number; z: number; tree: string }[] = [
@@ -440,25 +438,19 @@ function boredGusset(): Mesh {
 const meshes: [string, Mesh][] = [...components.values()].sort((a, b) => a.name < b.name ? -1 : 1).map(c => [meshName(c.name), c === GUSSET ? boredGusset() : box(c.size)]);
 const glb = writeGlb(meshes);
 const bbox = {
-  format: 'monolith-studio-bbox-index-v2', source: rel(path.join(PROJECT_DIR, 'shared.glb')), sourceSha256: crypto.createHash('sha256').update(glb).digest('hex'),
+  format: 'monolith-studio-bbox-index-v2', source: `variants/projects/${DATASET}/shared.glb`, sourceSha256: crypto.createHash('sha256').update(glb).digest('hex'),
   keying: 'manifest geomId/obj -> normalized GLB geometry nodes', geometryCount: components.size, sanityChecks: [],
   geometries: Object.fromEntries([...components.values()].map(c => [geomId(c.name), { objects: [objects[c.name]], nodes: [meshName(c.name)], bounds: [c.size.map(v => -v / 2), c.size.map(v => v / 2)], extentsMm: c.size, vertices: 8, triangles: 12 }])),
 };
 const appearances = { schema: 1, source: { kind: 'fixture', document: 'Synthetic enclosure' }, materials: { 'Fixture grey': { appearanceIds: [], hasTexture: false, properties: [] } }, aliases: {}, map: Object.fromEntries([...components.keys()].sort().map(name => [name, 'Fixture grey'])) };
-const registry = { schemaVersion: 3, datasets: { [DATASET]: {
-  project: DATASET, projectLabel: 'Enclosure fixture', label: 'Enclosure fixture', sizes: 'size_recipe.json',
-  manifest: rel(path.join(PROJECT_DIR, 'manifest.json')), base: rel(PROJECT_DIR) + '/', seq: DATASET, instanced: true,
-  lib: rel(path.join(PROJECT_DIR, 'shared.glb')), matrix: rel(path.join(PROJECT_DIR, 'decision_matrix.json')),
-  appearances: rel(path.join(PROJECT_DIR, 'appearances.json')), derivedDir: rel(path.join(PROJECT_DIR, 'derived')) + '/',
-  derived: { bom: false, provenance: false },
-} } };
+const project = { format: 'builder-project-v1', id: DATASET, registry: { label: 'Enclosure fixture', sizes: 'size_recipe.json', derived: { bom: false, provenance: false } }, settings: {} };
 
 /** Compact unless `indent` is given: the large documents are one line, the hand-read ones indented. */
 const write = (file: string, data: unknown, indent?: number): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data, null, indent) + '\n');
 };
-write(path.join(HERE, 'datasets.json'), registry, 1);
+write(path.join(HERE, 'project.json'), project, 1);
 write(path.join(PROJECT_DIR, 'manifest.json'), manifest);
 write(path.join(PROJECT_DIR, 'decision_matrix.json'), decisionMatrix);
 write(path.join(PROJECT_DIR, 'appearances.json'), appearances, 1);

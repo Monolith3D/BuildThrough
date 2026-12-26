@@ -1,7 +1,5 @@
 // Steps that move no part: preparing and inspecting a unit where it stands, and putting a drawn belt in a state.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
 import { normalizeFaceHighlight } from '../../core/face-highlights.js';
@@ -13,15 +11,13 @@ import { boxCorners } from '../../server/joins/framing.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import type { Project } from '../../server/joins/project.ts';
 import { transformedBox } from '../../server/joins/working.ts';
-import { bare, blocking, box, design, guideOf, heaterParts, type Json, modelOf, mountE, mountP, mounts, type Part, pageOf, place, played, projectFile, root, sampleOf, shapeProblems, violations } from './joins_boxes.support.ts';
+import { bare, blocking, box, design, guideOf, heaterParts, type Json, modelOf, mountE, mountP, mounts, type Part, pageOf, place, played, projectFile, sampleOf, shapeProblems, violations } from './joins_boxes.support.ts';
 import { openAt } from './opened_guide.support.ts';
 
 projectFile('face_groups.json', { format: 'monolith-face-groups-v1', groups: {
   fg_tap: { geometry: 'geo_duct', mesh: 0, ranges: [[0, 4]] }, fg_drill: { geometry: 'geo_duct', mesh: 0, ranges: [[8, 2]] }, fg_other: { geometry: 'geo_fan', mesh: 0, ranges: [[0, 1]] }, fg_tip: { geometry: 'geo_screw', mesh: 0, ranges: [[0, 2]] },
 } });
 projectFile('smart_objects.json', { format: 'monolith-smart-objects-v1', descriptors: { 'test/belt-v1': { kind: 'belt', model: 'test', states: { start: {}, wrapped: {}, tight: {} } } } });
-fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'variants/projects/boxes/manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
 
 // Mount P has no screws, and its matrix leaves the belt out.
 const project = design(heaterParts, [{ ...mountP, without: ['belt|belt'] }, mountE]);
@@ -222,6 +218,16 @@ test('a belt set again in a later chapter goes on from the state it was left in,
   const guide = played(modelOf(lidded, [...belts.map(id => ({ id, verb: 'smart', descriptor: 'test/belt-v1', initial: 'start', chapter: 'Wrap' })), { id: 'wrap', verb: 'state', sets: set('wrapped'), chapter: 'Wrap' },
     { id: 'lid', chapter: 'Close', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: ['lid'] }, how: place('+z', 10) }] }, { id: 'tighten', verb: 'state', sets: set('tight'), chapter: 'Close', walk: { after: 'lid' } }]));
   assert.deepEqual(['js_wrap', 'js_tighten'].map(id => pageOf(guide, id).drawn.map(({ key, from, to }) => [key, from, to])), [['start', 'wrapped'], ['wrapped', 'tight']].map(own => belts.map(id => [`belt|${id}`, ...own])));
+});
+
+test('a build shows only the steps it has, and goes on from the state its own steps left a belt in', () => {
+  const apart = design([box('plate', 'plate', 0, 0, [100, 40, 4]), box('one', 'one', -30, 4), box('two', 'two', 30, 4), box('lid', 'lid', 0, 30)], ['one', 'two'].map(id => ({ params: { kit: id }, parts: ['plate', id, 'lid'] })));
+  const fit = (id: string, part: string, base: Json, sets?: string): Json => ({ id, chapter: 'Assemble', base, inputs: [{ part: { occ: [part] }, how: place('+z', 30) }], ...(sets ? { sets: { belt: sets } } : {}) });
+  const belt: Json = { id: 'belt', verb: 'smart', descriptor: 'test/belt-v1', initial: 'start', chapter: 'Assemble' }, plate = { part: { occ: ['plate'] } };
+  const drawnIn = (joins: Json[]): unknown[] => { const model = modelOf(apart, joins), { guide } = guideOf(model); return ['one', 'two'].map(label => openAt(guide, model, label).pages.map(page => [page.id, ...page.drawn.map(({ from, to }) => `${from} ${to}`)])); };
+  const same = (states: Record<string, string>): unknown[] => drawnIn([belt, fit('one', 'one', plate, states['one']), fit('two', 'two', { result: 'one' }, states['two']), fit('lid', 'lid', { result: 'two' }, 'tight')]);
+  assert.deepEqual(same({ one: 'wrapped', two: 'wrapped' }), [[['js_one', 'start wrapped'], ['js_lid', 'wrapped tight']], [['js_two', 'start wrapped'], ['js_lid', 'wrapped tight']]]);
+  assert.deepEqual(same({ one: 'wrapped' }), [[['js_one', 'start wrapped'], ['js_lid', 'wrapped tight']], [['js_two'], ['js_lid', 'start tight']]]);
 });
 
 test('a belt step after a tool was pushed out no longer shows the tool, and an unknown belt is refused', () => {

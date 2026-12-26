@@ -29,7 +29,7 @@ function fixture(together = false) {
     return { key: kind, params: { kind }, family: kind, label: kind, code: kind, evaluation: 'kind=' + kind,
       occIds: ids, seatsHash: 'configured-copy-' + kind, seat: id => ids.has(id) ? occ.get(id) : undefined };
   });
-  const project = { dataset: 'configured-copy', projectId: 'configured-copy', root: process.cwd(), occ, samples,
+  const project = { dataset: 'configured-copy', root: process.cwd(), occ, samples,
     checkSamples: new Map(samples.map(s => [s.key, s])), space: { axes: [{ id: 'kind', values: ['narrow', 'wide'] }], dimensions: [] },
     connections: [], connectionsOf: new Map(), factsHash: 'made', contentHash: 'made', background: new Set() } as unknown as Project;
   const graph = emptyGraph(project.dataset), problems: Problem[] = [];

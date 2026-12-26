@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BUILDER_FILES, configureProjects, projectAddress, projectFolders, projectsRegistry, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
-import REGISTRY from '../core/datasets.registry.json' with { type: 'json' };
+import { DATASETS, buildDatasets } from '../core/datasets.js';
 import { RELEASED_ENV, releasedProjectFolders } from '../scripts/site.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -33,14 +33,13 @@ export function releasedMissing(...datasets: string[]): string | false {
 
 /**
  * As releasedMissing, and when the projects are there they become this process's projects roots, for a file whose tests
- * all read them. Their rows also join the registry the browser core imports (core/datasets.ts), a JSON module every
- * importer shares, as the source server serves them at that address: the Builder modules a test loads after this see them.
+ * all read them. They also join the projects of the browser core (core/datasets.ts), which reads none by itself in Node.
  */
 export function released(...datasets: string[]): string | false {
   const missing = releasedMissing(...datasets);
   if (!missing) {
     configureProjects(releasedRoots());
-    Object.assign((REGISTRY as { datasets: Record<string, unknown> }).datasets, projectsRegistry()['datasets']);
+    Object.assign(DATASETS, buildDatasets(projectsRegistry()));
   }
   return missing;
 }
@@ -91,14 +90,14 @@ export function releasedFile(address: string): string {
 }
 
 /**
- * The text the source server answers at a Builder address (core/datasets.registry.json, variants/...): while projects
+ * The text the source server answers at a Builder address (variants/...): while projects
  * roots are named, the registry of their project folders, the Builder settings with their entries and their files
  * where their folders keep them. Otherwise, and for every other address, the checkout's own file.
  */
 export function servedText(address: string): string {
   if (path.isAbsolute(address)) return fs.readFileSync(address, 'utf8');
   const rel = (address.split(/[?#]/)[0] ?? '').replace(/^\.?\//, '');
-  if (projectsRoots().length && rel === BUILDER_FILES.registry) return JSON.stringify(projectsRegistry());
+  if (rel === BUILDER_FILES.siteRegistry) return JSON.stringify(projectsRegistry());
   if (projectsRoots().length && rel === BUILDER_FILES.settings) {
     const file = path.join(ROOT, rel);
     return JSON.stringify(settingsWithProjects(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> : {}));

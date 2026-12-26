@@ -27,7 +27,7 @@ const occ=new Map<string,Occurrence>([part('body','Extrusion',[0,0,0],[40,40,20]
   part('screw_a','M3x20 SHCS',[-10,0,-5],[3,3,20],[0,0,-1]),part('screw_b','M3x16 BHCS',[10,0,-5],[3,3,20],[1,0,0]),part('frame','Frame',[0,0,-30],[200,20,20])].map(p=>[p.occId,p]));
 nameParts(occ);
 const sample={key:'mount=E',params:{mount:'E'},family:'mount=E',label:'E',code:'E',evaluation:'mount=E',occIds:new Set(occ.keys()),seatsHash:'E',seat:(id:string)=>occ.get(id)} as unknown as Sample;
-const project={dataset:'manuals',projectId:'manuals',root:'.',occ,samples:[sample],checkSamples:new Map([['mount=E',sample]]),space:{axes:[{id:'mount',values:['E']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',background:new Set()} as unknown as Project;
+const project={dataset:'manuals',root:'.',occ,samples:[sample],checkSamples:new Map([['mount=E',sample]]),space:{axes:[{id:'mount',values:['E']}],dimensions:[]},connections:[],connectionsOf:new Map(),factsHash:'one',contentHash:'one',background:new Set()} as unknown as Project;
 const compile=(label:string):BuildPage=>{
   const graph=emptyGraph('manuals'),problems:Problem[]=[];
   graph.joins=[

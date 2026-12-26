@@ -84,7 +84,7 @@ function fixture(t: TestContext): { project: Project; sample: Sample } {
   fs.mkdirSync(path.dirname(identityFile), { recursive: true })
   const at = (stepPath: string) => ({ station: 'mount', row: 'row', version: 1, path: stepPath })
   fs.writeFileSync(identityFile, JSON.stringify({ sources: [], occurrences: { plate: at('mount+plate:1'), screw: at('mount+screw:1'), pulley: at('mount+pulley:1'), corner: at('mount+corner:1') } }))
-  const project = { root, projectId: 'fixture', dataset: 'fixture' } as Project
+  const project = { root, dataset: 'fixture' } as Project
   const sample = { key: 'one', occIds: new Set(Object.keys(SEATS)), seat: (id: string) => SEATS[id] } as unknown as Sample
   return { project, sample }
 }

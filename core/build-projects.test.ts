@@ -15,7 +15,6 @@ const { loadPartners } = await import('./boot.js');
 const { setPairs } = await import('./project-selector.js');
 const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
 const { DATASETS } = await import('./datasets.js');
-const { PROJECTS } = await import('./projects.js');
 const { guideOf } = await import('./guide.support.ts');
 const { setGuide } = await import('./state-guide.js');
 const { datasetRow, loadedProject } = await import('./state-doubles.support.ts');
@@ -30,8 +29,7 @@ const tree = (axis: string, codes: string[], occurrences: string[] = [], more: P
 const width = { id: 'width', label: 'Width', min: 100, max: 400, step: 50, default: 200 };
 function openProject(id: string, matrix: MatrixDocument | null = null): void {
   setProject('projKey', id);
-  setProject('dsKey', id);
-  setProject('DS', datasetRow({ id, project: id }));
+  setProject('DS', datasetRow({ id }));
   setModel('registry', new Map());
   setModel('cells', []);
   setMatrix('MAT', matrix);
@@ -122,11 +120,11 @@ const documents: Record<string, unknown> = {
 };
 async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<void> {
   const saved = { fetch: globalThis.fetch, location: globalThis.location }, rows = {
-    lamp: datasetRow({ id: 'lamp', project: 'lamp' }),
-    base: datasetRow({ id: 'base', project: 'base', seq: 'base', base: 'p/base/', lib: 'p/base/shared.glb', manifest: 'p/base/manifest.json', materialBindings: 'p/base/bindings.json', smartObjects: 'p/base/smart.json', partDetails: 'p/base/details.json', matrix: 'p/base/matrix.json', derivedPaths: {} }),
-    gen: { ...datasetRow({ id: 'gen', project: 'gen', seq: 'gen', generated: 'frame', base: 'p/gen/', matrix: 'p/gen/matrix.json', derivedPaths: {} }), empty: true },
+    lamp: datasetRow({ id: 'lamp' }),
+    base: datasetRow({ id: 'base', base: 'p/base/', lib: 'p/base/shared.glb', manifest: 'p/base/manifest.json', materialBindings: 'p/base/bindings.json', smartObjects: 'p/base/smart.json', partDetails: 'p/base/details.json', matrix: 'p/base/matrix.json', derivedPaths: {} }),
+    gen: { ...datasetRow({ id: 'gen', generated: 'frame', base: 'p/gen/', matrix: 'p/gen/matrix.json', derivedPaths: {} }), empty: true },
   };
-  for (const [id, row] of Object.entries(rows)) { DATASETS[id] = row; PROJECTS[id] = { label: id, sets: [id] }; }
+  for (const [id, row] of Object.entries(rows)) DATASETS[id] = row;
   openProject('lamp');
   ST.spreadRoot = new THREE.Group();
   ST._m4 = new THREE.Matrix4();
@@ -139,7 +137,7 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
   try { await loadPartners({ loadAsync: () => Promise.resolve({ scene: new THREE.Group() }) }); }
   finally {
     Object.assign(globalThis, saved);
-    for (const id of Object.keys(rows)) { delete DATASETS[id]; delete PROJECTS[id]; }
+    for (const id of Object.keys(rows)) delete DATASETS[id];
   }
 }
 

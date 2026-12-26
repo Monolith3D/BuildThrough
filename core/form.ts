@@ -105,7 +105,7 @@ export function isGuideAnswerValue(value: unknown): value is GuideAnswerValue {
 }
 
 const formDocValid = (doc: unknown): doc is FormDocument => Boolean(doc && typeof doc === 'object' && Array.isArray((doc as { questions?: unknown }).questions));
-const formDataset = () => PROJECT_STATE.DS?.seq || '';
+const formDataset = () => PROJECT_STATE.DS?.id || '';
 const formPath = () => PROJECT_STATE.DS?.form || (formDataset() ? 'variants/_forms/' + encodeURIComponent(formDataset()) + '.json' : null);
 
 export async function loadForm() {

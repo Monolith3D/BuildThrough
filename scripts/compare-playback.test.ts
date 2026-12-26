@@ -54,11 +54,11 @@ test('disjoint sample sets fail closed and exit 1', async t => {
     { code: 'B-1', options: { a: 'B' }, released: true },
   ];
   const before = writeRecord(t, {
-    projects: { demo: { project: 'demo', configurations, sample: ['A-1'], pairs: 0, values: 2, steps: 1, distinctSteps: 1 } },
+    projects: { demo: { configurations, sample: ['A-1'], pairs: 0, values: 2, steps: 1, distinctSteps: 1 } },
     configs: { 'demo/A-1.json.gz': { format: 'builder-playback-v2', dataset: 'demo', code: 'A-1', errors: [], steps: [step()] } },
   });
   const after = writeRecord(t, {
-    projects: { demo: { project: 'demo', configurations, sample: ['B-1'], pairs: 0, values: 2, steps: 1, distinctSteps: 1 } },
+    projects: { demo: { configurations, sample: ['B-1'], pairs: 0, values: 2, steps: 1, distinctSteps: 1 } },
     configs: { 'demo/B-1.json.gz': { format: 'builder-playback-v2', dataset: 'demo', code: 'B-1', errors: [], steps: [step()] } },
   });
   const lines: string[] = [];
@@ -85,7 +85,7 @@ test('matching non-empty page errors in before and after fail', async t => {
   assert.match(diffs[0] ?? '', /page errors present in after/);
 
   const project = {
-    demo: { project: 'demo', configurations: [{ code: 'A-1', options: { a: 'A' }, released: true }], sample: ['A-1'], pairs: 0, values: 1, steps: 1, distinctSteps: 1 },
+    demo: { configurations: [{ code: 'A-1', options: { a: 'A' }, released: true }], sample: ['A-1'], pairs: 0, values: 1, steps: 1, distinctSteps: 1 },
   };
   const before = writeRecord(t, { projects: project, configs: { 'demo/A-1.json.gz': errConfig } });
   const after = writeRecord(t, { projects: project, configs: { 'demo/A-1.json.gz': errConfig } });
@@ -98,7 +98,7 @@ test('differing recorded viewports fail comparison', t => {
     format: 'builder-playback-v2', dataset: 'demo', code: 'A-1', errors: [], steps: [step()],
   };
   const project = {
-    demo: { project: 'demo', configurations: [{ code: 'A-1', options: { a: 'A' }, released: true }], sample: ['A-1'], pairs: 0, values: 1, steps: 1, distinctSteps: 1 },
+    demo: { configurations: [{ code: 'A-1', options: { a: 'A' }, released: true }], sample: ['A-1'], pairs: 0, values: 1, steps: 1, distinctSteps: 1 },
   };
   const before = writeRecord(t, { viewport: { width: 1600, height: 900 }, projects: project, configs: { 'demo/A-1.json.gz': okConfig } });
   const after = writeRecord(t, { viewport: { width: 1280, height: 720 }, projects: project, configs: { 'demo/A-1.json.gz': okConfig } });

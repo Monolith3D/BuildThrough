@@ -26,8 +26,8 @@ const BOOT = `
     localStorage.clear(); localStorage.setItem('monolith.allpaths', '0');
     window.log.length = 0; state.setSurfaces('_navTok', 0);
     window.MONOLITH_DEPLOY_FLAGS = flags;
-    project.setProject('projKey', 'demo'); project.setProject('dsKey', 'demo');
-    project.setProject('DS', { project: 'demo', seq: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', stepAdapter: 'station-files' });
+    project.setProject('projKey', 'demo');
+    project.setProject('DS', { id: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', stepAdapter: 'station-files' });
     const tree = { version: 1, sections: [], axes, rows };
     matrix.setMatrix('MAT', waits ? null : tree);
     model.setModel('registry', new Map([...new Set([...(guide?.parts ?? []), ...parts.map(id => 'occ|' + id)])].map(key => [key, key.startsWith('tmpdup|') ? { meshes: [], narrationOnly: true } : { meshes: [], occId: key.slice(4) }])));

@@ -103,7 +103,7 @@ export interface ViewRow {
 }
 export interface CameraSource { from: 'written' | 'linked' | 'carried' | 'home' | 'copies' | 'everything'; step: string | null }
 export interface CameraSources { direction: CameraSource; zoom: CameraSource; aim: CameraSource }
-export interface RowLook { view?: PageView; own?: true; tile?: true; cover?: PageView; from: Pick<CameraSources, 'direction' | 'zoom'> }
+export interface RowLook { view?: PageView; own?: true; tile?: true | 'else'; cover?: PageView; from: Pick<CameraSources, 'direction' | 'zoom'> }
 
 export interface ViewPreferences {
   chapters?: Record<string, ChapterCamera> | undefined;
@@ -276,11 +276,11 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
       const samples = admission.get(chosen.id);
       if (preferences.admission && !samples?.length) continue;
       if (!samples && later.has(chosen.join.id)) continue;
-      const seen = into(later, chosen.join.id, () => new Set<string>()), overlaps = samples?.some(sample => seen.has(sample));
+      const seen = into(later, chosen.join.id, () => new Set<string>()), fresh = samples?.filter(sample => !seen.has(sample));
       for (const sample of samples ?? []) seen.add(sample);
-      if (overlaps) continue;
+      if (fresh && !fresh.length) continue;
       const look = looks[at.get(chosen) ?? -1] as RowLook, camera = chosen.camera?.cover ?? (chosen.copies ? rows.find(row => row.join.id === chosen.join.id && row.camera?.cover)?.camera?.cover : undefined);
-      look.tile = true;
+      look.tile = fresh?.length === samples?.length ? true : 'else';
       if (camera?.view) look.cover = viewOf(gizmoView(camera.view) ?? homeQ, camera.zoom ?? 1);
       else if (camera?.zoom !== undefined && look.view) look.cover = viewOf(look.view.r, camera.zoom, look.view.projection);
       for (const sample of samples ?? []) covered.add(sample);

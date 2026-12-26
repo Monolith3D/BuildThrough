@@ -36,7 +36,7 @@ function design(secondTurned = true): Project {
     occ.set(`clip${i}`, occurrence(`clip${i}`, 'clip', [x, 0, 4], [10, 6, 4], turned));
   }
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  return { dataset: 'rock-axis', projectId: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+  return { dataset: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
     space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 function graphOf(axis: string): Graph {
@@ -102,7 +102,7 @@ test('a whole unit rocked in is a copy only when its rock is the same in its own
       occ.set(`cargo${i}`, occurrence(`cargo${i}`, 'cargo', [x, 0, 17], [6, 6, 4], turned));
     }
     const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-    return { dataset: 'rock-axis', projectId: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
+    return { dataset: 'rock-axis', root, occ, samples: [sample], checkSamples: new Map([['one', sample]]),
       space: { axes: [], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
   };
   const classes = (secondTurned: boolean, axis: string): number => {

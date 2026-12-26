@@ -543,7 +543,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
         const thread = a.kind !== 'unit' && a.kind !== 'actuate' && a.occ.length && a.occ.every(headed) ? threadOf(a.occ, a.order) : undefined;
         const own = anchorOf(a), anchorAt = own ? placeOf(own) : frame;
         const carrier = a.stackScrew && join.inputs?.[a.input]?.screw ? a.stackScrew : undefined;
-        const at = seat ?? (carrier ? placeOf(carrier) : thread && !(short(thread) && (a.short || window.some(({ occ }) => occ.includes(thread)))) && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
+        const at = seat ?? (carrier ? placeOf(carrier) : thread && !(short(thread) && (a.short || (a.kind === 'push' ? inst.arrivals : window).some(({ occ }) => occ.includes(thread)))) && len(sub(placeOf(thread), anchorAt)) > 1e-9 ? placeOf(thread) : anchorAt);
         const riding = carries(a) && a.occ.some(q => !stands(q, 'backed-out'));
         const transportingShort = a.kind === 'unit' || shortUnitPush(a);
         const offOf = (p: string): Vec3 | undefined => stands(p, 'held') ?? (transportingShort ? short(p) : undefined) ?? (riding ? stands(p, 'backed-out') : undefined);

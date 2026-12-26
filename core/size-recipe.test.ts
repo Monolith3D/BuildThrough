@@ -10,9 +10,9 @@ import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
 import { at, must } from './checked.js';
 
 const read=(file:string):any=>JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
-const recipe=read('tests/fixtures/enclosure/projects/enclosure/size_recipe.json') as SizeRecipe;
-const manifest=read('tests/fixtures/enclosure/projects/enclosure/manifest.json');
-const bbox=read('tests/fixtures/enclosure/projects/enclosure/derived/bbox_index.json').geometries;
+const recipe=read('tests/fixtures/enclosure/model/size_recipe.json') as SizeRecipe;
+const manifest=read('tests/fixtures/enclosure/model/manifest.json');
+const bbox=read('tests/fixtures/enclosure/model/derived/bbox_index.json').geometries;
 /** The seven CAD trees the fixture stores: a family and the build size its parts were drawn at. */
 const trees=([['FL_250','FL',250,250],['FL_300','FL',300,300],['FL_350','FL',350,350],['FI_250','FI',250,250],['FI_300','FI',300,250],['FI_300_Cube','FI',300,300],['FI_350','FI',350,250]] as const)
   .map(([tree,family,across,tall])=>({tree,family,size:{build_x:across,build_y:across,build_z:tall}}));

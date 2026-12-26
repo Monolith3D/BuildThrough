@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { writeProject } from '../project_folder.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-project-revision-'));
 const builder = path.join(root, 'builder');
@@ -22,6 +23,7 @@ process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(root, 'state');
 process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions');
 const { commitGraph, commitSteps, graphAt, projectRevisionFloor, raiseRevisionMark, readGraph, revisionMark, seedRevisionMark, seedServedRevisionMarks, storePaths, storedGraphSha } = await import('../../server/joins/store.ts');
 const { readReceipts } = await import('../../server/joins/history.ts');
+const { configureProjects } = await import('../../server/project_files.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 /** The guide the Builder serves for a project, at a revision. */
@@ -240,18 +242,18 @@ test('two stores of one project in two checkouts, written at once, never share a
 test('seeding raises a mark from a served sequence file, and what a server serves seeds every project, never lowering one', async () => {
   // Another checkout serves the project at a revision this one never saw.
   const elsewhere = path.join(root, 'elsewhere');
-  const file = path.join(elsewhere, 'variants', '_sequence', 'seeded.json');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, guideFile(652, 'seeded'));
+  const guided = (id: string, rev: number, of = id): string => path.join(writeProject(path.join(elsewhere, id), id, { 'guide/sequence.json': guideFile(rev, of) }), 'guide', 'sequence.json');
+  const file = guided('seeded', 652);
   assert.deepEqual(seedRevisionMark('seeded', file, 'seed', builder), { before: 0, mark: 652, named: 652 });
   assert.equal(write('seeded'), 653);
   fs.writeFileSync(file, guideFile(10, 'seeded'));
   assert.deepEqual(seedRevisionMark('seeded', file, 'seed', builder), { before: 653, mark: 653, named: 10 }, 'never lowered');
-  fs.writeFileSync(path.join(elsewhere, 'variants', '_sequence', 'other.json'), guideFile(2705, 'other'));
-  // A served file that names another dataset than its file name gives is skipped with why, and raises nothing.
-  const misnamed = path.join(elsewhere, 'variants', '_sequence', 'misnamed.json');
-  fs.writeFileSync(misnamed, guideFile(9000, 'other'));
-  const served = seedServedRevisionMarks(elsewhere, 'serve', builder);
+  const other = guided('other', 2705);
+  // A guide that names another project than the folder it lies in is skipped with why, and raises nothing.
+  const misnamed = guided('misnamed', 9000, 'other');
+  configureProjects([elsewhere]);
+  const served = seedServedRevisionMarks(root, 'serve', builder);
+  configureProjects([]);
   assert.deepEqual(served.raised, [{ dataset: 'other', before: 0, mark: 2705 }]);
   assert.deepEqual(served.skipped.map(s => s.file), [misnamed]);
   assert.match(served.skipped[0]?.why ?? '', /guide of other, not of misnamed/);
@@ -264,7 +266,6 @@ test('seeding raises a mark from a served sequence file, and what a server serve
   assert.deepEqual([answer.ok, answer.before, answer.mark], [true, 653, 653]);
   assert.equal((await handle({ op: 'seed', dataset: 'seeded', file: path.join(elsewhere, 'missing.json') })).ok, false);
   // A file of another dataset never raises this one's mark.
-  const other = path.join(elsewhere, 'variants', '_sequence', 'other.json');
   const mismatch = await handle({ op: 'seed', dataset: 'second-target', file: other }) as unknown as { ok: boolean; problems: { code: string }[] };
   assert.deepEqual([mismatch.ok, mismatch.problems.map(p => p.code)], [false, ['SEED_DATASET_MISMATCH']]);
   assert.equal(revisionMark('second-target', builder), 0);

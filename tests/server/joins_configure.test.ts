@@ -13,8 +13,8 @@ import { test } from 'node:test';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string): any => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
-const matrix = read('tests/fixtures/enclosure/projects/enclosure/decision_matrix.json');
-const manifest = read('tests/fixtures/enclosure/projects/enclosure/manifest.json');
+const matrix = read('tests/fixtures/enclosure/model/decision_matrix.json');
+const manifest = read('tests/fixtures/enclosure/model/manifest.json');
 const lanes = await import(pathToFileURL(path.join(ROOT, 'core', 'build-lanes.js')).href);
 const selection = await import(pathToFileURL(path.join(ROOT, 'core', 'matrix-selection-domain.js')).href);
 

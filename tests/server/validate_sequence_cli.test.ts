@@ -27,7 +27,7 @@ const write = (file: string, doc: unknown): string => { const at = path.join(roo
 
 test('the guide of a project folder is played in every build of the project, and a file outside one cannot be judged', () => {
   const at = (mm: number): number[] => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, mm / 10, 0, 0, 0, 1], kinds = ['A', 'B'], parts = [{ occId: 'plate', geomId: 'plate', z: -5 }, { occId: 'ring', geomId: 'ring', z: 0 }, ...kinds.map(kind => ({ occId: 'cap' + kind, geomId: 'cap', z: 1 }))];
-  write('machine/project.json', { format: 'builder-project-v1', id: 'machine', registry: { project: 'machine', projectLabel: 'Machine', label: 'Machine', seq: 'machine', instanced: true }, settings: {} });
+  write('machine/project.json', { format: 'builder-project-v1', id: 'machine', registry: { label: 'Machine' }, settings: {} });
   write('machine/model/manifest.json', { all: { parts: parts.map(({ occId, geomId, z }) => ({ occId, geomId, name: occId, comp: occId, path: `Tree:1+${occId}:1`, m: at(z) })) } });
   write('machine/model/derived/bbox_index.json', { geometries: { plate: { bounds: [[-40, -40, 0], [40, 40, 5]] }, ring: { bounds: [[-4, -4, 0], [4, 4, 1]] }, cap: { bounds: [[-3, -3, 0], [3, 3, 5]] } } });
   write('machine/model/decision_matrix.json', { version: 1, sections: [{ id: 's', label: 'S' }], axes: [{ id: 'mode', values: kinds.map(code => ({ code })) }], rows: kinds.map(mode => ({ id: mode, section: 's', kind: 'part', occurrences: ['cap' + mode], cells: { mode: { [mode]: 'need' } } })) });

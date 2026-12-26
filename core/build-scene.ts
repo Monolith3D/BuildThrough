@@ -5,7 +5,7 @@ import { must } from './checked.js';
 import { configureHides } from './configure-hidden.js';
 import { syncCopies } from './copies.js';
 import { selectedOccurrenceIds } from './matrix-selection-domain.js';
-import { putBack } from './meshlib.js';
+import { putBack, seatMatrix } from './meshlib.js';
 import { guideOfPartner } from './open-guide.js';
 import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
 import { generatorPlugin, generatorReferenceBox } from './project-plugins.js';
@@ -38,7 +38,7 @@ export function placements(align: Alignment, choices: BuildConfig, size: Record<
 }
 
 const seatedBox = (meshes: readonly THREE.Mesh[]): Box3 | null =>
-  boxAround(meshes.map(({ geometry, position, quaternion, scale, userData }) => [geometry, new THREE.Matrix4().compose(userData.seat ?? position, userData.baseQuat ?? quaternion, scale)]));
+  boxAround(meshes.map(mesh => [mesh.geometry, seatMatrix(mesh)]));
 function endMove({ min, max }: Box3, { axis, mid, delta }: Span): number | null {
   const low = min['xyz'.indexOf(axis)] as number, high = max['xyz'.indexOf(axis)] as number;
   return low < mid - TOLERANCE_MM && high > mid + TOLERANCE_MM ? null : (high <= mid + TOLERANCE_MM ? -1 : 1) * delta / 2;

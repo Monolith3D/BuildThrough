@@ -15,6 +15,8 @@ import { emptyGraph, normalizeJoin, type Graph, type Problem } from '../../serve
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 import { buildModel, type GraphModel, type SampleModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
+import { configureProjects, projectsRoots } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 import { openAt } from './opened_guide.support.ts';
 
 export type Json = Record<string, unknown>;
@@ -25,10 +27,9 @@ export interface Config { params: Record<string, string>; parts: string[]; witho
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
 export const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-boxes-'));
 after(() => { fs.rmSync(root, { recursive: true, force: true }); });
+configureProjects([...projectsRoots(), writeProject(root, 'boxes')]);
 export function projectFile(name: string, value: unknown): void {
-  const folder = path.join(root, 'variants', 'projects', 'boxes');
-  fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(path.join(folder, name), JSON.stringify(value));
+  writeProject(root, 'boxes', { ['model/' + name]: value }, name === 'size_recipe.json' || fs.existsSync(path.join(root, 'model/size_recipe.json')) ? { sizes: 'size_recipe.json' } : {});
 }
 
 export const box = (id: string, name: string, x = 0, z = 0, size: Vec3 = [20, 20, 10]): Part => ({ id, name, at: [x, 0, z], size });
@@ -49,8 +50,8 @@ export function design(parts: readonly Part[], configs: readonly Config[] = all(
     return { key, params: c.params, family: key, label: Object.values(c.params).join(' '), code: Object.values(c.params).join('-'), evaluation: key, occIds: new Set(c.parts), ...(c.without ? { without: new Set(c.without) } : {}), seatsHash: key, seat: (id: string) => c.parts.includes(id) ? occ.get(id) : undefined };
   });
   const axes = [...new Set(configs.flatMap(c => Object.keys(c.params)))].map(id => ({ id, values: [...new Set(configs.map(c => c.params[id] as string))] }));
-  return { dataset: 'boxes', projectId: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
-    space: { axes, dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
+  return { dataset: 'boxes', root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
+    space: { axes, dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', inputs: [], background: new Set() } as unknown as Project;
 }
 /** Tells a project how its CAD holds parts together: each connection with the role of every part in it. */
 export function connect(project: Project, ...held: { kind: string; roles: Record<string, string>; status?: string; axis?: Vec3 }[]): Project {

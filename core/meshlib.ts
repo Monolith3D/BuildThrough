@@ -95,14 +95,24 @@ export function geometryBox(geometry: THREE.BufferGeometry): THREE.Box3 | null {
   return geometry.boundingBox;
 }
 
-export function putBack({ position, quaternion, userData }: THREE.Mesh): void {
-  const { seat, drivenRotation, baseQuat } = userData, turn = drivenRotation?.made ?? baseQuat;
-  if (seat) position.copy(seat);
-  if (turn) quaternion.copy(turn);
-  userData.spun = false;
+export const restTurn = ({ quaternion, userData }: THREE.Mesh): THREE.Quaternion => userData.baseQuat ?? userData.drivenRotation?.made ?? quaternion;
+export const seatMatrix = (mesh: THREE.Mesh): THREE.Matrix4 => new THREE.Matrix4().compose(mesh.userData.seat ?? mesh.position, restTurn(mesh), mesh.scale);
+export const seatedCorners = (meshes: readonly THREE.Mesh[]): [number, number, number][] => meshes.flatMap(mesh => {
+  const box = mesh.geometry && geometryBox(mesh.geometry);
+  if (!box) return [];
+  const at = seatMatrix(mesh);
+  return [box.min.x, box.max.x].flatMap(x => [box.min.y, box.max.y].flatMap(y => [box.min.z, box.max.z].map(z => new THREE.Vector3(x, y, z).applyMatrix4(at).toArray())));
+});
+
+export function putBack(mesh: THREE.Mesh): void {
+  const { seat, drivenRotation } = mesh.userData;
+  if (seat) mesh.position.copy(seat);
+  mesh.quaternion.copy(restTurn(mesh));
+  if (drivenRotation) drivenRotation.live = false;
+  mesh.userData.spun = false;
 }
 export function initSpin(m: THREE.Mesh) {
-  m.userData.baseQuat = m.quaternion.clone();
+  m.userData.baseQuat = restTurn(m).clone();
   const box = geometryBox(m.geometry);
   if (box) m.userData.spinOffset = box.getCenter(new THREE.Vector3()).multiply(m.scale).applyQuaternion(m.userData.baseQuat);
 }

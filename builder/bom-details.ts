@@ -42,7 +42,7 @@ const clean = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
 const comparable = (v: string): string => v.toLowerCase().replace(/\s+/g, ' ').trim();
 const NO_PREVIEW: BomPreviewIndex = { unitFor: () => [] };
 
-export const ownerProjectId = (): string => String(PROJECT_STATE.DS?.project || PROJECT_STATE.projKey || PROJECT_STATE.dsKey || '');
+export const ownerProjectId = (): string => String(PROJECT_STATE.DS?.id || PROJECT_STATE.projKey);
 export const bomDetailLinks = (links: readonly { title?: string; url: string }[]): BomDetailLink[] => links.map(s => ({ label: s.title || 'Source', url: s.url, meta: '' }));
 export const bomRowKey = (category: string, row: BomItem, kitId = ''): string => JSON.stringify([kitId, category, row.project || '', row.kit ? 'kit:' + row.kit.id : (bomIdentity(row) || String(row.name || ''))]);
 

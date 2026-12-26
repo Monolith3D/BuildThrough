@@ -10,6 +10,7 @@ import type { Guide, GuidePage, Vec } from '../../core/guide.ts';
 import { registerSmartObjectDriver } from '../../core/smart-objects.js';
 import { nonNull, present } from '../../server/checked.ts';
 import { cameraSummary, checkCameras, main, selectPages, type CameraReport } from '../../server/frames/check_camera_frames.ts';
+import { bootHeadlessBuilder } from '../../server/frames/headless_builder.ts';
 import { cameraRig, type CameraRig } from '../../server/frames/camera_path.ts';
 import { guideText } from '../../server/guide_file.ts';
 import { configureProjects } from '../../server/project_files.ts';
@@ -37,8 +38,8 @@ function project(change: (own: Fixture) => void = () => {}, seats: Record<string
   own.matrix['rows'] = ['carrier', 'late', 'loose'].map(id => ({ id, name: id, section: 'parts', sourceType: 'cad-subassembly', sourcePath: `Assembly+${id}`, occurrences: [id], cells: { kind: { A: 'need', B: id === 'late' ? 'out' : 'need' } } }));
   change(own);
   for (const dir of ['model', 'guide']) fs.mkdirSync(path.join(folder, dir), { recursive: true });
-  const row = { project: 'blocks', label: 'Blocks', seq: 'blocks' }, write = (file: string, text: string | Buffer): void => { fs.writeFileSync(path.join(folder, file), text); };
-  write('project.json', JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: row, settings: {} }));
+  const write = (file: string, text: string | Buffer): void => { fs.writeFileSync(path.join(folder, file), text); };
+  write('project.json', JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: { label: 'Blocks' }, settings: {} }));
   write('model/manifest.json', JSON.stringify(own.manifest));
   write('model/decision_matrix.json', JSON.stringify(own.matrix));
   write('model/shared.glb', blocks);
@@ -97,6 +98,21 @@ test('a project without its shapes is refused, not passed', async () => {
   project();
   fs.rmSync(path.join(scratch, String(made), 'model/shared.glb'));
   await assert.rejects(checkCameras('blocks'), /no shapes to look at/);
+});
+
+test('a build is checked once, at the size its shapes are drawn at, also when its parts have a size to choose', async () => {
+  project(own => {
+    (own.matrix['axes'] as object[]).push({ id: 'size', label: 'Size', fromDimensions: ['width'], values: [{ code: '100' }, { code: '200' }, { code: '300' }] });
+    own.matrix['dimensions'] = [{ id: 'width', label: 'Width', unit: 'mm', min: 100, max: 300, step: 100, default: 200 }];
+  });
+  const report = await checkCameras('blocks');
+  assert.deepEqual([report.builds, present(report.steps[0], 'the first page').configs], [2, ['A', 'B']]);
+  assert.equal((await checkCameras('blocks', { config: { kind: 'A', size: '200' } })).builds, 1);
+  await assert.rejects(checkCameras('blocks', { config: { size: '300' } }), /no build has these options/);
+  fs.writeFileSync(path.join(scratch, String(made), 'model/size_recipe.json'), JSON.stringify({ axis: 'kind', families: { B: { size: { width: 300 } } } }));
+  const builder = bootHeadlessBuilder('blocks', { root: process.cwd() });
+  assert.deepEqual(builder.configs.map(config => [builder.codeOf(config), config['size']]), [['A', '200'], ['B', '300']], 'a project names the size a family is drawn at');
+  assert.equal((await checkCameras('blocks', { config: { size: '300' } })).builds, 1);
 });
 
 test('a drawn thing is still in the picture when its build is opened again', async () => {

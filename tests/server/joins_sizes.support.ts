@@ -1,8 +1,6 @@
 // A guide carries how its parts shift with the size a reader chooses. Opened at a size it must read as the guide the
 // compiler makes of the project at that size.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { type BuildGuide, type GuideBuild, type Vec } from '../../core/guide.ts';
 import { placeAt } from '../../core/motion.ts';
 import type { SizeRecipe } from '../../core/size-recipe.ts';
@@ -12,17 +10,14 @@ import type { Graph } from '../../server/joins/model.ts';
 import { paramsKey, type Project, type Sample } from '../../server/joins/project.ts';
 import { buildModel, type GraphModel } from '../../server/joins/resolve.ts';
 import { atSize, readSizeRecipe, Sizes } from '../../server/joins/sizes.ts';
-import { root } from './joins_boxes.support.ts';
+import { projectFile } from './joins_boxes.support.ts';
 import { openAt, openGuide } from './opened_guide.support.ts';
 
 export type Size = Record<string, number>;
 /** Gives a project of boxes the sizes it is offered in and the recipe that stretches it to them. */
 export function withSizes(project: Project, recipe: Omit<SizeRecipe, 'format'>, offered: Record<string, [min: number, max: number]>): Project {
   const reference = must(Object.values(recipe.families)[0], 'a family').size;
-  fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-  fs.mkdirSync(path.join(root, 'variants', 'projects', 'boxes'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'core', 'datasets.registry.json'), JSON.stringify({ datasets: { boxes: { base: 'variants/projects/boxes/', sizes: 'size_recipe.json' } } }));
-  fs.writeFileSync(path.join(root, 'variants', 'projects', 'boxes', 'size_recipe.json'), JSON.stringify({ format: 'monolith-size-recipe-v1', ...recipe }));
+  projectFile('size_recipe.json', { format: 'monolith-size-recipe-v1', ...recipe });
   project.space.dimensions = Object.entries(reference).map(([id, value]) => { const [min, max] = offered[id] ?? [value, value]; return { id, min, max, step: max - min || 1, default: value }; });
   for (const sample of project.samples) { sample.params = { ...sample.params, ...reference }; sample.key = paramsKey(sample.params); }
   return project;

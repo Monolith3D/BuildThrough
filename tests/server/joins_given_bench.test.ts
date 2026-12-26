@@ -50,7 +50,7 @@ function fixture(joins: Json[]) {
   }]));
   const sample: Sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one',
     occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) };
-  const project = { dataset: 'given-bench', projectId: 'given-bench', root, occ, samples: [sample],
+  const project = { dataset: 'given-bench', root, occ, samples: [sample],
     checkSamples: new Map([['one', sample]]), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one',
     background: new Set(),

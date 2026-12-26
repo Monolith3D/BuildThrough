@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { datasetDocument, localDatasetIdsOf } from '../dataset_documents.ts';
 import { withFileLock } from '../files.ts';
-import { areaFolder, areaFolderRel, builderFile, projectFolders, projectsRoots } from '../project_files.ts';
+import { projectFile, projectFileRel, projectFolders } from '../project_files.ts';
 import { defaultStateRoot } from '../studio_local_state.ts';
 import { type Receipt, abandonedTail, appendHistory, readReceipts, receiptRecordAt, reportsFile, shiftReportReceipts } from './history.ts';
 import { type Graph, GRAPH_FORMAT, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
@@ -86,7 +85,7 @@ const differ = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) !=
 export function storePaths(dataset: string, root = BUILDER_ROOT): StorePaths {
   if (!DATASET_ID.test(dataset)) throw new Error(`dataset ${dataset} is not a dataset id`);
   const override = process.env['JOINS_STORE_DIR'];
-  const dir = override ? path.join(override, dataset) : datasetDocument(root, dataset, 'joins');
+  const dir = override ? path.join(override, dataset) : projectFile(root, dataset, 'joins');
   const state = override ? path.join(override, '.state') : path.join(defaultStateRoot(root), 'joins');
   return {
     dir, graph: path.join(dir, 'graph.json'), notes: path.join(dir, NOTES_FILE), report: path.join(dir, 'compile-report.json'),
@@ -104,7 +103,7 @@ export function readGraphState(dataset: string, root = BUILDER_ROOT): { graph: G
   const paths = storePaths(dataset, root);
   const artifacts = [paths.report].filter(f => fs.existsSync(f));
   if (fs.existsSync(paths.history) && fs.statSync(paths.history).size > 0) artifacts.push(paths.history);
-  const served = datasetDocument(root, dataset, 'sequence');
+  const served = projectFile(root, dataset, 'sequence');
   if (readGuideRevision(served, dataset).compiled) artifacts.push(served);
   return { graph: stored.graph, sha256: null, missingStore: true, splitBrain: artifacts.length > 0, artifacts, ...(artifacts.length ? { warning: `${paths.graph} is missing, so an empty graph was read while compiled join artifacts already exist (${artifacts.map(f => path.basename(f)).join(', ')})` } : {}) };
 }
@@ -366,7 +365,7 @@ export function readGuideRevision(file: string, dataset: string): GuideRevision 
 
 export function seedRevisionMark(dataset: string, file: string, by: string, root = BUILDER_ROOT): { before: number; mark: number; named: number } {
   const read = readGuideRevision(file, dataset);
-  if (read.ignored) refuse('SEED_DATASET_MISMATCH', `${read.ignored}, nothing was raised`, { alternatives: [`seed ${dataset} from its own ${areaFolderRel('sequence')}${dataset}.json`] });
+  if (read.ignored) refuse('SEED_DATASET_MISMATCH', `${read.ignored}, nothing was raised`, { alternatives: [`seed ${dataset} from its own ${projectFileRel(dataset, 'sequence')}`] });
   const named = read.rev ?? 0, before = revisionMark(dataset, root);
   return { before, mark: raiseRevisionMark(dataset, named, by, root, read.file), named };
 }
@@ -374,17 +373,7 @@ export function seedRevisionMark(dataset: string, file: string, by: string, root
 export function seedServedRevisionMarks(dataRoot: string, by: string, root = BUILDER_ROOT): { raised: Array<{ dataset: string; before: number; mark: number }>; skipped: Array<{ file: string; why: string }> } {
   const raised: Array<{ dataset: string; before: number; mark: number }> = [];
   const skipped: Array<{ file: string; why: string }> = [];
-  const local = localDatasetIdsOf(builderFile(dataRoot, 'registry'));
-  const dirs = [...new Set([areaFolder(dataRoot, 'sequence'), ...local.map(dataset => path.dirname(datasetDocument(dataRoot, dataset, 'sequence')))])];
-  const listed = (dir: string): string[] => {
-    try {
-      return fs.readdirSync(dir).map(name => path.join(dir, name));
-    } catch {
-      return [];
-    }
-  };
-  const files = projectsRoots().length ? projectFolders().map(project => [project.id, datasetDocument(dataRoot, project.id, 'sequence')] as const).filter(([, file]) => fs.existsSync(file))
-    : dirs.flatMap(listed).map(file => [path.basename(file).replace(/\.json$/, ''), file] as const).filter(([dataset, file]) => file.endsWith('.json') && DATASET_ID.test(dataset));
+  const files = projectFolders().map(({ id }) => [id, projectFile(dataRoot, id, 'sequence')] as const).filter(([, file]) => fs.existsSync(file));
   for (const [dataset, file] of files) {
     try {
       const { before, mark } = seedRevisionMark(dataset, file, by, root);
@@ -404,14 +393,14 @@ export function projectRevisionFloor(dataset: string, root = BUILDER_ROOT): Revi
   const add = (file: string, field: string, value: unknown): void => {
     if (isRev(value)) sources.push({ file, field, rev: value });
   };
-  const sequences = new Set([path.resolve(datasetDocument(root, dataset, 'sequence'))]);
+  const sequences = new Set([path.resolve(projectFile(root, dataset, 'sequence'))]);
   if (process.env['JOINS_SEQUENCE_DIR']) sequences.add(path.resolve(process.env['JOINS_SEQUENCE_DIR'], `${dataset}.json`));
   for (const file of sequences) {
     const read = readGuideRevision(file, dataset);
     add(read.file, 'rev', read.rev);
     if (read.ignored) ignored.push(read.ignored);
   }
-  const rootGraph = path.resolve(datasetDocument(root, dataset, 'joins'), 'graph.json');
+  const rootGraph = path.resolve(projectFile(root, dataset, 'joins'), 'graph.json');
   if (rootGraph !== own) add(rootGraph, 'rev', revisionsIn(rootGraph, doc => ({ rev: doc['rev'] }))['rev']);
   add(markFile(dataset, root), 'rev', revisionMark(dataset, root));
   return { rev: Math.max(0, ...sources.map(s => s.rev)), sources, ignored };

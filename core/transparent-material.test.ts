@@ -34,7 +34,7 @@ test('the actual Builder material mapping makes a clear sheet and its hole legib
   assert.equal(material.side,THREE.DoubleSide);
   assert.equal(material.transparent,true);
   assert.equal(material.depthWrite,false);
-  assert.ok(material.color.b>material.color.r,'clear material receives a cool tint');
+  assert.deepEqual(material.color.toArray(),[1,1,1],'a clear sheet keeps the colour of its material');
   assert.deepEqual([material.metalness,material.roughness],[0.1,0.3]);
   assert.equal(mesh.geometry,geometry);
   const edges=mesh.children[0] as import('three').LineSegments<import('three').EdgesGeometry,import('three').LineBasicMaterial>;
@@ -43,20 +43,18 @@ test('the actual Builder material mapping makes a clear sheet and its hole legib
   assert.equal(edges.material.linewidth,1);
   assert.equal(edges.material.depthTest,true);
   assert.equal(edges.material.depthWrite,false);
-  assert.ok(edges.material.color.b>material.color.b);
+  assert.equal(edges.material.color.r,edges.material.color.b,'the edges have no tint of their own');
   const points=edges.geometry.getAttribute('position');
   assert.ok(Array.from({length:points.count},(_,i)=>Math.hypot(points.getX(i)-5,points.getY(i)-5)).some(r=>Math.abs(r-1)<0.001),'hole rims are included');
   const hits:import('three').Intersection[]=[];
   edges.raycast(new THREE.Raycaster(),hits);
   assert.deepEqual(hits,[],'the overlay never intercepts part picking');
-  const tint=material.color.toArray();
   applyMaterials();
   assert.equal(mesh.children.length,1,'reapplying the look does not duplicate edges');
-  assert.deepEqual(material.color.toArray(),tint,'reapplication does not accumulate tint');
-  assert.deepEqual(material.userData.baseColor,tint,'highlight restores the displayed tint');
+  assert.deepEqual(material.userData.baseColor,[1,1,1],'highlight restores the colour');
 });
 
-test('a clear part keeps its tint however often it is dressed, also as a copy',()=>{
+test('a clear part keeps its colour however often it is dressed, also as a copy',()=>{
   const {mesh}=fixture(1),material=new THREE.MeshStandardMaterial({color:0xcce6ff,opacity:0.1});
   mesh.material=material;
   const drawn=(of=material):number[]=>{ applyMaterials(); return [...of.color.toArray(),of.opacity]; }, first=drawn();

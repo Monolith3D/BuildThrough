@@ -7,8 +7,8 @@ import { numAt, present } from '../checked.ts';
 import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf } from '../part_facts.ts';
-import { folderName, sourceFile } from '../project_files.ts';
-import { type SceneAssetReference, partnerModel, projectSceneAssets } from '../scene_assets.ts';
+import { folderName, projectFile, sourceFile } from '../project_files.ts';
+import { type SceneAssetReference, projectSceneAssets } from '../scene_assets.ts';
 import { sceneOccurrences } from '../../core/placement.js';
 import type { Body } from '../../core/arrivals.ts';
 import { outlineBy, type Outline } from '../../core/outlines.ts';
@@ -157,7 +157,6 @@ export interface Connection {
 }
 export interface Project {
   dataset: string;
-  projectId: string;
   root: string;
   occ: Map<string, Occurrence>;
   space: ConfigSpace;
@@ -169,16 +168,15 @@ export interface Project {
   connections: Connection[];
   connectionsOf: Map<string, Connection[]>
   contentHash: string;
+  inputs: readonly string[];
   directionalHash?: string;
   background: Set<string>
 }
 
 interface RegistryRow {
-  project?: string;
   manifest?: string;
   base?: string;
   matrix?: string;
-  seq?: string;
   lib?: string;
   sizes?: string
 }
@@ -194,7 +192,7 @@ const hashFiles = (files: readonly string[]): string => {
   for (const file of files) h.update(file + '\0' + (fs.existsSync(file) ? sha(fs.readFileSync(file)) : 'missing') + '\0');
   return h.digest('hex');
 };
-export const registryRow = (dataset: string, root = BUILDER_ROOT): RegistryRow => requireDatasetRow(root, dataset);
+export const registryRow = (dataset: string): RegistryRow => requireDatasetRow(dataset);
 export const rowFolder = (row: RegistryRow, root = BUILDER_ROOT): string => sourceFile(root, row.base || path.dirname(row.manifest ?? '') + '/');
 export const matrixFileOf = (row: RegistryRow, root = BUILDER_ROOT): string => row.matrix ? sourceFile(root, row.matrix) : path.join(rowFolder(row, root), folderName('decisionTree'));
 
@@ -350,7 +348,7 @@ export function loadProject(dataset: string, root = BUILDER_ROOT): Promise<Proje
 }
 
 async function loadProjectNow(dataset: string, root: string): Promise<Project> {
-  const row = registryRow(dataset, root);
+  const row = registryRow(dataset);
   const manifestFile = sourceFile(root, str(row.manifest));
   const base = rowFolder(row, root);
   const matrixFile = matrixFileOf(row, root);
@@ -361,8 +359,8 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const declarationsFile = path.join(storePaths(dataset, root).dir, 'deflections.json');
   const sceneAssets = projectSceneAssets(root, base);
   if (sceneAssets.references.some(reference => reference.descriptor.placement)) await (await import('../plugin_runtime.ts')).ensureNodePluginsLoaded();
-  const files = [manifestFile, matrixFile, factsFile, declarationsFile, bboxFile, ...(recipeFile ? [recipeFile] : []), ...sceneAssets.files, ...sceneAssets.partnerFiles];
-  const stamp = stampOf([...files, directionalFile]);
+  const files = [...new Set([manifestFile, matrixFile, factsFile, declarationsFile, bboxFile, ...(recipeFile ? [recipeFile] : []), projectFile(root, dataset, 'smartObjects'), ...sceneAssets.files, ...sceneAssets.partnerFiles])], inputs = [...files, directionalFile];
+  const stamp = stampOf(inputs);
   const cacheKey = dataset + '@' + root;
   const known = projects.get(cacheKey);
   if (known && known.stamp === stamp) return known.project;
@@ -434,8 +432,8 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   }
   for (let i = 0; i < samples.length; i++) samples[i] = narrationSample(present(samples[i], 'sample'), sceneAssets.references, occ);
   const partners = new Map<string, Project>();
-  for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(partnerModel(root, id).dataset, root));
-  const project: Project = { dataset, projectId: str(row.project) || dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(id, root));
+  const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, inputs, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }

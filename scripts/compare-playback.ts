@@ -10,7 +10,7 @@ import { dedupErrors } from '../server/frames/builder_step_shots.ts';
 import { BUNDLE_BROWSER_ARGS, inPage, probe, serveFolder } from './frames/bundle_page.ts';
 import { playStage, readerBuild, readerConfigurations, type PlayedStep, type ReaderConfiguration } from './frames/release-playback.ts';
 import { compareCameras, DEG, greedyCover, MM, type Camera } from './played_cameras.ts';
-import { BUILDER_FILES, bundlePath } from '../server/project_files.ts';
+import { BUILDER_FILES, projectFileRel } from '../server/project_files.ts';
 
 const FORMAT = 'builder-playback-v2';
 const VIEWPORT = { width: 1600, height: 900 };
@@ -26,7 +26,6 @@ export interface PlayedConfiguration {
   steps: PlayedStep[]
 }
 export interface ProjectRecord {
-  project: string;
   configurations: ReaderConfiguration[];
   sample: string[];
   pairs: number;
@@ -57,14 +56,14 @@ export function coverSample(configurations: readonly ReaderConfiguration[], stre
 const hashOf = (...parts: (string | number)[]): string => parts.filter(p => p !== '').join('/');
 const fileOf = (out: string, dataset: string, code: string): string => path.join(out, dataset, `${encodeURIComponent(code) || '_'}.json.gz`);
 
-async function playConfiguration(browser: Browser, base: string, modules: string, dataset: string, project: string, code: string): Promise<PlayedConfiguration> {
+async function playConfiguration(browser: Browser, base: string, modules: string, dataset: string, code: string): Promise<PlayedConfiguration> {
   const spelled = code.toUpperCase();
-  return inPage(browser, `${base}builder.html#${hashOf(project, spelled)}`, VIEWPORT, async c => {
+  return inPage(browser, `${base}builder.html#${hashOf(dataset, spelled)}`, VIEWPORT, async c => {
     const build = await probe(c, readerBuild, modules);
     if (build.code.toUpperCase() !== spelled) throw new Error(`${dataset} ${code}: the reader opened ${build.code || 'no configuration'} instead`);
     const steps: PlayedStep[] = [];
     for (let stage = 1; ; stage++) {
-      const played = await probe(c, playStage, modules, hashOf(project, spelled, stage, 1), SAMPLE_TIMES);
+      const played = await probe(c, playStage, modules, hashOf(dataset, spelled, stage, 1), SAMPLE_TIMES);
       if (!played) break;
       steps.push(...played);
     }
@@ -75,7 +74,7 @@ async function playConfiguration(browser: Browser, base: string, modules: string
   });
 }
 
-interface Registry { datasets?: Record<string, { project?: string; seq?: string }> }
+interface Registry { datasets?: Record<string, unknown> }
 
 async function record(bundle: string, out: string, { all = false, only = null as string | null } = {}): Promise<PlaybackIndex> {
   const root = fs.realpathSync(bundle);
@@ -97,8 +96,8 @@ async function record(bundle: string, out: string, { all = false, only = null as
   const present = (logical: string): boolean => fs.existsSync(served(logical));
   const datasets = Object.entries((JSON.parse(fs.readFileSync(registryFile, 'utf8')) as Registry).datasets ?? {}).filter(([id]) => !only || id === only);
   if (only && !datasets.length) throw new Error(`${only} is not in the bundle's registry`);
-  const playable = datasets.filter(([id, row]) => {
-    if (row.seq && present(bundlePath(id, row, 'sequence'))) return true;
+  const playable = datasets.filter(([id]) => {
+    if (present(projectFileRel(id, 'sequence'))) return true;
     index.skipped[id] = 'no released sequence data';
     console.log(`Skipped ${id}: no released sequence data in the bundle`);
     return false;
@@ -109,9 +108,9 @@ async function record(bundle: string, out: string, { all = false, only = null as
   }
   const server = await serveFolder(root), browser = await launchFrameBrowser(BUNDLE_BROWSER_ARGS);
   try {
-    for (const [dataset, row] of playable) {
-      const project = row.project ?? dataset, started = Date.now();
-      const configurations = await inPage(browser, `${server.base}builder.html#${hashOf(project, 'configure')}`, VIEWPORT, c => probe(c, readerConfigurations, server.base + modules));
+    for (const [dataset] of playable) {
+      const started = Date.now();
+      const configurations = await inPage(browser, `${server.base}builder.html#${hashOf(dataset, 'configure')}`, VIEWPORT, c => probe(c, readerConfigurations, server.base + modules));
       const released = configurations.filter(c => c.released);
       if (!released.length) {
         index.skipped[dataset] = 'no configuration whose guide ships';
@@ -127,13 +126,13 @@ async function record(bundle: string, out: string, { all = false, only = null as
       const distinct = new Set<string>();
       for (const code of sample) {
         const at = Date.now();
-        const played = await playConfiguration(browser, server.base, server.base + modules, dataset, project, code);
+        const played = await playConfiguration(browser, server.base, server.base + modules, dataset, code);
         fs.writeFileSync(fileOf(out, dataset, code), zlib.gzipSync(JSON.stringify(played)));
         steps += played.steps.length;
         for (const s of played.steps) distinct.add(s.id);
         console.log(`  ${code}: ${played.steps.length} steps${played.errors.length ? `, ${played.errors.length} page errors` : ''}, ${((Date.now() - at) / 1000).toFixed(1)} s`);
       }
-      index.projects[dataset] = { project, configurations, sample, pairs: pairs.combinations - values, values, steps, distinctSteps: distinct.size };
+      index.projects[dataset] = { configurations, sample, pairs: pairs.combinations - values, values, steps, distinctSteps: distinct.size };
       console.log(`${dataset}: ${plural(sample.length, 'configuration')}, ${plural(steps, 'played step')} of ${plural(distinct.size, 'distinct step')}, ${Math.round((Date.now() - started) / 1000)} s`);
     }
   } finally {

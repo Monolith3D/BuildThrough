@@ -1,7 +1,7 @@
 import { checkPair } from '../core/member-ids.ts';
 import type { PairMatrix } from '../core/pairs.ts';
 import type { MatrixDocument } from '../core/matrix-document.ts';
-import { projectLinkIndex } from '../core/dataset-schema.ts';
+import { projectBase, projectLinkIndex } from '../core/dataset-schema.ts';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -43,7 +43,7 @@ import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
 import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
-  BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, bundlePath, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFolderRel,
+  BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFileRel,
   projectFolders, settingsWithProjects, shippedAreas, sourceFile, spec,
 } from '../server/project_files.ts';
 
@@ -69,7 +69,7 @@ export const SHARED_UI_ASSETS: Record<string, string> = {
   'assets/monolith-ui-primitives.css': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.css'),
   'assets/monolith-ui-primitives.js': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.js'),
 };
-const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], 'core/datasets.js': ['NODE_REGISTRY'], [`${THREE_URL_PREFIX}addons/libs/meshopt_decoder.module.js`]: ['new Worker(url)'] };
+const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], [`${THREE_URL_PREFIX}addons/libs/meshopt_decoder.module.js`]: ['new Worker(url)'] };
 const RUNTIME_RESOURCE_SCRIPTS: Record<string, string[]> = { 'builder/reader-deliverables.js': ['assets/package/checklist.js'] };
 export const LOADING_BUDGETS: Record<string, number> = { metadataModules: 256 * 1024, stylesheets: 384 * 1024, projectMetadata: 128 * 1024 };
 const METADATA_FORBIDDEN_MODULES = new Set(['builder/app.js', THREE_URL_PREFIX + 'three.module.js', 'core/boot.js', 'core/guide.js', 'core/guide-load.js']);
@@ -366,7 +366,7 @@ export function copyRuntimeTree(source: string, outDir: string, destination: str
     if (!isRegularFile(item) || isLink(item)) continue;
     const relative = destination + '/' + posixRelative(item, source);
     const suffix = suffixOf(item);
-    if (relative === 'builder/builder.html' || relative === 'builder/favicon.svg' || relative === BUILDER_FILES.registry) continue;
+    if (relative === 'builder/builder.html' || relative === 'builder/favicon.svg') continue;
     if ((suffix === '.js' || suffix === '.mjs') && runtimeFiles !== null && !runtimeFiles.has(relative)) continue;
     if (withheldFiles?.has(relative)) {
       say(`  withheld (disabled surface asset): ${relative}`);
@@ -439,28 +439,25 @@ const lookSkeleton = (): Dict => ({ version: 2, _rev: 0, exposure: new JsonFloat
 const copySkeleton = (): Dict => ({ version: 1, _rev: 0, records: {} });
 const settingsSkeleton = (): Dict => ({ version: 1, _rev: 0, projectAvailability: {}, phaseSurfaces: {}, cfgCameraDir: null });
 
-export async function shippedGuide(datasetId: string, registry: Registry, released: ((stageId: string) => boolean) | null): Promise<ReleasedGuide> {
+export async function shippedGuide(datasetId: string, released: ((stageId: string) => boolean) | null): Promise<ReleasedGuide> {
   const [{ NO_GUIDE, readGuide }, { releaseStages }] = await Promise.all([import('../server/guide_file.ts'), import('./builder_stage_release.ts')]);
-  const row = datasetRow(registry, datasetId), file = sourceFile(packagerConfig.ROOT, bundlePath(datasetId, row, 'sequence'));
-  try { return releaseStages(fs.existsSync(file) ? readGuide(fs.readFileSync(file, 'utf8'), String(row.seq)) : NO_GUIDE, released ?? (() => true)); }
-  catch (error) { throw new OperationError(`${String(row.seq)}: the guide is invalid: ${errorText(error)}`); }
+  const file = sourceFile(packagerConfig.ROOT, projectFileRel(datasetId, 'sequence'));
+  try { return releaseStages(fs.existsSync(file) ? readGuide(fs.readFileSync(file, 'utf8'), datasetId) : NO_GUIDE, released ?? (() => true)); }
+  catch (error) { throw new OperationError(`${datasetId}: ${error instanceof OperationError ? '' : 'the guide is invalid: '}${errorText(error)}`); }
 }
-
-export const projectOf = (datasetId: string, row: Dict): string => (isFilled(row.project) ? String(row.project) : datasetId);
 
 export function selectedRegistry(registry: Registry, datasets: string[] | null, includeDisabled = false, settings: Dict | null = null): Registry {
   const current = settings ?? deployScope.scopeHooks.settingsDocument();
   let selected: string[];
   if (datasets === null) {
-    selected = objectKeys(registry.datasets).filter(id => includeDisabled || deployScope.projectShipped(projectOf(id, datasetRow(registry, id)), current));
+    selected = objectKeys(registry.datasets).filter(id => includeDisabled || deployScope.projectShipped(id, current));
     if (!selected.length) throw new OperationError(objectKeys(registry.datasets).length ? `every registered project is disabled in ${BUILDER_FILES.settings}` : 'no project to package: name a project folder with --projects');
   } else {
     selected = [];
     for (const value of datasets) {
       const datasetId = dsreg.resolveDatasetId(value, registry);
       if (selected.includes(datasetId)) throw new OperationError(`duplicate dataset selection: ${datasetId}`);
-      const project = projectOf(datasetId, datasetRow(registry, datasetId));
-      if (!includeDisabled && !deployScope.projectShipped(project, current)) throw new OperationError(`${datasetId}: project ${project} is disabled in ${BUILDER_FILES.settings} (pass --include-disabled to package it anyway)`);
+      if (!includeDisabled && !deployScope.projectShipped(datasetId, current)) throw new OperationError(`${datasetId}: the project is disabled in ${BUILDER_FILES.settings} (pass --include-disabled to package it anyway)`);
       selected.push(datasetId);
     }
     if (!selected.length) throw new OperationError('at least one dataset must be selected');
@@ -474,7 +471,7 @@ export function scopedRegistry(registry: Registry, includeDisabled = false, sett
   if (includeDisabled) return deepCopy(registry);
   const current = settings ?? deployScope.scopeHooks.settingsDocument();
   const resolved = flags ?? deployScope.scopeHooks.deployFlagDefaults();
-  const result = { schemaVersion: registry.schemaVersion, datasets: objectFrom(datasetEntries(registry).map(([id, row]) => [id, deployScope.scopeDatasetRow(row, deployScope.surfaceState(projectOf(id, row), current, resolved))] as const)) } as Registry;
+  const result = { schemaVersion: registry.schemaVersion, datasets: objectFrom(datasetEntries(registry).map(([id, row]) => [id, deployScope.scopeDatasetRow(row, deployScope.surfaceState(id, current, resolved))] as const)) } as Registry;
   dsreg.validateRegistry(result);
   return result;
 }
@@ -488,14 +485,12 @@ export function registryWithPartNames(registry: Registry): Registry {
 export function builderSettings(registry: Registry, settings: Dict | null = null, flags: Record<string, boolean> | null = null): Dict {
   const source = builderFile(packagerConfig.ROOT, 'settings');
   const document: Dict = settings !== null ? deepCopy(settings) : settingsWithProjects(fs.existsSync(source) ? readJsonText(source) as Dict : settingsSkeleton());
-  const entries = datasetEntries(registry);
-  const projectIds = new Set(entries.map(([id, row]) => projectOf(id, row)));
-  const allowed = new Set([...projectIds, ...entries.map(([, row]) => String(row.seq)), ...entries.map(([id]) => id)]);
+  const ids = objectKeys(registry.datasets), allowed = new Set(ids);
   for (const field of ['projectAvailability', 'projectPresentation', 'phaseSurfaces']) {
     const value = document[field];
     if (isObject(value)) document[field] = objectFrom(objectKeys(value).filter(k => allowed.has(k)).map(k => [k, value[k]] as const));
   }
-  setKey(document, 'phaseSurfaces', deployScope.bundlePhaseSurfaces([...projectIds].sort(compareCodePoints), settings, flags));
+  setKey(document, 'phaseSurfaces', deployScope.bundlePhaseSurfaces([...ids].sort(compareCodePoints), settings, flags));
   return document;
 }
 
@@ -533,14 +528,12 @@ export async function copyProjectData(outDir: string, registry: Registry, option
   for (const datasetId of objectKeys(registry.datasets)) {
     const row = datasetRow(registry, datasetId);
     const paths = packagerHooks.datasetPaths(datasetId, registry);
-    const seq = String(row.seq);
-    const project = projectOf(datasetId, row);
-    const sequenceRelative = bundlePath(datasetId, row, 'sequence');
-    const shipped = await shippedGuide(datasetId, registry, options.everyStage ? null : stageId => stageReleased(settings, project, stageId));
+    const sequenceRelative = projectFileRel(datasetId, 'sequence');
+    const shipped = await shippedGuide(datasetId, options.everyStage ? null : stageId => stageReleased(settings, datasetId, stageId));
     writeBytesTo(path.join(outDir, sequenceRelative), JSON.stringify({ ...shipped.guide, pages: shipped.guide.pages.map(({ approved: _approved, ...page }) => page) }) + '\n');
-    reach[project] = [...reach[project] ?? [], ...shipped.reach];
-    for (const id of shipped.stages) say(`  stage left out: ${seq}: ${id} not released`);
-    const state = deployScope.surfaceState(project, settings, flags);
+    reach[datasetId] = shipped.reach;
+    for (const id of shipped.stages) say(`  stage left out: ${datasetId}: ${id} not released`);
+    const state = deployScope.surfaceState(datasetId, settings, flags);
     const surfaceFiles = deployScope.surfaceProjectFiles(state).map(name => path.join(paths.root, name)).filter(item => fs.existsSync(item));
     profilesNeeded ||= isFilled(row.sizes) || (surfaceFiles.length > 0 && state['builder.step-download'] === true) || fs.existsSync(path.join(paths.root, folderName('members')));
     const faceGroups = path.join(paths.root, folderName('faceGroups'));
@@ -548,7 +541,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
     const releasedScenes = playedScenes(packagerConfig.ROOT, paths.root, shipped.guide);
     const sceneAssets = projectSceneAssets(packagerConfig.ROOT, paths.root, releasedScenes);
-    const absent = sceneAssets.references.find(({ asset }) => asset.project && !Object.values(registry.datasets as Record<string, Dict>).some(item => item.project === asset.project));
+    const absent = sceneAssets.references.find(({ asset }) => asset.project && !Object.hasOwn(registry.datasets, asset.project));
     if (absent) throw new OperationError(`${datasetId}: ${absent.id} uses parts of ${String(absent.asset.project)}, which this site does not include`);
     const sceneLibraries = new Set(sceneAssets.references.filter(ref => !ref.asset.project).map(ref => ref.asset.library));
     if (sceneLibraries.size) row.sceneLibraries = [...sceneLibraries].sort(compareCodePoints);
@@ -601,7 +594,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const quantization = quantizeGlb.isGlb(bundledGlb) ? quantizeGlb.quantizeFile(bundledGlb) : { changed: false } as Dict;
     if (quantization.changed) say(`  quantized ${rel(paths.glb)}: ${String(quantization.before)} -> ${String(quantization.after)} bytes, max vertex displacement ${toFixedHalfEven(quantization.maxDisplacementMm as number, 6)} mm`);
     copied.push(sequenceRelative);
-    for (const [relative, fallback] of [[bundlePath(datasetId, row, 'look'), lookSkeleton()], [bundlePath(datasetId, row, 'builderCopy'), copySkeleton()]] as [string, Dict][]) copyOrFallback(sourceFile(packagerConfig.ROOT, relative), relative, fallback);
+    for (const [relative, fallback] of [[projectFileRel(datasetId, 'look'), lookSkeleton()], [projectFileRel(datasetId, 'builderCopy'), copySkeleton()]] as [string, Dict][]) copyOrFallback(sourceFile(packagerConfig.ROOT, relative), relative, fallback);
   }
   if (profilesNeeded) for (const item of profileFiles(packagerConfig.ROOT)) if (!fs.existsSync(path.join(outDir, rel(item)))) {
     removedFields.push(...copyDataJson(item, outDir));
@@ -660,7 +653,7 @@ type HasBuild = (project: string, code: string) => boolean;
 export async function buildsOf(registry: Registry): Promise<HasBuild> {
   const [{ buildConfigState }, { applySizeKeys }, { buildCode, readBuildCode }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js'), import('../core/pairs.js')]);
   return (project, code) => {
-    const id = objectKeys(registry.datasets).find(dataset => projectOf(dataset, datasetRow(registry, dataset)) === project), file = id && packagerHooks.datasetPaths(id, registry).matrix;
+    const file = Object.hasOwn(registry.datasets, project) ? packagerHooks.datasetPaths(project, registry).matrix : null;
     const matrix = file && fs.existsSync(file) ? readJsonText(file) as MatrixDocument : null, read = matrix && readBuildCode(matrix, code);
     if (!matrix || !read) return false;
     const { config, size } = read;
@@ -773,7 +766,7 @@ function bundledPayloadRows(outDir: string, datasetId: string, registry: Registr
   const candidates: string[] = [];
   for (const kind of PROJECT_FILE_KINDS) {
     if (!spec(kind).payload) continue;
-    const file = spec(kind).place.in === 'area' ? path.join(packagerConfig.ROOT, bundlePath(datasetId, row, kind)) : dsreg.datasetFile(paths, kind);
+    const file = spec(kind).place.in === 'area' ? path.join(packagerConfig.ROOT, projectFileRel(datasetId, kind)) : dsreg.datasetFile(paths, kind);
     if (file !== null) candidates.push(file);
     if (kind === 'meshLibrary') candidates.push(...geometryFiles(row).map(item => path.join(packagerConfig.ROOT, item)));
     if (kind === 'smartObjects' && file !== null) {
@@ -829,7 +822,6 @@ function cardCode(outDir: string): Dict {
 }
 
 function cardInputs(outDir: string, datasetId: string, registry: Registry, settings: Dict, code: Dict): string {
-  const row = datasetRow(registry, datasetId);
   const paths = packagerHooks.datasetPaths(datasetId, registry);
   const card = rel(must(dsreg.datasetFile(paths, 'thumbnail'), 'card path'));
   const generated = PROJECT_FILE_KINDS.filter(k => spec(k).ships === 'generated').flatMap(k => {
@@ -839,7 +831,7 @@ function cardInputs(outDir: string, datasetId: string, registry: Registry, setti
   const files = [...bundledPayloadRows(outDir, datasetId, registry).map(a => a.path), ...generated, BUILDER_FILES.globalLook].filter(r => r !== card && isRegularFile(path.join(outDir, r)));
   return sha256Bytes(Buffer.from(jsonText({
     files: objectFrom([...new Set(files)].sort(compareCodePoints).map(r => [r, sha256File(path.join(outDir, r))] as const)),
-    settings: { cfgCameraDir: settings.cfgCameraDir ?? null, projectPresentation: isObject(settings.projectPresentation) ? settings.projectPresentation[projectOf(datasetId, row)] ?? null : null },
+    settings: { cfgCameraDir: settings.cfgCameraDir ?? null, projectPresentation: isObject(settings.projectPresentation) ? settings.projectPresentation[datasetId] ?? null : null },
     code,
   })));
 }
@@ -863,7 +855,7 @@ export function placeCards(outDir: string, registry: Registry, settings: Dict, c
     const found = sources.find(([, image, proof]) => proven(image, proof, inputs));
     const stale = !found && proven(own, record, null);
     if (found) copyFile2(found[1], path.join(outDir, rel(own)));
-    placed[datasetId] = { project: projectOf(datasetId, datasetRow(registry, datasetId)), path: rel(own), inputs, from: found ? found[0] : stale ? 'stale' : null };
+    placed[datasetId] = { project: datasetId, path: rel(own), inputs, from: found ? found[0] : stale ? 'stale' : null };
     if (stale) say(`  card ${datasetId}: stale earlier capture left out (inputs ${inputs}), the site build must re-render it`);
     else say(`  card ${datasetId}: ${found ? `the capture ${found[0] === 'project' ? 'its project folder holds' : 'in the store'}` : 'none yet'}, inputs ${inputs}`
       + (!found && isRegularFile(own) ? `. Its folder's ${folderName('thumbnail')} is not a capture and is left out` : ''));
@@ -1419,8 +1411,7 @@ export function verifyLoadingBudgets(outDir: string, closure: Dict, violations: 
     measure('stylesheets', scan ? scan.entries.filter(e => !e.inTopGit && e.isFile && suffixOf(e.relative) === '.css').map(e => e.relative) : rglobSuffix(outDir, '.css').map(i => posixRelative(i, outDir)).sort(compareCodePoints));
     const registry = readJson(registryFile(outDir)) as Dict;
     for (const id of objectKeys(registry.datasets as Dict).sort(compareCodePoints)) {
-      const row = (registry.datasets as Dict)[id] as Dict;
-      const details = bundlePath(id, row, 'partDetails');
+      const details = projectFileRel(id, 'partDetails');
       if (fs.existsSync(path.join(outDir, details))) measure('projectMetadata', [details]);
     }
   } catch (error) {
@@ -1485,8 +1476,8 @@ export function verifyTextPrivacy(outDir: string, violations: string[], logicalP
 
 function verifyTheme(outDir: string, violations: string[]): void {
   const shipped = registryFile(outDir);
-  const rows = [dsreg.loadTrackedRegistry() as Dict, isRegularFile(shipped) ? readJson(shipped) as Dict : {}].flatMap(reg => Object.values(isObject(reg.datasets) ? reg.datasets : {}));
-  violations.push(...siteThemeLeaks(outDir, packagerConfig.ROOT, rows.flatMap(r => isObject(r) ? [r.projectLabel, r.label].filter(isFilled).map(String) : [])));
+  const rows = [dsreg.loadRegistry() as Dict, isRegularFile(shipped) ? readJson(shipped) as Dict : {}].flatMap(reg => Object.values(isObject(reg.datasets) ? reg.datasets : {}));
+  violations.push(...siteThemeLeaks(outDir, packagerConfig.ROOT, rows.flatMap(r => isObject(r) ? [r.label].filter(isFilled).map(String) : [])));
 }
 
 function verifyPlugins(outDir: string, violations: string[], scan: BundleScan): Dict {
@@ -1651,7 +1642,6 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const datasets = registry.datasets as Dict;
   const ids = objectKeys(datasets);
   const projects = new Set<string>();
-  const sequences = new Set<string>();
   const forms = new Set<string>();
   const derivedDeclared = new Set<string>();
   const derivedPossible = new Set<string>();
@@ -1659,8 +1649,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   let generated = false, sized = false;
   for (const id of ids) {
     const row = datasets[id] as Dict;
-    projects.add(projectOf(id, row));
-    sequences.add(String(row.seq));
+    projects.add(id);
     if (isFilled(row.form)) forms.add(String(row.form).replace(/\\/g, '/')); else withheld.push(`${id}: builder.guide`);
     if (!(isFilled(row.derived) && isFilled((row.derived as Dict).bom))) withheld.push(`${id}: builder.download`);
     sized ||= isFilled(row.sizes);
@@ -1699,8 +1688,8 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const surfaceFiles = new Map<string, string>();
   for (const project of projects) {
     const state = got(states, project);
-    for (const name of deployScope.withheldSurfaceProjectFiles(state)) surfaceFiles.set(projectFolderRel(project) + name, 'withheld');
-    if (state['builder.step-download'] && deployScope.surfaceProjectFiles(state).some(n => fs.existsSync(path.join(outDir, projectFolderRel(project), n)))) sized = true;
+    for (const name of deployScope.withheldSurfaceProjectFiles(state)) surfaceFiles.set(projectBase(project) + name, 'withheld');
+    if (state['builder.step-download'] && deployScope.surfaceProjectFiles(state).some(n => fs.existsSync(path.join(outDir, projectBase(project), n)))) sized = true;
   }
   const runtimeRoot = path.join(outDir, '_runtime');
   for (const id of fs.existsSync(runtimeRoot) ? fs.readdirSync(runtimeRoot).sort(compareCodePoints) : []) {
@@ -1717,7 +1706,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
   const RULES_AREA = dataArea(BUILDER_FILES.rules);
   const PROJECTS_AREA = dataArea(PROJECTS_DIR);
   const FORMS_AREA = dataArea(areaFolderRel('form'));
-  const BY_SEQUENCE = shippedAreas('seq');
+  const PROJECT_AREAS = shippedAreas();
   const GLOBAL_LOOK = deployPolicy.pathStem(BUILDER_FILES.globalLook);
   const films = Object.keys(isObject(bundleSettings.cardFilms) ? bundleSettings.cardFilms : {}).filter(id => projects.has(id) || pages.includes(id)).flatMap(id => cardFilmSources(id).map(source => source.path));
   for (const item of fs.existsSync(root) ? sortedPaths(rglob(root)) : []) {
@@ -1740,7 +1729,7 @@ export function verifyScope(outDir: string, violations: string[]): Dict {
     else if (area === PROJECTS_AREA && parts.length > 2 && !projects.has(at(parts, 2))) violations.push(`withheld project data shipped: ${relative}`);
     else if (surfaceFiles.has(relative) || (derivedPossible.has(relative) && !derivedDeclared.has(relative)) || (area === FORMS_AREA && !forms.has(relative))) violations.push(`withheld surface data shipped: ${relative}`);
     else if (area === RULES_AREA && !((generated || sized) && relative.startsWith(BUILDER_FILES.profiles) && relative.endsWith('.profile.json'))) violations.push(`rule data shipped without a generated project to read it: ${relative}`);
-    else if (BY_SEQUENCE.includes(area) && stem !== GLOBAL_LOOK && !sequences.has(stem)) violations.push(`withheld project data shipped: ${relative}`);
+    else if (PROJECT_AREAS.includes(area) && stem !== GLOBAL_LOOK && !projects.has(stem)) violations.push(`withheld project data shipped: ${relative}`);
   }
   return { projects: [...projects].sort(compareCodePoints), withheld, runtimeAssets, downloadPages: pages };
 }
@@ -1774,7 +1763,6 @@ export function verifyPlayedScenes(outDir: string, violations: string[]): Dict {
   const registry = tryReadRegistry(outDir), rows: Dict[] = [];
   if (!registry) return { projects: rows };
   for (const id of objectKeys(registry.datasets)) {
-    const row = datasetRow(registry, id);
     let root: string;
     try { root = packagerHooks.datasetPaths(id, registry).root; } catch { continue; }
     const source = path.join(root, folderName('smartObjects'));
@@ -1783,7 +1771,7 @@ export function verifyPlayedScenes(outDir: string, violations: string[]): Dict {
     const carried = sceneDescriptorAssets(isRegularFile(bundled) ? readJsonText(bundled) : {});
     const leftOut = [...sceneDescriptorAssets(readJsonText(source)).keys()].filter(k => !carried.has(k));
     if (!leftOut.length) continue;
-    const sequence = path.join(outDir, bundlePath(id, row, 'sequence'));
+    const sequence = path.join(outDir, projectFileRel(id, 'sequence'));
     let played: Set<string>;
     try { played = isRegularFile(sequence) ? playedScenes(packagerConfig.ROOT, root, readJson(sequence) as Guide) : new Set(); }
     catch (error) {
@@ -1911,9 +1899,9 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     const pack = options.theme ? loadTheme(packagerConfig.ROOT, options.theme) : null;
     const settings = options.settings ?? deployScope.scopeHooks.settingsDocument();
     const flags = options.flags ?? deployScope.scopeHooks.deployFlagDefaults();
-    const registry = registryWithPartNames(scopedRegistry(selectedRegistry(dsreg.loadTrackedRegistry(), datasets, includeDisabled, settings), includeDisabled, settings, flags));
+    const registry = registryWithPartNames(scopedRegistry(selectedRegistry(dsreg.loadRegistry(), datasets, includeDisabled, settings), includeDisabled, settings, flags));
     const bundleSettings = themeSettings(builderSettings(registry, settings, flags), pack);
-    const projects = [...new Set(objectKeys(registry.datasets).map(id => projectOf(id, datasetRow(registry, id))))].sort(compareCodePoints);
+    const projects = [...objectKeys(registry.datasets)].sort(compareCodePoints);
     const pages = options.pages ? downloadPageProjects(options.pages) : [];
     const pageRows = pages.map(project => {
       const { slug, previousSlugs } = readJsonText(path.join(String(options.pages), project + '.json')) as Dict;
@@ -1931,7 +1919,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       if (kept.length) bundleSettings.projectOrder = kept; else delete bundleSettings.projectOrder;
     }
     if (options.cardFilms) bundleSettings.cardFilms = selectCardFilms(options.cardFilms, [...projects, ...pages]);
-    projectLinkIndex([...Object.values(registry.datasets), ...pageRows]);
+    projectLinkIndex([...datasetEntries(registry).map(([project, row]) => ({ ...row, project })), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
     const builderOrRoot = (name: string): string => {
@@ -2098,7 +2086,7 @@ function bundledPartLibrarySteps(outDir: string, violations: string[]): Map<stri
       const projectDir = path.join(outDir, ...row.base.split('/').filter(Boolean));
       const partLibrary = row.stepAdapter === 'part-library';
       if (!isRegularFile(path.join(projectDir, folderName('cadSources')))) {
-        if (partLibrary && settings && deployScope.phaseSurfaces(settings)[projectOf(id, row)]?.['builder.step-download'] === true) violations.push(`${id}: part-library cad_sources.json missing`);
+        if (partLibrary && settings && deployScope.phaseSurfaces(settings)[id]?.['builder.step-download'] === true) violations.push(`${id}: part-library cad_sources.json missing`);
         continue;
       }
       try {

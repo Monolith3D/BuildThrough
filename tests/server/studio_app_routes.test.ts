@@ -7,20 +7,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
-import { defaultDatasetRow, registryConfig } from '../../pipeline/dataset_registry.ts';
 import { guideOf } from '../../core/guide.support.ts';
 import { resolvePath } from '../../server/files.ts';
 import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV, libraryPartNames } from '../../pipeline/standard_components.ts';
 import { LIBRARY_PART_NAMES } from '../../core/dataset-schema.ts';
 import * as app from '../../server/studio_app.ts';
+import { configureProjects, projectsRoots } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 import { serveApp } from './http.support.ts';
 
 type Dict = Record<string, unknown>;
-const savedRegistry = { ...registryConfig };
+const savedProjects = projectsRoots();
 
-afterEach(() => {
-  Object.assign(registryConfig, savedRegistry);
-});
+afterEach(() => { configureProjects(savedProjects); });
 
 const guideAt = (dataset: string, rev: number): Buffer => encoded(guideOf([{ id: 's1', stage: 'Bench', title: 'Seat it', shows: [] }], { dataset, rev }));
 const encoded = (doc: unknown): Buffer => Buffer.from(JSON.stringify(doc), 'utf8');
@@ -28,30 +27,18 @@ const encoded = (doc: unknown): Buffer => Buffer.from(JSON.stringify(doc), 'utf8
 test('the document routes answer the guide of the registered mount', async () => {
   const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-guide-route-')));
   try {
-    const row: Dict = { ...defaultDatasetRow('alpha'), matrix: null, form: null, seq: 'alias' };
-    const registry = path.join(root, 'core', 'datasets.registry.json');
-    fs.mkdirSync(path.dirname(registry), { recursive: true });
-    fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: { alpha: row } }));
-    const manifestRel = row.manifest;
-    if (typeof manifestRel !== 'string') throw new TypeError('the default row has no manifest path');
-    const manifest = path.join(root, manifestRel);
-    fs.mkdirSync(path.dirname(manifest), { recursive: true });
-    fs.writeFileSync(manifest, '{}');
-    const sequence = path.join(root, 'variants', '_sequence', 'alias.json');
-    fs.mkdirSync(path.dirname(sequence), { recursive: true });
-    fs.writeFileSync(sequence, guideAt('alias', 3));
-    registryConfig.BUILDER_ROOT = root;
-    registryConfig.REGISTRY_PATH = registry;
+    const alpha = writeProject(path.join(root, 'alpha'), 'alpha', { 'guide/sequence.json': guideAt('alpha', 3) }), sequence = path.join(alpha, 'guide/sequence.json');
+    configureProjects([alpha]);
     const served = await serveApp({ root });
     try {
       const hash = crypto.createHash('sha256').update(fs.readFileSync(sequence)).digest('hex');
-      const reply = await served.request('GET', '/load-sequence?dataset=alias'), guide = reply.json.doc as Dict;
+      const reply = await served.request('GET', '/load-sequence?dataset=alpha'), guide = reply.json.doc as Dict;
       assert.equal(reply.status, 200, reply.body.toString());
       assert.equal(reply.headers['cache-control'], 'no-store');
       assert.deepEqual([guide.format, guide.rev, reply.json.sourceHash], ['buildthrough-guide-v1', 3, hash]);
-      assert.deepEqual((await served.request('GET', '/variants/_sequence/alias.json')).json, guide);
+      assert.deepEqual((await served.request('GET', '/variants/_sequence/alpha.json')).json, guide);
       // The freshness route answers the revision of the guide.
-      assert.deepEqual((await served.request('GET', '/source-revisions?dataset=alias')).json, { ok: true, doc: { sequence: 3 } });
+      assert.deepEqual((await served.request('GET', '/source-revisions?dataset=alpha')).json, { ok: true, doc: { sequence: 3 } });
     } finally {
       await served.close();
     }
@@ -78,40 +65,20 @@ test('without a local extension the server answers no review, channel or extensi
   }
 });
 
-test('a project the local registry lists is served at variants/ from its own folder', async () => {
-  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-local-registry-route-')));
+test('a project is served at variants/ from its own folder', async () => {
+  const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-project-route-')));
   try {
-    const dir = 'variants/private/kept/';
-    const row: Dict = { ...defaultDatasetRow('kept'), manifest: `${dir}projects/kept/manifest.json`, base: `${dir}projects/kept/`, lib: `${dir}projects/kept/shared.glb`,
-      matrix: `${dir}projects/kept/decision_matrix.json`, appearances: `${dir}projects/kept/appearances.json`, derivedDir: `${dir}projects/kept/derived/` };
-    const registry = path.join(root, 'core', 'datasets.registry.json');
-    fs.mkdirSync(path.dirname(registry), { recursive: true });
-    fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: { alpha: defaultDatasetRow('alpha') } }));
-    const write = (rel: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
-    write(`${dir}projects/kept/manifest.json`, '{"kept":true}');
-    write(`${dir}_sequence/kept.json`, guideAt('kept', 7).toString());
-    write('variants/_sequence/alpha.json', guideAt('alpha', 2).toString());
-    registryConfig.BUILDER_ROOT = root;
-    registryConfig.REGISTRY_PATH = registry;
     const served = await serveApp({ root });
     try {
-      const tracked = await served.request('GET', '/variants/_registry/datasets.json');
-      assert.deepEqual(Object.keys(tracked.json.datasets as Dict), ['alpha'], 'without a local registry the tracked file is served');
-      fs.writeFileSync(path.join(root, 'core', 'datasets.local.json'), encoded({ schemaVersion: 3, datasets: { kept: row } }));
-      const merged = await served.request('GET', '/variants/_registry/datasets.json');
-      assert.equal(merged.status, 200);
-      const rows = merged.json.datasets as Record<string, Dict>;
-      assert.deepEqual(Object.keys(rows), ['alpha', 'kept']);
-      assert.equal(rows.kept?.manifest, 'variants/projects/kept/manifest.json', 'the Builder reads it at variants/');
+      assert.deepEqual((await served.request('GET', '/variants/_registry/datasets.json')).json, { schemaVersion: 3, datasets: {} }, 'without a project the list is empty');
+      configureProjects([writeProject(path.join(root, 'kept'), 'kept', { 'model/manifest.json': { kept: true }, 'guide/sequence.json': guideAt('kept', 7) }, {}, { projectAvailability: true })]);
+      const rows = (await served.request('GET', '/variants/_registry/datasets.json')).json.datasets as Record<string, Dict>;
+      assert.deepEqual([Object.keys(rows), rows.kept?.manifest], [['kept'], 'variants/projects/kept/manifest.json']);
       assert.equal((await served.request('GET', '/variants/projects/kept/manifest.json')).body.toString(), '{"kept":true}');
       assert.equal((await served.request('GET', '/variants/_sequence/kept.json')).json.rev, 7);
       assert.equal(((await served.request('GET', '/load-sequence?dataset=kept')).json.doc as Dict).rev, 7, 'the document routes read its folder too');
-      assert.equal((await served.request('GET', '/variants/_sequence/alpha.json')).json.rev, 2, 'a tracked project is served as before');
-      // Its settings entries beside the tracked settings reach the Builder by either way it asks for them.
-      write('variants/_settings/builder.json', encoded({ projectAvailability: { alpha: true } }).toString());
-      write('variants/_settings/builder.local.json', encoded({ projectAvailability: { kept: true, alpha: false } }).toString());
       const settings = ((await served.request('GET', '/load-settings?name=builder')).json.doc as Dict);
-      assert.deepEqual(settings.projectAvailability, { alpha: true, kept: true }, 'the local entries are added and never change a tracked one');
+      assert.deepEqual(settings.projectAvailability, { kept: true }, 'its own settings reach the Builder');
       assert.deepEqual((await served.request('GET', '/variants/_settings/builder.json')).json, settings);
       // A review server's compiled sequences outside the data root are served from that folder, not refused.
       const compiled = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-compiled-sequences-')), kept = app.appState.sequenceDir;
@@ -133,24 +100,10 @@ test('a project the local registry lists is served at variants/ from its own fol
   }
 });
 
-test('builder.html lists absent optional project files and omits present or unshared ones', async () => {
+test('builder.html lists absent optional project files and omits present ones', async () => {
   const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-absent-files-')));
   try {
-    const registry = path.join(root, 'core', 'datasets.registry.json');
-    fs.mkdirSync(path.dirname(registry), { recursive: true });
-    fs.writeFileSync(registry, encoded({
-      schemaVersion: 3,
-      datasets: { alpha: defaultDatasetRow('alpha') },
-    }));
-    fs.writeFileSync(path.join(root, 'core', 'datasets.local.json'), encoded({
-      schemaVersion: 3,
-      datasets: { secret: defaultDatasetRow('secret') },
-    }));
-    const alphaDir = path.join(root, 'variants', 'projects', 'alpha');
-    fs.mkdirSync(alphaDir, { recursive: true });
-    fs.writeFileSync(path.join(alphaDir, 'part_names.json'), '{"version":1,"names":{}}');
-    registryConfig.BUILDER_ROOT = root;
-    registryConfig.REGISTRY_PATH = registry;
+    configureProjects([writeProject(path.join(root, 'alpha'), 'alpha', { 'model/part_names.json': { version: 1, names: {} } })]);
     const parseAbsent = (html: string): string[] => {
       const match = /<script type="application\/json" id="builder-absent-files">([\s\S]*?)<\/script>/.exec(html);
       assert.ok(match && match[1], 'builder.html injects builder-absent-files');
@@ -168,20 +121,9 @@ test('builder.html lists absent optional project files and omits present or unsh
       assert.ok(absent.includes('variants/projects/alpha/thumbnail.jpg'), 'missing thumbnail is listed');
       assert.ok(absent.includes('variants/projects/alpha/primer.json'), 'missing primer is listed');
       assert.ok(absent.includes('variants/projects/alpha/payload.json'), 'missing download sidecar is listed, so boot progress never asks for it');
-      assert.ok(absent.includes('variants/projects/secret/part_names.json'), 'local project missing file is listed locally');
       assert.ok(absent.includes('variants/_pairs/index.json'), 'missing pair index is listed');
     } finally {
       await served.close();
-    }
-    const sharedServed = await serveApp({ root, shared: [] });
-    try {
-      const reply = await sharedServed.request('GET', '/builder.html');
-      assert.equal(reply.status, 200);
-      const absent = parseAbsent(reply.body.toString('utf8'));
-      assert.ok(absent.includes('variants/projects/alpha/smart_objects.json'), 'tracked project remains listed');
-      assert.ok(!absent.some(entry => entry.includes('/secret/')), 'unshared local project paths are never leaked');
-    } finally {
-      await sharedServed.close();
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -191,9 +133,6 @@ test('builder.html lists absent optional project files and omits present or unsh
 test('missing global look and builder settings serve clean neutral defaults', async () => {
   const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-neutral-defaults-')));
   try {
-    const registry = path.join(root, 'core', 'datasets.registry.json');
-    fs.mkdirSync(path.dirname(registry), { recursive: true });
-    fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: {} }));
     const served = await serveApp({ root });
     try {
       const lookApi = await served.request('GET', '/load-look?dataset=_global');
@@ -224,17 +163,13 @@ test('the dev server serves the shared component library names the packager ship
   const root = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-library-names-')));
   const saved = process.env[STANDARD_COMPONENTS_ENV], savedSwitch = process.env[LIBRARY_PART_NAMES_ENV], library = path.join(root, 'library');
   try {
-    const registry = path.join(root, 'core', 'datasets.registry.json');
-    fs.mkdirSync(path.dirname(registry), { recursive: true });
-    fs.writeFileSync(registry, encoded({ schemaVersion: 3, datasets: { alpha: defaultDatasetRow('alpha') } }));
-    registryConfig.BUILDER_ROOT = root;
-    registryConfig.REGISTRY_PATH = registry;
+    configureProjects([writeProject(path.join(root, 'alpha'), 'alpha')]);
     process.env[STANDARD_COMPONENTS_ENV] = library;
     fs.mkdirSync(library, { recursive: true });
     fs.writeFileSync(path.join(library, 'catalogue.json'), encoded({ parts: { 'part-a': { name: 'Part A' } } }));
     const absentIn = (html: string): string[] => (JSON.parse(/id="builder-absent-files">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '{"files":[]}') as { files: string[] }).files;
-    for (const shared of [null, []]) {
-      const served = await serveApp({ root, ...(shared ? { shared } : {}) });
+    for (const shared of [false, true]) {
+      const served = await serveApp({ root, shared });
       try {
         delete process.env[LIBRARY_PART_NAMES_ENV];
         assert.ok(absentIn((await served.request('GET', '/builder.html')).body.toString('utf8')).includes(LIBRARY_PART_NAMES), 'switched off, the browser is told not to ask');

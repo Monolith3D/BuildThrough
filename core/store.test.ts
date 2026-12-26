@@ -87,17 +87,17 @@ test('projects without choices have the same code and still their own places', (
   open({ Assembly: [4, 'assembly'] });
   setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [] });
   setConfiguration('treeCfg', {});
-  setProject('dsKey', 'first');
+  setProject('projKey', 'first');
   play([0, 1, 2, 3], 2);
   assert.deepEqual([cfgCode(), Object.keys(readStore().builds), progForBuild().groups['Assembly']?.r], ['ALL', ['first'], 2]);
-  setProject('dsKey', 'second');
+  setProject('projKey', 'second');
   assert.deepEqual(progForBuild().groups, {});
-  setProject('dsKey', null);
+  setProject('projKey', '');
 });
 
 test('in a build of two projects each guide has its place, and another configuration ends both', () => {
   const guides = { desk: guideWith({ Assembly: [4, 'desk'] }, 3), lamp: guideWith({ Assembly: [6, 'lamp'] }, 9) }, matrix = { version: 1, sections: [], axes: [{ id: 'size', label: 'Size', values: ['S', 'L'].map(code => ({ code, label: code })) }], rows: [] };
-  const show = (project: 'desk' | 'lamp') => { setProject('projKey', project); setProject('dsKey', project); openTestGuide(guides[project]); }, both = ['desk', 'lamp'] as const, reached = () => progForBuild().groups['Assembly']?.r;
+  const show = (project: 'desk' | 'lamp') => { setProject('projKey', project); openTestGuide(guides[project]); }, both = ['desk', 'lamp'] as const, reached = () => progForBuild().groups['Assembly']?.r;
   open({});
   setMatrix('MAT', { ...matrix, axes: [], combination: { members: both.map(id => ({ id, label: id, matrix })), field: name => name } });
   setPartners(both.map(id => loadedProject(id, { guide: guides[id] })));

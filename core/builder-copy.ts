@@ -37,8 +37,8 @@ export async function loadBuilderCopy() {
   const load = beginBuilderCopyLoad();
   const dataset = PROJECT_STATE.DS;
   const prior = JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
-  const ds = dataset?.seq || '';
-  const owns = () => load.current() && dataset === PROJECT_STATE.DS && ds === String(PROJECT_STATE.DS?.seq || '') && prior === JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
+  const ds = dataset?.id || '';
+  const owns = () => load.current() && dataset === PROJECT_STATE.DS && ds === String(PROJECT_STATE.DS?.id || '') && prior === JSON.stringify(BUILDER_DOCS_STATE.BUILDER_COPY);
   await loadBuilderDoc({
     apiUrl: '/load-builder-copy?dataset=' + encodeURIComponent(ds),
     staticPath: ds ? 'variants/_builder_copy/' + encodeURIComponent(ds) + '.json' : null,

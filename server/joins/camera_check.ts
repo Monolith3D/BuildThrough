@@ -91,19 +91,18 @@ export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, build
       return { id: alike.size, seat: seatOf };
     });
     const repeats = new Map<string, Place | null>(), seatOf = (key: string): Place | null => key.startsWith(COPY_PREFIX) ? into(repeats, key, () => { const corners = copiedCorners(own, key, seat); return corners.length ? placeOf(corners) : null; }) : seat(key);
-    return { own, id, seat: seatOf, label: sample.label, tiled: new Set<string>(), held: null as Look | null };
+    return { own, id, seat: seatOf, label: sample.label, tiles: own.tiles, held: null as Look | null };
   });
-  const found: Problem[] = [], copied = new Set(guide.copies.map(({ page }) => guide.pages[page]?.id));
+  const found: Problem[] = [], copied = new Set(guide.pages.filter(({ shows }) => readList(guide.lists[shows] ?? []).some(at => names[at]?.startsWith(COPY_PREFIX))).map(({ id }) => id));
   for (const { id, shows, tile } of guide.pages) {
     const parts = readList(guide.lists[shows] ?? []), pages = new Map<string, PagePlaces>(), looks = new Map<string, Look>(), answers = new Map<string, Inside | null>();
     let asked = !only || only.has(id);
     for (const build of opened) {
       const page = build.own.find(id);
       if (!page) continue;
-      const name = `${build.id}|${copied.has(id) ? build.label : ''}|${parts.map(at => build.own.part(at) === null ? 0 : 1).join('')}`, places = into(pages, name, () => new PagePlaces(page, build.seat)), covers = tile && !build.tiled.has(page.stage.id);
+      const name = `${build.id}|${copied.has(id) ? build.label : ''}|${parts.map(at => build.own.part(at) === null ? 0 : 1).join('')}`, places = into(pages, name, () => new PagePlaces(page, build.seat)), covers = tile && build.tiles.includes(page);
       const look = page.follows && !page.page.keyed && build.held ? build.held : into(looks, name, () => ({ ...places.look(false), from: `${id}|${name}` }));
       build.held = look;
-      if (covers) build.tiled.add(page.stage.id);
       const inside = !asked ? null : into(answers, `${name}|${look.from}`, () => places.inside(look, [0, 1, 2])) ?? (covers ? into(answers, `${name}|cover`, () => places.inside(places.look(true), [2])) : null);
       if (!inside) continue;
       const join = joinOf.get(id), { part, zoom } = inside;

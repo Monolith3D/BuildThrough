@@ -76,7 +76,7 @@ export function projectFolderChanges(root: string, range: readonly string[], exp
   if (!folders.length) return [];
   const diff = git(top, ['diff', '--name-only', '--no-renames', '-z', ...range, '--', ...folders]);
   return withProjects(folders, () => nulList(diff).flatMap(file => {
-    if (path.basename(file) === PROJECT_DOCUMENT) return [BUILDER_FILES.registry, BUILDER_FILES.settings];
+    if (path.basename(file) === PROJECT_DOCUMENT) return [BUILDER_FILES.siteRegistry, BUILDER_FILES.settings];
     try {
       return projectAddress(path.join(top, file)) ?? [];
     } catch (e) {

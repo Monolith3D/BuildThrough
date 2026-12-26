@@ -2,7 +2,7 @@
 // each replayed through the API in a fresh scratch store. No SolidCraft is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_landing.test.ts
-import { FIXTURE_BASE } from './enclosure_fixture.support.ts';
+import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -354,7 +354,7 @@ test('landing R4: the copies stay out of sight until a later join takes them, th
   (globalThis as { location?: unknown }).location ??= { search: '', pathname: '/builder.html' };
   const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
   const { syncCopies } = await import('../../core/copies.js');
-  bootHeadlessBuilder('enclosure', { guide: must(opened[0], 'a build')[1].guide, projectDir: FIXTURE_BASE });
+  bootHeadlessBuilder('enclosure', { guide: must(opened[0], 'a build')[1].guide });
   assert.deepEqual(syncCopies(), []);
 });
 

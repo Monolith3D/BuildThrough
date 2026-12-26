@@ -334,7 +334,7 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   const lockupHref = art && typeof getComputedStyle === 'function' ? (/^url\("(.+)"\)$/.exec(getComputedStyle(art).backgroundImage)?.[1] || '') : '';
   let thumbShot = '';
   try { thumbShot = captureBuildThumb(); } catch (_) {}
-  const base = String(DATASETS[String(PROJECT_STATE.dsKey || PROJECT_STATE.projKey || '')]?.base || '').replace(/\/?$/, '/');
+  const base = String(DATASETS[PROJECT_STATE.projKey]?.base || '').replace(/\/?$/, '/');
   return Object.freeze({
     stylesheetHrefs: Object.freeze(stylesheetHrefs), head, body, strip, mark, lockupId, lockupHref,
     thumbShot, thumbFallbackUrl: base ? thumbnailUrl(base, SETTINGS_STATE.BUILDER_SETTINGS?._rev || 0) : '',
@@ -547,7 +547,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
   function showBomStatus(): void {
     const head = $('bomCount')?.parentElement;
     if (!head) return;
-    const label = projectStatusLabel(String(PROJECT_STATE.DS?.project || PROJECT_STATE.projKey || PROJECT_STATE.dsKey || ''), 'bom');
+    const label = projectStatusLabel(ownerProjectId(), 'bom');
     let pill = head.querySelector<HTMLElement>('.chip');
     if (!label) { pill?.remove(); return; }
     if (!pill) { pill = document.createElement('span'); pill.className = 'chip'; head.insertBefore(pill, $('bomCount')); }
@@ -654,7 +654,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const wholeBuild = offeredWholeBuild();
     const generated = packageWithheld() ? [] : generatedPackageFiles().map(file => ({ ...file }));
     if (!rows.length && !wholeBuild && !generated.length) return null;
-    const dataset = PROJECT_STATE.DS, datasetKey = String(PROJECT_STATE.dsKey || '');
+    const dataset = PROJECT_STATE.DS, datasetKey = String(PROJECT_STATE.projKey || '');
     const names = packageSheetNames(String(PROJECT_STATE.projKey || ''), projectLabel(), buildName());
     const label = names.label;
     const buildId = currentBuildId();

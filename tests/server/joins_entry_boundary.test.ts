@@ -1,11 +1,12 @@
 // Whether a directional part goes into a bore is read from the receiver's real shape, never from the box around it.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
 import { box as solid, type Mesh, writeGlb } from './glb.support.ts';
 import { box, design, modelOf, place, root, sampleOf } from './joins_boxes.support.ts';
+import { configureProjects } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 
 /** A square tube, or the same with one side open. */
 function receiver(open: boolean): Mesh {
@@ -21,12 +22,8 @@ function receiver(open: boolean): Mesh {
 function said(name: string, mesh: Mesh | null, size = 8): string[] {
   const folder = path.join(root, name), project = design([box('receiver', 'receiver', 0, 0, [size, size, 4]), box('insert', 'insert', 0, 0, [3, 3, 2])]);
   must(project.occ.get('insert'), 'insert').directional = { axis: [0, 0, 1], trailing: [0, 0, 1], leadingRadius: 1 };
-  fs.mkdirSync(path.join(folder, 'core'), { recursive: true });
-  const write = (file: string, value: unknown): void => { fs.writeFileSync(path.join(folder, file), JSON.stringify(value)); };
-  write('core/datasets.registry.json', { datasets: { boxes: { manifest: 'manifest.json', lib: 'library.glb' } } });
-  write('face_groups.json', {});
-  write('manifest.json', { 'model:1': { objects: Object.fromEntries([...project.occ.values()].map(({ geomId }) => [geomId, `components/${geomId}.obj`])), parts: [...project.occ.values()].map(({ occId, geomId }) => ({ occId, geomId, comp: geomId })) } });
-  if (mesh) fs.writeFileSync(path.join(folder, 'library.glb'), writeGlb([['geo_receiver', mesh], ['geo_insert', solid([3, 3, 2])]]));
+  configureProjects([writeProject(folder, 'boxes', { 'model/face_groups.json': {}, 'model/manifest.json': { 'model:1': { objects: Object.fromEntries([...project.occ.values()].map(({ geomId }) => [geomId, `components/${geomId}.obj`])), parts: [...project.occ.values()].map(({ occId, geomId }) => ({ occId, geomId, comp: geomId })) } },
+    ...(mesh ? { 'model/shared.glb': Buffer.from(writeGlb([['geo_receiver', mesh], ['geo_insert', solid([3, 3, 2])]])) } : {}) })]);
   Object.assign(project, { root: folder });
   return sampleOf(modelOf(project, [{ id: 'fit', base: { part: { occ: ['receiver'] } }, inputs: [{ part: { occ: ['insert'] }, how: place('-z', 20) }] }])).problems.map(p => p.code);
 }

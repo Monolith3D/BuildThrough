@@ -31,7 +31,6 @@ async function withSite(action: (root: string, list: string) => Promise<void> | 
   const list = path.join(root, 'shared', 'materials.json');
   const saved = process.env[MATERIALS_ENV];
   write(list, LIST);
-  write(path.join(root, 'core', 'datasets.registry.json'), { schemaVersion: 3, datasets: {} });
   if (named) process.env[MATERIALS_ENV] = list; else delete process.env[MATERIALS_ENV];
   try { await action(root, list); }
   finally {

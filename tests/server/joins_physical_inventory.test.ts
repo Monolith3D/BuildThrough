@@ -35,7 +35,7 @@ function fixture(t:TestContext) {
     occIds:new Set(['a']),narration:new Map([['b',{}],['unused',{}]]),seat:()=>null} as unknown as Sample;
   const join={id:'fit',verb:'join',chapter:'Build',base:{part:{occ:['a']}},
     inputs:[{part:{occ:['b']},how:{kind:'place',dir:'+z',distance:5}}]};
-  const project={root,projectId:'fixture',dataset:'fixture',checkSamples:new Map([['fixture',sample]]),
+  const project={root,dataset:'fixture',checkSamples:new Map([['fixture',sample]]),
     occ:new Map([['a',{name:'Body'}],['b',{name:'Source part'}]]),space:{axes:[],dimensions:[]}} as unknown as Project;
   const sm={sample,nodes:new Map([['fit',{exists:true,join,instances:[{id:'fit#0',origin:['a'],
     startParts:['a'],baseParts:['a'],partsAfter:['a','b'],arrivals:[{occ:['b']}]}]}]]),

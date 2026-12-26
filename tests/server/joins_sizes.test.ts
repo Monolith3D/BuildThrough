@@ -136,7 +136,7 @@ for (const chaptered of [true, false]) test(`the copies of a unit that grows sta
 });
 
 test('a compile kept for the next build is made again once the sizes of the project have changed', async () => {
-  const project = rails(), graph = graphOf([{ id: 'prep', chapter: 'Bench', base: { part: { name: 'Rail' } }, inputs: [{ part: { name: 'Insert' }, how: place('+z', 10) }] }]), file = must(sizeRecipeFile(registryRow('boxes', root), root), 'the size recipe'), compile = async (): Promise<Guide> => (compileNow(project, graph, {}, { untitled: 'allow', keep: true, sizes: true })).made.guide;
+  const project = rails(), graph = graphOf([{ id: 'prep', chapter: 'Bench', base: { part: { name: 'Rail' } }, inputs: [{ part: { name: 'Insert' }, how: place('+z', 10) }] }]), file = must(sizeRecipeFile(registryRow('boxes'), root), 'the size recipe'), compile = async (): Promise<Guide> => (compileNow(project, graph, {}, { untitled: 'allow', keep: true, sizes: true })).made.guide;
   const first = await compile(), recipe = JSON.parse(fs.readFileSync(file, 'utf8')) as { stretch: { grow: { x: { build_x: number } } } };
   assert.equal(await compile(), first);
   recipe.stretch.grow.x.build_x = 2;
@@ -163,7 +163,7 @@ test('each option is one build at the size its CAD is drawn at, without what the
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sized-build-')), known = process.env[PROJECTS_ENV], dataset = 'sized-build';
   const write = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }, own = (file: string, doc: unknown): void => { write(path.join(folder, file), JSON.stringify(doc)); };
   const axes = [{ id: 'mode', values: [{ code: 'A' }, { code: 'B' }] }], dimensions = [{ id: 'len', min: 100, max: 200, step: 100, default: 100 }];
-  const project = (sizes?: string): void => { own('project.json', { format: 'builder-project-v1', id: dataset, registry: { project: dataset, projectLabel: 'Sized', label: 'Sized', seq: dataset, instanced: true, sizes }, settings: {} }); configureProjects([folder]); };
+  const project = (sizes?: string): void => { own('project.json', { format: 'builder-project-v1', id: dataset, registry: { label: 'Sized', sizes }, settings: {} }); configureProjects([folder]); };
   try {
     own('model/manifest.json', { all: { parts: ['A', 'B'].map(mode => ({ occId: 'part_' + mode, name: 'Part', comp: 'Part', geomId: 'geo', path: `Tree_${mode}:1+Part:1`, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] })) } });
     own('model/derived/bbox_index.json', { geometries: { geo: { bounds: [[0, 0, 0], [10, 10, 10]] } } });

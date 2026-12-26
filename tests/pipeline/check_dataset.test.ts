@@ -9,7 +9,8 @@ import * as native from '../../pipeline/check_dataset_native.ts';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as derived from '../../pipeline/refresh_derived_data.ts';
 import { at } from '../../server/checked.ts';
-import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, foldProject } from '../../server/project_files.ts';
+import { configureProjects, projectsRoots } from '../../server/project_files.ts';
+import { writeProject } from '../project_folder.support.ts';
 
 type Dict = Record<string, unknown>;
 /** The glTF keys this fixture writes. */
@@ -25,7 +26,7 @@ interface GlbSummary { generatedMembers: { geometries: number } }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 /** The engine's synthetic enclosure project, whose model files a project folder borrows. */
-const FIXTURE = path.join(import.meta.dirname, '..', 'fixtures', 'enclosure', 'projects', 'enclosure');
+const FIXTURE = path.join(import.meta.dirname, '..', 'fixtures', 'enclosure', 'model');
 
 /** A GLB with one triangle mesh per name, each on a node of the same name. */
 function writeMeshesGlb(target: string, names: string[]): void {
@@ -118,32 +119,26 @@ test('generated members resolve through their cache', () => withTemp('builder-co
   assert.equal(conformance.checkDataset({ ...paths, members: elsewhere }).ok, true);
 }));
 
-function withSyntheticDataset(root: string, action: (registry: dsreg.Registry, paths: dsreg.DatasetPaths) => void): void {
-  const saved = { ...dsreg.registryConfig };
+function withProject(folder: string, files: Dict, action: () => void): void {
+  const saved = projectsRoots();
   try {
-    dsreg.registryConfig.BUILDER_ROOT = root;
-    dsreg.registryConfig.REGISTRY_PATH = path.join(root, 'core', 'datasets.registry.json');
-    const row = dsreg.defaultDatasetRow('sample-project');
-    const registry = { schemaVersion: 3, datasets: { 'sample-project': row } } as unknown as dsreg.Registry;
-    fs.mkdirSync(path.dirname(dsreg.registryConfig.REGISTRY_PATH), { recursive: true });
-    fs.writeFileSync(dsreg.registryConfig.REGISTRY_PATH, JSON.stringify(registry, null, 2) + '\n');
-    const paths = dsreg.paths('sample-project', registry);
-    fs.mkdirSync(paths.root, { recursive: true });
-    const manifest = { assembly: { parts: [{
-      occId: 'occ_sample', geomId: 'geom_sample', componentId: 'component_sample',
-      sourcePath: 'root/sample:1', path: 'root/sample:1', comp: 'sample_part', m: IDENTITY, c: [0, 0, 0],
-    }] } };
-    fs.writeFileSync(paths.manifest, JSON.stringify(manifest, null, 2) + '\n');
-    fs.writeFileSync(paths.glb, 'synthetic geometry');
-    fs.writeFileSync(paths.appearances, '{}\n');
-    const generated = derived.generateDatasetArtifacts('sample-project', {
-      row, manifestPath: paths.manifest, glbPath: paths.glb, outputDir: paths.derivedDir,
-    });
+    configureProjects([writeProject(folder, 'sample-project', files)]);
+    action();
+  } finally {
+    configureProjects(saved);
+  }
+}
+function withSyntheticDataset(root: string, action: (registry: dsreg.Registry, paths: dsreg.DatasetPaths) => void): void {
+  const manifest = { assembly: { parts: [{
+    occId: 'occ_sample', geomId: 'geom_sample', componentId: 'component_sample',
+    sourcePath: 'root/sample:1', path: 'root/sample:1', comp: 'sample_part', m: IDENTITY, c: [0, 0, 0],
+  }] } };
+  withProject(root, { 'model/manifest.json': manifest, 'model/shared.glb': 'synthetic geometry', 'model/appearances.json': {}, 'model/decision_matrix.json': { axes: [], rows: [] } }, () => {
+    const registry = dsreg.loadRegistry(), paths = dsreg.paths('sample-project', registry);
+    const generated = derived.generateDatasetArtifacts('sample-project', { row: paths.row, manifestPath: paths.manifest, glbPath: paths.glb, outputDir: paths.derivedDir });
     assert.deepEqual(new Set(generated.keys()), new Set(['bom', 'provenance']));
     action(registry, paths);
-  } finally {
-    Object.assign(dsreg.registryConfig, saved);
-  }
+  });
 }
 
 test('native identities pass, and a missing identity fails', () => withTemp('builder-native-', root => {
@@ -158,39 +153,28 @@ test('native identities pass, and a missing identity fails', () => withTemp('bui
 }));
 
 test('a project folder outside the checkout reports its missing files instead of failing', () => withTemp('builder-native-external-', root => {
-  const saved = { ...dsreg.registryConfig }, savedProjects = process.env[PROJECTS_ENV];
-  try {
-    dsreg.registryConfig.BUILDER_ROOT = path.join(root, 'checkout');
-    const folder = path.join(root, 'projects', 'sample-project');
-    fs.mkdirSync(path.join(folder, 'model'), { recursive: true });
-    fs.writeFileSync(path.join(folder, PROJECT_DOCUMENT), JSON.stringify(foldProject('sample-project', dsreg.defaultDatasetRow('sample-project'), {})));
-    configureProjects([path.join(root, 'projects')]);
+  const folder = path.join(root, 'sample-project');
+  withProject(folder, {}, () => {
     const issues = (): Dict[] => native.checkAll().issues as Dict[], codes = (): unknown[] => issues().map(row => row.code);
     assert.deepEqual(codes(), ['missing_input', 'missing_input', 'missing_input']);
     assert.equal(issues()[0]?.path, path.join(fs.realpathSync(folder), 'model', 'manifest.json').split(path.sep).join('/'), 'the report names the file it misses');
+    fs.mkdirSync(path.join(folder, 'model'));
     for (const name of ['manifest.json', 'shared.glb', 'appearances.json']) fs.copyFileSync(path.join(FIXTURE, name), path.join(folder, 'model', name));
     assert.deepEqual(codes().filter(code => code === 'missing_derived'), ['missing_derived', 'missing_derived']);
-  } finally {
-    Object.assign(dsreg.registryConfig, saved);
-    if (savedProjects === undefined) delete process.env[PROJECTS_ENV]; else process.env[PROJECTS_ENV] = savedProjects;
-  }
+  });
 }));
 
-test('an empty registry is valid', () => withTemp('builder-native-empty-', root => {
-  const saved = dsreg.registryConfig.REGISTRY_PATH;
-  try {
-    dsreg.registryConfig.REGISTRY_PATH = path.join(root, 'datasets.registry.json');
-    fs.writeFileSync(dsreg.registryConfig.REGISTRY_PATH, '{"schemaVersion":3,"datasets":{}}\n');
-    assert.deepEqual(native.checkAll(), { ok: true, datasets: [], issues: [] });
-  } finally {
-    dsreg.registryConfig.REGISTRY_PATH = saved;
-  }
-}));
+test('no project at all is valid', () => {
+  const saved = projectsRoots();
+  configureProjects([]);
+  try { assert.deepEqual(native.checkAll(), { ok: true, datasets: [], issues: [] }); }
+  finally { configureProjects(saved); }
+});
 
 test('Configure option descriptions must match decision_matrix options and follow text hygiene', () => withTemp('builder-option-copy-', root => {
   withSyntheticDataset(root, (registry, paths) => {
     const matrixPath = path.join(paths.root, 'decision_matrix.json');
-    const copyPath = path.join(root, 'variants', '_builder_copy', 'sample-project.json');
+    const copyPath = path.join(root, 'guide', 'copy.json');
     const writeCopy = (records: Record<string, unknown>) => {
       fs.mkdirSync(path.dirname(copyPath), { recursive: true });
       fs.writeFileSync(copyPath, JSON.stringify({ version: 1, _rev: 1, records }, null, 2) + '\n');
@@ -239,7 +223,7 @@ test('Configure option descriptions must match decision_matrix options and follo
 test('size-keyed choices need no Configure description, and an ordinary axis named size still does', () => withTemp('builder-option-copy-size-', root => {
   withSyntheticDataset(root, (registry, paths) => {
     const matrixPath = path.join(paths.root, 'decision_matrix.json');
-    const copyPath = path.join(root, 'variants', '_builder_copy', 'sample-project.json');
+    const copyPath = path.join(root, 'guide', 'copy.json');
     const writeMatrix = (size: Dict) => fs.writeFileSync(matrixPath, JSON.stringify({ axes: [{ id: 'mode', values: [{ code: 'A' }] }, size], rows: [] }));
     const writeCopy = (records: Record<string, unknown>) => {
       fs.mkdirSync(path.dirname(copyPath), { recursive: true });

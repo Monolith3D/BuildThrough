@@ -1,4 +1,4 @@
-import { projectId, projectRecords, storedDatasetId } from './project-links.js';
+import { projectId, projectRecords } from './project-links.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
@@ -20,7 +20,7 @@ interface GuideProgressStore {
 }
 function guideProgressScope(qn: { id?: string; slug?: string; title?: string; _rev?: number | string } | null | undefined = activeForm()) {
   if (!qn) return '';
-  return [PROJECT_STATE.projKey || PROJECT_STATE.dsKey || 'project', PROJECT_STATE.dsKey || '', qn.id || qn.slug || qn.title || 'form', Number.isFinite(Number(qn._rev)) ? Number(qn._rev) : 0].map(v => String(v).replace(/\|/g, '/')).join('|');
+  return [PROJECT_STATE.projKey || 'project', PROJECT_STATE.projKey, qn.id || qn.slug || qn.title || 'form', Number.isFinite(Number(qn._rev)) ? Number(qn._rev) : 0].map(v => String(v).replace(/\|/g, '/')).join('|');
 }
 function cleanGuideAnswers(answers: unknown): GuideAnswers {
   try {
@@ -40,7 +40,7 @@ function readGuideProgressStore(): GuideProgressStore {
     for (const [scope, entry] of Object.entries(raw.scopes)) if (isRecord(entry)) scopes[scope] = entry;
     return { v: 1, scopes: projectRecords(scopes, key => {
       const [project, dataset, ...form] = key.split('|');
-      return project && dataset ? [projectId(project), storedDatasetId(dataset), ...form].join('|') : key;
+      return project && dataset ? [projectId(project), projectId(dataset), ...form].join('|') : key;
     }) };
   } catch (_) { return { v: 1, scopes: {} }; }
 }

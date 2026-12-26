@@ -8,12 +8,14 @@ import { markList, readList } from '../../core/guide-lists.js';
 import { geometryBox } from '../../core/meshlib.js';
 import { applyPageView } from '../../core/orient-apply.js';
 import { showPage, spanOf, unitsOf } from '../../core/page-player.js';
+import { turnedBy, unwindTurned } from '../../core/smart-objects.js';
 import { ST, type BuilderRegistryEntry } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
 import { GUIDE_STATE } from '../../core/state-guide.js';
 import { MODEL_STATE } from '../../core/state-model.js';
 import { setPlayer } from '../../core/state-player.js';
 import { setSurfaces } from '../../core/state-surfaces.js';
+import type { BuildConfig } from '../../core/build-lanes.js';
 import { at as itemAt } from '../checked.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import type { Mesh } from '../joins/mesh_library.ts';
@@ -44,6 +46,7 @@ export interface MeshPlacements {
 }
 export interface Thing { keys: string[]; from: number; to: number }
 export interface CameraRig {
+  builds: ReadonlyMap<string, BuildConfig>;
   codes(): string[];
   steps(): { key: string; title: string; stage: string; follows: boolean; rests?: GizmoFace | undefined }[];
   admits(code: string, index: number): boolean;
@@ -83,7 +86,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   boot.clearBuild();
   pivot.updateMatrixWorld(true);
 
-  const { lists, pages: published, drawn } = boot.guide, codes = boot.configs.map(config => boot.codeOf(config)), indexOf = new Map(published.map((page, index) => [page.id, index]));
+  const { lists, pages: published, drawn } = boot.guide, codes = [...boot.byCode.keys()], indexOf = new Map(published.map((page, index) => [page.id, index]));
   let opened = '', seated = '';
   const open = (code: string): BuildGuide => {
     if (opened !== code) boot.applyCode(code);
@@ -136,10 +139,10 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   const picture = (code: string, index: number): string => known(code, index);
 
   const stops = new Map<string, CameraStop>();
-  const driven = (): string[] => [...ownDrawn].flatMap(key => MODEL_STATE.registry.get(key)?.smartObject?.instance.drivenRotations?.().map(({ key: turned }) => turned) ?? []);
+  const driven = (): string[] => [...ownDrawn].flatMap(key => { const smart = MODEL_STATE.registry.get(key)?.smartObject; return smart ? turnedBy(smart.instance) : []; });
   let posed: BuildPage | null = null;
   const fresh = (page: BuildPage): void => {
-    if (posed && posed !== page) for (const key of driven()) for (const { quaternion, userData: { drivenRotation: turned } } of MODEL_STATE.registry.get(key)?.meshes ?? []) if (turned?.live) { quaternion.copy(turned.made); turned.live = false; }
+    if (posed && posed !== page) unwindTurned();
     posed = page;
   };
   const once = (code: string, name: string, look: () => CameraStop): CameraStop => {
@@ -243,7 +246,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     const shown = showPage(page.index, at), out = new Map(keys ? [] : same);
     cell.updateWorldMatrix(true, false);
     toModel.copy(cell.matrixWorld).invert();
-    for (const key of keys ? new Set(keys) : same ? new Set(shown?.moving.flatMap(({ key: own, smart }) => [own, ...(smart?.instance.drivenRotations?.() ?? []).map(({ key: turned }) => turned)])) : MODEL_STATE.registry.keys()) {
+    for (const key of keys ? new Set(keys) : same ? new Set(shown?.moving.flatMap(({ key: own, smart }) => [own, ...(smart ? turnedBy(smart.instance) : [])])) : MODEL_STATE.registry.keys()) {
       const place = placementOf(key);
       if (place) out.set(key, place); else out.delete(key);
     }
@@ -262,7 +265,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
   const movingAt = (page: BuildPage | null): string[] => [...new Set(page?.moving)].sort();
 
   return {
-    codes: () => [...codes], steps: () => published.map(page => ({ key: page.id, title: page.title, stage: itemAt(boot.guide.stages, page.stage).label, follows: page.follows === true, rests: page.rests })),
+    builds: boot.byCode, codes: () => [...codes], steps: () => published.map(page => ({ key: page.id, title: page.title, stage: itemAt(boot.guide.stages, page.stage).label, follows: page.follows === true, rests: page.rests })),
     admits: (code, index) => pageOf(code, index) !== null, measurable, name: key => MODEL_STATE.registry.get(key)?.name ?? key, stop: stopAt, covers, picture, placements: placementsAt,
     path: code => open(code).pages.flatMap(page => { const stop = stopAt(code, indexOf.get(page.id) ?? -1); return stop && stop.distance > 0 ? [stop] : []; }),
     previous: (code, index) => open(code).pages.map(page => indexOf.get(page.id) ?? -1).filter(at => at < index).at(-1) ?? null,

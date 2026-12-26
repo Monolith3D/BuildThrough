@@ -2,8 +2,6 @@
 // built on the bench, copies of units and of single parts, held and loosened screws, parts left out, moved or added in one
 // build only, a borrowed scene asset, a belt with states, tools, rocking and pushed parts, working frames, words and views.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { must } from '../../server/checked.ts';
 import { readList } from '../../core/guide-lists.ts';
 import { stageDigest } from '../../server/frames/camera_contract.ts';
@@ -14,7 +12,7 @@ import type { Graph } from '../../server/joins/model.ts';
 import { displacedOf, type Operation, presentOf } from '../../server/joins/operations.ts';
 import type { Occurrence, Project } from '../../server/joins/project.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
-import { box, type Config, connect, design, graphOf, type Json, occurrence, type Part, place, projectFile, root } from './joins_boxes.support.ts';
+import { box, type Config, connect, design, graphOf, type Json, occurrence, type Part, place, projectFile } from './joins_boxes.support.ts';
 
 const screw = (id: string, x: number, z: number): Part => ({ id, name: 'screw', at: [x, 0, z], size: [3, 3, 12], head: [0, 0, 1] });
 const row = (id: string, name: string, x: number, z: number, step: number, size: Part['size'], n: number): Part[] => Array.from({ length: n }, (_, i) => box(`${id}${i + 1}`, name, x + i * step, z, size));
@@ -31,8 +29,6 @@ const elsewhere: Record<string, Part[]> = { C: [box('ring2', 'ring', 30, 30, [12
 
 export function randomProject(): Project {
   projectFile('smart_objects.json', { format: 'monolith-smart-objects-v1', descriptors: { belt: { kind: 'belt', states: { loose: {}, wrapped: {}, tight: {} } } } });
-  fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
   const project = design(parts, configs), donor: Occurrence = { ...must(project.occ.get('donor'), 'donor'), narration: { descriptor: 'donor', source: { file: 'source.step', sha256: '0'.repeat(64) }, path: 'source', transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } };
   project.occ.set('donor', donor);
   for (const sample of project.samples) {

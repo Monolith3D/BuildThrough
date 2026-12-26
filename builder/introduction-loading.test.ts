@@ -87,8 +87,8 @@ const installedTitle=()=>BUILDER_DOCS_STATE.INTRO?.pages[0]?.title;
 test('an introduction fetched for a project the page no longer holds is not installed', async () => {
   const originalFetch=globalThis.fetch;
   try{
-    setProject('DS', datasetRow({seq:'first'}));setBuilderDocs('INTRO', null);
-    globalThis.fetch=async()=>{ setProject('DS', datasetRow({seq:'second'})); return new Response(JSON.stringify(introduction('Stale'))); };
+    setProject('DS', datasetRow({id:'first'}));setBuilderDocs('INTRO', null);
+    globalThis.fetch=async()=>{ setProject('DS', datasetRow({id:'second'})); return new Response(JSON.stringify(introduction('Stale'))); };
     await loadProjectIntroduction(true,'project');
     assert.equal(BUILDER_DOCS_STATE.INTRO,null,'the stale document is not installed');
     globalThis.fetch=async()=>new Response(JSON.stringify(introduction('Current')));
@@ -99,7 +99,7 @@ test('an introduction fetched for a project the page no longer holds is not inst
 test('an older introduction load answered last installs nothing', async () => {
   const originalFetch=globalThis.fetch;
   try{
-    setProject('DS', datasetRow({seq:'first'}));setBuilderDocs('INTRO', null);
+    setProject('DS', datasetRow({id:'first'}));setBuilderDocs('INTRO', null);
     let release: (()=>void)|undefined, calls=0;
     globalThis.fetch=async()=>{
       const call=++calls;

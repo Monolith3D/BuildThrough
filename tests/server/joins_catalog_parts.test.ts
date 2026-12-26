@@ -66,7 +66,7 @@ function fixture(t: TestContext) {
     // The whole motor as one part, where its stepper is bound to d: a parent path with a separately bound child.
     e: at('motor', 'motor'),
   } }))
-  const project = { root, projectId: 'fixture', dataset: 'fixture' } as Project
+  const project = { root, dataset: 'fixture' } as Project
   const sample = (key: string, ids: string[]) => ({ key, occIds: new Set(ids), seat: () => undefined }) as unknown as Sample
   const state = (name: string) => { process.env['MONOLITH_STUDIO_STATE_ROOT'] = path.join(dir, name) }
   const requests = (): { source: string; paths: string[]; without?: string[][] }[] => {

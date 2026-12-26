@@ -3,18 +3,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { openSceneAsset, sceneAssetDescriptors } from '../core/scene-assets.ts';
 import type { PartnerModel, SceneAsset, SceneAssetDescriptor } from '../core/scene-assets.ts';
-import { datasetRows } from './dataset_documents.ts';
-import { sourceFile } from './project_files.ts';
+import { projectFile, projectFileRel, projectFolders, sourceFile } from './project_files.ts';
 
 export interface SceneAssetReference { id:string; descriptor:SceneAssetDescriptor; asset:SceneAsset }
-export interface PartnerSource extends PartnerModel { dataset:string; files:string[] }
+export interface PartnerSource extends PartnerModel { files:string[] }
 export function partnerModel(root:string,project:string):PartnerSource{
-  const [dataset,row]=Object.entries(datasetRows(root,{includeLocal:true})).find(([,item])=>item.project===project)??[];
-  if(!dataset||!row) throw new Error(`a scene asset uses parts of ${project}, which is not among these projects`);
-  const library=String(row.lib||''),manifest=sourceFile(root,String(row.manifest)),bbox=path.join(path.dirname(manifest),'derived','bbox_index.json');
-  if(!library) throw new Error(`a scene asset uses parts of ${project}, which has no shared model`);
+  if(!projectFolders().some(({id})=>id===project)) throw new Error(`a scene asset uses parts of ${project}, which is not among these projects`);
+  const library=projectFileRel(project,'meshLibrary'),manifest=projectFile(root,project,'manifest'),bbox=projectFile(root,project,'boundingBoxes');
   const bounds=fs.existsSync(bbox)?(JSON.parse(fs.readFileSync(bbox,'utf8')) as {geometries?:Record<string,{bounds?:SceneAsset['parts'][number]['bounds']}>}).geometries??{}:{};
-  return {dataset,library,manifest:JSON.parse(fs.readFileSync(manifest,'utf8')),boundsOf:geomId=>bounds[geomId]?.bounds??null,files:[manifest,sourceFile(root,library),bbox].filter(file=>fs.existsSync(file))};
+  return {library,manifest:JSON.parse(fs.readFileSync(manifest,'utf8')),boundsOf:geomId=>bounds[geomId]?.bounds??null,files:[manifest,projectFile(root,project,'meshLibrary'),bbox].filter(file=>fs.existsSync(file))};
 }
 export function projectSceneAssets(root:string,base:string,selected?:ReadonlySet<string>):{files:string[];partnerFiles:string[];references:SceneAssetReference[]}{
   const file=path.join(base,'smart_objects.json');

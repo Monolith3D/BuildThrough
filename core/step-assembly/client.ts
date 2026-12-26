@@ -6,7 +6,7 @@ import { cfgCode } from '../util.js';
 import { themePrefixed, buildFileStem } from '../build-file-stem.js';
 import { THEME } from '../theme.js';
 import { bomItemInSource, bomLists, itemDisplayName, manifestParts } from '../bom.js';
-import { DS_LABELS } from '../projects.js';
+import { labelOf, projectLabels } from '../datasets.js';
 import { projectFileLabel } from '../project-selector.js';
 import { isLocalHost } from '../deploy-flags.js';
 import { isPhaseSurfaceAvailable } from '../phase-surfaces.js';
@@ -130,13 +130,13 @@ const offersStep = ({ id, ds, matrix }: BuildProject): boolean => {
 export const stepDownloadOffered = (): boolean => currentBuild().projects.every(offersStep);
 
 export function stepProjectLabel(key: string, prefix = THEME.prefix): string {
-  const label = String(DS_LABELS[key] || key || '').trim();
+  const label = String(labelOf(key) || key || '').trim();
   return !prefix || themePrefixed(label, prefix) ? label : prefix + ' ' + label;
 }
 
 export function buildDownloadStem(): string {
-  const key = currentProjectKey(), name = projectFileLabel(key, DS_LABELS[key] || key);
-  return buildFileStem(key, cfgCode(), name ? { ...DS_LABELS, [key]: name } : DS_LABELS);
+  const key = currentProjectKey(), name = projectFileLabel(key, labelOf(key) || key);
+  return buildFileStem(key, cfgCode(), { ...projectLabels(), ...(name ? { [key]: name } : {}) });
 }
 export const stepDownloadFileName = (): string => buildDownloadStem() + '.step';
 

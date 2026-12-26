@@ -177,8 +177,13 @@ function screenRect(box: readonly [Vec3, Vec3], camera: CameraFrame): [number, n
   let y1 = -Infinity;
   let d0 = Infinity;
   let d1 = -Infinity;
-  for (const [x, y, d] of projectPoints(bboxCorners(box), camera)) {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const corners = bboxCorners(box), depths = projectPoints(corners, camera).map(([, , depth]) => depth - camera.near);
+  const ahead = corners.flatMap((corner, i): Vec3[] => numAt(depths, i) > 0 ? [corner] : [1, 2, 4].flatMap((edge): Vec3[] => {
+    const other = corners[i ^ edge] as Vec3, reach = numAt(depths, i ^ edge);
+    return reach > 0 ? [corner.map((v, a) => numAt(other, a) + (v - numAt(other, a)) * reach / (reach - numAt(depths, i))) as Vec3] : [];
+  }));
+  if (!ahead.length) return null;
+  for (const [x, y, d] of projectPoints(ahead, camera)) {
     if (x < x0) x0 = x;
     if (x > x1) x1 = x;
     if (y < y0) y0 = y;
@@ -254,7 +259,7 @@ export function meshHiddenShare(camera: CameraFrame, subject: string | readonly 
     const other = scene.boxes.get(key);
     if (!other || unit.keys.includes(key)) continue;
     const seen = projectedBox(sampler, other);
-    if (!seen || (seen[0] < x1 && seen[2] > x0 && seen[1] < y1 && seen[3] > y0 && seen[4] < far)) others.push({ key, box: other });
+    if (seen && (seen[0] < x1 && seen[2] > x0 && seen[1] < y1 && seen[3] > y0 && seen[4] < far)) others.push({ key, box: other });
   }
   if (!others.length) return { share: 0, rays: 0 };
   const cast = (out: { origin: Vec3; direction: Vec3; reach: number }[], x: number, y: number): void => {

@@ -10,7 +10,7 @@ import { runtime } from './runtime.ts';
 export const WINDOWS = process.platform === 'win32';
 const RENAME_RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_RETRY_DELAYS_MS = [25, 50, 100, 200, 300, 400, 500];
-const UV_FS_O_EXLOCK = 0x10000000;
+const OPEN_LOCKED = WINDOWS ? 0x10000000 : 0x20 | fs.constants.O_NONBLOCK, LOCK_HELD_CODES = new Set([...RENAME_RETRY_CODES, 'EAGAIN']);
 
 const nodeCode = (error: unknown): string => typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
 const wrap = <T>(filename: string, action: () => T, filename2?: string): T => {
@@ -138,7 +138,6 @@ export const isSymlink = (target: string): boolean => {
 };
 export const readBytes = (target: string): Buffer => wrap(pathText(target), () => fs.readFileSync(target));
 export const readText = (target: string): string => normalizeNewlines(decodeUtf8(readBytes(target)));
-export const statPath = (target: string): fs.Stats => wrap(target, () => fs.statSync(target));
 export const makeFolders = (target: string): void => {
   wrap(pathText(target), () => {
     fs.mkdirSync(target, { recursive: true });
@@ -153,9 +152,6 @@ export const appendText = (target: string, text: string): void => {
   wrap(pathText(target), () => {
     fs.appendFileSync(target, text, 'utf8');
   });
-};
-export const createExclusive = (target: string, data: Uint8Array): void => {
-  wrap(pathText(target), () => fs.writeFileSync(target, data, { flag: 'wx' }));
 };
 
 export function removeFile(target: string, missingOk = false): void {
@@ -218,49 +214,29 @@ export const createTempFile = (directory: string, prefix: string, suffix: string
 export const createTempFolder = (directory: string, prefix: string, suffix = ''): string =>
   createTemp(directory, prefix, suffix, 'folder', c => fs.mkdirSync(c, { mode: 0o700 }));
 
-export function withFileLock<T>(lockPath: string, action: () => T): T {
+export function takeLock(lockPath: string, seconds = 0): (() => void) | null {
   makeFolders(path.dirname(lockPath));
-  const timedOut = (errno: number, code: string): FileSystemError => new FileSystemError(`Could not lock ${pathText(lockPath)}: another process held it for ten seconds`, errno, code);
-  if (WINDOWS) {
-    const flags = fs.constants.O_RDWR | fs.constants.O_CREAT | UV_FS_O_EXLOCK;
-    let handle = -1;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        handle = fs.openSync(lockPath, flags);
-        break;
-      }
-      catch (error) {
-        const code = nodeCode(error);
-        if (!RENAME_RETRY_CODES.has(code) || attempt >= 200) throw timedOut(36, code);
-        sleepSync(50);
-      }
-    }
-    try { return action(); } finally { fs.closeSync(handle); }
-  }
-  if (process.platform === 'linux') {
-    const handle = wrap(lockPath, () => fs.openSync(lockPath, 'a+'));
-    try {
-      const result = spawnSync('flock', ['--exclusive', '--timeout', '10', '--conflict-exit-code', '75', '3'], { stdio: ['ignore', 'pipe', 'pipe', handle], encoding: 'utf8', timeout: 11000 });
-      if (result.status === 75) throw timedOut(11, 'EAGAIN');
-      if (result.error || result.status !== 0) {
-        const reason = result.error?.message || result.stderr.trim() || result.signal || `exit ${result.status}`;
-        throw new FileSystemError(`Could not lock ${pathText(lockPath)} with util-linux flock: ${reason}`, 5, nodeCode(result.error) || 'EIO');
-      }
-      return action();
-    } finally { fs.closeSync(handle); }
-  }
-  const marker = lockPath + '.held';
-  for (let attempt = 0; ; attempt++) {
-    try {
-      fs.closeSync(fs.openSync(marker, 'wx'));
-      break;
-    }
-    catch (error) {
-      if (nodeCode(error) !== 'EEXIST' || attempt >= 200) throw timedOut(11, nodeCode(error));
+  const holding = (handle: number): (() => void) => { let held = true; return () => { if (held) fs.closeSync(handle); held = false; }; };
+  if (process.platform !== 'linux') for (let attempt = 0; ; attempt++) {
+    try { return holding(fs.openSync(lockPath, fs.constants.O_RDWR | fs.constants.O_CREAT | OPEN_LOCKED)); } catch (error) {
+      if (!LOCK_HELD_CODES.has(nodeCode(error))) throw fileSystemError(error, pathText(lockPath));
+      if (attempt >= seconds * 20) return null;
       sleepSync(50);
     }
   }
-  try { return action(); } finally { fs.rmSync(marker, { force: true }); }
+  const handle = wrap(lockPath, () => fs.openSync(lockPath, 'a+')), release = holding(handle);
+  const result = spawnSync('flock', ['--exclusive', '--timeout', String(seconds), '--conflict-exit-code', '75', '3'], { stdio: ['ignore', 'pipe', 'pipe', handle], encoding: 'utf8', timeout: (seconds + 1) * 1000 });
+  if (!result.error && result.status === 0) return release;
+  release();
+  if (result.status === 75) return null;
+  const reason = result.error?.message || result.stderr.trim() || result.signal || `exit ${result.status}`;
+  throw new FileSystemError(`Could not lock ${pathText(lockPath)} with util-linux flock: ${reason}`, 5, nodeCode(result.error) || 'EIO');
+}
+
+export function withFileLock<T>(lockPath: string, action: () => T): T {
+  const release = takeLock(lockPath, 10);
+  if (!release) throw new FileSystemError(`Could not lock ${pathText(lockPath)}: another process held it for ten seconds`, 11, 'EAGAIN');
+  try { return action(); } finally { release(); }
 }
 
 export function commitLock<T>(target: string, action: () => T): T {

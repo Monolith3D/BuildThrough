@@ -10,7 +10,6 @@ import { escHTML as esc, setCrumbs, setJourney, setPageIntro, tileEl } from '../
 import { THEME } from '../core/theme.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import { DATASETS } from '../core/datasets.js';
-import { PROJECTS } from '../core/projects.js';
 import { isProjectEnabled } from '../core/project-availability.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
@@ -27,13 +26,12 @@ interface PickItem {
   cover: string;
   links?: CardLink[];
 }
-const datasetFor = (id: string) => DATASETS[PROJECTS[id]?.sets[0] || ''];
-const labelOf = (id: string) => String(PROJECTS[id]?.label || datasetFor(id)?.label || id);
+const labelOf = (id: string) => DATASETS[id]?.label || id;
 const reasonFor = (items: PickItem[]) => evaluateSelection(items.map(i => i.id), pairs, labelOf);
 
 async function loadPages(): Promise<PageTile[]> {
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
-  const named = Object.keys(surfaces && typeof surfaces === 'object' ? surfaces : {}).filter(p => !PROJECTS[p] && configuredSurfaceEnabled(DOWNLOADS_SURFACE, p, surfaces));
+  const named = Object.keys(surfaces && typeof surfaces === 'object' ? surfaces : {}).filter(p => !DATASETS[p] && configuredSurfaceEnabled(DOWNLOADS_SURFACE, p, surfaces));
   const pages = await Promise.all(named.map(async project => {
     try {
       const res = await fetchData(downloadPagePath(project));
@@ -47,7 +45,7 @@ async function loadPages(): Promise<PageTile[]> {
 
 function pickItems(projects: string[], pages: PageTile[]): PickItem[] {
   const items: PickItem[] = projects.map(id => {
-    const ds = datasetFor(id);
+    const ds = DATASETS[id];
     return {id, label:labelOf(id), note:String(ds?.description || ''), cover:ds?.base ? thumbnailUrl(ds.base,0) : ''};
   });
   for (const page of pages) {
@@ -91,9 +89,9 @@ export async function installProjectPicker(): Promise<PickItem[]> {
     const res = await fetchData(path);
     if (!res.ok && res.status !== 404) throw new Error('Project pairs could not load.');
     const data = res.ok ? await res.json() as PairMatrix[] : [];
-    setPairs(data.filter(p => p.projects.every(id => PROJECTS[id] && isProjectEnabled(id))));
+    setPairs(data.filter(p => p.projects.every(id => DATASETS[id] && isProjectEnabled(id))));
   }
-  const allItems = orderedItems(pickItems(Object.keys(PROJECTS).filter(isProjectEnabled), await pages), (SETTINGS_STATE.BUILDER_SETTINGS as {projectOrder?:unknown} | null)?.projectOrder);
+  const allItems = orderedItems(pickItems(Object.keys(DATASETS).filter(isProjectEnabled), await pages), (SETTINGS_STATE.BUILDER_SETTINGS as {projectOrder?:unknown} | null)?.projectOrder);
   const selected = () => routeProjects(readBuilderRoute(location));
   const address = () => pickerAddress(selected().length > 1 ? selected().sort() : []);
   installProjectSelectorHooks({

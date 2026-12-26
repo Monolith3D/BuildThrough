@@ -73,7 +73,7 @@ export interface PlaybackRig {
 
 export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>, guide: Guide, opts: { requireLib?: boolean; requireLibrary?: boolean } = {}): Promise<PlaybackRig | null> {
   const { matrixFileOf, registryRow } = await import('./project.ts');
-  const row = registryRow(project.dataset, project.root);
+  const row = registryRow(project.dataset);
   const shapes = !!row.lib && fs.existsSync(sourceFile(project.root, row.lib));
   if (!row.manifest || ((opts.requireLib || opts.requireLibrary) && !shapes)) return null;
   const { configCode, parseConfigCode } = await import('../../core/build-lanes.js');

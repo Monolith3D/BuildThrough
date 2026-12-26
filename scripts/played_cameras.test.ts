@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 import { at, must } from '../server/checked.ts';
 import { cameraOf, compareCameras, coverOf, differenceLines, inTurns, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
 import { RELEASED_ENV } from '../tests/released.support.ts';
-import { BUILDER_FILES, PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
+import { PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
 import { combinationsOf, compare as comparePlayback, configurationDifferences, coverSample, SAMPLE_TIMES } from './compare-playback.ts';
 import type { PlaybackIndex, PlayedConfiguration } from './compare-playback.ts';
 import type { PlayedStep, ReaderConfiguration } from './frames/release-playback.ts';
@@ -173,7 +173,7 @@ test('two playback records compare one configuration at a time, and a changed co
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const configurations = [{ code: 'A-1', options: { a: 'A' }, released: true }, { code: 'B-1', options: { a: 'B' }, released }];
     const index: PlaybackIndex = { format: 'builder-playback-v2', sampleTimes: SAMPLE_TIMES, viewport: { width: 4, height: 3 }, all: false, only: null, skipped: {},
-      projects: { demo: { project: 'demo', configurations, sample: ['A-1'], pairs: 0, values: 2, steps: 1, distinctSteps: 1 } } };
+      projects: { demo: { configurations, sample: ['A-1'], pairs: 0, values: 2, steps: 1, distinctSteps: 1 } } };
     fs.mkdirSync(path.join(dir, 'demo'));
     fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(index));
     fs.writeFileSync(path.join(dir, 'demo', 'A-1.json.gz'), zlib.gzipSync(JSON.stringify(recorded(playedStep(eye)))));
@@ -199,12 +199,9 @@ test('releasedDatasets reads only caller-named projects and check with no projec
   delete process.env[PROJECTS_ENV];
   delete process.env[RELEASED_ENV];
   configureProjects([]);
-  const regPath = path.join(root, BUILDER_FILES.registry);
-  fs.mkdirSync(path.dirname(regPath), { recursive: true });
-  fs.writeFileSync(regPath, JSON.stringify({ schemaVersion: 3, datasets: {} }));
   fs.mkdirSync(path.join(proj, 'guide'), { recursive: true });
   fs.mkdirSync(path.join(proj, 'model'), { recursive: true });
-  fs.writeFileSync(path.join(proj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'demo', registry: { project: 'demo', label: 'Demo', seq: 'demo' }, settings: {} }));
+  fs.writeFileSync(path.join(proj, 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'demo', registry: { label: 'Demo', derived: {} }, settings: {} }));
   fs.writeFileSync(path.join(proj, 'guide', 'sequence.json'), '{}');
   assert.deepEqual(releasedDatasets(root), []);
   const lines: string[] = [];

@@ -10,8 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { buildSite, fetchProject, readProfile, resolveProjects, siteHooks, siteSettings } from '../../scripts/site.ts';
 import type { Profile } from '../../scripts/site.ts';
-import { FIXTURE_DIR } from '../server/enclosure_fixture.support.ts';
-import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile, projectsRegistry } from '../../server/project_files.ts';
+import { MATERIALS_ENV, PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects, folderFile } from '../../server/project_files.ts';
 import { supplyRows } from '../../core/bom.js';
 import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-page.ts';
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
@@ -50,7 +49,7 @@ function must<T>(value: T | undefined): T {
 
 /** A project folder `<dir>/<id>` with its project document and a sequence of two stages. */
 function projectFolder(dir: string, id: string, settings: Dict = {}): string {
-  write(path.join(dir, id, PROJECT_DOCUMENT), { format: 'builder-project-v1', id, registry: { project: id, projectLabel: id, label: id, seq: id, instanced: true, derived: {} }, settings });
+  write(path.join(dir, id, PROJECT_DOCUMENT), { format: 'builder-project-v1', id, registry: { label: id, derived: {} }, settings });
   write(path.join(dir, id, 'guide', 'sequence.json'), { stages: [{ id: 'first', label: 'First' }, { id: 'second', label: 'Second' }] });
   return path.join(dir, id);
 }
@@ -158,17 +157,12 @@ test('a repository\'s project folder is checked out at its ref, and nothing else
   });
 });
 
-test('a project folder of this checkout is written out in the project folder\'s shape, and read back as the same row', () => {
+test('a path of a profile is a project folder or a page folder', () => {
   temporary(dir => {
-    const profile: Profile = { theme: FIXTURE_THEME, projects: [{ path: path.relative(dir, path.join(FIXTURE_DIR, 'projects', 'enclosure')) }], switches: { projectAvailability: {}, phaseSurfaces: {}, stageReleases: {}, deployFlags: {}, withheldOptions: {} } };
-    const [folder] = resolveProjects(profile, dir, dir);
-    assert.equal(folder, path.join(dir, 'stage', 'enclosure'));
-    for (const file of ['model/manifest.json', 'model/shared.glb', 'model/decision_matrix.json', 'guide/joins/facts.json']) assert.ok(fs.existsSync(path.join(dir, 'stage', 'enclosure', file)), file);
-    configureProjects([path.join(dir, 'stage')]);
-    const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, 'datasets.json'), 'utf8')) as { datasets: Record<string, Dict> };
-    const asked = Object.fromEntries(Object.entries(must(fixture.datasets['enclosure'])).map(([field, value]) => [field, typeof value === 'string' ? value.replace('tests/fixtures/enclosure/', 'variants/') : value]));
-    assert.deepEqual((projectsRegistry().datasets as Dict)['enclosure'], asked, 'the row the Builder is served for it, at variants/');
-    assert.throws(() => resolveProjects({ ...profile, projects: [{ path: '.' }] }, dir, dir), /holds no project.json and is no project folder of this checkout/);
+    const at = (...paths: string[]): string[] => resolveProjects({ projects: paths.map(own => ({ path: own })) } as unknown as Profile, dir, dir);
+    write(path.join(dir, 'page', 'download-page.json'), {});
+    assert.deepEqual(at(path.basename(projectFolder(dir, 'widget')), 'page'), [path.join(dir, 'widget'), path.join(dir, 'page')]);
+    assert.throws(() => at('.'), /holds no project.json and no download-page.json/);
   });
 });
 

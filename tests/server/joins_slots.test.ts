@@ -22,7 +22,7 @@ function design(parts: Part[], configs: { key: string; parts: string[] }[]): Pro
     return [p.id, o];
   }));
   const samples: Sample[] = configs.map(c => ({ key: `cfg=${c.key}`, params: { cfg: c.key }, family: `cfg=${c.key}`, label: c.key, code: c.key, evaluation: c.key, occIds: new Set(c.parts), seatsHash: c.key, seat: (id: string) => c.parts.includes(id) ? occ.get(id) : undefined }));
-  return { dataset: 'slots', projectId: 'slots', root: os.tmpdir(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
+  return { dataset: 'slots', root: os.tmpdir(), occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])),
     space: { axes: [{ id: 'cfg', values: configs.map(c => c.key) }], dimensions: [] }, connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
 const parts: Part[] = [

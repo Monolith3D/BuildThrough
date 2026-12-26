@@ -1,18 +1,14 @@
 // A drawn belt that lies there from the start of its chapter, and a camera that follows whichever belt a build has.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 import { compileGraph } from '../../server/joins/compile.ts';
 import type { Project } from '../../server/joins/project.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
-import { bare, box, codes, design, guideOf, type Json, modelOf, pageOf, place, played, projectFile, root, shapeProblems } from './joins_boxes.support.ts';
+import { bare, box, codes, design, guideOf, type Json, modelOf, pageOf, place, played, projectFile, shapeProblems } from './joins_boxes.support.ts';
 import { openAt } from './opened_guide.support.ts';
 
 const belt = (more: Json = {}): Json => ({ kind: 'belt', states: { staged: {}, routed: {} }, ...more });
 projectFile('smart_objects.json', { descriptors: { belt: belt(), twin: belt({ focusTwinOf: 'belt' }), other: belt({ focusTwinOf: 'another' }) } });
-fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-fs.writeFileSync(path.join(root, 'core/datasets.registry.json'), JSON.stringify({ datasets: { boxes: { manifest: 'manifest.json', smartObjects: 'variants/projects/boxes/smart_objects.json' } } }));
 
 /** Two builds, one with an extra part. The matrix leaves the named belts out of each. */
 const machine = (on: string[], off: string[]): Project => design(['frame', 'body', 'extra'].map((id, i) => box(id, id, i * 30, 0, [2, 2, 2])), [{ params: { mode: 'on' }, parts: ['frame', 'body', 'extra'], without: on }, { params: { mode: 'off' }, parts: ['frame', 'body'], without: off }]), project = machine([], ['belt|belt']);
