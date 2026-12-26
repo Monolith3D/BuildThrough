@@ -20,15 +20,15 @@ import { inBuild } from './in-build.js';
 import { invalidate } from './instance.js';
 import { geometryBox, srcPts, type FitSource } from './meshlib.js';
 import { applyPageView } from './orient-apply.js';
-import { showPage, showPagePartners } from './page-player.js';
+import { showPage } from './page-player.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { clamp, ease } from './util.js';
 
 type FitFilter = (entry: BuilderRegistryEntry, key: string) => boolean;
 interface FitSamplesResult { pts: number[]; box: THREE.Box3 }
 interface CameraPose { pos: THREE.Vector3; target: THREE.Vector3 }
-type Placed = Map<string, THREE.Vector3[]>;
-interface TransitionRow { key: string; meshes: THREE.Mesh[]; from: THREE.Vector3[] | undefined; to: THREE.Vector3[] | undefined }
+type Placed = Map<string, { meshes: readonly THREE.Object3D[]; spots: THREE.Vector3[] }>;
+interface TransitionRow { key: string; meshes: readonly THREE.Object3D[]; from: THREE.Vector3[] | undefined; to: THREE.Vector3[] | undefined }
 export interface PageTransition {
   fromPage: number;
   toPage: number;
@@ -75,7 +75,6 @@ const pauseAndRequestFrame = (): void => {
   setPlayer('playing', false);
   ST.hooks?.requestFrame?.();
 };
-const transitionMeshes = (entry: BuilderRegistryEntry): THREE.Mesh[] => entry.meshes.filter(mesh => !!mesh.parent);
 
 export function forgetFits(): void {
   sampleCache.clear();
@@ -210,8 +209,8 @@ function framingDiffers(from: number, to: number, camFrom: CameraPose, camTo: Ca
 
 const centerOf = (rows: readonly TransitionRow[], index: number): THREE.Vector3 | null => {
   const box = new THREE.Box3();
-  for (const { key, meshes, from, to } of rows) if (from && to && inFocus(key, index)) for (const mesh of meshes) if (mesh.geometry && !mesh.userData.noFrame) {
-    const shape = geometryBox(mesh.geometry);
+  for (const { key, meshes, from, to } of rows) if (from && to && inFocus(key, index)) for (const mesh of meshes) if (mesh instanceof THREE.Mesh && !mesh.userData.noFrame) {
+    const shape = geometryBox(mesh.geometry as THREE.BufferGeometry);
     if (shape) box.union(scratch.copy(shape).applyMatrix4(mesh.matrixWorld));
   }
   return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
@@ -264,9 +263,9 @@ function wantedCenter(T: PageTransition, fromCenter: THREE.Vector3, toCenter: TH
 }
 
 const visiblePlaces = (): Placed => {
-  const placed: Placed = new Map();
-  MODEL_STATE.registry.forEach((entry, key) => { const meshes = transitionMeshes(entry); if (meshes.some(mesh => mesh.visible)) placed.set(key, meshes.map(mesh => mesh.position.clone())); });
-  return placed;
+  const rows: [string, readonly THREE.Object3D[]][] = [...MODEL_STATE.registry].map(([key, { meshes }]) => [key, meshes.filter(mesh => !!mesh.parent)]);
+  for (const { id, cell } of allPartners()) if (cell) rows.push(['project ' + id, [cell]]);
+  return new Map(rows.filter(([, meshes]) => meshes.some(mesh => mesh.visible)).map(([key, meshes]) => [key, { meshes, spots: meshes.map(mesh => mesh.position.clone()) }]));
 };
 function captureTransition(fromPage: number, toPage: number, rewind: boolean): PageTransition | null {
   const cell = cellGroup(), other = rewind ? fromPage : toPage, page = pages()[other];
@@ -281,7 +280,7 @@ function captureTransition(fromPage: number, toPage: number, rewind: boolean): P
   cell.quaternion.copy(qNow);
   restoreLiveState();
   const [camFrom, camTo, qFrom, qTo, from, to] = rewind ? [camOther, camNow, qOther, qNow, there, now] : [camNow, camOther, qNow, qOther, now, there];
-  const rows = [...new Set([...from.keys(), ...to.keys()])].flatMap(key => { const entry = MODEL_STATE.registry.get(key); return entry ? [{ key, meshes: transitionMeshes(entry), from: from.get(key), to: to.get(key) }] : []; });
+  const rows = [...new Map([...from, ...to])].map(([key, { meshes }]): TransitionRow => ({ key, meshes, from: from.get(key)?.spots, to: to.get(key)?.spots }));
   const { basePosition, fromCenter, toCenter } = sharedCenters(cell, qFrom, qTo, rows, fromPage, toPage), canvas = must(ST.canvas, 'canvas');
   return {
     fromPage, toPage, dur: Math.max(1, pages()[toPage]?.lead ?? 0), camFrom, camTo, qFrom, qTo, rows, slideD: size * 3 * Math.max(2.5, canvas.clientWidth / Math.max(1, canvas.clientHeight)),
@@ -352,8 +351,7 @@ export function renderTransition(T: PageTransition, p: number): void {
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
   arrangePages();
-  showPagePartners(p < 2 / 3 ? T.fromPage : T.toPage);
-  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Mesh[] = [];
+  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [];
   const together = !T.crossSlide && T.framingDiffers && !!T.sharedCenterFrom && !!T.sharedCenterTo;
   ST.camera.position.lerpVectors(T.camFrom.pos, T.camTo.pos, whole);
   ST.controls.target.lerpVectors(T.camFrom.target, T.camTo.target, whole);
@@ -364,7 +362,7 @@ export function renderTransition(T: PageTransition, p: number): void {
   if (ST.camera instanceof THREE.OrthographicCamera) matchOrthographic(ST.camera);
   ST.camera.updateMatrixWorld();
   screenRight.setFromMatrixColumn(ST.camera.matrixWorld, 0).normalize();
-  const place = (meshes: readonly THREE.Mesh[], spots: readonly THREE.Vector3[], slide: number): void => meshes.forEach((mesh, i) => {
+  const place = (meshes: readonly THREE.Object3D[], spots: readonly THREE.Vector3[], slide: number): void => meshes.forEach((mesh, i) => {
     localRight.copy(screenRight);
     if (mesh.parent) localRight.applyQuaternion(mesh.parent.getWorldQuaternion(parentTurn).invert());
     mesh.visible = true;

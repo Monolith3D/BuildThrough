@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { PageView, Vec } from './guide.js';
-import { at, model, open, pose } from './model.support.ts';
+import { at, model, open, partner, pose } from './model.support.ts';
 
 const { effZoom } = await import('./camera-fit.js');
 const { captureRewind, dropTransition, fitStagePreview, focusFitSamples, forgetFits, pageFraming, renderTransition, returnToDefaultThen, runTransition, startPreviewTransition } = await import('./consumer-fit.js');
@@ -216,6 +216,17 @@ test('new parts fade in where their way begins, however the step is told, and on
   assert.ok(unit.visible);
   const [scene, before, sliding] = turn([{ id: 'bench', shows: ['unit'] }, next]);
   assert.deepEqual([scene, before, sliding, a.position.x > 0], [true, false, false, true], 'nothing stays, so the new scene slides in');
+});
+
+test('a project the guide is built into comes in like any new part, and as long as it stays the scene does not slide', () => {
+  model({ bench: HOME, keep: [0, 40, 0], other: [0, -40, 0], 'occ|dummy': [0, 0, 20] });
+  const beside = partner('dummy'), turn = (from: number, to: number) => { const T = leave(from, to); return [T.crossSlide, ...[0.3, 0.65, 0.95].map(p => { renderTransition(T, p); return beside.visible && [Math.sign(Math.round(beside.position.x)), !!T.arriving?.parts.includes(beside)]; })]; };
+  open([{ id: 'bench', shows: ['bench'] }, { id: 'alone', shows: ['keep'] }, { id: 'in place', shows: ['keep', 'occ|dummy'] }, { id: 'goes on', shows: ['other', 'occ|dummy'] }]);
+  assert.deepEqual(turn(1, 2), [false, false, [0, true], [0, false]], 'it fades in around what stays');
+  assert.deepEqual(turn(2, 3), [false, [0, false], [0, false], [0, false]], 'it stays, though every part of the guide changes');
+  assert.deepEqual(turn(0, 2), [true, false, false, [1, false]], 'it slides in with a new scene');
+  showPage(2, 0);
+  assert.deepEqual([beside.visible, beside.position.toArray()], [true, HOME], 'a turn that is broken off leaves it in its place');
 });
 
 test('what a belt stands for takes no part in a transition', () => {

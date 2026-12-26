@@ -173,6 +173,7 @@ function arrangePartner(partner: BuildProject, stand: Stand, frame: THREE.Matrix
   const cell = partner.cell as THREE.Object3D, { poses } = stand;
   pushParts(partner, stand);
   frame.decompose(cell.position, cell.quaternion, cell.scale);
+  cell.userData.home = cell.position.clone();
   if (!poses) return;
   const meshes = [...partner.registry.values()].flatMap(entry => entry.meshes).filter(mesh => mesh.visible);
   for (const pose of poses) drawCopy(meshes, pose, cell);
@@ -232,5 +233,8 @@ export function pageContext(shows: (key: string) => boolean): PageContext {
   return { partners, replaced, seated: beside?.role === 'context' && partners.has(beside.id) };
 }
 export function showPartners({ partners }: PageContext): void {
-  for (const { id, cell } of allPartners()) if (cell) cell.visible = partners.has(id);
+  for (const { id, cell } of allPartners()) if (cell) {
+    cell.visible = partners.has(id);
+    if (cell.visible) cell.position.copy(cell.userData.home as THREE.Vector3);
+  }
 }

@@ -66,7 +66,6 @@ function contextOf(page: BuildPage): PageContext {
   let seen: Set<string> | null = null;
   return pageContext(key => (seen ??= new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)))).has(key));
 }
-export const showPagePartners = (index: number): void => { const page = pages()[index]; if (page) showPartners(contextOf(page)); };
 
 const scenes = new WeakMap<BuildPage, Scene>();
 let shown: Scene | null = null, shownFit: boolean | null = null, shownEpoch = -1, meshes: { registry: typeof MODEL_STATE.registry; revision: string; list: THREE.Mesh[] } | null = null;
