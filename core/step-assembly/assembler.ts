@@ -111,6 +111,7 @@ export interface AssemblyProgress {
 }
 export interface AssemblyIO {
   fetchFile: (url: string) => Promise<Uint8Array>;
+  whole?: boolean;
   progress?: (progress: AssemblyProgress) => void
 }
 export interface GeneratedStat {
@@ -390,6 +391,8 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       return { source, stat, bytes, leaves: [], colors: new Map(), frame: null, matched: [], members: new Set<number>() };
     }));
     mark('fetchFiles', t);
+    const inVain = () => io.whole === true && sources.some(({ stat }) => stat.error);
+    if (inVain()) return { step: new Uint8Array(), stats };
     t = now();
 
     const kernelFiles = new Map<string, KernelFile | null>(), transferred = new Map<string, TopoDS_Shape | null>();
@@ -684,6 +687,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       io.progress?.({ phase: 'read', done: ++readsDone, total: readsTotal, label: read.source.label });
     }
     for (const { stat, hollow } of sources) if (hollow) stat.error ??= 'nothing in it could be read';
+    if (inVain()) return { step: new Uint8Array(), stats };
 
     t = now();
     for (const read of sources) {

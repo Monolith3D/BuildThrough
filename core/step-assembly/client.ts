@@ -23,6 +23,7 @@ import { sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats
 import { IDENTITY16, multiply, type Matrix16 } from '../matrix.js';
 import { toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
+import { mayPass, patientReader, type PatientReader } from '../patient-read.js';
 
 export const STEP_DOWNLOAD_SURFACE = 'builder.step-download';
 export const SOURCE_MIRROR = 'https://raw.githubusercontent.com/';
@@ -39,7 +40,6 @@ export interface AssembledStep {
   fileName: string;
   size: { x: number; y: number } | null;
   missing: MissingSource[];
-  unread: { files: number; of: number };
   stats: AssemblyStats;
   kernel: KernelTimings & { cold: boolean; instanceMs: number };
   wallMs: number
@@ -142,7 +142,7 @@ export const stepDownloadFileName = (): string => buildDownloadStem() + '.step';
 
 async function fetchJson(url: string, noStore = false): Promise<unknown> {
   const response = await (staticBundleId() && !/^https?:\/\//i.test(url) ? fetchData(url) : fetch(url, noStore ? { cache: 'no-store' } : {}));
-  if (!response.ok) throw new Error(url.split('/').pop() + ' HTTP ' + response.status);
+  if (!response.ok) throw Object.assign(new Error(url.split('/').pop() + ' HTTP ' + response.status), { status: response.status });
   return response.json();
 }
 
@@ -151,7 +151,7 @@ async function fetchSmartObjects(base: string): Promise<unknown> {
   if (bundleLacksData(path)) return null;
   const response = await (staticBundleId() ? fetchData(path) : fetch(path));
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error('smart_objects.json HTTP ' + response.status);
+  if (!response.ok) throw Object.assign(new Error('smart_objects.json HTTP ' + response.status), { status: response.status });
   return response.json();
 }
 
@@ -217,35 +217,18 @@ const scaled = (phase: string, done: number, total: number) => {
 };
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
 
-function isKitSourceUrl(url: string, kitRepository?: string): boolean {
-  if (!kitRepository) return false;
-  const gh = githubFile(url);
-  if (gh) return `${gh.owner}/${gh.repo}`.toLowerCase() === kitRepository.toLowerCase();
-  const repo = kitRepository.split('/').pop()?.toLowerCase();
-  return !!repo && url.toLowerCase().includes('/' + repo + '/');
-}
-
-export function missingFromStats(stats: AssemblyStats, parts: readonly { name: string; shown: boolean; file?: string }[], kitRepository?: string): MissingSource[] {
+export function missingFromStats(stats: Pick<AssemblyStats, 'unplaced' | 'unfitted'>, parts: readonly { name: string }[]): MissingSource[] {
   const out: MissingSource[] = [];
-  const failed = new Set<string>();
-  const named = new Set<string>();
-  for (const source of stats.sources) if (source.error) {
-    failed.add(source.id || source.url);
-    if (!named.has(source.url)) {
-      named.add(source.url);
-      out.push({ what: source.label, file: source.label, kit: isKitSourceUrl(source.url, kitRepository), reason: source.error || 'not read' });
-    }
-  }
-  const tally = (indices: readonly number[], skipFailed: boolean, reason: string) => {
+  const tally = (indices: readonly number[], reason: string) => {
     const counts = new Map<string, number>();
     for (const i of indices) {
       const part = parts[i];
-      if (part && (!skipFailed || !(part.file && failed.has(part.file)))) counts.set(part.name, (counts.get(part.name) || 0) + 1);
+      if (part) counts.set(part.name, (counts.get(part.name) || 0) + 1);
     }
     counts.forEach((count, what) => out.push({ what, count, reason }));
   };
-  tally(stats.unplaced, true, 'no published file carries it');
-  tally(stats.unfitted || [], false, 'no published file holds it in the shape the Builder draws');
+  tally(stats.unplaced, 'no published file carries it');
+  tally(stats.unfitted || [], 'no published file holds it in the shape the Builder draws');
   return out;
 }
 
@@ -331,7 +314,14 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
   });
   return Object.freeze({ ...lead, members: Object.freeze(members), ...(misplaced ? { misplaced } : {}) });
 }
-const runAdapterManifest = async (mc: StepAssemblyContext, unread: Set<string>): Promise<StepManifest> => mc.adapter.manifest({ ...mc, unread, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await fetchSmartObjects(mc.base), fetchJson: path => fetchJson(path, true) });
+const runAdapterManifest = async (mc: StepAssemblyContext, unread: Set<string>, read: PatientReader): Promise<StepManifest> => mc.adapter.manifest({
+  ...mc, unread, config: { ...mc.config }, build: mc.build ? { config: { ...mc.build.config }, rows: [...mc.build.rows] } : null, smartObjects: mc.smartObjects ? mc.smartObjects : await read(() => fetchSmartObjects(mc.base)),
+  fetchJson: path => read(() => fetchJson(path, true)).catch((error: unknown) => { if (mayPass(error)) unread.add(path); throw error; }),
+});
+function refusePartial(unread: ReadonlySet<string>, sources: readonly { url: string; error?: string | undefined }[]): void {
+  const why = sources.flatMap(({ url, error }) => error ? [[url, error]] : []), lost = new Set([...unread, ...why.map(([url]) => url)]), of = new Set([...unread, ...sources.map(({ url }) => url)]).size;
+  if (lost.size) throw new Error(lost.size === of ? 'Its part files could not be read.' : `${String(lost.size)} of its ${String(of)} part files could not be read.`, { cause: [...unread, ...why.map(row => row.join(': '))] });
+}
 
 export async function assembleBuildStep(onProgress: (progress: StepDownloadProgress) => void = () => {}, options: StepAssemblyOptions = {}): Promise<AssembledStep> {
   if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
@@ -341,11 +331,12 @@ export async function assembleBuildStep(onProgress: (progress: StepDownloadProgr
   if (!context) throw new Error('Open a build first.');
   if (context.misplaced) throw context.misplaced;
   const fileName = options.fileName || context.fileName;
-  const unread = new Set<string>(), manifest = context.members?.length
-    ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context, unread) }))))
-    : await runAdapterManifest(context, unread);
+  const unread = new Set<string>(), read = patientReader(), manifest = context.members?.length
+    ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context, unread, read) }))))
+    : await runAdapterManifest(context, unread, read);
   const { sources, parts, extrusions, rails, belts } = manifest.input;
-  if (![sources, parts, extrusions, rails, belts].some(list => list.length)) throw new Error(unread.size ? 'Its part files could not be read.' : 'This build links no published subassembly files to read.');
+  refusePartial(unread, sources);
+  if (![sources, parts, extrusions, rails, belts].some(list => list.length)) throw new Error('This build links no published subassembly files to read.');
   if (!context.members?.length && context.groupNames) manifest.input.groupNames = { ...context.groupNames };
   if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
   const id = nextId++, timeoutMs = options.timeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
@@ -380,12 +371,11 @@ resolve, reject, cleanup, progress: message => {
       reject(error instanceof Error ? error : new Error(String(error)));
     }
   });
-  const stats = done.stats as AssemblyStats, kitRepo = context.members?.find(m => m.context.dataset?.kitRepository)?.context.dataset?.kitRepository ?? context.dataset?.kitRepository;
-  const files = new Set(stats.sources.map(({ url }) => url)), lost = new Set(stats.sources.flatMap(({ url, error }) => error ? [url] : [])).size + unread.size;
-  if (!stats.placedFromFiles && !stats.placedReused && !stats.generated.length) throw new Error(lost ? 'Its part files could not be read.' : 'No published file carries any of its parts.');
+  const stats = done.stats as AssemblyStats;
+  refusePartial(unread, stats.sources);
+  if (!stats.placedFromFiles && !stats.placedReused && !stats.generated.length) throw new Error('No published file carries any of its parts.');
   return {
-    unread: { files: lost, of: files.size + unread.size },
-step: done.step as Uint8Array, fileName, size: manifest.size, missing: [...manifest.missing, ...missingFromStats(stats, manifest.input.parts, kitRepo)], stats,
+    step: done.step as Uint8Array, fileName, size: manifest.size, missing: [...manifest.missing, ...missingFromStats(stats, manifest.input.parts)], stats,
     kernel: done.kernel as AssembledStep['kernel'], wallMs: Math.round(performance.now() - t0)
 };
 }

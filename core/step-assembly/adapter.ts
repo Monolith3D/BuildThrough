@@ -26,8 +26,7 @@ export interface MissingSource {
   what: string;
   count?: number;
   reason: string;
-  file?: string;
-  kit?: boolean
+  file?: string
 }
 export interface HiddenPart { what: string; count: number }
 export interface StepManifest {
