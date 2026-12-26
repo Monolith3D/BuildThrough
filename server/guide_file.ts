@@ -44,7 +44,7 @@ export function guideProblems(doc: unknown): string[] {
       const at = `${where} move ${i}`, timed = [...Object.keys(move).filter(key => key === 'pool' || key === 'slot'), ...Object.keys(move.how ?? {}).filter(key => key === 'queue' || key === 'stagger' || key === 'order')];
       if (timed.length) bad(`${at} says when it goes (${timed.join(', ')}): name the pieces, page.order says what goes after what, the engine does the rest`);
       if (!(typeof move.ms === 'number' && move.ms > 0 && move.ms <= BEAT_MS)) bad(`${at} takes ${move.ms} ms: a move takes ${BEAT_MS} or less, a screw too, however many turns it makes`);
-      if (move.start !== 0 && !(move.start > 0 && publishedParts(guide, move.of).every(name => legs.has(`${move.start} ${name}`)))) bad(`${at} starts at ${move.start} ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends`);
+      if (move.start !== 0 && !(typeof move.start === 'number' && move.start > 0 && publishedParts(guide, move.of).every(name => legs.has(`${move.start} ${name}`)))) bad(`${at} starts at ${move.start} ms: a piece starts at 0, and only its own later legs follow, each when one that moves it ends`);
       listed(move.of, at);
       part(move.about?.on, at);
       vector(move.from, 3, at);

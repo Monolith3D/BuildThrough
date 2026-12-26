@@ -1429,7 +1429,7 @@ function operationOf(sm: SeenBuild, { id: joinId, returns: goesBack }: Join, ins
 
 function turnedIn(ph: Phase, thread: ScrewThread): Phase[] {
   const dist = len(sub(ph.to.offset, ph.from.offset)), corner = screwProgress(screwTimeSplit(dist, thread) ?? 0, dist, thread), meets = phasePose(ph, corner);
-  const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle - screwTurn(0, dist, thread).angle } };
+  const turn: Phase = { ...ph, kind: 'turn', from: { ...meets, angle: ph.to.angle + screwTurn(1, dist, thread).angle } };
   return corner > 1e-9 ? [{ ...ph, to: meets, permits: { ...ph.permits, seat: false, thread: false } }, turn] : [turn];
 }
 

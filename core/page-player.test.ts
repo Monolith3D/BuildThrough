@@ -84,6 +84,20 @@ test('a row that waits for a long thread moves up at the pace of the screw in fr
   assert.deepEqual([0, 250, 500, 750, 1000].map(ms => at(0, ms / 1500, b, c).map(([, , z = 0]) => Math.round(z * 100) / 100)), [[36, 52], [33, 49], [30, 46], [4, 43], [0, 40]]);
 });
 
+test('a quick screw that waits behind others stays as it lies until its own turn, forwards and one step back', () => {
+  const { a, b, c } = model({ a: HOME, b: HOME, c: HOME }), lies = (mesh: THREE.Object3D) => mesh.quaternion.angleTo(new THREE.Quaternion());
+  open([{ id: 'row', shows: row, moves: [go(row, [0, 0, 14], { ms: 250, how: { screw: true, gap: 6 } })], order: oneByOne }]);
+  assert.equal(spanOf(page()), 750);
+  for (const ms of [0, 60, 125, 190, 249]) { showPage(0, ms / 750); assert.ok(lies(b) < 1e-6 && lies(c) < 1e-6, `${ms} ms`); }
+  showPage(0, 125 / 750);
+  assert.ok(Math.abs(lies(a) - Math.PI) < 1e-6, 'half a turn on half of its time');
+  showPage(0, 250 / 750);
+  showJobs(0, [{ step: 0, win: [0, 250], q: 0.5, keys: queuePeers(page(), ['a']) }]);
+  assert.ok(lies(b) < 1e-6 && lies(c) < 1e-6);
+  showPage(0, 1);
+  assert.deepEqual([a, b, c].map(mesh => lies(mesh) < 1e-6), [true, true, true], 'all land straight');
+});
+
 test('a part that only turns needs no point of its own to turn about', () => {
   const { a } = model({ a: HOME });
   a.userData.baseQuat = a.quaternion.clone();
