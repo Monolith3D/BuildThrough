@@ -18,7 +18,7 @@ import { copyText } from '../core/builder-copy.js';
 import { hasQuestionnaire, questionnaire, renderGuideSurface, resetGuideProgress, restoreGuideProgress } from '../core/questionnaire.js';
 import { activeGuideQuestions, resolveGuideRecommendation, visibleGuideAnswers } from '../core/guide-router.js';
 import { resumeFrom } from '../core/store.js';
-import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, type BuilderRoute } from '../core/builder-route.js';
+import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs, writeAddress, type BuilderRoute } from '../core/builder-route.js';
 import { DATASETS, labelOf } from '../core/datasets.js';
 import { bundleLacksData, fetchData } from '../core/data-transport.js';
 import { deliverablesEnabled as deployDeliverablesEnabled, guidedSetupEnabled as deployGuidedSetupEnabled } from '../core/deploy-flags.js';
@@ -278,7 +278,7 @@ function syncBuildUrlDefault(): void {
     const code = cfgCode();
     if (!code) return;
     const cur = readBuilderRoute(location);
-    history.replaceState(history.state, '', builderRouteUrl({ project: cur.project || PROJECT_STATE.projKey || '', code, view: cur.view === 'projects' ? 'builder' : cur.view, stage: cur.stage, step: cur.step }));
+    writeAddress(builderRouteUrl({ project: cur.project || PROJECT_STATE.projKey || '', code, view: cur.view === 'projects' ? 'builder' : cur.view, stage: cur.stage, step: cur.step }));
   } catch (_) {}
 }
 
@@ -451,7 +451,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       const cur = history.state as { v?: unknown } | null;
       const state = cur?.v === 'preview' ? cur : readBuilderRoute(location).view === 'preview' ? { v: 'preview', d: curDepth() } : null;
       const target = state ? viewUrl('preview', { stage: run.id }) : '';
-      if (state && location.href !== target) history.replaceState(state, '', target);
+      if (state && location.href !== target) writeAddress(target, state);
     } catch (_) {}
   }
 
@@ -482,14 +482,14 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
 
   const histReplace = (view: RoutedView, depth = curDepth(), opts: HistoryOptions = {}): void => {
     if (historyEnabled) try {
-      history.replaceState({ v: view, d: depth }, '', viewUrl(view, opts));
+      writeAddress(viewUrl(view, opts), { v: view, d: depth });
     } catch (_) {}
   };
   const histPush = (view: RoutedView, opts: HistoryOptions = {}): void => {
     if (!historyEnabled) return;
     try {
       if ((history.state as { v?: unknown } | null)?.v === view) histReplace(view, curDepth(), opts);
-      else history.pushState({ v: view, d: curDepth() + 1 }, '', viewUrl(view, opts));
+      else writeAddress(viewUrl(view, opts), { v: view, d: curDepth() + 1 }, true);
     } catch (_) {}
   };
   const histBack = (): boolean => {

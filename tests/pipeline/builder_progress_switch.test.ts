@@ -154,6 +154,14 @@ test('a project opened again after its tab was closed shows the page seen last, 
     await page.locator('#pvExitTop').click()
     await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
     assert.doesNotMatch(await page.locator('#buildTiles .stagetile').first().innerText(), /Locked/i, 'what was reached is open')
+    const build = new URL(page.url()).hash, again = async (leave: () => Promise<unknown>, says: string) => {
+      await leave()
+      await page.locator('#buildTiles .projtile').first().click()
+      await page.locator('#buildTiles .stagetile').first().waitFor({state: 'visible'})
+      assert.equal(new URL(page.url()).hash, build, says)
+    }
+    await again(() => page.locator('#buildHd').getByText('All projects').click(), 'All projects is a way out like any other')
+    await again(() => page.goBack(), 'and so is the Back of the browser')
   } finally { await context.close() }
 })
 

@@ -31,10 +31,8 @@ try {
   redirect();
   const place = lastPlace();
   if (place) history.replaceState(history.state, '', place);
-  window.addEventListener('pagehide', () => { keepPlace(); });
-  document.addEventListener('visibilitychange', () => { keepPlace(); });
-  window.addEventListener('hashchange', redirect);
-  window.addEventListener('popstate', redirect);
+  keepPlace();
+  for (const moved of ['hashchange', 'popstate']) window.addEventListener(moved, () => { redirect(); keepPlace(); });
   const route = readBuilderRoute(location);
   const surfaces = (SETTINGS_STATE.BUILDER_SETTINGS as { phaseSurfaces?: unknown } | null)?.phaseSurfaces;
   const picker = projectsListedHere() ? await import('./project-picker.js') : null;

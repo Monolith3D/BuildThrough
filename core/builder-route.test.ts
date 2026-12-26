@@ -91,6 +91,8 @@ test('a project opens again where its reader left it, a link with a build of its
     assert.deepEqual(['#desk', '#table', '#desk/configure', '#desk/A-D', '#desk/deliverables', '#chair', '#desk+chair', ''].map(back), ['#desk/A-B/top/4', '#desk/A-B/top/4', '#desk/A-B/configure', null, null, null, null, null]);
     keepPlace(page('#chair+desk/C-D+A-B/deliverables'));
     assert.deepEqual([back('#desk+chair'), back('#desk+chair/configure'), back('#desk')], ['#desk+chair/A-B+C-D/deliverables', '#desk+chair/A-B+C-D/configure', '#desk/A-B/top/4'], 'a build of two projects has a place of its own');
+    keepPlace({ hash: '#desk+chair/A-B+C-D/top/2', search: '?builder=1&guide=b2&lang=en' });
+    assert.deepEqual([lastPlace(page('#desk+chair')), back('#desk+chair/configure')], ['https://example.org/builder.html?builder=1&guide=b2#desk+chair/A-B+C-D/top/2', '#desk+chair/A-B+C-D/configure'], 'with the guide that was open, which Configure does not ask for');
     kept.forEach((_, key) => { kept.set(key, '#%%%'); });
     assert.equal(back('#desk'), null, 'a broken record opens the project');
     globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); } } as unknown as Storage;

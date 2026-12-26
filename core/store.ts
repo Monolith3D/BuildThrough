@@ -64,7 +64,8 @@ export function liveGroups(open: BuildGuide | null = GUIDE_STATE.OPEN): Record<s
   const known = live.get(open);
   if (known) return known;
   const lists = listSigsOf(open.guide), stages = new Map<string, string[]>();
-  for (const { id, stage: { label }, page: { shows, opens = shows } } of open.pages) stages.set(label, [...stages.get(label) ?? [], [id, lists[opens], lists[shows]].join('|')]);
+  for (const { id, stage: { label }, page: { title, text, follows, shows, opens = shows, moves = [] } } of open.pages)
+    stages.set(label, [...stages.get(label) ?? [], JSON.stringify([id, title, text, follows, lists[opens], lists[shows], moves.map(({ of, from, to, turn }) => [lists[of], from, to, turn])])]);
   const groups = Object.fromEntries([...stages].map(([g, sigs]) => [g, { n: sigs.length, fp: sigs.length + ':' + hashSig(sigs.join('~')).toString(36) }]));
   live.set(open, groups);
   return groups;
@@ -150,7 +151,7 @@ export function recordReach(curIdx: number) {
   writeStore(s => {
     const b = (s.builds[k] ??= { tot, ts: 0, groups: {} });
     b.tot = tot;
-    const e = (b.groups[g] ??= { n, r: -1 });
+    const known = b.groups[g], e = known && (!known.fp || known.fp === live?.fp) ? known : (b.groups[g] = { n, r: -1 });
     e.n = n;
     e.fp = live?.fp;
     e.r = Math.max(e.r ?? -1, rel);

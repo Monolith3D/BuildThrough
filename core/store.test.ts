@@ -74,6 +74,13 @@ test('the build a reader is on keeps its place, and a stage starts again when it
   assert.deepEqual(progForBuild().groups, {});
 });
 
+test('a stage changes with what its pages tell and move, not with how they are looked at', () => {
+  const page = { stage: 'Frame', id: 'f1', title: 'Mount it', shows: ['occ|a', 'occ|b'], moving: ['occ|a'], ms: 500 }, marks = (more: object, edit = (_page: { [field: string]: unknown }): void => {}) => { const guide = guideOf([{ ...page, ...more }] as Parameters<typeof guideOf>[0]); edit(guide.pages[0] as never); openTestGuide(guide); return must(liveGroups()['Frame'], 'the stage').fp; };
+  const move = (to: number[]) => (own: { [field: string]: unknown }) => { own['moves'] = [{ of: own['moving'], start: 0, ms: 500, from: [0, 0, 20], to }]; }, same = marks({}, move([0, 0, 0]));
+  assert.equal(marks({}, own => { move([0, 0, 0])(own); Object.assign(own, { view: { r: [0, 0, 0, 1] }, ms: 900, lead: 0 }); }), same, 'another camera or pace');
+  for (const [what, changed] of [['its title', marks({ title: 'Screw it on' }, move([0, 0, 0]))], ['its text', marks({ text: 'From below.' }, move([0, 0, 0]))], ['its motion', marks({}, move([0, 0, 5]))]]) assert.notEqual(changed, same, what);
+});
+
 test('only pages of the build count, and a stage goes on at the page that was seen last', () => {
   openTestGuide(guideOf([{ stage: 'Core', id: 'core_1', shows: ['keep'] }, { stage: 'Core', id: 'core_2', opens: ['keep'], shows: ['keep', 'drop'] }, { stage: 'Other', id: 'other_1', shows: ['drop'] }]), key => key === 'keep');
   assert.deepEqual(Object.entries(liveGroups()).map(([stage, { n }]) => [stage, n]), [['Core', 1]]);
@@ -91,6 +98,8 @@ test('a new version of the guide keeps the place in every stage it left alone, a
   assert.equal(progForBuild().groups['Assembly']?.r, 2);
   openTestGuide(guideWith({ Frame: [3, 'new'], Assembly: [4, 'new'] }, 34));
   assert.deepEqual(progForBuild().groups, {});
+  play([3, 4, 5, 6], 3);
+  assert.deepEqual([progForBuild().groups['Assembly']?.r, resumeFrom('Assembly', 3, 6, [3, 4, 5, 6])], [0, 3], 'a changed stage opened by its link starts at the page that was seen, not at what was reached in the old one');
   const newer = { v: 99, builds: { 'ALPHA-FAST': 'something new' } };
   kept.set(PROG_KEY + '|', JSON.stringify(newer));
   play([3, 4, 5, 6], 5);
