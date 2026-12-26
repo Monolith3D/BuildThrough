@@ -56,6 +56,17 @@ test('each page shows its own fields', () => {
     assert.deepEqual(shown(), [field]);
   }
 });
+test('a choice another project rules out is shown, and a press on it says why instead of choosing it', () => {
+  show({ axes: [axis('drive', 'two all'), axis('mount', 'plain fancy')], constraints: [{ cells: { drive: { two: 'out' } }, when: { mount: ['plain'] }, reason: 'The belt needs all four motors.' }] }, { drive: 'all', mount: 'plain' });
+  const choices = (field: string) => must(cells().find(cell => cell.dataset.axisId === field), field).querySelectorAll('.stab') as unknown as { dataset: { val: string }; onclick(): void; getAttribute(name: string): string | null }[];
+  const locked = () => must(choices('drive').find(({ dataset }) => dataset.val === 'two'), 'the locked choice'), boxes = () => dom.host.querySelectorAll('.cfgdetail').map(box => [box.dataset.detailId, box.classList.contains('open'), /all four motors/.test(box.innerHTML)]);
+  assert.deepEqual([locked().getAttribute('aria-disabled'), locked().getAttribute('aria-expanded'), boxes().map(([, open, says]) => [open, says])], ['true', 'false', [[false, true]]], 'only what has something to say has a box');
+  locked().onclick(); dom.flushFrames();
+  assert.deepEqual([CONFIGURATION_STATE.treeCfg['drive'], locked().getAttribute('aria-expanded'), boxes()[0]?.[1]], ['all', 'true', true]);
+  must(choices('mount').find(({ dataset }) => dataset.val === 'fancy'), 'the other mount').onclick(); dom.flushFrames();
+  locked().onclick(); dom.flushFrames();
+  assert.deepEqual([CONFIGURATION_STATE.treeCfg['drive'], locked().getAttribute('aria-disabled')], ['two', null], 'it can be chosen once nothing rules it out');
+});
 test('a size goes by its own step within the range the other choices leave, and says when no size like it is kept', () => {
   const mode = axis('mode', 'free locked'), locked = { when: { mode: ['locked'] } };
   const choose = show({ axes: [mode, { ...axis('size', '300 250 350'), fromDimensions: ['bx'] }], dimensions: [

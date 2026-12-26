@@ -87,10 +87,26 @@ test('a selection is the same in any order, and what cannot join says why', () =
     assert.deepEqual([await pick(page, second), await picked(page), await why(page, second) !== ''], [joins, joins ? [first, second].sort().join('') : first, !joins], first + second);
   }
   await several(page);
-  assert.deepEqual([await pick(page, 'd', 'a'), await why(page, 'a')], [false, 'D needs B to connect.']);
+  assert.deepEqual([await pick(page, 'd', 'a'), await why(page, 'a')], [false, 'A needs B to connect.']);
   assert.ok(await pick(page, 'b', 'a'));
   await page.locator('.pick-go').click();
   assert.equal(await opened(page), 'a+b+d');
+}));
+test('the card picked last opens the whole selection, so nobody has to scroll back for it', () => tabs(async open => {
+  const page = await open(), here = (id: string) => tile(page, id).getByText('Configure together');
+  await several(page);
+  await pick(page, 'b');
+  assert.equal(await here('b').count(), 0, 'one project alone is not configured together');
+  await pick(page, 'c');
+  assert.deepEqual([await here('b').count(), await here('c').count(), await here('d').count()], [1, 1, 0]);
+  await here('c').click();
+  assert.equal(await opened(page), 'b+c');
+  const bridge = await open();
+  await several(bridge);
+  assert.ok(await pick(bridge, 'd', 'b', 'a'));
+  assert.ok(await button(bridge, 'b').isDisabled(), 'the others need it, so it stays picked');
+  await tile(bridge, 'b').getByText('Configure together').click();
+  assert.equal(await opened(bridge), 'a+b+d', 'and it opens them as well');
 }));
 test('a selection in the address keeps every pick, says what is missing, and takes one more', () => tabs(async open => {
   const page = await open('?pick=d,a'), go = page.locator('.pick-go');

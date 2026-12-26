@@ -99,7 +99,7 @@ export function deliverablesMeta(stats: DeliverablesStats = {}): string {
   const files = Number(stats.files) || 0;
   const kits = Number(stats.kits) || 0;
   const lines = Math.max(0, (Number(stats.lines) || 0) - (stats.kitRows == null ? kits : Number(stats.kitRows) || 0));
-  return files + ' file' + (files === 1 ? '' : 's') + ' · ' + lines + ' distinct item' + (lines === 1 ? '' : 's') + (kits ? ' · ' + kits + ' kit' + (kits === 1 ? '' : 's') : '');
+  return (files ? files + ' file' + (files === 1 ? '' : 's') + ' · ' : '') + lines + ' distinct item' + (lines === 1 ? '' : 's') + (kits ? ' · ' + kits + ' kit' + (kits === 1 ? '' : 's') : '');
 }
 
 const tcopy = (id: string, key: 'title' | 'note', fb: string) => copyText('builder.tile.' + id, key, fb);
@@ -194,7 +194,7 @@ function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string
 
 export function createStagesScreen(R: ReaderContext) {
   const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
-    setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, guidedSetup, deliverables,
+    setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables,
     pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds,
     stageRuns, histPush, gotoProjects, applyView } = R;
 
@@ -228,7 +228,7 @@ export function createStagesScreen(R: ReaderContext) {
     if (BUILDER_DOCS_STATE._deliv.sourceFailed) return tile(Object.keys(BUILDER_DOCS_STATE._deliv.failures || {}).includes('bom') ? 'The bill of materials did not load. Open to try again' : 'Part of the download did not load. Open to try again');
     const cats = configuredBom() as BomCategory[];
     if (bomNativeIssue()) return tile('The bill of materials has a problem. Open to see it');
-    const files = offeredFileParts().length + (packageWithheld() ? 0 : generatedPackageFiles().length);
+    const files = offeredFileParts().length + generatedPackageFiles().length + Number(offeredWholeBuild());
     const { lines, kitRows, kits } = R.bomCounts(cats);
     return tile(deliverablesMeta({ files, lines, kits, kitRows }), 'Configured BOM');
   }
@@ -287,9 +287,8 @@ export function createStagesScreen(R: ReaderContext) {
     return (buildParts() ?? [null]).map(part => {
       const project = part?.project ?? String(PROJECT_STATE.projKey || ''), beside = !!part && !part.guide, partner = beside ? partnerGuide(project) : null;
       const written = (beside ? currentBuild().projects.find(({ id }) => id === project)?.guide : GUIDE_STATE.GUIDE)?.pages.length;
-      const withheld = beside ? !hasOwnGuide(project) : pathWithheld();
-      return { part, project, partner, runs: beside ? partner?.runs ?? [] : stageRuns(), soon: beside ? !!partner?.comingSoon : currentStageReleaseView(project).comingSoon,
-        state: !written ? 'unwritten' : withheld ? 'withheld' : 'open' };
+      const withheld = beside ? !hasOwnGuide(project) : pathWithheld(), runs = beside ? partner?.runs ?? [] : stageRuns(), soon = beside ? !!partner?.comingSoon : currentStageReleaseView(project).comingSoon;
+      return { part, project, partner, runs, soon, state: !written ? 'unwritten' : withheld ? 'withheld' : part && !runs.length && !soon ? 'unwritten' : 'open' };
     });
   }
   function downloadState(): 'open' | 'failed' | 'locked' | '' {
@@ -312,8 +311,9 @@ export function createStagesScreen(R: ReaderContext) {
   }
   function journeyPhases(): PhaseName[] {
     const planned = R.introductionAvailable() || R.primerAvailable() || questionsListed();
-    const guided = guideSections().some(({ state, runs, part, partner }) => state === 'open' && (runs.length > 0 || (part?.guide === false && !partner)));
-    return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : guided);
+    const open = guideSections().filter(({ state }) => state === 'open'), guided = open.some(({ runs }) => runs.length > 0);
+    const prepares = open.some(({ runs, partner }) => runs.some(run => pagePhase((partner?.open.pages ?? pages())[run.start] as BuildPage) === 'Prepare'));
+    return PHASES.filter(phase => phase === 'Plan' ? planned : phase === 'Configure' ? hasProjectConfig() : phase === 'Download' ? !!downloadState() : phase === 'Prepare' ? prepares : guided);
   }
   function standsAt(): { phase: string; page: string; passed: PhaseName[] } {
     const download = downloadState(), opened = download === 'open' && downloadOpened(), done: PhaseName[] = [], at = (phase: string, page: string) => ({ phase, page, passed: done });
@@ -502,7 +502,6 @@ export function createStagesScreen(R: ReaderContext) {
         body.appendChild(built.tile);
       });
       if (soon) body.appendChild(soonTileEl());
-      if (part && !runs.length && !soon) body.appendChild(noteEl('No assembly guide for these options yet. Its parts and files are in Download.'));
     }
   }
 

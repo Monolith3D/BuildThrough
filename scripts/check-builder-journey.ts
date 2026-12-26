@@ -185,7 +185,7 @@ try {
         for (const group of document.querySelectorAll('#cfgSel [data-detail-key]')) {
           const key = group.getAttribute('data-detail-key');
           const current = group.querySelector('button.on[data-val]')?.getAttribute('data-val');
-          const other = group.querySelector('button[data-val]:not(.on):not(:disabled)')?.getAttribute('data-val');
+          const other = group.querySelector('button[data-val]:not(.on, .bcollapsed, [aria-disabled="true"])')?.getAttribute('data-val');
           if (key && current && other) return { key, current, other };
         }
         return null;
@@ -205,8 +205,8 @@ try {
     if (onDownload || await tile('.delivtile').count() > 0) {
       await route(datasetId, 'Download', () => onDownload ? Promise.resolve() : tile('.delivtile').click(), bomLoaded);
       const bomCount = await p.locator('#bomCount').innerText();
-      const totals = /^(\d+) distinct items? · (\d+) parts?(?: · (\d+) kits?)?$/i.exec(bomCount.trim());
-      assert(totals, 'BOM must show item and part totals, and kits when it has any: ' + bomCount);
+      const totals = /^(\d+) distinct items?(?: · (\d+) parts?)?(?: · (\d+) kits?)?$/i.exec(bomCount.trim());
+      assert(totals, 'BOM must show its item total, and parts and kits when it has any: ' + bomCount);
       const [itemCount, partCount, kitCount] = totals.slice(1).map(v => Number(v ?? 0)) as [number, number, number];
       const dlButton = p.locator('#dlPkg');
       if (await dlButton.count() > 0 && await dlButton.isVisible() && await dlButton.isEnabled()) {

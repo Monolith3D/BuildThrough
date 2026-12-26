@@ -56,6 +56,7 @@ test('overview choice rows', () => {
 test('a BOM row is an item', () => {
   assert.equal(deliverablesMeta({files:2,lines:3}), '2 files · 3 distinct items');
   assert.equal(deliverablesMeta({files:1,lines:1}), '1 file · 1 distinct item');
+  assert.equal(deliverablesMeta({files:0,lines:21}), '21 distinct items', 'no files are not counted');
   assert.equal(deliverablesMeta({files:1,lines:6,kits:1}), '1 file · 5 distinct items · 1 kit', 'a kit is counted as a kit, as the BOM total counts it');
   assert.equal(deliverablesMeta({files:1,lines:7,kits:3,kitRows:2}), '1 file · 5 distinct items · 3 kits', 'kits count by how many the build needs: one main kit and two sub-assembly kits are 3 kits on two rows');
 });

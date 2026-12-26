@@ -572,7 +572,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
       cell.append(Object.assign(document.createElement('span'), { className: 'csl', textContent: String(axis.label || id) }),
         mkFusedSeg(id, axis.values.map(v => ({ value: String(v.code), label: String(v.label || v.code), axisLabel: String(axis.label || id) })), undefined, value => {
           panel.dispatchEvent(new CustomEvent('intro-pick', { detail: { axis: id, value } }));
-        }, row, {}));
+        }, row));
       row.appendChild(cell);
     });
     ['introNav', 'introCta'].forEach(id => { $(id)?.remove(); });

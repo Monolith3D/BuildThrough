@@ -9,7 +9,7 @@ import { optExclusions, pickCfgValue } from './config-resolve.js';
 import { cfgDetail, cfgDetailId } from './config-detail.js';
 import { esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
-import { axisValueLabel, fieldOnTab, fieldTab, matrixTabs, sizeKeyed, unstoredSizeKey, type BuildConfig, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
+import { axisValueLabel, fieldOnTab, fieldTab, matrixTabs, sizeKeyed, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
 import { runCommand } from './app-control.js';
 import { pluginConfigNotices } from './project-plugins.js';
@@ -29,13 +29,15 @@ interface DetailOptionInput {
   value: unknown;
   label?: string;
   axisLabel?: string;
-  on?: boolean
+  on?: boolean;
+  lock?: string | undefined
 }
 interface SegmentOption {
   value: string;
   label: string;
   axisLabel?: string;
-  on?: boolean
+  on?: boolean;
+  lock?: string | undefined
 }
 type FusedSegment = HTMLSpanElement & { _fsKey?: string; _thumbWidth?: number };
 type StepperCell = HTMLSpanElement & { _dim?: MatrixDimension };
@@ -155,13 +157,17 @@ export function captureThumbs(target: CfgTarget = 'cfgSel') {
 }
 
 const normalizeDetailOption = (v: unknown): DetailOptionInput => v && typeof v === 'object' ? v as DetailOptionInput : { value: v };
+function writtenDetail(key: string, o: DetailOptionInput) {
+  const info = cfgDetail(key, o.value, { option: o.label, field: o.axisLabel });
+  return info.intro || info.body || info.note || typeof ST.hooks?.editBuilderCopy === 'function' ? info : null;
+}
 export function appendCfgDetails(w: HTMLElement, key: string, values: unknown[]) {
   const seen = new Set<string>(), editBuilderCopy = ST.hooks?.editBuilderCopy;
   for (const v of values) {
     const o = normalizeDetailOption(v), id = cfgDetailId(key, o.value);
     if (seen.has(id)) continue;
     seen.add(id);
-    const info = cfgDetail(key, o.value, { option: o.label, field: o.axisLabel });
+    const info = o.lock ? { ...cfgDetail(key, o.value, { option: o.label, field: o.axisLabel }), intro: o.lock, body: '', note: '' } : writtenDetail(key, o);
     if (!info) continue;
     const d = mkEl('div', 'cfgdetail');
     d.dataset.detailId = id;
@@ -203,7 +209,10 @@ export function syncCfgDetailDrawers(target: CfgTarget = 'cfgSel') {
     const id = cfgDetailId(key, b.dataset.val);
     const hasDetail = details.some(d => d.dataset.detailId === id);
     if (hasDetail) b.setAttribute('aria-expanded', id === openId ? 'true' : 'false'); else b.removeAttribute('aria-expanded');
-    seg.querySelectorAll('.stab:not(.on)').forEach(x => x.removeAttribute('aria-expanded'));
+    seg.querySelectorAll<HTMLButtonElement>('.stab').forEach(x => {
+      if (x === b) return;
+      if (x.getAttribute('aria-disabled')) x.setAttribute('aria-expanded', String(cfgDetailId(key, x.dataset.val) === openId)); else x.removeAttribute('aria-expanded');
+    });
     const live = [...seg.querySelectorAll('.stab')].filter(x => !x.classList.contains('bcollapsed')).length;
     if (live <= 1 && !hasDetail && !seg.classList.contains('stepper')) b.tabIndex = -1; else b.removeAttribute('tabindex');
     if (!seg.classList.contains('stepper')) seg.querySelectorAll('.stab').forEach(x => x.setAttribute('aria-pressed', String(x.classList.contains('on'))));
@@ -212,7 +221,7 @@ export function syncCfgDetailDrawers(target: CfgTarget = 'cfgSel') {
 }
 
 function wireCfgDetailHint(seg: FusedSegment, b: HTMLButtonElement, key: string, val: string) {
-  if (!cfgDetail(key, val)) return;
+  if (!writtenDetail(key, { value: val })) return;
   let timer: TimerId | null = null, hinted = false;
   const clearTimer = () => {
     if (timer !== null) {
@@ -249,7 +258,7 @@ function wireCfgDetailHint(seg: FusedSegment, b: HTMLButtonElement, key: string,
   });
 }
 
-export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string | undefined, onPick: (value: string) => void, target: CfgTarget = 'cfgSel', config: BuildConfig = CONFIGURATION_STATE.treeCfg) {
+export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string | undefined, onPick: (value: string) => void, target: CfgTarget = 'cfgSel') {
   const seg = mkEl('span', 'seg fused') as FusedSegment;
   watchThumb(seg);
   seg._fsKey = key;
@@ -264,19 +273,18 @@ export function mkFusedSeg(key: string, options: SegmentOption[], selVal: string
     const b = mkEl('button', 'stab' + (o.value === selVal ? ' on' : '') + (o.on === false ? ' bcollapsed bnoanim' : '') + (i === lastOn ? ' blast' : ''), o.label);
     b.type = 'button';
     b.dataset.val = o.value;
-    const lock = MATRIX_STATE.MAT?.constraints?.find(rule => rule.cells[key]?.[o.value] && matches(rule.when, config));
-    if (lock) {
+    if (o.lock) {
       b.classList.remove('bcollapsed');
-      b.disabled = true;
-      b.title = lock.reason;
-      b.setAttribute('aria-label', o.label + '. ' + lock.reason);
+      b.setAttribute('aria-disabled', 'true');
+      b.title = o.lock;
+      b.setAttribute('aria-label', o.label + '. ' + o.lock);
     } else if (o.on === false) {
       b.tabIndex = -1;
       b.setAttribute('aria-hidden', 'true');
     }
     wireCfgDetailHint(seg, b, key, o.value);
     b.onclick = () => {
-      if (o.value === selVal) {
+      if (o.lock || o.value === selVal) {
         const id = cfgDetailId(key, o.value);
         setConfiguration('cfgDetailKey', CONFIGURATION_STATE.cfgDetailKey === id ? '' : id);
         syncCfgDetailDrawers(target);
@@ -645,7 +653,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
     w.dataset.axisId = a.id;
     w.innerHTML = '';
     w.appendChild(mkEl('span', 'csl', a.label || a.id));
-    const segOpts: SegmentOption[] = a.values.map(v => ({ label: must(axisValueLabel(a, v, CONFIGURATION_STATE.treeCfg), 'axis value label'), value: v.code, axisLabel: a.label || a.id, on: !ex.has(a.id + '|' + v.code) }));
+    const segOpts: SegmentOption[] = a.values.map(v => ({ label: must(axisValueLabel(a, v, CONFIGURATION_STATE.treeCfg), 'axis value label'), value: v.code, axisLabel: a.label || a.id, on: !ex.has(a.id + '|' + v.code), lock: MATRIX_STATE.MAT?.constraints?.find(rule => rule.cells[a.id]?.[v.code] && matches(rule.when, CONFIGURATION_STATE.treeCfg))?.reason }));
     w.appendChild(mkFusedSeg(a.id, segOpts, CONFIGURATION_STATE.treeCfg[a.id], val => {
       pickCfgValue(a.id, val);
       rerender();

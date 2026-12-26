@@ -203,12 +203,13 @@ export function renderProjectPicker(items: PickItem[]): void {
       const action = selecting ? (on ? 'Selected' : locked ? 'Locked' : 'Select') : item.links ? '' : locked ? 'Locked' : 'Open';
       const cover = '<span class="project-thumb-fallback" aria-hidden="true">' + esc(item.label.charAt(0).toUpperCase()) + '</span>' + (item.cover ? '<img class="project-thumb" alt="" loading="lazy" src="' + esc(item.cover) + '">' : '');
       const actions = (action ? `<button type="button" class="pv-open"${locked ? ' disabled' : selecting ? ` aria-pressed="${on}"` : ''}>${action}</button>` : '')
-        + cardLinksOf(item).map(link => `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`).join('');
+        + (on && picked.length > 1 && !problem ? '<button type="button" class="pick-here">Configure together</button>' : cardLinksOf(item).map(link => `<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(link.label)}</a>`).join(''));
       const status = projectStatusLabel(item.id);
       const tile = tileEl({ cls: 'stagetile projtile' + (locked ? ' locked' : ''), coverCls: 'stagecover projectcover', coverInner: cover, name: esc(item.label), meta: esc(item.note), facts: esc(reason), pv: actions, ...(status ? { chip: esc(status) } : {}) });
-      if (!locked) tile.addEventListener('click', e => {
-        if ((e.target as Element).closest('a')) return;
-        if (selecting) {
+      tile.addEventListener('click', e => {
+        if ((e.target as Element).closest('.pick-here')) openItems(picked);
+        else if (locked || (e.target as Element).closest('a')) return;
+        else if (selecting) {
           picked = next;
           refocus = item.id;
           draw();
