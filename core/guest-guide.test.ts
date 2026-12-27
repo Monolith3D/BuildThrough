@@ -13,6 +13,7 @@ const { beamLength, beamSizes, drawnFrom, openBuild, parts, tree } = await impor
 const { guideOf } = await import('./guide.support.ts');
 const { inGuideOf } = await import('./guest-guide.js');
 const { openGuideOfBuild } = await import('./open-guide.js');
+const { registerScenePlacement } = await import('./project-plugins.js');
 const { showPage } = await import('./page-player.js');
 const { CURSOR_STATE, setCursor } = await import('./state-cursor.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
@@ -68,4 +69,17 @@ test('what the guide beside has borrowed from the open project it draws itself, 
   assert.deepEqual(beside(), ['occ|beam', 'occ|bulb', 'occ|left', 'occ|old', 'occ|right']);
   showPage(0, 1);
   assert.ok(parts().some(mesh => mesh.userData.partKey === 'occ|occ_aa'), 'its own page has it');
+});
+
+test('what the guide beside has borrowed stands where its own choices place it', async () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], block = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()), { name: 'block' });
+  registerScenePlacement({ kind: 'by-option', matrix: (_, { opt }) => I.map((n, i) => i === 3 && opt === 'O' ? 5 : n) });
+  const borrowed = { descriptors: { unit: { kind: 'asset', role: 'narration', asset: 'variants/library/unit/asset.json', label: 'Unit', registration: I, placement: { kind: 'by-option' } } } }, made = [{ occId: 'occ_aa', comp: 'block', name: 'Block', geomId: 'geo_block', m: I }];
+  const [part] = await loadSceneAssetLibrary(borrowed, () => Promise.resolve({ format: 'monolith-scene-asset-v1', id: 'unit', label: 'Unit', project: 'rail', occurrences: ['occ_aa'] }), () => Promise.reject(new Error('it has no library of its own')), new Map(), () => Promise.resolve({ manifest: { _main: { parts: made } }, scene: new THREE.Group().add(block) }));
+  openAt('rail', 0);
+  const slider = must(partnerOf('slider'), 'slider'), tool = new THREE.Mesh();
+  tool.userData.seat = new THREE.Vector3();
+  slider.smartObjects = borrowed;
+  slider.registry.set('occ|' + must(part, 'the borrowed part').occId, { meshes: [tool], name: 'Block' });
+  assert.deepEqual(inGuideOf('slider', () => [tool.userData.seat?.x, tool.position.x]), [5, 5]);
 });
