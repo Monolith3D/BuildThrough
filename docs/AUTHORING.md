@@ -42,8 +42,8 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 
 ## Two projects as one build
 
-`pairs/<a>+<b>.json`, the two project ids in alphabetical order, says how two projects go together. Each keeps its own decision
-matrix.
+`pairs/<a>+<b>.json`, ids in alphabetical order, says how two projects go together. Each keeps its own matrix. The one that others
+follow leads in Configure and alone shows what it settles.
 
 - `rows` are matrix rows between the two. `cells` name a field as `<project>.<field>` and mark its values `need` or `out`, so a choice
   in one can rule out a choice in the other, with a `reason` the reader sees. A row with a `target` (`project` and
@@ -59,8 +59,8 @@ matrix.
 
 A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
 partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in), or
-without a stand-in in every step off the bench. It is never a step, and the camera frames the guide's own parts. No
-other project of the build is drawn in these steps.
+without one in every step off the bench. It is never a step, and the camera frames the guide's own parts. No other
+project of the build is drawn.
 
 To work on the partner's own parts, add `assets/<id>/asset.json` with
 `{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it

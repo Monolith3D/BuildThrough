@@ -495,7 +495,7 @@ function setRowOpen(cell: HTMLElement, open: boolean, animate: boolean, marginBo
 export function configurableAxisStates(axes: MatrixAxis[] | null | undefined, exclusions: Iterable<string> | null | undefined): { axis: MatrixAxis; on: boolean }[] {
   const ex = exclusions instanceof Set ? exclusions : new Set(exclusions || []);
   return (Array.isArray(axes) ? axes : []).filter(a => !sizeKeyed(a))
-    .map(axis => ({ axis, on: (Array.isArray(axis?.values) ? axis.values : []).some(v => !ex.has(axis.id + '|' + v.code)) }));
+    .map(axis => ({ axis, on: !axis.inherited && (Array.isArray(axis?.values) ? axis.values : []).some(v => !ex.has(axis.id + '|' + v.code)) }));
 }
 
 const configTabScope = () => String(PROJECT_STATE.projKey || 'project');
@@ -698,7 +698,8 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   for (const sel of ['[data-plugin-notice]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
   if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
-  const reasons = new Set((MATRIX_STATE.MAT.constraints ?? []).flatMap(rule => matches(rule.when, CONFIGURATION_STATE.treeCfg) && cells.some(({ axis }) => rule.cells[axis.id]) ? [rule.reason] : []));
+  const reasons = new Set((MATRIX_STATE.MAT.constraints ?? []).flatMap(rule => matches(rule.when, CONFIGURATION_STATE.treeCfg) && cells.some(({ axis, on }) => on && rule.cells[axis.id]) ? [rule.reason] : []));
+  if (activeTab && ![...cells, ...dimStates].some(({ on }) => on)) reasons.add('No options left to choose here, because the rest of your build already sets them.');
   if (reasons.size) appendConfigNotice(host, 'memberProblem', '1', [...reasons].join(' '));
   for (const notice of pluginConfigNotices({ dataset: PROJECT_STATE.DS, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, activeTab, liveTabs: live })) {
     appendConfigNotice(host, 'pluginNotice', notice.key, notice.text);

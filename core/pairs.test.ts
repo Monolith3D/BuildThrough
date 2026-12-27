@@ -72,6 +72,36 @@ test('every project writes the sizes they share as they are, and without the opt
   }
   assert.deepEqual([{},{a:'A'},{b:'B'}].map(cfg => buildCode(off,cfg,null)),['','','']);
 });
+const project = (id: string, axes: Record<string,string>, parts: number, more: object = {}) => ({id,label:id,matrix:{version:1, sections:[], ...more,
+  axes:Object.entries(axes).map(([axis,codes]) => ({id:axis,label:axis,values:codes.split(' ').map(code => ({code}))})),
+  rows:[{id:'parts',name:'Parts',section:'all',cells:{},occurrences:Array.from({length:parts},(_,i) => `${id}_${String(i)}`)}, ...(more as {rows?: object[]}).rows ?? []]} as unknown as MatrixDocument});
+const follow = (above: string, below: string, axis: string, codes: string) => codes.split(' ').map(code => ({cells:{[`${below}.${axis}`]:{[code]:'need' as const}},when:{[`${above}.${axis}`]:[code]},reason:`Match the ${above}.`}));
+const size = {dimensions:[{id:'width',min:100,max:400,step:50,default:200}]}, members = [
+  project('box',{platform:'low high',colour:'red blue'},2,size), project('carrier',{platform:'low high',drive:'two all'},5), project('door',{platform:'low high',colour:'red blue',hinge:'left right'},3,size), project('knob',{fit:'small large'},1),
+  project('lamp',{power:'weak strong',seat:'wall post'},4,{rows:[{id:'o',name:'o',section:'all',kind:'option',optAxis:'power',optCode:'weak',cells:{seat:{post:'out'}}}]}),
+], pairs: PairMatrix[] = [
+  {projects:['box','carrier'],rows:[{cells:{'box.platform':{low:'need'}},reason:'The carrier is low.'}]},
+  {projects:['box','door'],rows:[...follow('box','door','platform','low high'),...follow('box','door','colour','red blue')]},
+  {projects:['box','knob'],rows:[{cells:{'knob.fit':{small:'need'}},when:{'box.colour':['red']}}],align:[{project:'knob'}]},
+  {projects:['box','lamp'],rows:[{cells:{'lamp.seat':{wall:'out'}},when:{'lamp.power':['strong']}},{cells:{'box.colour':{blue:'out'}},reason:'The lamp needs a red box.'}],align:[{project:'lamp'}]},
+];
+const combined = (ids: string, guide = ids.split(' ')[0] ?? '') => combineMatrices(ids.split(' ').map(id => members.find(m => m.id === id) as typeof members[0]),pairs,guide);
+const inherited = (ids: string) => combined(ids).axes.flatMap(axis => axis.inherited ? [`${axis.tab ?? ''}.${axis.label ?? ''}`] : []);
+test('the pages go from the project the others follow to the smallest one, whatever was picked first and whoever is missing', () => {
+  const order = (ids: string) => combined(ids).tabs?.map(({id}) => id).join(' ');
+  assert.equal(order('knob lamp door carrier box'),'carrier box lamp door knob');
+  assert.deepEqual(['door box','box knob lamp','lamp box carrier'].map(order),['box door','box lamp knob','carrier box lamp'],'the same order in every selection');
+  assert.deepEqual(combined('door carrier box').dimensions?.map(({id,tabs}) => [id,tabs]),[['width',['box','door']]],'and a size stands on the first of them that has it');
+});
+test('a choice the project above has answered is inherited, one it only limits is not, and the build stays the same', () => {
+  assert.deepEqual(inherited('box door'),['door.platform','door.colour'],'the hinge is its own');
+  assert.deepEqual(inherited('box carrier'),['box.platform'],'also where only one answer fits');
+  assert.deepEqual(inherited('box knob'),[],'a fit that is free with one of the colours');
+  assert.deepEqual(inherited('box lamp'),['lamp.seat'],'one answer for each of its own powers, and what the lamp asks of the box stays with the box');
+  const doc = combined('box door'), cfg = resolveBuildConfig(doc,{platform:'high',colour:'blue','door.platform':'low','door.colour':'red',hinge:'left'},'platform');
+  assert.equal(buildCode(doc,cfg,{}),'HIGH-BLUE-200+HIGH-BLUE-LEFT-200','what is inherited follows, and the code names it as before');
+  assert.deepEqual(readBuildCode(doc,'LOW-RED-200+LOW-RED-RIGHT-200')?.config,{platform:'low',colour:'red','door.platform':'low','door.colour':'red',hinge:'right'});
+});
 test('repeated placement subtracts the chosen origin at each attachment point', () => {
   const poses = placements({project:'a',origins:[{at:[0,0,10]}],points:[
     {at:[{size:'width',times:-0.5},0,0]}, {at:[{size:'width',times:0.5},0,0]}
