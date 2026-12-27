@@ -16,7 +16,8 @@ export const isStageReleased = (projectKey: string, stageId: string, settings: u
 
 export function comesPreassembled(projectKey: string, stageId: string, config: MatrixConfig, settings: unknown = SETTINGS_STATE.BUILDER_SETTINGS): boolean {
   const cells = asRecord(asRecord(asRecord(asRecord(settings)?.projectPresentation)?.[projectKey])?.preassembledStages)?.[stageId];
-  return !!asRecord(cells) && cellsSelected(cells as Cells, config);
+  const condition = Object.values(asRecord(cells) ?? {}).every(marks => { const own = asRecord(marks); return !!own && Object.values(own).every(mark => mark === 'need' || mark === 'out'); });
+  return !!asRecord(cells) && condition && cellsSelected(cells as Cells, config);
 }
 
 type Unreleased = Guide['parts'][number];

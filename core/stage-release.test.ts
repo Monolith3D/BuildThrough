@@ -37,6 +37,7 @@ test('a stage comes pre-assembled only in the builds its project names', ()=>{
   assert.equal(comesPreassembled('alpha','a',{material:'P',belt:'9'},settings), false, 'another choice of the same project');
   assert.equal(comesPreassembled('alpha','b',{material:'M'},settings), false, 'not a condition');
   assert.equal(comesPreassembled('alpha','c',{material:'M'},settings), false);
+  for (const material of [null, ['M'], { M: true }]) assert.equal(comesPreassembled('alpha','a',{material:'M'},{projectPresentation:{alpha:{preassembledStages:{a:{material}}}}}), false, 'a choice marked another way: ' + JSON.stringify(material));
   assert.equal(comesPreassembled('beta','a',{material:'M'},settings), false, 'one project at a time');
 });
 test('the release switch reads real entries only', ()=>{
