@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { BuildProject } from './build-projects.js';
-import { restTurn } from './meshlib.js';
+import { geometryBox, restTurn, type MeshLibrary } from './meshlib.js';
 import { regionMove, sizedBox, sizedScene, sizeRecipeProblems, stretchCut, type SizedPart, type SizedScene, type SizeRecipe } from './size-recipe.js';
 import type { Drawing, Sizer } from './sizing.js';
 import { refreshTransparentEdges } from './transparent-material.js';
 import { occurrenceRegistryKey } from './util.js';
 
-interface Row { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; geometry: THREE.BufferGeometry; shape: THREE.BufferGeometry }
+interface Row { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; geometry: THREE.BufferGeometry; shape: THREE.BufferGeometry; ends?: THREE.BufferGeometry }
+export const sizeShapes = new Map<string, MeshLibrary>();
 
 function stretch(rows: readonly Row[], { lo, hi, stretch: along, regions }: SizedPart): void {
   const v = new THREE.Vector3(), worlds = rows.map(({ mesh, from, geometry }) => {
@@ -45,28 +46,32 @@ function put(mesh: THREE.Mesh, to: THREE.Vector3, shape: THREE.BufferGeometry): 
   mesh.geometry = shape;
   refreshTransparentEdges(mesh);
 }
-const place = (rows: readonly Row[]): void => { for (const { mesh, to, shape } of rows) put(mesh, to, shape); };
-function draw(scene: SizedScene, registry: BuildProject['registry']): Drawing {
+const middleOf = (mesh: THREE.Mesh, shapes: readonly THREE.BufferGeometry[]): THREE.Vector3 =>
+  shapes.reduce((box, shape) => box.union(geometryBox(shape) ?? box), new THREE.Box3()).getCenter(new THREE.Vector3()).multiply(mesh.scale).applyQuaternion(restTurn(mesh));
+function draw(scene: SizedScene, registry: BuildProject['registry'], shapes: MeshLibrary | undefined): Drawing {
   const moved = scene.named.flatMap(id => {
-    const meshes = registry.get(occurrenceRegistryKey(id))?.meshes ?? [], part = scene.part(id) as SizedPart;
-    const rows: Row[] = meshes.map(mesh => { const from = (mesh.userData.seat as THREE.Vector3).clone(), { geometry } = mesh; return { mesh, from, to: from.clone().add(new THREE.Vector3(...part.shift)), geometry, shape: geometry }; });
+    const meshes = registry.get(occurrenceRegistryKey(id))?.meshes ?? [], [first] = meshes, part = scene.part(id) as SizedPart, by = new THREE.Vector3(...part.shift);
+    const named = shapes?.get(part.shape ?? ''), own = first && named?.length === meshes.length ? named.map(({ geom }) => geom) : null;
+    if (first && own) by.add(middleOf(first, meshes.map(({ geometry }) => geometry))).sub(middleOf(first, own));
+    const rows: Row[] = meshes.map(mesh => { const from = (mesh.userData.seat as THREE.Vector3).clone(), { geometry } = mesh; return { mesh, from, to: from.clone().add(by), geometry, shape: geometry }; });
     if (part.stretch.some(Boolean) && rows.every(({ geometry }) => geometry.getAttribute('position')?.count && geometry.index?.count !== 0)) stretch(rows, part);
-    return rows;
+    return own ? own.map((shape, i): Row => { const row = rows[i] as Row; return { ...row, shape, ends: row.shape }; }) : rows;
   });
   return {
-    write() { place(moved); return JSON.stringify(scene.bounds); },
-    undo() { for (const { mesh, from, geometry, shape } of moved) { put(mesh, from, geometry); if (shape !== geometry) shape.dispose(); } },
+    write() { for (const { mesh, to, shape, ends } of moved) { put(mesh, to, shape); mesh.userData.ends = ends; } return JSON.stringify(scene.bounds); },
+    undo() { for (const { mesh, from, geometry, shape, ends = shape } of moved) { put(mesh, from, geometry); delete mesh.userData.ends; if (ends !== geometry) ends.dispose(); } },
   };
 }
 
 export const recipeSizer: Sizer<SizeRecipe> = {
   file: 'size_recipe.json', onPages: true, problems: sizeRecipeProblems,
-  at(recipe, { build: { size }, project: { config, registry } }) {
+  at(recipe, { build: { size }, project: { id, config, registry } }) {
     const scene = sizedScene(recipe, config, size);
     return scene && {
       key: scene.reference ? '' : JSON.stringify([scene.family, scene.size]), outline: scene.bounds,
       boxOf(part, asLoaded) { const sized = scene.part(part); return sized ? sizedBox(sized, asLoaded) : asLoaded; },
-      draw: () => draw(scene, registry),
+      shapeOf: part => scene.part(part)?.shape ?? null,
+      draw: () => draw(scene, registry, sizeShapes.get(id)),
     };
   },
 };

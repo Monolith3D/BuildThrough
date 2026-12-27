@@ -148,7 +148,7 @@ export function syncFaceHighlights(page: BuildPage | null) {
     if (!group || group.geometry !== record.geometry) continue;
     for (const mesh of highlightMeshes(record.target, entry, registry)) {
       if (faceGroupMeshKey(mesh) !== group.mesh) continue;
-      const geometry = overlayGeometry(mesh.geometry, group.faces);
+      const geometry = overlayGeometry(mesh.userData.ends ?? mesh.geometry, group.faces);
       if (!geometry) continue;
       const overlay = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
         color: record.color, side: THREE.DoubleSide, ...(record.through ? { transparent: true, opacity: 1 } : {}),

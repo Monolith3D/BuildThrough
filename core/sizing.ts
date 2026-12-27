@@ -17,6 +17,7 @@ export interface Sized {
   readonly key: string;
   readonly outline?: Box3;
   boxOf(part: string, asLoaded: Box3): Box3;
+  shapeOf?(part: string): string | null;
   draw(): Drawing;
 }
 export interface Sizer<Doc = unknown> {

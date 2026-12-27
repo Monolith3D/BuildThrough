@@ -1,11 +1,13 @@
 import { matrixAxes, optionExclusions, resolveBuildConfig, type BuildConfig } from './build-lanes.js';
-import { drawnParts } from './build-projects.js';
+import { currentBuild, drawnParts, stageBuild } from './build-projects.js';
 import { formatByteProgress } from './download-progress.js';
 import { GeometryFiles } from './geometry-files.js';
 import { followModels, modelName, type ModelAsset, type ModelLoader } from './model-files.js';
 import type { ProjectPayload } from './project-payload.js';
 import { assetsOfGuide } from './scene-asset-runtime.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
+import { SIZE_SHAPES_FILE } from './size-recipe.js';
+import { atSize } from './sizing.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { sani } from './util.js';
 
@@ -34,9 +36,13 @@ export async function loadMeshes(id: string, names: readonly string[]): Promise<
 
 export function missingShapes(use: ShapesFor, config: BuildConfig = CONFIGURATION_STATE.treeCfg ?? {}): ShapeFile[] {
   if (use === 'everything') return [...models.values()].flatMap(model => shapeFiles(model, model.files.missing()));
-  return [...drawnParts(resolveBuildConfig(MATRIX_STATE.MAT, config), use === 'guide' ? assetsOfGuide() : [], use === 'guide')].flatMap(([id, parts]) => {
-    const model = models.get(id);
-    return model ? shapeFiles(model, model.files.missing([...parts].flatMap(part => model.meshes.get(part) ?? []))) : [];
+  const choice = resolveBuildConfig(MATRIX_STATE.MAT, config), onPages = use === 'guide', build = onPages ? stageBuild(choice) : currentBuild(choice);
+  return [...drawnParts(choice, onPages ? assetsOfGuide() : [], onPages)].flatMap(([id, parts]) => {
+    const project = build.projects.find(own => own.id === id), sized = project && atSize(build, project, onPages ? 'pages' : 'configure');
+    return [[id, (part: string) => models.get(id)?.meshes.get(part)] as const, [id + '/' + SIZE_SHAPES_FILE, (part: string) => sized?.shapeOf?.(part)] as const].flatMap(([name, meshOf]) => {
+      const model = models.get(name);
+      return model ? shapeFiles(model, model.files.missing([...parts].flatMap(part => meshOf(part) ?? []))) : [];
+    });
   });
 }
 

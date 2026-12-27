@@ -15,7 +15,9 @@ import { fetchGuide } from './guide-load.js';
 import { applySizeKeys, configurableMatrix, effectiveDimensionValues } from './dimensions.js';
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
-import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn } from './sizing.js';
+import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn, type ProjectSizes } from './sizing.js';
+import { recipeSizer, sizeShapes } from './recipe-sizer.js';
+import { recipeShapes, SIZE_SHAPES_FILE, type SizeRecipe } from './size-recipe.js';
 import { allPartners, currentBuild, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
 import './edge-fade.js';
 import { applyMaterials, loadLook, setupLight } from './appearance.js';
@@ -64,6 +66,11 @@ function projectModel(loader: ModelLoader, ds: DatasetRow): Promise<{ manifest: 
   openProjects.set(id, model);
   model.catch(() => { openProjects.delete(id); });
   return model;
+}
+async function openSizeShapes(loader: ModelLoader, ds: DatasetRow, sizes: ProjectSizes | null | undefined): Promise<void> {
+  if (sizes?.sizer !== recipeSizer || !sizes.doc || !recipeShapes(sizes.doc as SizeRecipe).size) return;
+  const { scene } = await openModel(loader, ds.id + '/' + SIZE_SHAPES_FILE, filesOf(ds, ds.base.replace(/\/?$/, '/') + SIZE_SHAPES_FILE), Promise.resolve([]));
+  sizeShapes.set(ds.id, buildMeshLib(scene));
 }
 function partnerModel(loader: ModelLoader, project: string) {
   const ds = DATASETS[project];
@@ -231,6 +238,8 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   setupLight();
   await hooks.loadGuide();
   owned();
+  await openSizeShapes(loader, ds, MATRIX_STATE.SIZES);
+  owned();
   const { view, code } = readBuilderRoute(), free = configurableMatrix(MATRIX_STATE.MAT), intro = view === 'intro';
   const use = intro && free && BUILDER_DOCS_STATE.INTRO ? 'everything' : free && (intro || view === 'config' || !code) ? 'configure' : 'guide';
   const generated = [ds, ...allPartners().map(partner => partner.ds)].filter(own => sceneGenerators().some(generator => generator.applies(own)));
@@ -257,6 +266,7 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   const matrix = reconcileMatrixWithManifest(tree, manifest).document, sizes = await readSizes(ds), alone = code ? readBuildCode(matrix, code) : undefined;
   if (code && !alone?.exact) throw new Error(id + ' has no build ' + code);
   if (sizes?.failure) throw sizes.failure;
+  await openSizeShapes(loader, ds, sizes);
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = scene || ds.generated ? buildShared(manifestParts(manifest), library, registry) : undefined;
   if (cell) cell.visible = false;

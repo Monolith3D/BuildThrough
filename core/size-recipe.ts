@@ -1,4 +1,5 @@
 const SIZE_RECIPE_FORMAT='monolith-size-recipe-v1';
+export const SIZE_SHAPES_FILE='size_shapes.glb';
 export type Vec3=[number,number,number];
 export interface Box3 { min:Vec3;max:Vec3 }
 type SizeFace='min'|'mid'|'max';
@@ -6,7 +7,8 @@ type SizeAnchor=SizeFace|number;
 interface SizeRegions { cuts:readonly number[];at:readonly SizeAnchor[] }
 type SizeAxisRule=SizeAnchor|readonly [SizeAnchor,SizeAnchor]|SizeRegions;
 interface SizeHold { dim:string;at:readonly number[];add:readonly (readonly number[])[] }
-interface SizePartRule { x:SizeAxisRule;y:SizeAxisRule;z:SizeAxisRule;hold?:readonly SizeHold[] }
+interface SizeShape { dim:string;at:readonly number[];of:readonly string[] }
+interface SizePartRule { x:SizeAxisRule;y:SizeAxisRule;z:SizeAxisRule;hold?:readonly SizeHold[];shape?:SizeShape }
 interface SizeFamily { tree:string;size:Readonly<Record<string,number>> }
 interface SizeStretch {
   box:Readonly<Record<string,Box3>>;
@@ -21,7 +23,7 @@ export interface SizeRecipe {
   parts:Readonly<Record<string,Readonly<Record<string,SizePartRule>>>>;
 }
 
-export interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];regions:[SizedRegions|null,SizedRegions|null,SizedRegions|null] }
+export interface SizedPart { lo:Vec3;hi:Vec3;shift:Vec3;stretch:[boolean,boolean,boolean];regions:[SizedRegions|null,SizedRegions|null,SizedRegions|null];shape:string|null }
 interface SizedRegions { cuts:readonly number[];moves:number[] }
 export interface SizedScene {
   family:string;tree:string;size:Record<string,number>;
@@ -85,6 +87,9 @@ export function sizeRecipeProblems(doc:unknown):string[]{
       if(hold!==undefined&&!(Array.isArray(hold)&&hold.every(h=>isRecord(h)&&typeof h['dim']==='string'&&Array.isArray(h['at'])&&h['at'].length>0
         &&h['at'].every(finite)&&Array.isArray(h['add'])&&h['add'].length===h['at'].length
         &&h['add'].every(v=>Array.isArray(v)&&v.length===3&&v.every(finite))))) problems.push(`parts.${id}.${occ}.hold must be dims with matching at and add`);
+      const shape=rule['shape'];
+      if(shape!==undefined&&!(isRecord(shape)&&typeof shape['dim']==='string'&&Array.isArray(shape['at'])&&shape['at'].length>0&&shape['at'].every(finite)
+        &&Array.isArray(shape['of'])&&shape['of'].length===shape['at'].length&&shape['of'].every(name=>typeof name==='string'&&!!name))) problems.push(`parts.${id}.${occ}.shape must be a dim with matching at and of`);
       if(problems.length>20) return problems;
     }
   }
@@ -179,11 +184,13 @@ export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unkno
       hi[i]=round4(anchorShift(i,pair[1])+(held[i] as number));
       stretch[i]=anchorFraction(pair[0])!==anchorFraction(pair[1]);
     });
-    return {lo,hi,shift:[0,1,2].map(i=>round4(((lo[i] as number)+(hi[i] as number))/2)) as Vec3,stretch,regions};
+    const own=rule.shape, value=own&&at[own.dim], shape=own&&value!==refSize[own.dim]?own.of[own.at.indexOf(value as number)]??null:null;
+    return {lo,hi,shift:[0,1,2].map(i=>round4(((lo[i] as number)+(hi[i] as number))/2)) as Vec3,stretch,regions,shape};
   };
   return {family,tree:fam.tree,size:at,reference,bounds,referenceBounds,named:Object.keys(rules),part};
 }
 
+export const recipeShapes=({parts}:SizeRecipe):Set<string>=>new Set(Object.values(parts).flatMap(rules=>Object.values(rules).flatMap(({shape})=>shape?.of??[])));
 export const sizedBox=({lo,hi}:SizedPart,{min,max}:Box3):Box3=>({min:min.map((v,i)=>v+(lo[i] as number)) as Vec3,max:max.map((v,i)=>v+(hi[i] as number)) as Vec3});
 
 export function regionMove(regions:SizedRegions,x:number):number{
