@@ -45,7 +45,7 @@ const doubles: Record<string, (...args: never[]) => unknown> = {
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
-  '../core/appearance.js': ['setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate', 'requestBuilderFrame'], '../core/part-mesh.js': ['takeOwnFinish', 'returnToSharedFinish'],
+  '../core/appearance.js': ['setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate', 'requestBuilderFrame'], './app-island.js': ['followInstructions', 'showInstruction'], '../core/part-mesh.js': ['takeOwnFinish', 'returnToSharedFinish'],
   './app-tracker.js': ['onTrackerBomArrived', 'trackerAttachContents', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerKeysContents', 'trackerRowDecorate'],
   './app-playback.js': ['manualJobsActive', 'rewinding'], './app-stage-nav.js': ['displayedStep'],
 };

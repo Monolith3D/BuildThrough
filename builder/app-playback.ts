@@ -13,7 +13,7 @@ import { $ } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stepStill } from './app-island.js';
 import { syncStageTracker } from './app-tracker.js';
-import { type HighlightUnit, clearMoveHighlight, updateMoveHighlight } from './app-highlight.js';
+import { type HighlightUnit, clearMoveHighlight, followInstalls, updateMoveHighlight } from './app-highlight.js';
 import { setProgress, setFrameProgress, previewStepIndexes, displayedStep, chainNext, adjacentPreviewStep, atPreviewEnd, go, continueChain, transitionIntoStep } from './app-stage-nav.js';
 
 export interface ManualMotionJob extends HighlightUnit {
@@ -81,6 +81,7 @@ function launchManualUnit(unit: HighlightUnit | undefined, dir: number): boolean
   if (!unit) return false;
   const sp = PLAYER_STATE.annoSpan || 1, page = currentPage();
   if (!page) return false;
+  followInstalls();
   PLAYER_STATE.manualJobs.push({
     step: CURSOR_STATE.cur, keys: queuePeers(page, unit.keys),
     highlightKeys: [...unit.keys], win: [unit.win[0], unit.win[1]], name: unit.name,
@@ -142,6 +143,7 @@ export function beginPlay(dir = 1, speed = 1): void {
   setPlayer('playing', true);
   setPlayer('paused', false);
   setPlayer('playDir', dir < 0 ? -1 : 1);
+  if (dir > 0) followInstalls();
   setPlayer('playSpan', (PLAYER_STATE.animOn ? spanOf(currentPage()) : 1) / (speed || 1));
   setPlayer('playStart', performance.now() - (PLAYER_STATE.playDir > 0 ? CURSOR_STATE.t : (1 - CURSOR_STATE.t)) * PLAYER_STATE.playSpan);
   updatePlayLabel();

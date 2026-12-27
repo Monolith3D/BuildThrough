@@ -18,6 +18,7 @@ import { onTrackerBomArrived, trackerAttachContents, trackerForgetDecorated, tra
 import { TRACKER_SINGLE_COUNT, namedParts, trackerLegendCopies, trackerLegendRows, trackerParts } from '../core/stage-tracker.js';
 import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playback.js';
 import { displayedStep } from './app-stage-nav.js';
+import { followInstructions, showInstruction } from './app-island.js';
 
 export interface HighlightUnit { keys: string[]; win: [number, number]; name: string }
 let _hlHold: HighlightUnit | null = null;
@@ -111,7 +112,13 @@ function markInstalls(index: number, pulse: number): void {
     const on = index >= 0 && (row.dataset.unit || '').split(' ').includes(String(index));
     row.classList.toggle('named', on);
     if (on) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current');
+    if (on) showInstruction(row);
   });
+}
+
+export function followInstalls(): void {
+  _installsMarked = -1;
+  followInstructions();
 }
 
 const setKeyHighlight = (key: string, iv: number): void => {

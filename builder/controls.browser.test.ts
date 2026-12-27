@@ -241,12 +241,16 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) test('a row th
   assert.match(seen.reach, /0px 0px 0px 4px/, 'and it reaches 4px past the row without moving it');
 }, { viewport: { width: 1600, height: 1000 }, reducedMotion }));
 
-test('title, long description and active callouts stay in view while the list under them follows what lands', () => pageWith(async page => {
-  // The real module of the page, without the rest of the Builder.
-  const rest = { app: 'export const $ = id => document.getElementById(id), readerSurfaces = {};', 'app-tracker': 'export const trackerListEl = () => document.getElementById("pvTrackList");', 'app-playback': 'export const manualJobsActive = () => false;' };
+// The real module of the page, without the rest of the Builder.
+const islandPage = (placement: string, tile: number, run: (page: Page) => Promise<void>, options: Parameters<Browser['newPage']>[0]) => pageWith(async page => {
+  const rest = { app: `export const $ = id => document.getElementById(id), readerSurfaces = { nextStageTile: () => ({ tile: Object.assign(document.createElement("div"), { style: "height:${String(tile)}px" }), name: "Panel" }) };`, 'app-tracker': 'export const trackerListEl = () => document.getElementById("pvTrackList");', 'app-playback': 'export const manualJobsActive = () => false;' };
   for (const [name, body] of Object.entries(rest)) await page.route(`**/builder/${name}.js`, route => route.fulfill({ contentType: 'text/javascript', body }));
   await page.goto(at.base + '/builder.html');
-  await page.setContent(island('preview', 'data-island-placement="sidebar"'));
+  await page.setContent(island('preview', `data-island-placement="${placement}"`));
+  await run(page);
+}, options);
+
+test('title, long description and active callouts stay in view while the list under them follows what lands', () => islandPage('sidebar', 380, async page => {
   await page.evaluate(() => {
     const fill = (id: string, html: string) => { const el = document.getElementById(id) as HTMLElement; el.classList.add('on'); el.innerHTML = html; }, row = (name: string, cls: string) => `<li class="${cls}" data-part="${name}"><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">${name}</span></li>`;
     (document.getElementById('pvIsland') as HTMLElement).style.cssText = 'display:flex;position:fixed;top:80px;right:16px;left:auto;bottom:auto;width:380px;height:800px;max-height:800px';
@@ -276,11 +280,62 @@ test('title, long description and active callouts stay in view while the list un
   }
 }, { viewport: { width: 1600, height: 1000 } }));
 
-test('at the end of a stage no line of the parts list is cut, in any height and when the height changes: it keeps its heading, or is scrolled away as a whole', () => pageWith(async page => {
-  const rest = { app: 'export const $ = id => document.getElementById(id), readerSurfaces = { nextStageTile: () => ({ tile: Object.assign(document.createElement("div"), { style: "height:380px" }), name: "Panel" }) };', 'app-tracker': 'export const trackerListEl = () => document.getElementById("pvTrackList");', 'app-playback': 'export const manualJobsActive = () => false;' };
-  for (const [name, body] of Object.entries(rest)) await page.route(`**/builder/${name}.js`, route => route.fulfill({ contentType: 'text/javascript', body }));
-  await page.goto(at.base + '/builder.html');
-  await page.setContent(island('preview', 'data-island-placement="sidebar"'));
+test('a step with more parts or text than the island has room for scrolls as one: the buttons stay, everything can be reached, and what fits keeps its place', () => islandPage('bottombar', 106, async page => {
+  const seen = await page.evaluate(async base => {
+    const load = (name: string) => import(base + '/' + name) as Promise<Record<string, (...args: unknown[]) => void>>, [panel, surfaces, guide, cursor] = [await load('builder/app-island.js'), await load('core/state-surfaces.js'), await load('core/state-guide.js'), await load('core/state-cursor.js')];
+    const el = (id: string) => document.getElementById(id) as HTMLElement, all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)], box = (of: Element) => of.getBoundingClientRect(), shown: string[] = [];
+    const settled = async () => { for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); document.getAnimations().forEach(own => { own.finish(); }); } };
+    const rows = (count: number, cls: string) => Array.from({ length: count }, (_, i) => `<div class="${cls}">${cls === 'pvInstalls-row' ? '<span class="pvInstalls-dot"></span>' : ''}<span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Part ${String(i)}</span></div>`).join('');
+    const fill = (id: string, html: string) => { el(id).innerHTML = html; el(id === 'pvTrackList' ? 'pvTracker' : id).classList.toggle('on', !!html); }, foot = document.querySelector('.island-foot') as Element, room = () => [box(el('pvHead')).bottom, box(foot).top] as const;
+    const step = async (t: number, more: boolean) => { cursor.setCursor?.('t', t); panel.syncTransportEnd?.(); panel.setPlayMore?.(more, false); await settled(); };
+    surfaces.setSurfaces?.('builderPreview', true);
+    guide.setGuide?.('OPEN', { pages: [{ stage: 'Frame', moving: ['a'] }, { stage: 'Panel', moving: ['b'] }] });
+    cursor.setCursor?.('cur', 0);
+    fill('pvTitle', 'Fit the screws, spacers and mounts');
+    for (const [height, parts, lines, listed] of [340, 422, 700].flatMap(height => [1, 5, 12].flatMap(parts => [0, 8].flatMap(lines => [0, 2, 30].map(listed => [height, parts, lines, listed] as const))))) {
+      const says = (what: string) => { shown.push(`${String(parts)} parts, ${String(lines)} lines and ${String(listed)} installed in ${String(height)}: ${what}`); }, within = (target: Element) => { const [from, to] = room(), { top, bottom } = box(target); return top >= from - 1 && bottom <= to + 1; };
+      const reach = (what: string, target: Element | undefined) => { target?.scrollIntoView({ block: 'nearest' }); if (target && !within(target)) says(what + ' cannot be reached'); if (box(el('next')).bottom > height) says(`Next is out of the island, ${what}`); };
+      el('pvIsland').style.cssText = `display:flex;position:fixed;top:0;left:0;right:auto;bottom:auto;width:412px;height:${String(height)}px`;
+      fill('pvInstalls', rows(parts, 'pvInstalls-row')); fill('pvDesc', 'Hold the door open and lower it onto the two pins.\n'.repeat(lines).trim()); fill('pvTrackList', rows(listed, 'pvtrack-row'));
+      await step(0, false); panel.showStepFromTop?.();
+      const [first, last] = [all('.pvInstalls-row')[0], all('.pvInstalls-row').at(-1)] as [HTMLElement, HTMLElement], start = box(first).top, [from, to] = room(), above = box(lines ? el('pvDesc') : last).bottom - from;
+      if (Math.abs(start - from) > 1) says('the step does not start at its first part');
+      reach('the last part of the step', last); reach('the end of the text', lines ? el('pvDesc').appendChild(document.createElement('i')) : undefined); reach('the last installed part', all('.pvtrack-row').at(-1));
+      if (above + Math.min(98, listed && 14 + 30 + listed * 28) <= to - from && box(first).top !== start) says('the step moves although there is room for it');
+      await step(0, true); reach('the drawer', all('#pvDrawer .b').at(-1));
+      await step(1, false); if (above + 98 > to - from && to - from > 140 && !within(el('pvNext'))) says('the next stage is not in sight');
+      reach('the first part at the end', first);
+    }
+    return shown;
+  }, at.base);
+  assert.deepEqual(seen, []);
+}, { viewport: { width: 800, height: 900 }, reducedMotion: 'reduce' }));
+
+test('while a step with many parts plays, the part being installed stays in sight until the reader scrolls, and is followed again from the next press', () => islandPage('bottombar', 106, async page => {
+  await page.evaluate(async base => {
+    const panel = Object.assign(window, await import(base + '/builder/app-island.js') as { showStepFromTop: () => void }), installs = document.getElementById('pvInstalls') as HTMLElement;
+    (document.getElementById('pvIsland') as HTMLElement).style.cssText = 'display:flex;position:fixed;top:0;left:0;right:auto;bottom:auto;width:412px;height:422px';
+    installs.innerHTML = Array.from({ length: 12 }, (_, i) => `<div class="pvInstalls-row"><span class="pvInstalls-dot"></span><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Part ${String(i)}</span></div>`).join('');
+    installs.classList.add('on');
+    document.getElementById('loadOverlay')?.remove();
+    panel.showStepFromTop();
+  }, at.base);
+  const plays = (part: number, press = false) => page.evaluate(([part, press]) => {
+    const panel = window as unknown as Record<'showInstruction' | 'followInstructions', (row?: Element) => void>, row = document.querySelectorAll('.pvInstalls-row')[part] as Element, middle = (document.getElementById('pvMiddle') as HTMLElement).getBoundingClientRect();
+    if (press) panel.followInstructions();
+    panel.showInstruction(row);
+    const { top, bottom } = row.getBoundingClientRect();
+    return top >= middle.top - 1 && bottom <= middle.bottom + 1;
+  }, [part, press] as const);
+  assert.deepEqual([await plays(0), await plays(8), await plays(11), await plays(2)], [true, true, true, true]);
+  await page.mouse.move(200, 200);
+  await page.mouse.wheel(0, -400);
+  await page.waitForFunction(() => document.getElementById('pvMiddle')?.scrollTop === 0);
+  assert.equal(await plays(11), false, 'the reader is not pulled away');
+  assert.equal(await plays(11, true), true);
+}, { viewport: { width: 800, height: 600 }, reducedMotion: 'reduce' }));
+
+test('at the end of a stage no line of the parts list is cut, in any height and when the height changes: it keeps its heading, or is scrolled away as a whole', () => islandPage('sidebar', 380, async page => {
   const seen = await page.evaluate(async base => {
     const load = (name: string) => import(base + '/' + name) as Promise<Record<string, (...args: unknown[]) => void>>, [panel, surfaces, guide, cursor] = [await load('builder/app-island.js'), await load('core/state-surfaces.js'), await load('core/state-guide.js'), await load('core/state-cursor.js')];
     const el = (id: string) => document.getElementById(id) as HTMLElement, frame = () => new Promise(requestAnimationFrame), box = (of: Element) => of.getBoundingClientRect(), shown: string[] = [];
