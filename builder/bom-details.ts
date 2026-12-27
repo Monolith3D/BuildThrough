@@ -3,7 +3,7 @@ import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { categoryDisplayName, orderingWords, partDescription } from '../core/part-names.js';
-import { bomDonorId, bomDonorOptions, bomIdentity, bomItemInSource, bomOrdering, bomRowNames, bomTickDescription, bundledDisplayName, configuredBom, currentBomRows, itemDisplayName, manifestParts, openBomMember, partnerBomMember, type BomItem, type BomMember, type BomUse } from '../core/bom.js';
+import { bomDonorId, bomDonorOptions, bomIdentity, bomItemInSource, bomOrdering, bomRowNames, bomSections, bomTickDescription, bundledDisplayName, configuredBom, currentBomRows, itemDisplayName, manifestParts, openBomMember, partnerBomMember, REUSED_CATEGORY, type BomItem, type BomMember, type BomUse } from '../core/bom.js';
 import { isLeftOut } from '../core/build-projects.js';
 import { guideOfPartner } from '../core/open-guide.js';
 import { resolveBomPreviewKeys } from '../core/project-plugins.js';
@@ -65,7 +65,7 @@ export function bomRowDetails(row: BomItem) {
 }
 
 export const bomDetailLinks = (links: readonly { title?: string; url: string }[]): BomDetailLink[] => links.map(s => ({ label: s.title || 'Source', url: s.url, meta: '' }));
-export const bomRowPlace = (row: BomItem, owner = ''): [string, string] => [row.project || owner, row.kit ? 'kit:' + row.kit.id : (row.componentId || row.geomId ? bomIdentity(row) : row.name || '')];
+const bomRowPlace = (row: BomItem, owner = ''): [string, string] => [row.project || owner, row.kit ? 'kit:' + row.kit.id : (row.componentId || row.geomId ? bomIdentity(row) : row.name || '')];
 export const bomRowKey = (category: string, row: BomItem, kitId = '', owner = ''): string => JSON.stringify([kitId, category, ...bomRowPlace(row.sources?.[0] ?? row, owner)]);
 
 export function bomSheetRow(cat: string, it: BomItem, kitId: string, owner: string) {
@@ -75,13 +75,14 @@ export function bomSheetRow(cat: string, it: BomItem, kitId: string, owner: stri
   return { name, qty, tickText, key: bomRowKey(cat, it, kitId, owner) };
 }
 
-function sheetChecks(categories: ReturnType<typeof configuredBom>, owner: string) {
-  const checks: [string, string][] = [];
+interface SheetCheck { saved: string; key: string; holds: string[] }
+function sheetChecks(categories: ReturnType<typeof configuredBom>, owner: string): SheetCheck[] {
+  const checks: SheetCheck[] = [];
   for (const [cat, items] of categories) {
     const heading = categoryDisplayName(cat, bomRowNames(items[0])).trim();
     const add = (item: BomItem, kitId = '') => {
       const { qty, tickText, key } = bomSheetRow(cat, item, kitId, owner);
-      checks.push([[heading, tickText.trim(), qty.trim()].join(' | '), key]);
+      checks.push({ saved: [heading, tickText.trim(), qty.trim()].join(' | '), key, holds: (item.sources ?? [item]).map(source => bomRowKey(cat, source, kitId, owner)) });
     };
     for (const item of items) {
       add(item);
@@ -92,18 +93,35 @@ function sheetChecks(categories: ReturnType<typeof configuredBom>, owner: string
 }
 
 export function ambiguousSheetRows(): Set<string> {
-  const donors = bomDonorOptions(), ambiguous = new Set<string>();
-  if (!donors.length) return ambiguous;
-  const rows = currentBomRows(), owner = ownerProjectId(), selected = bomDonorId();
-  const onSheet = new Map(sheetChecks(configuredBom(rows), owner));
+  const donors = bomDonorOptions(), ambiguous = new Set<string>(), rows = currentBomRows(), joined = rows.some(({ section }) => section);
+  if (!donors.length && !joined) return ambiguous;
+  const owner = ownerProjectId(), selected = bomDonorId();
+  const onSheet = new Map(sheetChecks(configuredBom(rows), owner).map(check => [check.saved, check]));
   for (const donor of ['', ...donors.map(d => d.id)]) {
-    if (donor === selected) continue;
-    for (const [saved, key] of sheetChecks(configuredBom(rows, donor), owner)) {
+    if (donor !== selected) for (const { saved, key } of sheetChecks(configuredBom(rows, donor), owner)) {
       const current = onSheet.get(saved);
-      if (current && current !== key) ambiguous.add(current);
+      if (current && current.key !== key) ambiguous.add(current.key);
+    }
+    if (joined) for (const { saved, key } of sheetChecks(bomSections(rows, donor).flatMap(({ categories }) => categories), owner)) {
+      const current = onSheet.get(saved);
+      if (current && !current.holds.includes(key)) ambiguous.add(current.key);
     }
   }
   return ambiguous;
+}
+
+export function flaggedRowKey(key: string, lines: Iterable<readonly [string, BomItem | undefined]>, owner = ownerProjectId()): string {
+  const [kitId, category, project, item] = JSON.parse(key) as string[];
+  let found = '', best = -1;
+  for (const [line, row] of lines) {
+    if (line === key) return key;
+    const [kit, cat, ...place] = JSON.parse(line) as string[];
+    const places = row?.sources?.map(source => bomRowPlace(source, owner)) ?? [place];
+    if (!places.some(([p, i]) => p === project && i === item)) continue;
+    const near = (kit === kitId ? 4 : 0) + ((cat === REUSED_CATEGORY) === (category === REUSED_CATEGORY) ? 2 : 0) + (cat === category ? 1 : 0);
+    if (near > best) [found, best] = [line, near];
+  }
+  return found;
 }
 
 const rowFacts = (row: BomItem, category: string, kitId: string, own = row.sources?.[0] ?? row): NonNullable<FlagSubject['about']> => ({ project: String(own.project || ownerProjectId()), category, componentId: own.componentId || '', item: row.kit ? row.kit.id : bomIdentity(own), kit: kitId, quantity: Number(row.quantity) || 0, part: String(row.name || '') });
@@ -121,7 +139,11 @@ export function safeHttpUrl(value: unknown): string {
   } catch { return ''; }
 }
 
-export const bomRowRecord = (snapshot: CatalogueSnapshot | null, ownerProject: string, row: BomItem): CatalogueRecord | null => (row.sources ?? [row]).reduce<CatalogueRecord | null>((found, source) => found ?? catalogueRecordFor(snapshot, ownerProject, source), null);
+export function bomRowRecord(snapshot: CatalogueSnapshot | null, ownerProject: string, row: BomItem): CatalogueRecord | null {
+  const found = new Map((row.sources ?? [row]).flatMap(source => { const own = catalogueRecordFor(snapshot, ownerProject, source); return own ? [[own.id, own] as const] : []; }));
+  const [first = null, ...others] = found.values(), all = first ? [first, ...others] : [];
+  return first && others.length ? { ...first, offers: all.flatMap(({ offers }) => offers), githubSources: all.flatMap(({ githubSources }) => githubSources), resources: all.flatMap(({ resources }) => resources) } : first;
+}
 export function catalogueRecordFor(snapshot: CatalogueSnapshot | null, ownerProject: string, row: BomItem): CatalogueRecord | null {
   const projectId = snapshot ? String(row.project || ownerProject || '') : '';
   if (!snapshot || !projectId) return null;

@@ -816,8 +816,14 @@ function bomEntry(row: BomItem, category: string, label: string, owner: string, 
 function sameItems(entries: readonly BomEntry[]): BomEntry[][] {
   const groups = new Map<string, BomEntry[]>(), offered = new Map<string, Set<string>>();
   const put = (key: string, entry: BomEntry) => { groups.set(key, [...groups.get(key) ?? [], entry]); };
+  const offerOf = (entry: BomEntry) => entry.made + '|' + entry.offer, called = new Map<string, Set<string>>(), apart = new Set<string>();
   for (const entry of entries) if (entry.offer) {
-    const key = entry.made + '|' + entry.offer;
+    const own = JSON.stringify([entry.owner, offerOf(entry)]);
+    addToSetMap(called, own, entry.name);
+    if ((called.get(own)?.size ?? 0) > 1) apart.add(offerOf(entry));
+  }
+  for (const entry of entries) if (entry.offer) {
+    const key = offerOf(entry) + (apart.has(offerOf(entry)) ? '|' + entry.name : '');
     put(key, entry);
     addToSetMap(offered, entry.made + '|' + entry.name, key);
   }
@@ -851,7 +857,12 @@ export function combinedBom(sections: readonly BomSection[]): Array<[string, Bom
     add('kit', { ...row, kit: { ...row.kit, items }, uses: [{ project: owner, label, quantity: row.quantity, from: '' }] });
   }
   for (const group of sameItems([...listed, ...held])) {
-    const uses = [...group.filter(entry => !entry.from), ...group.filter(entry => entry.from)].map(({ owner, label, from, row }): BomUse => ({ project: owner, label, quantity: row.quantity, from, ...(from && !row.donor ? { inKit: true } : {}) }));
+    const uses: BomUse[] = [];
+    for (const { owner, label, from, row } of [...group.filter(entry => !entry.from), ...group.filter(entry => entry.from)]) {
+      const same = uses.find(use => use.project === owner && use.from === from);
+      if (same && row.quantity != null) same.quantity = round3((same.quantity ?? 0) + row.quantity);
+      if (!same) uses.push({ project: owner, label, quantity: row.quantity, from, ...(from && !row.donor ? { inKit: true } : {}) });
+    }
     const rows = new Map<string, BomEntry[]>();
     for (const entry of group) {
       if (held.includes(entry)) entry.row.uses = uses;

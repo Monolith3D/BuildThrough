@@ -24,7 +24,7 @@ import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepF
 import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomRowPlace, bomRowRecord, bomSheetRow, linkFlag, rowSubject, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail, type BomPreviewUnit } from './bom-details.js';
+import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomRowRecord, bomSheetRow, flaggedRowKey, linkFlag, rowSubject, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail, type BomPreviewUnit } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
@@ -494,9 +494,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       const parts = isLink ? JSON.parse(text) as string[] : [text];
       key = parts[0] ?? '';
       rest = parts.slice(1);
-      const [, , project, item] = JSON.parse(key) as string[];
-      const keys = [...host.querySelectorAll<HTMLElement>('[data-flag-spot^="row:"]')].map(el => (el.dataset.flagSpot || '').slice(4));
-      key = keys.includes(key) ? key : keys.find(other => { const [, , p, i] = JSON.parse(other) as string[]; return p === project && i === item; }) ?? [...bomRows].find(([, { row }]) => row.sources?.some(source => { const [p, i] = bomRowPlace(source, ownerProjectId()); return p === project && i === item; }))?.[0] ?? '';
+      key = flaggedRowKey(key, [...host.querySelectorAll<HTMLElement>('[data-flag-spot^="row:"]')].map(el => { const line = (el.dataset.flagSpot || '').slice(4); return [line, bomRows.get(line)?.row] as const; }));
     } catch { return ''; }
     const flag = [...host.querySelectorAll<HTMLElement>('.flagbtn')].find(el => el.dataset.flagSpot === 'row:' + key);
     if (!flag) return '';

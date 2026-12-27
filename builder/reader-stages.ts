@@ -62,6 +62,11 @@ interface StageTileContext {
 }
 interface StageAhead { project: string; g: string; name: string; phase: string }
 
+export function openAtStart(sections: readonly Pick<GuideSection, 'part' | 'state'>[], ...asked: (string | null | undefined)[]): string | undefined {
+  const written = sections.filter(({ part, state }) => part && state !== 'unwritten');
+  return (asked.map(project => written.find(({ part }) => part?.project === project)).find(Boolean) ?? written[0])?.part?.label;
+}
+
 export function buildChoiceCellHTML(row: BuildChoiceRow | null | undefined): string {
   const title = escHTML(row?.titleLabel || row?.label || row?.shortLabel) + ': ' + escHTML(row?.titleValue || row?.value || row?.shortValue);
   return '<span class="build-choice-cell" data-axis="' + escHTML(row?.id) + '" title="' + title + '" aria-label="' + title + '"><b>' + escHTML(row?.shortLabel || row?.label) + '</b><span data-mobile-value="' + escHTML(row?.mobileValue || row?.shortValue || row?.value) + '">' + escHTML(row?.shortValue || row?.value) + '</span></span>';
@@ -487,8 +492,8 @@ export function createStagesScreen(R: ReaderContext) {
     persistReconcile();
     const sections = guideSections(), steps = journeySteps(phase, journeyPhases(), passed);
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
-    const played = new URLSearchParams(location.search).has('guide') ? String(PROJECT_STATE.projKey || '') : null, named = (id: string | null | undefined) => sections.find(({ part }) => !!part && part.project === id);
-    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), (named(played) ?? named(next?.project) ?? sections.find(({ state }) => state !== 'unwritten'))?.part?.label);
+    const played = new URLSearchParams(location.search).has('guide') ? String(PROJECT_STATE.projKey || '') : null;
+    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), openAtStart(sections, played, next?.project));
     for (const section of sections) {
       const { part, project, partner, runs, state, soon } = section, phases = phasesOf(section);
       const rows = part ? projectChoiceRows(part.project) : [];
