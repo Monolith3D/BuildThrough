@@ -192,14 +192,14 @@ export const PHASES = ['Plan', 'Configure', 'Download', 'Prepare', 'Assemble', '
 export type PhaseName = (typeof PHASES)[number];
 export const isPhaseName = (value: unknown): value is PhaseName => typeof value === 'string' && (PHASES as readonly string[]).includes(value);
 export const PARTS_PAGE = 'Parts & files';
-const PARTS_PHASE: PhaseName = 'Download';
-export const phaseLabel = (phase: string, partsPage = PARTS_PAGE): string => phase === PARTS_PHASE ? partsPage : phase;
-export function journeySteps(active: string, phases: readonly string[] = PHASES, passed?: readonly string[], partsPage?: string): Map<string, string> {
-  const ordered: readonly string[] = PHASES.filter(p => phases.includes(p));
-  const at = ordered.indexOf(active), steps = ordered.filter(p => p !== PARTS_PHASE);
-  return new Map(ordered.map((lbl, i) => {
-    const now = lbl === active, step = steps.indexOf(lbl) + 1, done = !now && step > 0 && (passed ? passed.includes(lbl) : i < at), cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
-    return [lbl, `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : step || DOWNLOAD_MARK_HTML}</span><span class="jlbl">${escHTML(phaseLabel(lbl, partsPage))}</span></span>`];
+const PARTS_PHASE: PhaseName = 'Download', PARTS_STEP = 'Source';
+export const phaseLabel = (phase: string): string => phase === PARTS_PHASE ? PARTS_PAGE : phase;
+export function journeySteps(active: string, phases: readonly string[] = PHASES, passed?: readonly string[], partsStep = PARTS_STEP): Map<string, string> {
+  const steps: readonly string[] = PHASES.filter(p => phases.includes(p));
+  const at = steps.indexOf(active);
+  return new Map(steps.map((lbl, i) => {
+    const now = lbl === active, done = !now && lbl !== PARTS_PHASE && (passed ? passed.includes(lbl) : i < at), cls = done ? 'jstep done' : now ? 'jstep active' : 'jstep';
+    return [lbl, `<span class="${cls}"${now ? ' aria-current="step"' : ''}><span class="jn">${done ? '&#10003;' : i + 1}</span><span class="jlbl">${escHTML(lbl === PARTS_PHASE ? partsStep : lbl)}</span></span>`];
   }));
 }
 export const journeyHTML = (...given: Parameters<typeof journeySteps>): string => [...journeySteps(...given).values()].join('<span class="jsep"></span>');
