@@ -40,6 +40,7 @@ export interface LoadedProject {
   partNames: PartNamesDocument | null;
   sizes: ProjectSizes | null;
   partDetails: PartDetails;
+  borrow?: () => Promise<void>;
   drawnByGuide?: ReadonlySet<string>;
   fixed?: { config: BuildConfig; size: Record<string, number> };
 }

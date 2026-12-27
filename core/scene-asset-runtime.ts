@@ -1,5 +1,7 @@
+import type { LoadedProject } from './build-projects.js';
 import { must } from './checked.js';
 import * as THREE from 'three';
+import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { MODEL_STATE } from './state-model.js';
 import { scenePlacementMatrix } from './project-plugins.js';
 import { sceneOccurrences } from './placement.js';
@@ -9,7 +11,7 @@ import type { MeshLibrary } from './meshlib.js';
 import { buildMeshLib } from './meshlib.js';
 import { markSceneForeign } from './scene-epoch.js';
 import { invalidate } from './instance.js';
-import { sani } from './util.js';
+import { occurrenceRegistryKey, sani } from './util.js';
 interface LoadedSceneAsset {id:string;descriptor:SceneAssetDescriptor;asset:SceneAsset}
 type PartnerLoad=(project:string)=>Promise<{manifest:unknown;scene:THREE.Object3D}>;
 const noPartner:PartnerLoad=project=>Promise.reject(new Error(`this page cannot load parts of ${project}`));
@@ -33,7 +35,7 @@ export async function loadSceneAssetLibrary(doc:unknown,read:(url:string)=>Promi
 }
 export const assetsOfGuide=():LoadedSceneAsset[]=>{const doc=MODEL_STATE.smartObjectDescriptors;return doc&&typeof doc==='object'?loaded.get(doc)||[]:[];};
 export const sceneAssetCredits=():NonNullable<SceneAsset['credit']>[]=>[...new Map(assetsOfGuide().flatMap(({asset:{credit}})=>credit?[[credit.id,credit] as const]:[])).values()];
-export const borrowedParts=():string[]=>assetsOfGuide().flatMap(({asset})=>asset.project?asset.parts.map(({id})=>id):[]);
+export const partsDrawnByGuide=({matrix,registry}:Pick<LoadedProject,'matrix'|'registry'>):Set<string>=>matrix?partsInEveryVariant(assetsOfGuide().flatMap(({asset})=>asset.project?asset.parts.map(({id})=>id):[]),matrix,part=>registry.get(occurrenceRegistryKey(part))):new Set();
 export function syncSceneAssetSeats(config:Record<string,unknown>):void{
   let changed=false;
   for(const {id,descriptor,asset} of assetsOfGuide()){

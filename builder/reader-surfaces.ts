@@ -82,7 +82,7 @@ interface ReaderSurfaceOptions {
   playGroup?: (group: string, start: number, end: number, from: number, stepIndexes: number[]) => void;
   getThumbs?: (onCover: (stage: string, cover: string) => void) => Record<string, string>;
   getStageThumb?: (g: string) => string;
-  storedCovers?: (project: string, guide: BuildGuide) => Record<string, string>;
+  coversBeside?: (project: string, guide: BuildGuide, onCover: (stage: string, cover: string) => void) => Record<string, string>;
   captureBuildThumb?: () => string;
   setDocTitle?: () => void;
   syncBuildUrl?: () => void;
@@ -125,7 +125,7 @@ export interface ReaderContext {
   playGroup: (group: string, start: number, end: number, from: number, stepIndexes: number[]) => void;
   getThumbs: (onCover: (stage: string, cover: string) => void) => Record<string, string>;
   getStageThumb: (g: string) => string;
-  storedCovers: (project: string, guide: BuildGuide) => Record<string, string>;
+  coversBeside: (project: string, guide: BuildGuide, onCover: (stage: string, cover: string) => void) => Record<string, string>;
   captureBuildThumb: () => string;
   setDocTitle: () => void;
   syncBuildUrl: () => void;
@@ -339,7 +339,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const playGroup = options.playGroup || noop;
   const getThumbs = options.getThumbs || (() => ({}));
   const getStageThumb = options.getStageThumb || (() => '');
-  const storedCovers = options.storedCovers || (() => ({}));
+  const coversBeside = options.coversBeside || (() => ({}));
   const captureBuildThumb = options.captureBuildThumb || (() => '');
   const setDocTitle = options.setDocTitle || noop;
   const ensureGuidePanel = options.ensureGuidePanel || noop;
@@ -767,7 +767,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   }
 
   const R = {
-    options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
+    options, $, enterSurface, exitSurface, escapeKey, exitToBuilder, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, coversBeside,
     captureBuildThumb, setDocTitle, syncBuildUrl, buildName, projectLabel, onFilesSection, onBuilderEscape, onDeliverablesEscape,
     packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables, pathWithheld, labels, setCrumbs, hasResolvedBuild,
     hasProjectConfig, currentProjectSurfaceIds, projectCrumb, stageRuns, histPush, histReplace, curView, takeOnlyBuild, gotoProjects, applyView,
