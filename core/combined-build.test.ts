@@ -100,6 +100,11 @@ test('one list holds what the projects share, says how many each needs and buys 
   const sheet = { ...nut, url: 'https://shop.example/sheet' }, cut = (parts: Record<string, string>, ...names: string[]) => side(parts, { version: 1, names: {}, shops, ordering: Object.fromEntries(names.map(name => [name, sheet])) });
   const sheets = inEvery({ sides: { a: cut({ a1: 'Lower sheet', a2: 'Upper sheet', a3: 'Upper sheet' }, 'Lower sheet', 'Upper sheet'), b: cut({ b1: 'Upper sheet' }, 'Upper sheet') }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.name, row.quantity, row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)]));
   assert.deepEqual(sheets, [['Lower sheet', 1, ['a 1']], ['Upper sheet', 3, ['a 2', 'b 1']]], 'what one project keeps apart stays apart, also from one shop page');
+  const unlinked = inEvery({ sides: { a: cut({ a1: 'Lower sheet', a2: 'Upper sheet', a3: 'Upper sheet' }, 'Upper sheet'), b: cut({ b1: 'Lower sheet' }, 'Lower sheet') }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.name, row.quantity]));
+  assert.deepEqual(unlinked, [['Lower sheet', 2], ['Upper sheet', 2]], 'also when a project links only one of them');
+  const own = cut({ a1: 'Lower sheet', a2: 'Upper sheet', a3: 'Upper sheet' }, 'Lower sheet', 'Upper sheet'), reusing = { ...own, partNames: { ...own.partNames, version: 1 as const, names: {}, donors: [{ id: 'old', label: 'old printer', parts: [{ name: 'Lower sheet', quantity: 1 }] }] } };
+  const reused = inEvery({ sides: { a: reusing, b: cut({ b1: 'Lower sheet' }, 'Lower sheet') }, pairs }, () => configuredBom(undefined, 'old').map(([category, items]) => [category, items.map(row => [row.name, row.quantity])]));
+  assert.deepEqual(reused, [['reused', [['Lower sheet', 1]]], ['self-sourced', [['Lower sheet', 1], ['Upper sheet', 2]]]], 'and when one of them is reused');
   const twin = { ...side({ a1: 'one', a2: 'two' }, null), partNames: { version: 1 as const, names: { one: 'Clip', two: 'Clip' } } };
   assert.deepEqual(inEvery({ sides: { a: twin, b: side({ b1: 'Clip' }, null) }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.quantity, row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)])), [[3, ['a 2', 'b 1']]], 'a project is named once on a line');
 });

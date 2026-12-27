@@ -75,14 +75,13 @@ export function bomSheetRow(cat: string, it: BomItem, kitId: string, owner: stri
   return { name, qty, tickText, key: bomRowKey(cat, it, kitId, owner) };
 }
 
-interface SheetCheck { saved: string; key: string; holds: string[] }
-function sheetChecks(categories: ReturnType<typeof configuredBom>, owner: string): SheetCheck[] {
-  const checks: SheetCheck[] = [];
+function sheetChecks(categories: ReturnType<typeof configuredBom>, owner: string) {
+  const checks: [string, string][] = [];
   for (const [cat, items] of categories) {
     const heading = categoryDisplayName(cat, bomRowNames(items[0])).trim();
     const add = (item: BomItem, kitId = '') => {
       const { qty, tickText, key } = bomSheetRow(cat, item, kitId, owner);
-      checks.push({ saved: [heading, tickText.trim(), qty.trim()].join(' | '), key, holds: (item.sources ?? [item]).map(source => bomRowKey(cat, source, kitId, owner)) });
+      checks.push([[heading, tickText.trim(), qty.trim()].join(' | '), key]);
     };
     for (const item of items) {
       add(item);
@@ -96,16 +95,16 @@ export function ambiguousSheetRows(): Set<string> {
   const donors = bomDonorOptions(), ambiguous = new Set<string>(), rows = currentBomRows(), joined = rows.some(({ section }) => section);
   if (!donors.length && !joined) return ambiguous;
   const owner = ownerProjectId(), selected = bomDonorId();
-  const onSheet = new Map(sheetChecks(configuredBom(rows), owner).map(check => [check.saved, check]));
+  const onSheet = new Map(sheetChecks(configuredBom(rows), owner));
+  const compare = (categories: ReturnType<typeof configuredBom>) => {
+    for (const [saved, key] of sheetChecks(categories, owner)) {
+      const current = onSheet.get(saved);
+      if (current && current !== key) ambiguous.add(current);
+    }
+  };
   for (const donor of ['', ...donors.map(d => d.id)]) {
-    if (donor !== selected) for (const { saved, key } of sheetChecks(configuredBom(rows, donor), owner)) {
-      const current = onSheet.get(saved);
-      if (current && current.key !== key) ambiguous.add(current.key);
-    }
-    if (joined) for (const { saved, key } of sheetChecks(bomSections(rows, donor).flatMap(({ categories }) => categories), owner)) {
-      const current = onSheet.get(saved);
-      if (current && !current.holds.includes(key)) ambiguous.add(current.key);
-    }
+    if (donor !== selected) compare(configuredBom(rows, donor));
+    if (joined) compare(bomSections(rows, donor).flatMap(({ categories }) => categories));
   }
   return ambiguous;
 }

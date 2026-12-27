@@ -816,14 +816,8 @@ function bomEntry(row: BomItem, category: string, label: string, owner: string, 
 function sameItems(entries: readonly BomEntry[]): BomEntry[][] {
   const groups = new Map<string, BomEntry[]>(), offered = new Map<string, Set<string>>();
   const put = (key: string, entry: BomEntry) => { groups.set(key, [...groups.get(key) ?? [], entry]); };
-  const offerOf = (entry: BomEntry) => entry.made + '|' + entry.offer, called = new Map<string, Set<string>>(), apart = new Set<string>();
   for (const entry of entries) if (entry.offer) {
-    const own = JSON.stringify([entry.owner, offerOf(entry)]);
-    addToSetMap(called, own, entry.name);
-    if ((called.get(own)?.size ?? 0) > 1) apart.add(offerOf(entry));
-  }
-  for (const entry of entries) if (entry.offer) {
-    const key = offerOf(entry) + (apart.has(offerOf(entry)) ? '|' + entry.name : '');
+    const key = entry.made + '|' + entry.offer;
     put(key, entry);
     addToSetMap(offered, entry.made + '|' + entry.name, key);
   }
@@ -832,7 +826,11 @@ function sameItems(entries: readonly BomEntry[]): BomEntry[][] {
     put(keys.length === 1 ? only : named + '|' + entry.says, entry);
   }
   const place = new Map(entries.map((entry, i) => [entry, i])), at = (entry: BomEntry) => place.get(entry) ?? 0;
-  return [...groups.values()].map(group => group.sort((a, b) => at(a) - at(b)));
+  return [...groups.values()].flatMap(group => {
+    group.sort((a, b) => at(a) - at(b));
+    const names = [...new Set(group.map(({ name }) => name))], apart = group.some(one => group.some(other => other.owner === one.owner && other.name !== one.name));
+    return apart ? names.map(name => group.filter(entry => entry.name === name)) : [group];
+  });
 }
 function sharedOrder(orders: readonly string[][]): string[] {
   const out: string[] = [];
