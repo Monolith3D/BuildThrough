@@ -130,26 +130,26 @@ test('the page names the stage to play next, and the bar keeps the check of what
   const given = { ...CHOSEN, guide, rows: parts('a', 'b', 'c'), bom: ['a', 'b', 'c'], primer: true }, stands = async (...calls: [string, ...unknown[]][]) => { const { lead, bar } = await does(null, ...calls); return [lead, ...bar]; }, plays = async (stage: number) => { const { lead, bar } = await play(stage); return [lead, ...bar]; };
   const start = await open(given);
   assert.deepEqual(start.says.slice(-2), ['', ''], 'the title of a step is no description of its stage');
-  const first = [START + '1 Parts.', 'Plan done', 'Configure done', 'Parts & files', 'Prepare active', 'Assemble'];
+  const first = [START + '1 Parts.', 'Plan done', 'Configure done', 'Source', 'Prepare active', 'Assemble'];
   assert.deepEqual([start.lead, ...start.bar], first);
-  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Parts & files', 'Prepare', 'Assemble']);
+  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Source', 'Prepare', 'Assemble']);
   assert.deepEqual(await stands(['applyView', 'builder'], ['applyView', 'deliv'], ['applyView', 'builder']), first, 'a look at the parts is no step of the assembly');
-  assert.deepEqual(await plays(0), [NEXT + '2 Frame.', 'Plan done', 'Configure done', 'Parts & files', 'Prepare done', 'Assemble active'], 'what is prepared is behind the reader');
-  assert.deepEqual(await plays(1), ['', 'Plan done', 'Configure done', 'Parts & files', 'Prepare done', 'Assemble done'], 'every stage was played, and that checks nothing of the build itself');
-  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Parts & files', 'Prepare done', 'Assemble done']);
+  assert.deepEqual(await plays(0), [NEXT + '2 Frame.', 'Plan done', 'Configure done', 'Source', 'Prepare done', 'Assemble active'], 'what is prepared is behind the reader');
+  assert.deepEqual(await plays(1), ['', 'Plan done', 'Configure done', 'Source', 'Prepare done', 'Assemble done'], 'every stage was played, and that checks nothing of the build itself');
+  assert.deepEqual((await stands(['applyView', 'primer'])).slice(1), ['Plan active', 'Configure done', 'Source', 'Prepare done', 'Assemble done']);
 });
 test('the page says nothing about a build it does not know yet, and checks nothing off that was not done', async () => {
   const bar = async (given: Given, ...calls: [string, ...unknown[]][]): Promise<string[]> => { const start = await open(given), { lead, bar: steps } = calls.length ? await does(null, ...calls) : start; return [lead, ...steps]; };
   assert.deepEqual(await bar({ rows: ROWS, guide: ONE, ...CHOSEN, waits: true }), [ORDER, 'Configure done', 'Assemble active'], 'a build that is still worked out is at no stage of its own');
-  assert.deepEqual(await bar({ rows: ROWS, ...CHOSEN, bom: ['a'] }), [ORDER, 'Configure done', 'Parts & files'], 'nor is one whose guide is not there yet');
+  assert.deepEqual(await bar({ rows: ROWS, ...CHOSEN, bom: ['a'] }), [ORDER, 'Configure done', 'Source'], 'nor is one whose guide is not there yet');
   const unwritten = guideOf([]);
-  for (const [given, over, stands] of [[{ bom: 'failed' }, 'Parts & files', 'Parts & files active'], [{ flags: { deliverables: false } }, 'Assemble', 'Parts & files']] as const) { const { over: head, bar: steps } = await open({ rows: ROWS, guide: unwritten, ...CHOSEN, ...given }); assert.deepEqual([head, ...steps], [over, 'Configure done', stands], 'a download nobody could open is not done, and one that is not offered is no place to stand'); }
+  for (const [given, over, stands] of [[{ bom: 'failed' }, 'Parts & files', 'Source active'], [{ flags: { deliverables: false } }, 'Assemble', 'Source']] as const) { const { over: head, bar: steps } = await open({ rows: ROWS, guide: unwritten, ...CHOSEN, ...given }); assert.deepEqual([head, ...steps], [over, 'Configure done', stands], 'a download nobody could open is not done, and one that is not offered is no place to stand'); }
   for (const given of [{ bom: 'failed' as const }, { flags: { deliverables: false } }]) {
     await open({ rows: ROWS, guide: ONE, ...CHOSEN, primer: true, ...given });
-    for (const [call, own] of [[['redrawProject'], ['Plan done', 'Configure done', 'Parts & files', 'Assemble active']], [['applyView', 'primer'], ['Plan active', 'Configure done', 'Parts & files', 'Assemble']]] as [[string, ...unknown[]], string[]][]) assert.deepEqual((await does(null, call)).bar, own, 'nor with a guide, on any page');
+    for (const [call, own] of [[['redrawProject'], ['Plan done', 'Configure done', 'Source', 'Assemble active']], [['applyView', 'primer'], ['Plan active', 'Configure done', 'Source', 'Assemble']]] as [[string, ...unknown[]], string[]][]) assert.deepEqual((await does(null, call)).bar, own, 'nor with a guide, on any page');
   }
-  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'], ['applyView', 'deliv'])).slice(1), ['Plan done', 'Configure done', 'Parts & files active', 'Assemble'], 'a guide without a part to prepare has no such step');
-  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'])).slice(1), ['Plan done', 'Configure done', 'Parts & files', 'Assemble active'], 'and says the same on the page of the build');
+  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'], ['applyView', 'deliv'])).slice(1), ['Plan done', 'Configure done', 'Source active', 'Assemble'], 'a guide without a part to prepare has no such step');
+  assert.deepEqual((await bar({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], primer: true }, ['applyView', 'deliv'], ['applyView', 'builder'])).slice(1), ['Plan done', 'Configure done', 'Source', 'Assemble active'], 'and says the same on the page of the build');
 });
 const BENCH = guideOf([{ stage: 'Mounts', id: 's1', shows: ['occ|a'] }, { stage: 'Joints', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }, { stage: 'Frame', id: 's3', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|c'] }, { stage: 'Check', id: 's4', opens: ['occ|a', 'occ|b', 'occ|c'], shows: ['occ|a', 'occ|b', 'occ|c', 'occ|gauge'] }],
   { stages: [{ id: 'mounts', label: 'Mounts', phase: 'Prepare' }, { id: 'joints', label: 'Joints', phase: 'Prepare' }, { id: 'frame', label: 'Frame' }, { id: 'check', label: 'Check', phase: 'Verify' }] });
@@ -211,7 +211,7 @@ test('the parts page is no step of the assembly: opened, failed or asked for aga
   const list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', geomId: '', quantity: 1, category: 'Parts' }], occurrences: { a: { item: 'bracket' } } }, two = guideOf([{ stage: 'Frame', id: 's1', shows: ['occ|a'] }, { stage: 'Panel', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] }]);
   let answers = false;
   await own.route('**/projects/demo/bom.json', route => answers ? route.fulfill({ json: list }) : route.fulfill({ status: 503 }));
-  const first = { stages: ['stagetile ready', 'stagetile seqlocked'], lead: START + '1 Frame.', bar: ['Plan done', 'Configure done', 'Parts & files', 'Assemble active'] };
+  const first = { stages: ['stagetile ready', 'stagetile seqlocked'], lead: START + '1 Frame.', bar: ['Plan done', 'Configure done', 'Source', 'Assemble active'] };
   for (const [name, given] of [['its list and its files', { bom: ['a'] }], ['its list alone', { bom: ['a'], bare: true }], ['a list with a problem', { bom: ['other'] }], ['a list that did not load', { bom: 'failed' }]] as [string, Given][]) {
     await open({ rows: ROWS, guide: two, ...CHOSEN, primer: true, ...given });
     assert.deepEqual([await stands(), await stands(['applyView', 'deliv'], ['applyView', 'builder'])], [first, first], name);
@@ -245,14 +245,14 @@ test('a stage counts the parts it adds: not those from before, also one set asid
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };
   const cases: [string, Given, string, string[]][] = [
-    ['options and nothing else', { ...choice, configured: false }, 'config', ['Configure', 'Parts & files']],
-    ['options still on their way', { ...choice, configured: false, waits: true }, 'builder', ['Configure', 'Parts & files']],
-    ['something to read first', { ...choice, configured: false, primer: true }, 'builder', ['Plan', 'Configure', 'Parts & files']],
-    ['a guide and a download', { ...choice, guide: ONE }, 'builder', ['Configure', 'Parts & files', 'Assemble']],
-    ['chosen, without a guide', choice, 'deliv', ['Configure', 'Parts & files']],
-    ['chosen, its guide is still coming', { ...KEPT, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Parts & files']],
-    ['the other choice, whose guide is there', { ...KEPT, config: { size: 'L' }, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Parts & files', 'Assemble']],
-    ['nothing to choose and no guide', none, 'deliv', ['Parts & files']],
+    ['options and nothing else', { ...choice, configured: false }, 'config', ['Configure', 'Source']],
+    ['options still on their way', { ...choice, configured: false, waits: true }, 'builder', ['Configure', 'Source']],
+    ['something to read first', { ...choice, configured: false, primer: true }, 'builder', ['Plan', 'Configure', 'Source']],
+    ['a guide and a download', { ...choice, guide: ONE }, 'builder', ['Configure', 'Source', 'Assemble']],
+    ['chosen, without a guide', choice, 'deliv', ['Configure', 'Source']],
+    ['chosen, its guide is still coming', { ...KEPT, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Source']],
+    ['the other choice, whose guide is there', { ...KEPT, config: { size: 'L' }, guide: ONE, bom: 'loading' }, 'builder', ['Configure', 'Source', 'Assemble']],
+    ['nothing to choose and no guide', none, 'deliv', ['Source']],
     ['a page that leads nowhere', { rows: ROWS, axes: none.axes, guide: UNWRITTEN }, 'builder', []],
   ];
   for (const [name, given, view, steps] of cases) {

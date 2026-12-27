@@ -171,7 +171,7 @@ test('a project opens again in the build its last one became, and Configure open
 }));
 
 test('the list of projects names the way through one, without a check no guide has', () => tabs(async open => {
-  assert.deepEqual(await (await open()).locator('#buildTop .journey .jlbl').allTextContents(), ['Plan', 'Configure', 'Parts & files', 'Prepare', 'Assemble']);
+  assert.deepEqual(await (await open()).locator('#buildTop .journey .jlbl').allTextContents(), ['Plan', 'Configure', 'Source', 'Prepare', 'Assemble']);
 }));
 test('About opens over the list and goes back to it', () => tabs(async open => {
   const page = await open(), now = async () => [await page.title(), await page.locator('#aboutPanel').isVisible(), await tile(page, 'b').isVisible()];
