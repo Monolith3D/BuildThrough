@@ -4,9 +4,6 @@ import { CONFIGURATION_STATE } from './state-configuration.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { must } from './checked.js';
-import type * as THREE from 'three';
-import { returnToSharedFinish, takeOwnFinish } from './part-mesh.js';
-import { fadeTransparentEdges } from './transparent-material.js';
 
 export const clone = <T>(o: T): T => structuredClone(o);
 export { ease } from './motion-progress.js';
@@ -32,23 +29,6 @@ export function occurrenceRegistryKey(value: unknown): string {
 }
 export const sani = (s: unknown) => String(s || '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-type OpacityMaterial = THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean; userData: { baseOpacity?: number } };
-export function meshOpacity(m: THREE.Mesh, v: number) {
-  if (v < 1) takeOwnFinish(m);
-  const list = (x: THREE.Material | THREE.Material[]) => (Array.isArray(x) ? x : [x]) as OpacityMaterial[];
-  const ms = list(m.material);
-  if (Array.isArray(m.userData?.faceAppearanceOverlays)) for (const ov of m.userData.faceAppearanceOverlays) ms.push(...list(ov.material));
-  for (const mt of ms) {
-    const o = v * (mt.userData?.baseOpacity ?? 1);
-    const transparent = o < 0.999;
-    if (mt.transparent !== transparent) mt.needsUpdate = true;
-    mt.transparent = transparent;
-    mt.opacity = o;
-    mt.depthWrite = o >= 0.999;
-  }
-  fadeTransparentEdges(m, v);
-  returnToSharedFinish(m);
-}
 export const prettyBuildId = (id: unknown) => String(id || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 export const cfgCode = () => MATRIX_STATE.MAT && CONFIGURATION_STATE.treeCfg ? buildCode(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg, CONFIGURATION_STATE.cfgSize) : '';
 export const partTypeName = (key: string) => (MODEL_STATE.registry.get(key)?.name || key).replace(/--\d+$/, '').replace(/:\d+$/, '').trim();

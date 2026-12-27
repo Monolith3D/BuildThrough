@@ -19,7 +19,7 @@ import { copiesRevision } from './copies.js';
 import { sceneEpoch } from './scene-epoch.js';
 import { sizesRevision } from './sizing.js';
 import { applySmartObjectRuntimeRow, entranceOffset, unwindTurned, type SmartObjectRuntimeRow } from './smart-objects.js';
-import { clamp, meshOpacity } from './util.js';
+import { clamp } from './util.js';
 
 export interface PlayUnit { keys: string[]; win: [number, number] }
 export interface PlayJob { step?: number; win?: [number, number]; q?: number; keys?: string[] }
@@ -66,7 +66,6 @@ function contextOf(page: BuildPage): PageContext {
   let seen: Set<string> | null = null;
   return pageContext(key => (seen ??= new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)))).has(key));
 }
-export const showPagePartners = (index: number): void => { const page = pages()[index]; if (page) showPartners(contextOf(page)); };
 
 const scenes = new WeakMap<BuildPage, Scene>();
 let shown: Scene | null = null, shownFit: boolean | null = null, shownEpoch = -1, meshes: { registry: typeof MODEL_STATE.registry; revision: string; list: THREE.Mesh[] } | null = null;
@@ -162,7 +161,7 @@ function slideDistance(): number {
 function lay(scene: Scene): void {
   if (shown && (shown.registry !== scene.registry || shown.revision !== scene.revision || shownEpoch !== sceneEpoch())) shown = null;
   for (const mesh of shown ? shown.rows.map(row => row.mesh) : allMeshes()) mesh.visible = false;
-  for (const { mesh } of scene.rows) { mesh.visible = true; meshOpacity(mesh, 1); }
+  for (const { mesh } of scene.rows) mesh.visible = true;
   showPartners(scene.context);
   shown = scene;
   shownFit = !!ST.fitPass;

@@ -15,7 +15,6 @@ const { setSettings } = await import('./state-settings.js');
 const { pages } = await import('./state-guide.js');
 const { MODEL_STATE, setModel } = await import('./state-model.js');
 const { setSurfaces } = await import('./state-surfaces.js');
-const { meshOpacity } = await import('./util.js');
 
 const face = (more: Record<string, unknown> = {}) => ({ target: 'a', geometry: 'geo_a', faces: [0, 1], color: '#ff0000', ...more });
 const marked = (faces: unknown[] = [face()]) => ({ id: 'mark', shows: ['a'], marks: [{ parts: ['a'], faces }] });
@@ -103,5 +102,4 @@ test('a face with a finish of its own has it on every part of that shape, fades 
   mark(1);
   const finish = (a.children[0] as Mesh).material as MeshStandardMaterial;
   assert.deepEqual([a.children.length, finish.name], [1, 'Mirror']);
-  assert.deepEqual([0.3, 1].map(opacity => { meshOpacity(a, opacity); return [finish.opacity, finish.transparent]; }), [[0.3, true], [1, false]]);
 });

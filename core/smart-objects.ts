@@ -7,7 +7,7 @@ import { MODEL_STATE } from './state-model.js';
 import type { BuildGuide, DrawnThing } from './guide.js';
 import { narrates } from './smart-descriptor.js';
 import type { BuilderRegistryEntry } from './state.js';
-import { clamp, ease, meshOpacity } from './util.js';
+import { clamp, ease } from './util.js';
 
 export interface SmartObjectInstance {
   meshes: THREE.Mesh[];
@@ -124,10 +124,7 @@ export function applySmartObjectsConfigureState(excluded?: (key: string) => bool
       instance.apply(state, state, 1);
       applySmartObjectDrivenRotations(instance, registry);
     }
-    for (const mesh of entry.meshes) {
-      mesh.visible = drawn && !instance.hasFailed?.();
-      if (mesh.visible) meshOpacity(mesh, 1);
-    }
+    for (const mesh of entry.meshes) mesh.visible = drawn && !instance.hasFailed?.();
   });
 }
 
