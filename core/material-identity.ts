@@ -2,7 +2,7 @@ export function displayMaterialName(value: unknown){
   return String(value||'')
     .trim()
     .replace(/_/g, ' ')
-    .replace(/\s*-\s*/g, ' - ')
+    .replace(/\s+-\s*|-\s+/g, ' - ')
     .replace(/\s+/g, ' ')
     .trim();
 }

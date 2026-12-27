@@ -62,11 +62,11 @@ function roundedRgb(rgb: Iterable<unknown> | null | undefined): Rgb | null {
   return values.length === 3 && values.every(Number.isFinite) ? values.map(v => roundHalfEven(Math.max(0.0, Math.min(1.0, v)), 3)) as Rgb : null;
 }
 
-function classify(rgb: Iterable<unknown> | null | undefined): [string | null, number] {
+function classify(rgb: Iterable<unknown> | null | undefined, finish = ''): [string | null, number] {
   const values = roundedRgb(rgb);
   if (values === null) return [null, 0.0];
   const rgb255 = values.map(v => roundHalfEvenToInteger(v * 255)) as Rgb255;
-  const name = 'Source_Color_' + rgb255.map(v => String(v).padStart(3, '0')).join('_');
+  const name = finish || 'Source_Color_' + rgb255.map(v => String(v).padStart(3, '0')).join('_');
   APPEARANCE_RGB_255.set(name, rgb255);
   return [name, 1.0];
 }
@@ -194,7 +194,7 @@ interface Product {
   shape: TopoDS_Shape;
   shape_key: string;
   occurrences: number;
-  colors: Map<string, { rgb: Rgb; count: number }>
+  colors: Map<string, { rgb: Rgb; finish: string; count: number }>
 }
 
 export function leafProductsByPath(document: sx.StepDocument): [Map<string, string>, Map<string, Product>] {
@@ -206,13 +206,13 @@ export function leafProductsByPath(document: sx.StepDocument): [Map<string, stri
     shape: TopoDS_Shape;
     shape_key: string;
     product_id: string;
-    color: number[] | null
+    color: ReturnType<typeof sx.occurrenceColour>
   }
   const raw: RawLeaf[] = [];
   sx.walkLabels(document.free, undefined, ({ label, product, productName, base, route, isLeaf }) => {
     if (!isLeaf || product.shape.IsNull()) return undefined;
     const joined = route.join('+');
-    raw.push({ path: joined, base_comp: cleanName(productName || base), unnamed: [sx.UNNAMED, DEFAULT_BODY_NAME, shapeTypeName(product.shape)].some(word => lower(word) === lower(cleanName(productName || base))), hint: parentHint(joined), shape: product.shape, shape_key: product.entry, product_id: trimText(product.productId), color: sx.occurrenceColor(label) });
+    raw.push({ path: joined, base_comp: cleanName(productName || base), unnamed: [sx.UNNAMED, DEFAULT_BODY_NAME, shapeTypeName(product.shape)].some(word => lower(word) === lower(cleanName(productName || base))), hint: parentHint(joined), shape: product.shape, shape_key: product.entry, product_id: trimText(product.productId), color: sx.occurrenceColour(label) });
     return undefined;
   });
   const baseKeys = new Map<string, Set<string>>();
@@ -243,15 +243,15 @@ export function leafProductsByPath(document: sx.StepDocument): [Map<string, stri
   ordered.forEach((group, index) => {
     const first = at(group.leaves, 0);
     const comp = at(comps, index);
-    const colors = new Map<string, { rgb: Rgb; count: number }>();
+    const colors: Product['colors'] = new Map();
     for (const leaf of group.leaves) {
       pathToComp.set(leaf.path, comp);
-      const rgb = roundedRgb(leaf.color);
+      const rgb = roundedRgb(leaf.color?.rgb), finish = leaf.color?.finish ?? '';
       if (rgb !== null) {
-        const key = rgb.join(',');
+        const key = finish || rgb.join(',');
         const entry = colors.get(key);
         if (entry) entry.count += 1;
-        else colors.set(key, { rgb, count: 1 });
+        else colors.set(key, { rgb, finish, count: 1 });
       }
     }
     products.set(comp, { name: comp, source_name: cleanName(group.base), product_id: first.product_id, shape: first.shape, shape_key: group.shapeKey, occurrences: group.leaves.length, colors });
@@ -309,15 +309,15 @@ export function brepSignature(oc: Oc, shape: TopoDS_Shape): BrepSignature | null
   return { volume: Math.abs(volume), area, moments: [numAt(values, 0), numAt(values, 1), numAt(values, 2)], chirality };
 }
 
-function dominantProductRgb(product: Product | null): Rgb | null {
+function dominantColour(product: Product | null): sx.Colour | null {
   if (!product?.colors.size) return null;
-  let best: { rgb: Rgb; count: number } | null = null;
+  let best: sx.Colour & { count: number } | null = null;
   for (const entry of product.colors.values()) if (best === null || entry.count > best.count) best = entry;
-  return must(best, 'the dominant product colour').rgb;
+  return must(best, 'the dominant product colour');
 }
 
 function materialForProduct(product: Product | null): [string, number, Rgb | null] {
-  const rgb = dominantProductRgb(product), [appearance, confidence] = classify(rgb);
+  const { rgb, finish } = dominantColour(product) ?? { rgb: null, finish: '' }, [appearance, confidence] = classify(rgb, finish);
   return [appearance || '_unmapped', confidence, rgb];
 }
 
@@ -766,11 +766,12 @@ export function refineSourceBounds(oc: Oc, report: Dict, contract: Dict, leaves:
 }
 
 function faceAppearances(document: sx.StepDocument, product: Product): (face: TopoDS_Face, body: TopoDS_Shape) => string {
-  const productRgb = dominantProductRgb(product);
+  const own = dominantColour(product);
   const ofBody = new Map<TopoDS_Shape, sx.BodyColours | undefined>();
   return (face, body) => {
     const entry = ofBody.get(body) ?? ofBody.set(body, document.bodyColours.find(row => row.body?.IsPartner(body))).get(body);
-    return classify(entry?.faces.find(row => row.face.IsPartner(face))?.surf ?? entry?.surf ?? productRgb)[0] ?? UNKNOWN_MATERIAL;
+    const worn = entry?.faces.find(row => row.face.IsPartner(face))?.surf ?? entry?.surf ?? own;
+    return classify(worn?.rgb, worn?.finish)[0] ?? UNKNOWN_MATERIAL;
   };
 }
 

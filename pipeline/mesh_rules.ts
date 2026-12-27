@@ -7,6 +7,7 @@ export const DIAGONAL_DIVISOR = 6400;
 export const CHORD_CAP_MM = 0.01;
 export const MESH_METHOD = `calculator:surfaceTolerance=min(bodyDiameter/${DIAGONAL_DIVISOR},${CHORD_CAP_MM}mm),maxNormalDeviation=0deg`;
 const UNNAMED = /^(source[ _]color[ _]|unmapped$|default$|material[_ ]?\d*$)/i;
+export const isAppearanceName = (name: string): boolean => name !== '' && !UNNAMED.test(name);
 const list = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 const extrasOf = (node: unknown): Dict => isObject(node) && isObject(node.extras) ? node.extras : {};
 
@@ -24,7 +25,7 @@ export function partGlbProblems(doc: Dict, key: string): string[] {
   if (extras.units !== 'cm' || extras.frame !== 'component') out.push(`${key}: not in cm in its component frame`);
   for (const m of list(doc.materials)) {
     const name = isObject(m) ? String(m.name ?? '') : '';
-    if (!name || UNNAMED.test(name)) out.push(`${key}: a face has no named appearance (${name || 'none'})`);
+    if (!isAppearanceName(name)) out.push(`${key}: a face has no named appearance (${name || 'none'})`);
   }
   if (!list(isObject(list(doc.meshes)[0]) ? (list(doc.meshes)[0] as Dict).primitives : []).length) out.push(`${key}: no mesh`);
   if (!Array.isArray(extras.faces) || !extras.faces.length) out.push(`${key}: no B-rep face ranges`);
@@ -39,7 +40,7 @@ export function bundleProblems(doc: Dict): string[] {
   const meshes = list(doc.meshes);
   const wrong = meshes.filter(m => extrasOf(m).meshMethod !== MESH_METHOD).length;
   if (wrong) out.push(`${wrong} of ${meshes.length} meshes do not carry ${MESH_METHOD}`);
-  const unnamed = list(doc.materials).map(m => isObject(m) ? String(m.name ?? '') : '').filter(n => !n || UNNAMED.test(n));
+  const unnamed = list(doc.materials).map(m => isObject(m) ? String(m.name ?? '') : '').filter(n => !isAppearanceName(n));
   if (unnamed.length) out.push(`materials without an appearance name: ${[...new Set(unnamed)].slice(0, 6).join(', ')}`);
   return out;
 }
