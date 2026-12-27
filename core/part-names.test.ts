@@ -161,14 +161,14 @@ test('texts kept beside the bundle stand in for the names and descriptions in it
   const kept = globalThis.fetch, had = globalThis.document, asked: string[] = [];
   const names = { version: 1, names: { Motor: 'Bundled motor' }, ordering: { Motor: { spec: 'Bundled words' } } };
   let texts: () => Response = () => Response.json({ version: 1, projects: { sample: { Motor: { name: 'Edited motor', description: 'Edited words' }, Fan: { name: ' ' }, Pin: 'Pin' } } });
-  globalThis.fetch = (async (path: string, init: RequestInit) => { asked.push(path + ' ' + init.cache); return path.endsWith('part_names.json') ? Response.json(names) : texts(); }) as unknown as typeof fetch;
+  globalThis.fetch = (async (path: string, init: RequestInit) => { asked.push(path + ' ' + init.cache + (init.signal ? ' for a while' : '')); return path.endsWith('part_names.json') ? Response.json(names) : texts(); }) as unknown as typeof fetch;
   const read = async () => { const doc = await readPartNames('variants/projects/sample/'); return [tablePartName('Motor:2', doc), partDescription('Motor', doc), tablePartName('Fan', doc), tablePartName('Pin', doc)]; }, bundled = ['Bundled motor', '', null, null];
   const page = (builderTexts?: string) => { globalThis.document = { documentElement: { dataset: { builderTexts } }, getElementById: () => null } as unknown as Document; };
   try {
     page();
     assert.deepEqual([await read(), asked.length], [bundled, 1]);
     page('texts/parts.json');
-    assert.deepEqual([await read(), asked.at(-1)], [['Edited motor', 'Edited words', null, null], 'texts/parts.json no-store']);
+    assert.deepEqual([await read(), asked.at(-1)], [['Edited motor', 'Edited words', null, null], 'texts/parts.json no-store for a while'], 'a file that hangs does not keep the page from opening');
     assert.equal(partOrdering('Motor', await readPartNames('variants/projects/sample/'))?.spec, 'Bundled words', 'the order record is not edited here');
     assert.equal(partDescription('Motor', await readPartNames('variants/projects/other/')), '');
     await loadPartNames('variants/projects/sample/');

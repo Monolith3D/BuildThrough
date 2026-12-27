@@ -197,11 +197,12 @@ export async function readPartNames(base: string, present = true): Promise<PartN
 }
 
 const validPartText = (v: unknown): v is PartText => isRecord(v) && [v.name, v.description].every(words => words === undefined || filled(words));
+const TEXTS_WAIT_MS = 4000;
 async function readPartTexts(project: string): Promise<PartTexts | null> {
   const path = globalThis.document?.documentElement?.dataset?.builderTexts;
   if (!path) return null;
   try {
-    const r = await fetch(path, { cache: 'no-store' }), doc: unknown = r.ok ? await r.json() : null;
+    const r = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(TEXTS_WAIT_MS) }), doc: unknown = r.ok ? await r.json() : null;
     const own = isRecord(doc) && doc.version === 1 && isRecord(doc.projects) && Object.hasOwn(doc.projects, project) ? doc.projects[project] : null;
     return isRecord(own) ? Object.fromEntries(Object.entries(own).filter((entry): entry is [string, PartText] => validPartText(entry[1]))) : null;
   } catch (_) { return null; }
