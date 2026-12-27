@@ -27,7 +27,6 @@ import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-proj
 import { memberConfig } from '../core/pairs.js';
 import { guideOfPartner } from '../core/open-guide.js';
 import { narrates } from '../core/smart-descriptor.js';
-import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
 import type { BuildGuide, BuildPage } from '../core/guide.js';
 import type { BomCategory, PartsWay, ReaderContext, StageRun } from './reader-surfaces.js';
@@ -154,8 +153,8 @@ function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boo
 }
 
 const coverHTML = (cover: string): string => '<span class="stage-thumb" style="background-image:url(' + cover + ')"></span>';
-export function showCover(host: ParentNode, stage: string, cover: string): void {
-  const tile = [...host.querySelectorAll<HTMLElement>('.stagetile:not([data-guide])')].find(({ dataset }) => dataset.grp === stage);
+export function showCover(host: ParentNode, stage: string, cover: string, guide?: string): void {
+  const tile = [...host.querySelectorAll<HTMLElement>('.stagetile')].find(({ dataset }) => dataset.grp === stage && dataset.guide === guide);
   if (!tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
 }
 
@@ -185,7 +184,7 @@ function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string
 }
 
 export function createStagesScreen(R: ReaderContext) {
-  const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, storedCovers,
+  const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, coversBeside,
     setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables,
     pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds,
     stageRuns, histPush, gotoProjects, applyView } = R;
@@ -483,12 +482,12 @@ export function createStagesScreen(R: ReaderContext) {
         continue;
       }
       const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
-      const covers = partner ? storedCovers(project, partner.open) : thumbs, picture = partner?.own.ds.base ? thumbnailUrl(partner.own.ds.base, 0) : '';
+      const covers = partner ? coversBeside(project, partner.open, (stage, cover) => { showCover(host, stage, cover, project); }) : thumbs;
       let reachable = true;
       runs.forEach((run, index) => {
         const own = phases[index] ?? '';
         if (own !== phases[index - 1] && new Set(phases).size > 1) body.appendChild(Object.assign(document.createElement('h3'), { className: 'build-phase', innerHTML: steps.get(own) ?? '' }));
-        const built = stageTileEl(run, { waits: !!next && (next.project !== project || next.g !== run.g), thumbs: partner && !covers[run.g] && picture ? { [run.g]: picture } : covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
+        const built = stageTileEl(run, { waits: !!next && (next.project !== project || next.g !== run.g), thumbs: covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
         reachable &&= built.isDone;
         body.appendChild(built.tile);
       });

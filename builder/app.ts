@@ -27,7 +27,7 @@ import { fetchGuide } from '../core/guide-load.js';
 import { showPage } from '../core/page-player.js';
 import { fitAll, fitStagePreview, forgetFits } from '../core/consumer-fit.js';
 import { applyViewComposition, refreshViewComposition } from '../core/viewport-safe.js';
-import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, storedCoversOf } from '../core/consumer-thumbs.js';
+import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, ensureCoversBeside } from '../core/consumer-thumbs.js';
 import { loadMatrix, type BuildSpec } from '../core/build-resolve.js';
 import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normalizeCfg } from '../core/config-resolve.js';
 import { confirmDialog, dismissDialogs, shareDialog, shareLink } from '../core/chrome.js';
@@ -53,7 +53,7 @@ import { forgetOpenGuide, openGuideOfBuild } from '../core/open-guide.js';
 import { syncSmartObjectRegistry } from '../core/smart-objects.js';
 import { cfgCode, prettyBuildId } from '../core/util.js';
 import { missingShapes, type ShapesFor } from '../core/build-geometry.js';
-import { loadLikely, stopWaiting, thumbsDrawable, whenDrawable } from './app-geometry.js';
+import { loadLikely, shapesBeside, stopWaiting, thumbsDrawable, whenDrawable } from './app-geometry.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
 import { stageEndReducedMotion, playMoreOpen, setPlayMore, togglePlayMore } from './app-island.js';
 import { updateMoveHighlight } from './app-highlight.js';
@@ -293,7 +293,7 @@ function tileThumbs(onCover: (stage: string, cover: string) => void): Record<str
 export const readerSurfaces = createReaderSurfaces({
   $, enterSurface, exitSurface, runCommand, loadMatrix: () => loadMatrix(), prepareView: prepareReaderView, setBuild,
   enterConfig, exitConfig: abandonConfig, exitGroupPreview, playGroup,
-  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', storedCovers: storedCoversOf, captureBuildThumb: () => missingShapes('configure').length ? '' : captureConfiguredBuildThumb(),
+  getThumbs: tileThumbs, getStageThumb: stage => thumbsDrawable() ? ensureConsumerStageThumb(stage) : '', coversBeside: (project, open, onCover) => ensureCoversBeside(project, open, onCover, () => shapesBeside(project)), captureBuildThumb: () => missingShapes('configure').length ? '' : captureConfiguredBuildThumb(),
   setDocTitle, syncBuildUrl, showError, historyEnabled: true,
   buildName: () => buildLabelShort() || prettyBuildId(currentBuildId()) || labelOf(PROJECT_STATE.projKey),
   projectLabel: () => projectName(String(PROJECT_STATE.projKey || ''), labelOf(PROJECT_STATE.projKey) || 'Build'),

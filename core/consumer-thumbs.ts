@@ -19,6 +19,8 @@ import { applyLight } from './appearance.js';
 import { buildLabel, currentBuildId } from './config-resolve.js';
 import { invalidate, resetCells } from './instance.js';
 import type { BuildGuide, BuildPage } from './guide.js';
+import { clearFaceHighlights, syncFaceHighlights } from './face-highlights.js';
+import { inGuideOf } from './guest-guide.js';
 import { showPage } from './page-player.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { paintRenderOverThumbnailBackdrop } from './thumb-backdrop.js';
@@ -115,6 +117,7 @@ export function stageJobs(): ThumbnailJob[] {
 }
 
 function beginCapture(): ThumbnailSession {
+  clearFaceHighlights();
   const W = 800, H = 450, { cv, ctx } = makeCanvas(W, H), { ctx: fgCtx } = makeCanvas(W, H);
   return { W, H, target: createThumbCaptureTarget(ST.renderer, W, H), cv, ctx, fgCtx };
 }
@@ -164,40 +167,47 @@ function endCapture(session: ThumbnailSession) {
   session.target.dispose();
   resetCells();
   showPage(CURSOR_STATE.cur, CURSOR_STATE.t);
+  syncFaceHighlights(pages()[CURSOR_STATE.cur] ?? null);
   if (SURFACES_STATE.builderPreview) fitStagePreview();
   else if (!SURFACES_STATE.introScene) fitAll();
   applyLight();
   invalidate();
 }
 
-async function captureIncrementally(cache: ThumbnailCache) {
+type Within = <T>(run: () => T) => T | undefined;
+const athome: Within = run => run();
+const beside = new WeakMap<BuildGuide, ThumbnailCache>();
+let drawing = Promise.resolve();
+function drawCovers(cache: ThumbnailCache, wanted: () => boolean, within = athome, shapes = nextTask): void {
   const project = projectLease();
-  await nextTask();
-  if (ST._thumbCache !== cache) return;
-  if (!project.current()) {
-    cache.running = false;
-    return;
-  }
+  cache.running = true;
+  void shapes().then(() => { drawing = drawing.then(() => captureIncrementally(cache, () => project.current() && wanted(), within)); }, (error: unknown) => {
+    Object.assign(cache, { running: false, error: String(error) });
+    console.warn('The stage pictures wait for a model that did not load', error);
+  });
+}
+async function captureIncrementally(cache: ThumbnailCache, wanted: () => boolean, within: Within) {
+  if (!wanted()) { cache.running = false; return; }
   let session: ThumbnailSession | null = null;
   try {
     session = beginCapture();
-    for (const job of stageJobs().filter(j => !cache.thumbs[j.g])) {
-      if (!project.current() || ST._thumbCache !== cache || !SURFACES_STATE.builderOn || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn) {
-        cache.running = false;
-        return;
+    for (const g of (within(stageJobs) ?? []).map(job => job.g).filter(g => !cache.thumbs[g])) {
+      if (!wanted() || !SURFACES_STATE.builderOn || SURFACES_STATE.builderPreview || SURFACES_STATE.configOn) return;
+      const taken = session, cover = within(() => captureJob(taken, must(stageJobs().find(job => job.g === g), g)));
+      if (cover) {
+        cache.thumbs[g] = cover;
+        cache.onCover?.(g, cover);
       }
-      const cover = cache.thumbs[job.g] = captureJob(session, job);
-      cache.onCover?.(job.g, cover);
       await nextTask();
     }
     cache.complete = true;
-    storeCovers(cache.key || '', cache.thumbs);
+    within(() => { storeCovers(cacheKey(), cache.thumbs); });
   } catch (error) {
     cache.error = error instanceof Error ? error.message : String(error);
     console.warn('thumbs', error);
   } finally {
     if (session) endCapture(session);
-    if (ST._thumbCache === cache) cache.running = false;
+    cache.running = false;
     if (cache.complete) ST.renderer.render(ST.scene, ST.camera);
   }
 }
@@ -207,10 +217,7 @@ export function ensureConsumerBuildThumbs(onCover: ThumbnailCache['onCover'] = n
   let cache = ST._thumbCache;
   if (cache && cache.key === key) {
     cache.onCover = onCover;
-    if (!cache.complete && !cache.running) {
-      cache.running = true;
-      void captureIncrementally(cache);
-    }
+    if (!cache.complete && !cache.running) drawOwn(cache);
     return cache.thumbs || {};
   }
   const stored = readStoredCovers(key);
@@ -220,7 +227,16 @@ export function ensureConsumerBuildThumbs(onCover: ThumbnailCache['onCover'] = n
   }
   cache = { key, thumbs: {}, running: true, complete: false, error: '', onCover };
   ST._thumbCache = cache;
-  void captureIncrementally(cache);
+  drawOwn(cache);
+  return cache.thumbs;
+}
+const drawOwn = (cache: ThumbnailCache): void => { drawCovers(cache, () => ST._thumbCache === cache); };
+
+export function ensureCoversBeside(project: string, open: BuildGuide, onCover: (stage: string, cover: string) => void, shapes: () => Promise<void>): Record<string, string> {
+  const cache: ThumbnailCache = beside.get(open) ?? { key: null, thumbs: storedCoversOf(project, open) };
+  beside.set(open, cache);
+  cache.onCover = onCover;
+  if (!cache.running && !cache.complete && open.tiles.some(({ stage }) => !cache.thumbs[stage.label])) drawCovers(cache, () => beside.get(open) === cache, run => inGuideOf(project, run), shapes);
   return cache.thumbs;
 }
 

@@ -1,5 +1,7 @@
 import { geometryArrived } from '../core/boot.js';
 import { likelyShapes, loadShapes, missingShapes, takeArrivals, type ShapesFor } from '../core/build-geometry.js';
+import { partnerOf } from '../core/build-projects.js';
+import { inGuideOf } from '../core/guest-guide.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
 import { updateAssetDownloadPill } from '../core/status-chrome.js';
 
@@ -43,6 +45,13 @@ export function thumbsDrawable(redraw?: () => void): boolean {
   if (files.length) loadShapes(files, () => {}).then(() => { settle(); redraw?.(); }, (error: unknown) => { console.warn('The stage pictures wait for a model that did not load', error); });
   else settle();
   return !files.length;
+}
+
+export async function shapesBeside(project: string): Promise<void> {
+  await partnerOf(project)?.borrow?.();
+  const files = inGuideOf(project, () => missingShapes('guide')) ?? [];
+  if (files.length) await loadShapes(files, () => {});
+  settle();
 }
 
 interface Connection { saveData?: boolean; effectiveType?: string; type?: string }

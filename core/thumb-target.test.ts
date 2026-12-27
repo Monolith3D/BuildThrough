@@ -6,12 +6,16 @@ import { at, must } from './checked.js';
 import { model, open, type NamedPage } from './model.support.ts';
 
 const THREE = await import('three');
-const { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, frameProjectedSamples, stageJobs, thumbBufferIsBlank } = await import('./consumer-thumbs.js');
+const { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, ensureCoversBeside, frameProjectedSamples, stageJobs, thumbBufferIsBlank } = await import('./consumer-thumbs.js');
 const { REFERENCE_FOV_DEGREES, referenceFovDegrees } = await import('./reference-frame.js');
 const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.js');
 const { ST } = await import('./state.js');
 const { CURSOR_STATE, setCursor } = await import('./state-cursor.js');
-const { openTestGuide } = await import('./guide.support.ts');
+const { guideOf, openTestGuide } = await import('./guide.support.ts');
+const { openBuild, tree } = await import('./build-scene.support.ts');
+const { currentBuild } = await import('./build-projects.js');
+const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { datasetRow } = await import('./state-doubles.support.ts');
 const { setProject } = await import('./state-project.js');
 const { setSurfaces } = await import('./state-surfaces.js');
@@ -139,6 +143,36 @@ test('each picture of a stage is shown at once and gives the view back, and they
       assert.deepEqual([view(), change === 'at once' || b.visible], [screen, change === 'at once' || on === 1], change + ': the page the reader was on comes back');
       assert.equal(calls.at(-1), { never: 'draw', 'at once': undefined, 'after one': 'read 800x450', 'a picture fails': 'back' }[change], change + ': the screen is drawn again once all are made');
     }
+  } finally { console.warn = warn; }
+});
+
+test('the pictures of a project beside come from its own guide, once its model is there, and what did not load is tried again', { timeout: 20_000 }, async () => {
+  canvases();
+  model({ a: [0, 0, 0] });
+  const box: [[number, number, number], [number, number, number]] = [[0, 0, 0], [10, 10, 10]], side = (part: string, ...stages: string[]) => ({ matrix: tree({ [part]: ['X'] }, [part]), boxes: { [part]: box }, guide: guideOf(stages.map(stage => ({ id: stage, stage, shows: ['occ|' + part] }))) }), sides = { rail: side('beam', 'Cut', 'Drill'), slider: side('left', 'Slide') };
+  const at = openBuild('slider', { sides, pairs: [{ projects: ['rail', 'slider'], rows: [] }] }), { warn } = console, drawn: unknown[] = [], shown: string[] = [];
+  setGuide('GUIDE', sides.slider.guide);
+  openGuideOfBuild();
+  setSurfaces('builderOn', true);
+  show(() => { drawn.push(GUIDE_STATE.OPEN?.pages.map(({ id }) => id).join()); });
+  Object.assign(globalThis, { sessionStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => undefined, removeItem: () => undefined } });
+  const own = GUIDE_STATE.OPEN, beside = must(guideOfPartner(currentBuild(), at('rail')), 'the guide beside'), look = (shapes: () => Promise<void>) => ensureCoversBeside('rail', beside, stage => { shown.push(stage); assert.ok(GUIDE_STATE.OPEN === own, 'between two pictures the open guide is back'); }, shapes), until = async (done: () => boolean) => { while (!done()) await new Promise(resolve => setImmediate(resolve)); };
+  let told = 0;
+  console.warn = () => { told++; };
+  try {
+    look(() => Promise.reject(new Error('offline')));
+    await until(() => told > 0);
+    assert.deepEqual([shown, drawn], [[], []]);
+    let arrive: () => void = () => undefined;
+    const covers = look(() => new Promise(resolve => { arrive = resolve; }));
+    ensureConsumerBuildThumbs(stage => { shown.push(stage); });
+    await until(() => shown.length > 0);
+    arrive();
+    await until(() => shown.length > 2);
+    assert.deepEqual([shown, covers, [...new Set(drawn)]], [['Slide', 'Cut', 'Drill'], { Cut: 'picture', Drill: 'picture' }, ['Slide', 'Cut,Drill']], 'the own pictures do not wait for the model of another project');
+    let asked = false;
+    assert.equal(look(() => { asked = true; return Promise.resolve(); }), covers);
+    assert.equal(asked, false, 'and they are drawn once');
   } finally { console.warn = warn; }
 });
 

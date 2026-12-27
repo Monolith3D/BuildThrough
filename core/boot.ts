@@ -21,6 +21,7 @@ import { partsInEveryVariant } from './matrix-selection-domain.js';
 import { occurrenceRegistryKey } from './util.js';
 import './edge-fade.js';
 import { applyMaterials, loadLook, setupLight } from './appearance.js';
+import { dress } from './materials.js';
 import { documentRefusal } from './doc-check.js';
 import { loadBuilderCopy } from './builder-copy.js';
 import { openGuideOfBuild } from './open-guide.js';
@@ -179,6 +180,9 @@ async function loadBelts(doc: unknown, { base }: DatasetRow): Promise<void> {
   await belts.loadBeltDescriptorData(doc, base, url => fetchRequiredJson<unknown>(url, 'Belt paths'));
 }
 
+const borrowed = (loader: ModelLoader, ds: DatasetRow, smartObjects: unknown, library: MeshLibrary) => loadSceneAssetLibrary(smartObjects, url => fetchRequiredJson<unknown>(url, 'Scene asset'),
+  (url, parts) => openModel(loader, url, filesOf(ds, url), Promise.resolve(parts.map(part => [part.id, meshOfPart(part)] as const))), library, project => partnerModel(loader, project));
+
 export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promise<void> {
   if (!PROJECT_STATE.DS || PROJECT_STATE.DS.empty) {
     setModel('MATERIAL_BINDINGS', {});
@@ -210,7 +214,7 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   owned();
   await loadSitePlugins();
   owned();
-  const narration = await loadSceneAssetLibrary(smartObjectDoc, url => fetchRequiredJson<unknown>(url, 'Scene asset'), (url, parts) => openModel(loader, url, filesOf(PROJECT_STATE.DS, url), Promise.resolve(parts.map(part => [part.id, meshOfPart(part)] as const))), library, project => partnerModel(loader, project));
+  const narration = await borrowed(loader, PROJECT_STATE.DS, smartObjectDoc, library);
   owned();
   (window as Window & { __meshLib?: MeshLibrary }).__meshLib = library;
   buildShared([...manifestParts(manifest), ...narration], library);
@@ -258,8 +262,16 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = scene || ds.generated ? buildShared(manifestParts(manifest), library, registry) : undefined;
   if (cell) cell.visible = false;
+  let lent: Promise<void> | undefined;
+  const borrow = async (): Promise<void> => {
+    const parts = await borrowed(loader, ds, smartObjects, library);
+    if (!cell || !parts.length) return;
+    const { children } = buildShared(parts, library, registry);
+    dress(children);
+    cell.add(...children);
+  };
   return {
-    id, ds, registry, cell, manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, partDetails,
+    id, ds, registry, cell, borrow: () => lent ??= borrow(), manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, partDetails,
     drawnByGuide: partsInEveryVariant(borrowedParts(), matrix, part => registry.get(occurrenceRegistryKey(part))),
     ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
   };
