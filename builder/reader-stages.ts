@@ -22,7 +22,7 @@ import { LOCKED_LABEL, NO_GUIDE_NOTE, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INT
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { cfgCode, esc } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
-import { matrixTabs, type MatrixDimension } from '../core/build-lanes.js';
+import { fieldTab, matrixTabs, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
 import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-projects.js';
 import { memberConfig } from '../core/pairs.js';
@@ -111,6 +111,10 @@ export function deliverablesMeta({ files = 0, kits = 0, lines = 0, kitRows = kit
 const tcopy = (id: string, key: 'title' | 'note', fb: string) => copyText('builder.tile.' + id, key, fb);
 const appliedDimensions = () => matrixDimensions(MATRIX_STATE.MAT).filter(dim => dimensionApplies(dim, CONFIGURATION_STATE.treeCfg));
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
+const orderedParts = (): BuildPart[] | null => {
+  const order = matrixTabs(MATRIX_STATE.MAT).map(({ id }) => id), parts = buildParts();
+  return parts && [...parts].sort((a, b) => order.indexOf(a.project) - order.indexOf(b.project));
+};
 const buildProjects = (): string => MATRIX_STATE.MAT?.combination?.members.map(member => member.id).join('+') || PROJECT_STATE.projKey || '';
 const flagTile = (tile: HTMLElement, project: string, stageId: string, stage: string, status: string, steps = 0): HTMLElement => {
   tile.querySelector('.body')?.insertAdjacentHTML('beforeend', flagHTML({ surface: 'stage', spot: 'stage:' + project + '/' + stageId, label: stage, about: { project, stageId, stage, status, quantity: steps } }, { room: '.body' }));
@@ -118,15 +122,19 @@ const flagTile = (tile: HTMLElement, project: string, stageId: string, stage: st
 };
 const soonTileEl = (withNote = true, project = String(PROJECT_STATE.projKey || '')): HTMLElement => flagTile(wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true), project, 'none', tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE), 'missing');
 
-export function projectChoiceRows(project = ''): BuildChoiceRow[] {
+export function projectChoiceRows(project = '', asked = false): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
-  const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg }, dims = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(own => own.id === dim.id && dimensionApplies(own, cfg)));
-  const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
-  const [a, b] = dims.length === 2 && (dims[0]?.unit || '') === (dims[1]?.unit || '') ? dims.map(dim => rows.find(row => row.id === dim.id)) : [];
+  const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg };
+  const applied = appliedDimensions(), own = applied.filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
+  const once = asked && c && member, above = new Set(once ? MATRIX_STATE.MAT?.axes.flatMap(axis => axis.inherited ? axis.id : []) : []);
+  const dims = once ? applied.filter(dim => fieldTab(MATRIX_STATE.MAT, dim) === project) : own;
+  const chosen = configChoiceRows(matrix, cfg).filter(({ id }) => !once || !above.has(c.field(project + '.' + id)));
+  const rows = buildChoiceRows(chosen, cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
+  const [a, b] = own.length === 2 && (own[0]?.unit || '') === (own[1]?.unit || '') ? own.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {
     const x = String(a.mobileValue);
     const y = String(b.mobileValue);
-    const value = x + ' \u00d7 ' + y + (dims[0]?.unit ? ' ' + dims[0].unit : '');
+    const value = x + ' \u00d7 ' + y + (own[0]?.unit ? ' ' + own[0].unit : '');
     rows.splice(rows.indexOf(a), 1);
     rows.splice(rows.indexOf(b), 1);
     rows.unshift({ id: 'size', label: 'Build size', shortLabel: 'Size', value, shortValue: value, mobileValue: x + '\u00d7' + y, titleValue: value });
@@ -135,8 +143,8 @@ export function projectChoiceRows(project = ''): BuildChoiceRow[] {
 }
 
 function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boolean): void {
-  const parts = buildParts();
-  const groups = !ready || (parts && sectioned) ? [] : (parts ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project) })).filter(({ rows }) => rows.length);
+  const parts = orderedParts();
+  const groups = !ready || (parts && sectioned) ? [] : (parts ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, true) })).filter(({ rows }) => rows.length);
   host.classList.toggle('parted', !!parts && groups.length > 0);
   host.hidden = !groups.length;
   host.onclick = null;
@@ -300,7 +308,7 @@ export function createStagesScreen(R: ReaderContext) {
 
   const questionsListed = (): boolean => guidedSetup() && hasProjectConfig() && !!MATRIX_STATE.MAT && hasQuestionnaire() && !R.introductionGuides() && !!projectSurfacePhase('builder.guide');
   function guideSections(): GuideSection[] {
-    const order = matrixTabs(MATRIX_STATE.MAT).map(({ id }) => id), parts = [...buildParts() ?? []].sort((a, b) => order.indexOf(a.project) - order.indexOf(b.project));
+    const parts = orderedParts() ?? [];
     return (parts.length ? parts : [null]).map(part => {
       const project = part?.project ?? String(PROJECT_STATE.projKey || ''), beside = !!part && !part.guide, partner = beside ? partnerGuide(project) : null;
       const written = (beside ? currentBuild().projects.find(({ id }) => id === project)?.guide : GUIDE_STATE.GUIDE)?.pages.length;
