@@ -121,7 +121,7 @@ function rankMembers(members: MemberMatrix[], pairs: PairMatrix[]): MemberMatrix
 }
 type Constraints = NonNullable<MatrixDocument['constraints']>;
 function settled({axes,rows}: MatrixDocument, axis: MatrixAxis, constraints: Constraints): boolean {
-  const choice = {axes,rows:rows.filter(row => row.kind === 'option'),constraints};
+  const choice = {axes,rows:rows.filter(row => row.kind === 'option' && row.cells?.[axis.id]),constraints};
   const open = (config: BuildConfig) => {
     const out = optionExclusions(choice,config);
     return axis.values.filter(({code}) => !out.has(axis.id + '|' + code)).length > 1;
