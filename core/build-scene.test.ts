@@ -217,6 +217,15 @@ test('on the pages a partner leaves out the parts the guide draws itself, in Con
   assert.deepEqual([partOf(at('rail'), 'beam').visible, partOf(at('rail'), 'cap').visible], [true, true]);
 });
 
+test('a guide shows only the assembly of its partner the pair names, and Configure shows the whole partner', () => {
+  const paths = { beam: 'rail:1+track:1+beam:1', cap: 'rail:1+track:10+cap:1' }, seen = (assembly?: string) => {
+    const at = openBuild('slider', { sides: { rail: { ...rail, paths }, slider }, pairs: [{ ...beside, assemble: [{ project: 'slider', partner: 'rail', ...(assembly ? { assembly } : {}) }] }] }), page = seenOn(at, 'dummy');
+    configure();
+    return [page, ['beam', 'cap'].filter(id => partOf(at('rail'), id).visible)];
+  };
+  assert.deepEqual([undefined, 'rail:1', 'rail:1+track:1'].map(seen), [[['beam', 'cap'], ['beam', 'cap']], [['beam', 'cap'], ['beam', 'cap']], [['beam'], ['beam', 'cap']]]);
+});
+
 test('on a guide page the camera frames the work, and in Configure all that is drawn', () => {
   const wide = () => Math.round(fitSamples().box.getSize(new THREE.Vector3()).x);
   const world = everyAlignment(300);
