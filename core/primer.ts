@@ -26,12 +26,18 @@ export interface PrimerSection {
   note?: string;
   items: PrimerItem[]
 }
+export interface PrimerGlance {
+  label: string;
+  value: string;
+  scope?: string;
+  when?: Record<string, string[]>
+}
 export interface PrimerDocument {
   version: 1;
   title: string;
   lead: string;
   sections: PrimerSection[];
-  glance?: { label: string; value: string }[];
+  glance?: PrimerGlance[];
   help?: { label: string; note?: string; href: string }[];
 }
 
@@ -57,13 +63,28 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
     }
     return value;
   };
+  const axes = matrix ? new Map(matrixAxes(matrix).map(a => [a.id, new Set(a.values.map(v => v.code))])) : null;
+  const when = (rec: Rec, at: string) => {
+    if (!('when' in rec)) return;
+    if (!isRecord(rec.when) || !Object.keys(rec.when).length) out.push(`${at}: "when" must map fields to codes`);
+    else for (const [field, codes] of Object.entries(rec.when)) {
+      if (!Array.isArray(codes) || !codes.length || !codes.every(text)) {
+        out.push(`${at}: when.${field} must be a list of codes`);
+        continue;
+      }
+      const known = axes?.get(field);
+      if (axes && !known) out.push(`${at}: when.${field} is not a decision-matrix field`);
+      else if (known) for (const code of codes) if (!known.has(code)) out.push(`${at}: when.${field} has no option "${code}"`);
+    }
+  };
   keys(doc, 'document', ['version', 'title', 'lead', 'sections'], ['glance', 'help']);
   if (doc.version !== 1) out.push('document: version must be 1');
   str(doc, 'document', ['title', 'lead']);
   list(doc.glance, 'glance').forEach((row, i) => {
     const w = `glance ${i + 1}`;
-    keys(row, w, ['label', 'value']);
-    str(row, w, ['label', 'value']);
+    keys(row, w, ['label', 'value'], ['scope', 'when']);
+    str(row, w, ['label', 'value', 'scope']);
+    when(row, w);
   });
   list(doc.help, 'help').forEach((row, i) => {
     const w = `help ${i + 1}`;
@@ -71,7 +92,6 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
     str(row, w, ['label', 'note']);
     if (typeof row.href !== 'string' || !HREF.test(row.href)) out.push(`${w}: "href" must be an http(s) address`);
   });
-  const axes = matrix ? new Map(matrixAxes(matrix).map(a => [a.id, new Set(a.values.map(v => v.code))])) : null;
   const sectionIds = new Set<string>();
   const itemIds = new Set<string>();
   const sections = list(doc.sections, 'sections');
@@ -92,18 +112,7 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
       if (itemIds.has(String(item.id))) out.push(`${at}: id repeated`);
       itemIds.add(String(item.id));
       if (!(PRIMER_TAGS as readonly unknown[]).includes(item.tag)) out.push(`${at}: tag "${String(item.tag)}" is not one of ${PRIMER_TAGS.join(', ')}`);
-      if ('when' in item) {
-        if (!isRecord(item.when) || !Object.keys(item.when).length) out.push(`${at}: "when" must map fields to codes`);
-        else for (const [field, codes] of Object.entries(item.when)) {
-          if (!Array.isArray(codes) || !codes.length || !codes.every(text)) {
-            out.push(`${at}: when.${field} must be a list of codes`);
-            continue;
-          }
-          const known = axes?.get(field);
-          if (axes && !known) out.push(`${at}: when.${field} is not a decision-matrix field`);
-          else if (known) for (const code of codes) if (!known.has(code)) out.push(`${at}: when.${field} has no option "${code}"`);
-        }
-      }
+      when(item, at);
       list(item.links, `${at} links`).forEach((link, i) => {
         const w = `${at} link ${i + 1}`;
         keys(link, w, ['label'], ['to', 'stage', 'href']);
@@ -119,8 +128,9 @@ export function primerProblems(doc: unknown, matrix?: BuildMatrix | null): strin
   return out;
 }
 
-export const primerItemApplies = (item: PrimerItem, config: Readonly<Record<string, unknown>> | null): boolean =>
-  !config || !item.when || Object.entries(item.when).every(([field, codes]) => codes.includes(String(config[field] ?? '')));
+export const primerApplies = ({ when }: { when?: Record<string, string[]> }, config: Readonly<Record<string, unknown>> | null): boolean =>
+  !config || !when || Object.entries(when).every(([field, codes]) => codes.includes(String(config[field] ?? '')));
+export const primerGlance = (doc: PrimerDocument, config: Readonly<Record<string, unknown>> | null): PrimerGlance[] => (doc.glance ?? []).filter(row => primerApplies(row, config));
 export const primerSections = (doc: PrimerDocument, config: Readonly<Record<string, unknown>> | null): PrimerSection[] =>
-  doc.sections.map(s => ({ ...s, items: s.items.filter(item => primerItemApplies(item, config)) })).filter(s => s.items.length > 0);
+  doc.sections.map(s => ({ ...s, items: s.items.filter(item => primerApplies(item, config)) })).filter(s => s.items.length > 0);
 export const primerParagraphs = (body: string | undefined): string[] => String(body || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
