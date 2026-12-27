@@ -40,9 +40,12 @@ export function stopWaiting(): void {
   updateAssetDownloadPill(null);
 }
 
-export function thumbsDrawable(redraw?: () => void): boolean {
+export function thumbsDrawable(redraw?: () => void, failed?: () => void): boolean {
   const files = missingShapes('guide');
-  if (files.length) loadShapes(files, () => {}).then(() => { settle(); redraw?.(); }, (error: unknown) => { console.warn('The stage pictures wait for a model that did not load', error); });
+  if (files.length) loadShapes(files, () => {}).then(() => { settle(); redraw?.(); }, (error: unknown) => {
+    console.warn('The stage pictures wait for a model that did not load', error);
+    failed?.();
+  });
   else settle();
   return !files.length;
 }
