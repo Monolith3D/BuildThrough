@@ -59,18 +59,18 @@ follow leads in Configure and alone shows what it settles.
 
 A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
 partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in), or
-without one in every step off the bench. It is never a step, and the camera frames the guide's own parts. No other
-project of the build is drawn.
+without one in every step off the bench. `assembly` limits it to one by its CAD path. It is never a step, and the
+camera frames the guide's own parts. No other project is drawn.
 
 To work on the partner's own parts, add `assets/<id>/asset.json` with
 `{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it
 from the smart objects document (`registration` maps the partner's frame onto the guide's, in mm). Load both project
 folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `supplied` names the other members with
 `in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. The partner leaves
-them out, in all their variants, so they are not drawn twice.
+them out, in all their variants, so none is drawn twice.
 
-An entry's `alone` is one build code of the partner, at the size the guide was modelled at. Opened without the partner,
-the guide plays beside that build, which stays out of Configure, the parts list and the downloads.
+`alone` is one build code of the partner, at the size of the guide's model. Opened without it, the guide plays
+beside that build, which stays out of Configure, the parts list and the downloads.
 
 ## How the graph works
 

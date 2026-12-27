@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildConfig } from './build-lanes.js';
-import { alignmentOf, allPartners, chosenParts, currentBuild, guideOf, leftOut, stageBuild, type Build, type BuildProject } from './build-projects.js';
+import { alignmentOf, allPartners, chosenParts, contextOf, currentBuild, guideOf, leftOut, stageBuild, type Build, type BuildProject } from './build-projects.js';
 import { must } from './checked.js';
 import { configureHides } from './configure-hidden.js';
 import { syncCopies } from './copies.js';
@@ -136,9 +136,9 @@ function drawCopy(meshes: readonly THREE.Mesh[], pose: THREE.Matrix4, parent: TH
   copies.push(group);
 }
 function seatParts(build: Build, project: BuildProject, onPages: boolean): void {
-  const { registry, drawnByGuide } = project, shows = shownParts(build, project);
+  const { registry, drawnByGuide } = project, shows = shownParts(build, project), beside = contextOf(build, project);
   registry.forEach((entry, key) => {
-    const visible = shows(key, entry) && !(onPages && (entry.smartObject || drawnByGuide?.has(entry.occId ?? '')));
+    const visible = shows(key, entry) && !(onPages && (entry.smartObject || drawnByGuide?.has(entry.occId ?? '') || !beside(entry)));
     for (const mesh of entry.meshes) {
       putBack(mesh);
       mesh.visible = visible;

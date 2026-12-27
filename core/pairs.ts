@@ -30,6 +30,7 @@ export interface AssembleContext {
   project: string;
   partner: string;
   alone?: string;
+  assembly?: string;
 }
 export interface PairMatrix {
   projects: [string, string];

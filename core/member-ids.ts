@@ -29,6 +29,6 @@ export function checkPair(pair: PairMatrix, name: string) {
   }
   for (const rule of [...pair.rows, ...pair.sizes ?? []]) Object.keys(rule.when ?? {}).forEach(field);
   for (const a of pair.align ?? []) if (!ids.includes(a.project)) throw new Error(name + ': unknown alignment project');
-  for (const a of pair.assemble ?? []) if (!ids.includes(a.project) || !ids.includes(a.partner) || a.project === a.partner || (a.alone !== undefined && (typeof a.alone !== 'string' || !a.alone || a.alone.includes('+')))) throw new Error(name + ': invalid guide context');
+  for (const a of pair.assemble ?? []) if (!ids.includes(a.project) || !ids.includes(a.partner) || a.project === a.partner || (a.alone !== undefined && (typeof a.alone !== 'string' || !a.alone || a.alone.includes('+'))) || (a.assembly !== undefined && (typeof a.assembly !== 'string' || !a.assembly))) throw new Error(name + ': invalid guide context');
   return pair;
 }

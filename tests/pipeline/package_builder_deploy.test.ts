@@ -154,14 +154,21 @@ test('packaging includes only pairs with both projects shipped', temporary(direc
   assert.throws(() => packager.copyPairs(out,['alpha','beta'],undefined,source),/Invalid project pair/);
 }));
 
-test('packaging refuses a guide context build its partner no longer has', temporary(directory => {
-  const source = path.join(directory,'pairs'), out = path.join(directory,'bundle');
-  const ship = (alone: string) => {
-    packager.writeJson(path.join(source,'alpha+beta.json'),{projects:['alpha','beta'],rows:[],assemble:[{project:'beta',partner:'alpha',alone}]});
-    return packager.copyPairs(out,['alpha','beta'],(project,code) => project === 'alpha' && code === 'K',source);
+test('packaging refuses a guide context build or assembly its partner no longer has', temporary(directory => {
+  const source = path.join(directory,'pairs'), out = path.join(directory,'bundle'), registry = { datasets: { alpha: { project: 'alpha' }, beta: { project: 'beta' } }, projects: {} } as unknown as Parameters<typeof packager.assembliesOf>[0], paths = packager.packagerHooks.datasetPaths;
+  const ship = (context: { alone?: string; assembly?: string }) => {
+    packager.writeJson(path.join(source,'alpha+beta.json'),{projects:['alpha','beta'],rows:[],assemble:[{project:'beta',partner:'alpha',...context}]});
+    return packager.copyPairs(out,['alpha','beta'],(project,code) => project === 'alpha' && code === 'K',source,packager.assembliesOf(registry));
   };
-  assert.deepEqual(ship('K'),['variants/_pairs/index.json']);
-  assert.throws(() => ship('Z'),/alpha has no build Z/);
+  packager.writeJson(path.join(directory,'alpha.json'),{ 'alpha:1': { parts: [{ occId: 'beam', path: 'base:1+track:1+beam:1' }] } });
+  packager.packagerHooks.datasetPaths = ((id: string) => ({ manifest: path.join(directory,id + '.json') })) as unknown as typeof paths;
+  try {
+    for (const context of [{ alone: 'K' }, { assembly: 'base:1' }, { alone: 'K', assembly: 'base:1+track:1' }]) assert.deepEqual(ship(context),['variants/_pairs/index.json'],JSON.stringify(context));
+    assert.throws(() => ship({ alone: 'Z' }),/alpha has no build Z/);
+    for (const assembly of ['base:1+track','base:1+track:10','base:1+','track:1']) assert.throws(() => ship({ assembly }),/alpha has no assembly /,assembly);
+    fs.unlinkSync(path.join(directory,'alpha.json'));
+    assert.throws(() => ship({ assembly: 'base:1' }),/alpha has no assembly base:1/);
+  } finally { packager.packagerHooks.datasetPaths = paths; }
 }));
 
 test('a guide context names one exact build of its partner', temporary(async directory => {
