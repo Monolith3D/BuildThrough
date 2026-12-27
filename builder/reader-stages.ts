@@ -1,3 +1,4 @@
+import { flagHTML } from '../core/flags.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CONFIGURATION_STATE } from '../core/state-configuration.js';
@@ -105,7 +106,11 @@ const tcopy = (id: string, key: 'title' | 'note', fb: string) => copyText('build
 const appliedDimensions = () => matrixDimensions(MATRIX_STATE.MAT).filter(dim => dimensionApplies(dim, CONFIGURATION_STATE.treeCfg));
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
 const buildProjects = (): string => MATRIX_STATE.MAT?.combination?.members.map(member => member.id).join('+') || PROJECT_STATE.projKey || '';
-const soonTileEl = (withNote = true): HTMLElement => wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true);
+const flagTile = (tile: HTMLElement, project: string, stageId: string, stage: string, status: string, steps = 0): HTMLElement => {
+  tile.querySelector('.body')?.insertAdjacentHTML('beforeend', flagHTML({ surface: 'stage', spot: 'stage:' + project + '/' + stageId, label: stage, about: { project, stageId, stage, status, quantity: steps } }, { room: '.body' }));
+  return tile;
+};
+const soonTileEl = (withNote = true, project = String(PROJECT_STATE.projKey || '')): HTMLElement => flagTile(wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true), project, 'none', tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE), 'missing');
 
 export function projectChoiceRows(project = ''): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
@@ -273,6 +278,8 @@ export function createStagesScreen(R: ReaderContext) {
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + (preassembled ? labels.preassembled : n + ' step' + (n === 1 ? '' : 's')),
       facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
+    const project = partner?.project ?? String(PROJECT_STATE.projKey || '');
+    flagTile(tile, project, run.id, g, seqLocked ? 'locked' : 'open', n);
     wireTile(tile, () => {
       void (async () => {
         if (seqLocked && await confirmDialog({ title: labels.jumpTitle, message: labels.jumpMessage(g), confirmText: labels.jumpConfirm }) !== 'confirm') return;
@@ -490,7 +497,7 @@ export function createStagesScreen(R: ReaderContext) {
         continue;
       }
       if (state === 'withheld') {
-        body.appendChild(soonTileEl());
+        body.appendChild(soonTileEl(true, project));
         continue;
       }
       const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
@@ -503,7 +510,7 @@ export function createStagesScreen(R: ReaderContext) {
         reachable &&= built.isDone;
         body.appendChild(built.tile);
       });
-      if (soon) body.appendChild(soonTileEl());
+      if (soon) body.appendChild(soonTileEl(true, project));
     }
   }
 

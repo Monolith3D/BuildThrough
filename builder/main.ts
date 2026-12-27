@@ -6,6 +6,7 @@ import { leaveForProjects, projectsListedHere } from '../core/projects-home.js';
 import { DOWNLOADS_SURFACE } from '../core/download-page.js';
 import { configuredSurfaceEnabled } from '../core/phase-surface-policy.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
+import { flagArrival, takeFlagArrival } from '../core/flags.js';
 import { fetchSitePlugins, movedBuild } from '../core/project-plugins.js';
 import { admittedProject } from './project-gallery.js';
 import { showErrorBanner } from '../core/status-chrome.js';
@@ -20,16 +21,18 @@ try {
 } catch (_) { document.documentElement.style.setProperty('--sb-gutter', '0px'); }
 
 try {
+  takeFlagArrival();
   const datasets = Object.values(DATASETS).map(row => ({ ...row, project: row.id }));
   installProjectLinks(datasets);
-  const [settings] = await Promise.all([loadBuilderSettings(), readBuilderRoute(location).project && fetchSitePlugins()]);
+  const asked = readBuilderRoute(location);
+  const [settings] = await Promise.all([loadBuilderSettings(), (asked.project || asked.code) && fetchSitePlugins()]);
   if (settings?.pageLinks) installProjectLinks([...datasets, ...settings.pageLinks]);
   const redirect = () => {
     const address = currentAddress(location, movedBuild);
     if (address) history.replaceState(history.state, '', address);
   };
   redirect();
-  const place = lastPlace();
+  const place = flagArrival() ? null : lastPlace();
   if (place) { history.replaceState(history.state, '', place); redirect(); }
   keepPlace();
   for (const moved of ['hashchange', 'popstate']) window.addEventListener(moved, () => { redirect(); keepPlace(); });

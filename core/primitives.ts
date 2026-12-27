@@ -1,5 +1,6 @@
 import { at, must } from './checked.js';
 import { NEUTRAL_THEME, THEME, type Theme } from './theme.js';
+import { flagPage } from './flags.js';
 
 type AttributeMap = Record<string, string | number | boolean | null | undefined>;
 
@@ -168,6 +169,7 @@ export function setPageIntro(hostOrId: string | Element, kicker: string | null |
   const k = host.querySelector('.k'), l = host.querySelector('.lead');
   if (k && kicker != null) k.textContent = kicker;
   if (l && lead != null) l.textContent = lead;
+  flagPage(host);
 }
 
 interface Crumb { label: string; onClick?: (() => void) | undefined; href?: string | undefined }

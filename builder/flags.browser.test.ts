@@ -1,0 +1,92 @@
+// The flag and its panel in a real browser, with a receiver that keeps its records in the page.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Page } from 'playwright';
+import { must } from '../core/checked.ts';
+import { browserTests, moduleDocument, pagesOf } from '../tests/browser_page.support.ts';
+
+const BOOT = `
+  const [flags, guide, project, tiles] = await Promise.all(['core/flags.js', 'core/state-guide.js', 'core/state-project.js', 'core/primitives.js'].map(url => import(url)));
+  guide.setGuide('GUIDE', { rev: 7 }); project.setProject('projKey', 'one');
+  const kept = new Map(), changed = [], tell = () => changed.forEach(run => run()), NONE = { status: 'none', reasons: [], noted: false };
+  window.sent = []; window.added = [];
+  window.forget = quiet => { kept.clear(); if (!quiet) tell(); };
+  flags.takeFlagArrival();
+  flags.installFlagReceiver({
+    words: new Proxy({}, { get: (_, name) => String(name) }), noteMax: 40, reasons: () => [{ id: 'unclear', label: 'Unclear' }],
+    record: key => kept.get(key) ?? NONE, press: report => { window.sent.push(report); kept.set(report.key, { ...NONE, status: 'sent' }); tell(); },
+    add: (key, more) => { window.added.push(more); kept.set(key, { ...kept.get(key), ...(more.reasons ? { reasons: more.reasons } : { noted: true }) }); tell(); },
+    undo: key => { kept.delete(key); tell(); }, onChange: run => { changed.push(run); },
+  });
+  const flag = (subject, room) => flags.flagHTML({ label: subject.spot, ...subject }, { room }), size = project => ({ surface: 'configure_option', spot: 'size', everyBuild: true, about: { project } });
+  document.body.insertAdjacentHTML('beforeend', '<div id="step">' + flag({ surface: 'guide_step', spot: 'step' }, '#step') + '</div><div id="a">' + flag(size('one'), '#a') + '</div><div id="b">' + flag(size('two'), '#b') + '</div><details id="kit"><summary>Kit ' + flag({ surface: 'bom_row', spot: 'kit' }, 'details') + '</summary><p>Its parts</p></details>');
+  const soon = tiles.tileEl({ cls: 'soontile locked', coverCls: 'stagecover', name: 'A stage with quite a long name that comes soon', meta: 'Not ready yet', pv: 'Locked' });
+  soon.id = 'soon'; soon.style.width = '300px';
+  soon.querySelector('.body').insertAdjacentHTML('beforeend', flag({ surface: 'stage', spot: 'soon' }, '.body'));
+  document.body.append(soon);
+  await import('core/flag-panel.js');`;
+const at = browserTests(() => ({ '/': moduleDocument('', '', BOOT) }));
+
+type Hooks = Window & { sent: { place: { guideProject: string; guideRev: number } }[]; added: object[]; forget: (quiet: boolean) => void };
+interface Box { left: number; top: number; right: number; bottom: number }
+const open = (run: (page: Page) => Promise<void>) => pagesOf(at)(async page => {
+  await page.goto(at.base + '/#one/A-B');
+  await page.locator('#kit .flagbtn').waitFor();
+  await run(page);
+});
+const on = (page: Page) => page.locator('.flagbtn.on').count(), panel = (page: Page) => page.locator('.flagpanel');
+
+test('one option in two projects is two flags, and only a step names its guide', () => open(async page => {
+  for (const room of ['#a', '#step']) await page.locator(room + ' .flagbtn').click();
+  assert.equal(await on(page), 2);
+  assert.deepEqual(await page.evaluate(() => (window as unknown as Hooks).sent.map(({ place }) => [place.guideProject, place.guideRev])), [['', 0], ['one', 7]]);
+}));
+
+test('a panel in a folded list is always brought into view', () => open(async page => {
+  await page.locator('#kit .flagbtn').click();
+  await page.locator('#kit[open] .flagpanel').waitFor();
+  await page.locator('#kit summary').press('Enter');
+  await page.locator('#kit:not([open])').waitFor();
+  await page.locator('#kit .flagbtn').click();
+  await page.locator('#kit[open] .flagpanel').waitFor();
+}));
+
+test('the panel on a tile that cannot be opened yet can still be used', () => open(async page => {
+  const box = async (inside: string) => { const { x, y, width, height } = must(await page.locator('#soon ' + inside).boundingBox(), inside); return { left: x, top: y, right: x + width, bottom: y + height }; };
+  await page.locator('#soon .flagbtn').click();
+  const [name, flag, own, foot] = await Promise.all(['.gname', '.flagbtn', '.flagpanel', '.pv'].map(box)) as [Box, Box, Box, Box];
+  assert.ok(name.right - 22 <= flag.left && flag.top < name.bottom && flag.bottom <= own.top && own.bottom <= foot.top, JSON.stringify({ name, flag, own, foot }));
+  await page.locator('#soon .flagchip').click();
+  assert.equal(await page.locator('#soon .flagchip.on').count(), 1);
+  await page.locator('#soon .flagundo').click();
+  assert.deepEqual([await panel(page).count(), await on(page)], [0, 0]);
+}));
+
+test('a link waits for a slow page before it says that the place is gone', () => pagesOf(at)(async page => {
+  await page.clock.install();
+  await page.goto(at.base + '/?at=soon#one/A-B');
+  await page.locator('#soon .flagbtn').waitFor();
+  await page.clock.runFor(60_000);
+  assert.equal(await page.locator('.flagarrived').count(), 0);
+  await page.evaluate(() => { document.body.classList.add('booted'); });
+  await page.clock.runFor(1000);
+  assert.equal(await page.locator('#soon .flagarrived').count(), 1);
+}));
+
+test('a flag taken back in another tab closes its panel', () => open(async page => {
+  await page.locator('#a .flagbtn').click();
+  await panel(page).waitFor();
+  await page.evaluate(() => { (window as unknown as Hooks).forget(false); });
+  assert.deepEqual([await panel(page).count(), await on(page)], [0, 0]);
+}));
+
+test('a note or a reason for a flag that can no longer change is not called added', () => open(async page => {
+  for (const act of [() => page.locator('.flagnote').press('Enter'), () => page.locator('.flagchip').click()]) {
+    await page.locator('#a .flagbtn').click();
+    await page.locator('.flagnote').fill('too late');
+    await page.evaluate(() => { (window as unknown as Hooks).forget(true); });
+    await act();
+    assert.equal(await panel(page).count(), 0);
+  }
+  assert.deepEqual(await page.evaluate(() => (window as unknown as Hooks).added), []);
+}));

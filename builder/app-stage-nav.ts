@@ -3,7 +3,8 @@ import { ST } from '../core/state.js';
 import { PLAYER_STATE, setPlayer } from '../core/state-player.js';
 import { CURSOR_STATE, setCursor } from '../core/state-cursor.js';
 import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
-import { currentPage, pages } from '../core/state-guide.js';
+import { PROJECT_STATE } from '../core/state-project.js';
+import { currentPage, displayedStep, pages } from '../core/state-guide.js';
 import { at } from '../core/checked.js';
 import { arrangePages } from '../core/build-scene.js';
 import { showPage } from '../core/page-player.js';
@@ -13,6 +14,8 @@ import { recordReach, stagePhase } from '../core/store.js';
 import { syncFaceHighlights } from '../core/face-highlights.js';
 import { resolveDescription } from '../core/description-variables.js';
 import { clamp } from '../core/util.js';
+import { aimFlag, onFlagArrival, type FlagSubject } from '../core/flags.js';
+import type { BuildPage } from '../core/guide.js';
 import { markSceneForeign } from '../core/scene-epoch.js';
 import { $, setDocTitle, exitSurface, enterSurface, builderPreviewModeKey, readerSurfaces, enterBuilder, exitBuilder } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
@@ -51,11 +54,7 @@ export const setFrameProgress = (v: number): void => {
 export function previewStepIndexes(): number[] {
   return SURFACES_STATE.builderPreview ? PLAYER_STATE.builderPlaySteps ?? [] : [];
 }
-export function displayedStep(index: number): number {
-  let at = index;
-  while (at > 0 && pages()[at]?.follows) at--;
-  return at;
-}
+export { displayedStep };
 export const chainNext = (index: number): number | null => pages()[index + 1]?.follows ? index + 1 : null;
 export const chainPrev = (index: number): number | null => index > 0 && pages()[index]?.follows ? index - 1 : null;
 
@@ -84,6 +83,11 @@ function stageKickerParts(number: number, group: string): [string, string] {
   return [number > 0 ? String(number) : '', name];
 }
 
+const stepSubject = (page: BuildPage, number: number): FlagSubject => ({
+  surface: 'guide_step', spot: 'step:' + page.id, label: page.stage.label + ', ' + number + ', ' + page.title,
+  about: { project: String(PROJECT_STATE.projKey || ''), stageId: page.stage.id, stage: page.stage.label, stepId: page.id, step: page.title, stepNumber: number },
+});
+
 function updatePreviewText(): void {
   const s = pages()[displayedStep(CURSOR_STATE.cur)];
   const n = curStepNo();
@@ -92,6 +96,8 @@ function updatePreviewText(): void {
   const desc = $('pvDesc');
   const stage = $('pvStage');
   const stageNo = $('pvStageNo');
+  const flag = document.querySelector<HTMLElement>('#pvFlag .flagbtn');
+  if (flag && s && SURFACES_STATE.builderPreview) aimFlag(flag, stepSubject(s, n[0]));
   if (stage || stageNo) {
     const group = String(PLAYER_STATE.builderPlayGroup || '');
     const number = SURFACES_STATE.builderPreview ? readerSurfaces.currentStageNumber() : 0;
@@ -197,6 +203,13 @@ export function playGroup(g: string, start: number, end: number, from: number, s
   setProgress(0);
   setDocTitle();
 }
+
+onFlagArrival(spot => {
+  const step = spot.startsWith('step:') ? spot.slice(5) : spot.startsWith('part:') ? (JSON.parse(spot.slice(5)) as string[])[0] : '';
+  if (!step) return;
+  const index = displayedStep(pages().findIndex(page => page.id === step)), run = readerSurfaces.stageRuns().find(stage => stage.steps.includes(index));
+  if (run && (!SURFACES_STATE.builderPreview || displayedStep(CURSOR_STATE.cur) !== index)) playGroup(run.g, run.start, run.end, index, run.steps);
+});
 
 export function exitGroupPreview(): void {
   if (!SURFACES_STATE.builderPreview) return;

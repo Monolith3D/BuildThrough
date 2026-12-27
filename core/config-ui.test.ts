@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerCommand } from './app-control.js';
+import { buildNow } from './flags.js';
 import { must } from './checked.js';
 import { installFakeDom, tabStrip } from './config-ui-dom.support.ts';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
@@ -34,6 +35,14 @@ test('a field with one value left stays, one with none is closed, and nothing is
   const axes = [axis('finish', 'matte satin gloss'), axis('mount', 'fixed flying'), axis('size', 'small large'), axis('power', 'low high')], before = JSON.stringify(axes);
   assert.deepEqual(configurableAxisStates(axes, new Set(['finish|gloss', 'mount|flying', 'size|small', 'size|large'])).map(state => [state.axis.id, state.on]), [['finish', true], ['mount', true], ['size', false], ['power', true]]);
   assert.deepEqual([configurableAxisStates(null, new Set()), JSON.stringify(axes)], [[], before]);
+});
+test('a flag names a build only where one is chosen or being chosen', () => {
+  show({ axes: [axis('drive', 'two all')], segments: [{ axis: 'drive' }] }, { drive: 'all' });
+  const at = (hash: string, configured: boolean) => { location.hash = hash; setConfiguration('configured', configured); return buildNow(); };
+  const chosen = at('#desk/configure', false);
+  assert.ok(chosen);
+  assert.deepEqual([at('#desk', false), at('#desk/primer', false), at('#desk', true), at('#desk/introduction', true)], ['', '', chosen, ''], 'the Introduction shows builds of its own');
+  setConfiguration('configured', false);
 });
 test('a page chosen before the first frame stays chosen, and the tabs are one stop for the keyboard', () => {
   const pages = ['frame', 'doors', 'panels'].map(id => ({ id, label: id })), head = dom.head as unknown as Element, draw = (open: string) => { renderConfigHead(head, pages, open, 'cfgSel', draw); };

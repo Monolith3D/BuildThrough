@@ -1,3 +1,4 @@
+import { flagHTML } from '../core/flags.js';
 import { THEME } from '../core/theme.js';
 import { mountStaticBuilderPage } from './shell.js';
 import { bomCsv } from '../core/bom.js';
@@ -30,9 +31,10 @@ const fileSize = (b: number): string => b < 1024 ? b + ' B' : b < 1048576 ? Math
 const fileStem = (t: string): string => t.trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 const fileBase = (filePath: string): string => filePath.slice(filePath.lastIndexOf('/') + 1);
 const pageCrumbs = (label: string) => [{ label: 'All projects', onClick: () => leaveForProjects(), href: safeProjectsHomeAddress() }, { label }];
+const fileFlag = (name: string, link = '', archive = ''): string => flagHTML({ surface: 'download_file', spot: 'file:' + (archive && archive + '/') + name, label: name, about: { file: name, link } }, { room: '.pkgrow' });
 const linkRowHTML = (link: { label: string; href: string; note?: string }): string =>
   '<div class="pkgrow pkgitem">' + (EXTERNAL_HREF.test(link.href) ? externalLinkHTML(link.href, link.label) : '<a href="' + esc(link.href) + '">' + esc(link.label) + '</a>')
-  + (link.note ? '<div class="delivnote">' + esc(link.note) + '</div>' : '') + '</div>';
+  + (link.note ? '<div class="delivnote">' + esc(link.note) + '</div>' : '') + fileFlag(link.label, link.href) + '</div>';
 
 function triggerFileDownload(file: DownloadFile): void {
   const a = document.createElement('a');
@@ -44,7 +46,7 @@ function triggerFileDownload(file: DownloadFile): void {
 }
 
 const fileMetaRowsHTML = (file: DownloadFile): string =>
-  '<div class="pkgrow pkgmeta">Archive<span>' + esc(fileBase(file.path)) + '</span></div>'
+  '<div class="pkgrow pkgmeta">Archive<span>' + esc(fileBase(file.path)) + fileFlag(fileBase(file.path)) + '</span></div>'
   + '<div class="pkgrow pkgmeta">Size<span>' + esc(fileSize(file.bytes)) + '</span></div>'
   + '<div class="pkgrow pkgsum">SHA-256<code>' + esc(file.sha256) + '</code></div>';
 
@@ -123,7 +125,7 @@ function populateFileDeliverables(page: DownloadPage): void {
       bomNote.textContent = 'Extract the archive and keep these files together in one folder.';
       bomTable.classList.add('pkglist');
       bomTable.replaceChildren(htmlFragmentEl(entries.map(entry =>
-        '<div class="pkgrow pkgitem"><code>' + esc(entry.name) + '</code>' + (entry.note ? '<div class="delivnote">' + esc(entry.note) + '</div>' : '') + '</div>',
+        '<div class="pkgrow pkgitem"><code>' + esc(entry.name) + '</code>' + (entry.note ? '<div class="delivnote">' + esc(entry.note) + '</div>' : '') + fileFlag(entry.name) + '</div>',
       ).join('')));
     } else if (archivesWithContents.length > 1) {
       const total = archivesWithContents.reduce((sum, file) => sum + (file.contents?.length || 0), 0);
@@ -132,14 +134,14 @@ function populateFileDeliverables(page: DownloadPage): void {
       bomTable.replaceChildren(htmlFragmentEl(archivesWithContents.map(file => {
         const entries = file.contents || [];
         return '<details class="bomcat" open><summary><span class="bcname">' + esc(fileBase(file.path)) + '</span><span class="bccount">' + esc(plural(entries.length, 'file')) + '</span></summary>'
-          + '<div class="pkglist">' + entries.map(entry => '<div class="pkgrow pkgitem"><code>' + esc(entry.name) + '</code>' + (entry.note ? '<div class="delivnote">' + esc(entry.note) + '</div>' : '') + '</div>').join('') + '</div></details>';
+          + '<div class="pkglist">' + entries.map(entry => '<div class="pkgrow pkgitem"><code>' + esc(entry.name) + '</code>' + (entry.note ? '<div class="delivnote">' + esc(entry.note) + '</div>' : '') + fileFlag(entry.name, '', fileBase(file.path)) + '</div>').join('') + '</div></details>';
       }).join('')));
     } else {
       bomHeading.innerHTML = 'Included downloads <span id="bomCount" class="delivc">' + esc(plural(files.length, 'file')) + '</span>';
       bomNote.textContent = 'Verify the SHA-256 checksum after downloading.';
       bomTable.classList.add('pkglist');
       bomTable.replaceChildren(htmlFragmentEl(files.map(file =>
-        '<div class="pkgrow pkgitem"><code>' + esc(fileBase(file.path)) + '</code>' + (file.note ? '<div class="delivnote">' + esc(file.note) + '</div>' : '') + '</div>',
+        '<div class="pkgrow pkgitem"><code>' + esc(fileBase(file.path)) + '</code>' + (file.note ? '<div class="delivnote">' + esc(file.note) + '</div>' : '') + fileFlag(fileBase(file.path)) + '</div>',
       ).join('')));
     }
   }

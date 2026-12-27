@@ -16,6 +16,11 @@ export const setGuide = owner.set;
 
 const NO_PAGES: readonly BuildPage[] = Object.freeze([]);
 export const pages = (): readonly BuildPage[] => GUIDE_STATE.OPEN?.pages ?? NO_PAGES;
+export function displayedStep(index: number): number {
+  let at = index;
+  while (at > 0 && pages()[at]?.follows) at--;
+  return at;
+}
 export const currentPage = (): BuildPage | null => pages()[CURSOR_STATE.cur] ?? null;
 
 const guideLoads = generation();

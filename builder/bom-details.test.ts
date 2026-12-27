@@ -118,7 +118,7 @@ test('a part met while building finds its row, first in the supply asked for, wi
   const inKit = { ...screw, quantity: 24 }, loose = { ...screw, quantity: 4 }, pin = { name: 'Pin', componentId: 'cmp_pin', quantity: 2 };
   const list: [string, BomItem[]][] = [['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [inKit] } }]], ['self-sourced', [loose, pin]]];
   assert.deepEqual([bomRowForItem(list, 'cmp_screw', 'kit'), bomRowForItem(list, 'cmp_screw', 'self-sourced'), bomRowForItem(list, 'cmp_pin'), bomRowForItem(list, 'cmp_missing')],
-    [{ row: inKit, category: 'kit', kitName: 'Hardware kit', total: 28 }, { row: loose, category: 'self-sourced', kitName: '', total: 28 }, { row: pin, category: 'self-sourced', kitName: '', total: 2 }, null]);
+    [{ row: inKit, category: 'kit', kitName: 'Hardware kit', kitId: 'kit', section: 'kit', total: 28 }, { row: loose, category: 'self-sourced', kitName: '', total: 28 }, { row: pin, category: 'self-sourced', kitName: '', total: 2 }, null]);
 });
 test('a paired project with the same component and stock names cannot supply the guide’s part button', () => {
   const project = 'other', stock = { name: 'Foam tape', quantity: 0.3, unit: 'm' };
