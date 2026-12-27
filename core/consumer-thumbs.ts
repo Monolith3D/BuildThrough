@@ -179,9 +179,13 @@ const athome: Within = run => run();
 const beside = new WeakMap<BuildGuide, ThumbnailCache>();
 let drawing = Promise.resolve();
 const noneComing = (stages: readonly string[], cache: ThumbnailCache): void => { for (const g of stages) if (!cache.thumbs[g]) cache.onCover?.(g, ''); };
+export const coverLease = (): (() => boolean) => {
+  const project = projectLease(), key = cacheKey();
+  return () => project.current() && cacheKey() === key;
+};
 const settled = (cache: ThumbnailCache, stages: readonly string[]): void => { queueMicrotask(() => { noneComing(stages, cache); }); };
 function drawCovers(cache: ThumbnailCache, stages: readonly string[], wanted: () => boolean, within = athome, shapes?: () => Promise<void>): void {
-  const project = projectLease(), key = cacheKey(), current = (): boolean => project.current() && cacheKey() === key && wanted();
+  const sameBuild = coverLease(), current = (): boolean => sameBuild() && wanted();
   const draw = (): void => { drawing = drawing.then(nextTask).then(() => captureIncrementally(cache, stages, current, within)).catch((error: unknown) => { console.warn('thumbs', error); }); };
   Object.assign(cache, { running: true, error: '' });
   if (!shapes) draw(); else void shapes().then(draw, (error: unknown) => {
