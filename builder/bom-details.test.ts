@@ -1,10 +1,11 @@
 // What stands behind a row of the parts list: the bodies its picture turns, its record in the catalogue, and what the open row prints.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BomDocument, BomItem } from '../core/bom.js';
+import { sizedBomRows, type BomDocument, type BomItem } from '../core/bom.js';
 import type { MatrixDocument } from '../core/build-resolve.js';
 import { parseCatalogue, type CatalogueRecord } from '../core/catalogue.js';
 import { must } from '../core/checked.js';
+import { partNamesDocument, setPartNames } from '../core/part-names.js';
 import { registerGeneratorPlugin } from '../core/project-plugins.js';
 import { setBuilderDocs } from '../core/state-builder-docs.js';
 import { setConfiguration } from '../core/state-configuration.js';
@@ -12,7 +13,7 @@ import { partial, registryEntries } from '../core/state-doubles.support.ts';
 import { setGuide } from '../core/state-guide.js';
 import { setMatrix } from '../core/state-matrix.js';
 import { setModel } from '../core/state-model.js';
-import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl } from './bom-details.js';
 
 // Two motors bought whole, each a body and a shaft. Three screws. A bracket made of two that are the same.
 const motor = { name: 'Motor', componentId: 'asm:motor' }, screw = { name: 'Screw', componentId: 'cmp_screw' }, bracket = { name: 'Bracket', componentId: 'cmp_bracket', mergedFrom: ['cmp_copy'] };
@@ -94,6 +95,16 @@ test('an open row prints its picture, its words as words, every seller, and its 
   is(bomDetailHtml({ ...base, offers: [{ ...shop, url: must(SCREW.offers[0], 'a seller').url }] }), id(canvas('Screw &lt;b&gt;'), words) + from(sold('Where to buy')), 'a seller the catalogue names is named once');
   is(bomDetailHtml({ ...bare, preview: false, origin: 'Motion' }), from(section('Source', '<p class="bomdrawer-origin delivnote">Motion</p>')));
   is(bomKitProductHtml(must(bomDetail(KIT, 'Hardware Kit'), 'the kit')), `<div class="bomkit-product"><div class="bomdrawer-in">${from(links('Buy this kit', ...KIT.offers.map(({ label, url }) => link(label, url))))}</div></div>`);
+});
+test('the sheet details keep the selected width and height beside the ordering specification', t => {
+  const prior = partNamesDocument();
+  t.after(() => setPartNames(prior));
+  const sized = sizedBomRows([{ name: 'Rear sheet' }], { at: {}, sheets: { 'Rear sheet': { thicknessMm: 3, cut: [{ mm: 191.25 }, { mm: 520 }] } } }, {});
+  const sheet = must(sized.rows[0], 'the selected sheet');
+  setPartNames(null);
+  assert.equal(bomRowDetails(sheet).notes, '3 mm sheet, cut to 191.25 × 520 mm (width × height)');
+  setPartNames({ version: 1, names: {}, ordering: { 'Rear sheet': { spec: 'Notch on the top edge.' } } });
+  assert.equal(bomRowDetails(sheet).notes, 'Notch on the top edge. · 3 mm sheet, cut to 191.25 × 520 mm (width × height)');
 });
 test('a row is known by what it is and by the kit it is in', () => {
   const key = (...of: Parameters<typeof bomRowKey>) => bomRowKey(...of), kit = (name: string) => ({ name: 'Kit', kit: { id: name, items: [] } });

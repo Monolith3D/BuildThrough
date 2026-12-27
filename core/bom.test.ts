@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, sheetSpecification, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -286,11 +286,8 @@ test('sheet sizes keep width, height and fractional cuts in the CSV beside any o
   const sheet = must(currentBomRows().find(row => row.name === 'Bracket'), 'the selected sheet');
   assert.equal(sheet.description, '3 mm sheet, cut to 191.25 × 520 mm (width × height)');
   assert.equal(bomTickDescription(sheet), '3 mm sheet, cut to 520 × 191 mm');
-  assert.equal(sheetSpecification(sheet), sheet.description);
   assert.equal(header, 'Part Name,Quantity,Category,Kit,Per Kit,Source,Description');
   assert.ok(plain.includes('Bracket,2,Parts,,,,"3 mm sheet, cut to 191.25 × 520 mm (width × height)"'));
-  open('Notch on the top edge.');
-  assert.equal(sheetSpecification(must(currentBomRows().find(row => row.name === 'Bracket'), 'notched sheet')), 'Notch on the top edge. · 3 mm sheet, cut to 191.25 × 520 mm (width × height)');
   assert.ok(open('+Cut, "A"').includes('Bracket,2,Parts,,,,,,"\'+Cut, ""A""","3 mm sheet, cut to 191.25 × 520 mm (width × height)"'));
 });
 

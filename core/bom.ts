@@ -28,7 +28,7 @@ export interface ExternalLinkInput { title?: string; url?: string; label?: strin
 export type BomRowKind = 'part' | 'assembly';
 const selectedSize = Symbol('selected size');
 export interface BomItem {
-  [selectedSize]?: { sheet: true; tick: string } | { stl: string; tick: string | undefined };
+  [selectedSize]?: { tick: string } | { stl: string; tick: string | undefined };
   category?: string;
   name?: string;
   componentId?: string;
@@ -479,7 +479,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
         const description = `${sheet.thicknessMm} mm sheet, cut to ${round3(a)} × ${round3(b)} mm (width × height)`;
         const tick = `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a, b))} × ${Math.round(Math.min(a, b))} mm`;
         const cut = sheet.outline ? { cutOutline: { widthMm: a, heightMm: b, cornerRadiusMm: sheet.outline.cornerRadiusMm, holeDiaMm: 0, holes: [] } } : {};
-        out.push({ ...row, ...cut, description, [selectedSize]: { sheet: true, tick } });
+        out.push({ ...row, ...cut, description, [selectedSize]: { tick } });
       }
       continue;
     }
@@ -830,11 +830,6 @@ export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]
 }
 
 export const bomTickDescription = (row: BomItem): string | undefined => row[selectedSize]?.tick ?? row.description;
-
-export function sheetSpecification(row: BomItem): string | undefined {
-  const size = row[selectedSize];
-  return size && 'sheet' in size ? [bomOrdering(row)?.spec, row.description].filter(Boolean).join(' · ') : undefined;
-}
 
 export function bomCsv() {
   const quote = (value: unknown) => {
