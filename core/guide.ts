@@ -192,7 +192,7 @@ export class BuildPage {
     }
     return end;
   }
-  get inPlace(): boolean { return this.shows.some(part => { const { at, turn } = this.end(part); return part.startsWith('occ|') && !turn && at.every(n => !n); }); }
+  get inPlace(): boolean { return this.stage.phase !== 'Prepare' && this.shows.some(part => { const { at, turn } = this.end(part); return part.startsWith('occ|') && !turn && at.every(n => !n); }); }
   focus(cover = false): ReadonlySet<string> | null {
     const own = cover && this.page.cover ? this.page.cover.focus : this.page.focus, name = cover && this.page.cover ? 'cover' : 'focus';
     if (own === undefined) return null;
