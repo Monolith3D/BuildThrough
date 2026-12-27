@@ -58,6 +58,7 @@ interface StageTileContext {
   index: number;
   reachable: boolean;
   waits?: boolean;
+  drawing?: boolean;
   partner?: PartnerGuide
 }
 interface StageAhead { project: string; g: string; name: string; phase: string }
@@ -159,7 +160,8 @@ function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boo
 const coverHTML = (cover: string): string => '<span class="stage-thumb" style="background-image:url(' + cover + ')"></span>';
 export function showCover(host: ParentNode, stage: string, cover: string, guide?: string): void {
   const tile = [...host.querySelectorAll<HTMLElement>('.stagetile')].find(({ dataset }) => dataset.grp === stage && dataset.guide === guide);
-  if (!tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
+  tile?.classList.remove('drawing');
+  if (cover && !tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
 }
 
 export function runsOf(shown: readonly BuildPage[], hidden: ReadonlySet<string>): StageRun[] {
@@ -272,7 +274,7 @@ export function createStagesScreen(R: ReaderContext) {
     const { config } = (partner?.open ?? GUIDE_STATE.OPEN)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
     const pv = seqLocked ? 'Locked' : isDone ? labels.replay : isPartial ? labels.resume + ' <span class="pvcount">' + (r + 1) + ' / ' + n + '</span>' : labels.play;
     const tile = tileEl({
-      cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked'].filter(Boolean).join(' '),
+      cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked', ctx.drawing && !th && 'drawing'].filter(Boolean).join(' '),
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + (preassembled ? labels.preassembled : n + ' step' + (n === 1 ? '' : 's')),
@@ -506,7 +508,7 @@ export function createStagesScreen(R: ReaderContext) {
       runs.forEach((run, index) => {
         const own = phases[index] ?? '';
         if (own !== phases[index - 1] && new Set(phases).size > 1) body.appendChild(Object.assign(document.createElement('h3'), { className: 'build-phase', innerHTML: steps.get(own) ?? '' }));
-        const built = stageTileEl(run, { waits: !!next && (next.project !== project || next.g !== run.g), thumbs: covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
+        const built = stageTileEl(run, { drawing: true, waits: !!next && (next.project !== project || next.g !== run.g), thumbs: covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
         reachable &&= built.isDone;
         body.appendChild(built.tile);
       });

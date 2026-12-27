@@ -62,15 +62,17 @@ test('a BOM row is an item', () => {
   assert.equal(deliverablesMeta({files:1,lines:7,kits:3,kitRows:2}), '1 file · 5 distinct items · 3 kits', 'kits count by how many the build needs: one main kit and two sub-assembly kits are 3 kits on two rows');
 });
 
-test('a stage picture goes into the tile of its own stage and project, once', () => {
-  const tiles=[{grp:'Base'},{grp:'Top'},{grp:'Top',guide:'beside'}].map(dataset=>{
-    const shown: string[]=[], place={insertAdjacentHTML:(_where: string, html: string)=>{ shown.push(html); }};
-    return {dataset, shown, querySelector:(what: string)=>what==='.stagecover' ? place : shown.length ? {} : null};
+test('a stage picture goes into the tile of its own stage and project, once, and that tile no longer waits, with or without a picture', () => {
+  const tiles=[{grp:'Base'},{grp:'Top'},{grp:'Top',guide:'beside'},{grp:'Lost'}].map(dataset=>{
+    const shown: string[]=[], state={waits:true}, classList={remove:(name: string)=>{ if (name==='drawing') state.waits=false; }}, place={insertAdjacentHTML:(_where: string, html: string)=>{ shown.push(html); }};
+    return {dataset, shown, state, classList, querySelector:(what: string)=>what==='.stagecover' ? place : what==='.stage-thumb' && shown.length ? {} : null};
   });
   const host={querySelectorAll:()=>tiles} as unknown as ParentNode;
   showCover(host,'Top','data:one');
   showCover(host,'Top','data:two');
   showCover(host,'Gone','data:three');
   showCover(host,'Top','data:four','beside');
-  assert.deepEqual(tiles.map(tile=>tile.shown.map(html=>/data:\w+/.exec(html)?.[0])),[[],['data:one'],['data:four']]);
+  showCover(host,'Lost','');
+  assert.deepEqual(tiles.map(tile=>tile.shown.map(html=>/data:\w+/.exec(html)?.[0])),[[],['data:one'],['data:four'],[]]);
+  assert.deepEqual(tiles.map(({state})=>state.waits),[true,false,false,false]);
 });
