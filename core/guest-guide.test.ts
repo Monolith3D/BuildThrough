@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { allPartners, openProject } = await import('./build-projects.js');
+const THREE = await import('three');
+const { allPartners, openProject, partnerOf } = await import('./build-projects.js');
+const { must } = await import('./checked.js');
+const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
 const { beamLength, beamSizes, drawnFrom, openBuild, parts, tree } = await import('./build-scene.support.ts');
 const { guideOf } = await import('./guide.support.ts');
 const { inGuideOf } = await import('./guest-guide.js');
@@ -17,8 +20,8 @@ const { MODEL_STATE } = await import('./state-model.js');
 import type { Side, World } from './build-scene.support.ts';
 
 const rail: Side = {
-  matrix: tree({ kind: ['K'] }, ['beam', 'cap', 'old'], { dimensions: [beamLength] }), sizes: beamSizes, guide: guideOf([{ id: 'beam', stage: 'Rail', shows: ['occ|beam', 'occ|cap'] }]),
-  boxes: { beam: [[-50, 100, 0], [50, 120, 20]], cap: [[-5, 130, 0], [5, 140, 5]], old: [[0, 100, 60], [5, 105, 65]] },
+  matrix: tree({ kind: ['K'] }, ['beam', 'occ_aa', 'old'], { dimensions: [beamLength] }), sizes: beamSizes, guide: guideOf([{ id: 'beam', stage: 'Rail', shows: ['occ|beam', 'occ|occ_aa'] }]),
+  boxes: { beam: [[-50, 100, 0], [50, 120, 20]], occ_aa: [[-5, 130, 0], [5, 140, 5]], old: [[0, 100, 60], [5, 105, 65]] },
 };
 const slider: Side = { matrix: tree({ opt: ['O'] }, ['left', 'right', 'dummy']), guide: guideOf([{ id: 'left', stage: 'Slider', shows: ['occ|left'] }, { id: 'both', stage: 'Slider', shows: ['occ|left', 'occ|right', 'occ|dummy'] }]), boxes: { left: [[-60, 0, 0], [-40, 20, 20]], right: [[40, 0, 0], [60, 20, 20]], dummy: [[45, 30, 0], [50, 35, 5]] } };
 const lamp: Side = { matrix: tree({ glow: ['G'] }, ['bulb']), boxes: { bulb: [[0, 0, 90], [5, 5, 95]] } };
@@ -52,4 +55,17 @@ test('there is no look into a project without a guide, nor into one that is not 
   openAt('slider', 0);
   const seen = parts().length;
   assert.deepEqual([inGuideOf('lamp', () => 1), inGuideOf('unknown', () => 1), parts().length], [undefined, undefined, seen]);
+});
+
+test('what the guide beside has borrowed from the open project it draws itself, so that one leaves it out', async () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], block = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()), { name: 'block' }), scene = new THREE.Group().add(block);
+  const borrowed = { descriptors: { unit: { kind: 'asset', role: 'narration', asset: 'variants/library/unit/asset.json', label: 'Unit', registration: I } } }, made = [{ occId: 'occ_aa', comp: 'block', name: 'Block', geomId: 'geo_block', m: I }];
+  await loadSceneAssetLibrary(borrowed, () => Promise.resolve({ format: 'monolith-scene-asset-v1', id: 'unit', label: 'Unit', project: 'rail', occurrences: ['occ_aa'] }), () => Promise.reject(new Error('it has no library of its own')), new Map(), () => Promise.resolve({ manifest: { _main: { parts: made } }, scene }));
+  const beside = () => inGuideOf('slider', () => { showPage(1, 1); return parts().map(mesh => String(mesh.userData.partKey)).sort(); });
+  openAt('rail', 0);
+  assert.deepEqual(beside(), ['occ|beam', 'occ|bulb', 'occ|left', 'occ|occ_aa', 'occ|old', 'occ|right']);
+  must(partnerOf('slider'), 'slider').smartObjects = borrowed;
+  assert.deepEqual(beside(), ['occ|beam', 'occ|bulb', 'occ|left', 'occ|old', 'occ|right']);
+  showPage(0, 1);
+  assert.ok(parts().some(mesh => mesh.userData.partKey === 'occ|occ_aa'), 'its own page has it');
 });

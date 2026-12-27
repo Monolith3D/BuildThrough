@@ -17,8 +17,6 @@ import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } fr
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn } from './sizing.js';
 import { allPartners, currentBuild, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
-import { partsInEveryVariant } from './matrix-selection-domain.js';
-import { occurrenceRegistryKey } from './util.js';
 import './edge-fade.js';
 import { applyMaterials, loadLook, setupLight } from './appearance.js';
 import { dress } from './materials.js';
@@ -39,7 +37,7 @@ import { invalidate } from './instance.js';
 import { BOM_DOCUMENT_LABEL, MANIFEST_DOCUMENT_LABEL, manifestParts, validateManifestDocument, type BomDocument, type ManifestDocument } from './bom.js';
 import { loadSitePlugins, sceneGenerators, type SceneGeneratorPlugin } from './project-plugins.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
-import { borrowedParts, loadSceneAssetLibrary, syncSceneAssetSeats } from './scene-asset-runtime.js';
+import { loadSceneAssetLibrary, partsDrawnByGuide, syncSceneAssetSeats } from './scene-asset-runtime.js';
 
 interface BootHooks {
   loadProjectData: () => Promise<void>;
@@ -266,13 +264,13 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   const borrow = async (): Promise<void> => {
     const parts = await borrowed(loader, ds, smartObjects, library);
     if (!cell || !parts.length) return;
-    const { children } = buildShared(parts, library, registry);
-    dress(children);
-    cell.add(...children);
+    const made = [...buildShared(parts, library, registry).children];
+    cell.add(...made);
+    dress(made);
   };
   return {
     id, ds, registry, cell, borrow: () => lent ??= borrow(), manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, partDetails,
-    drawnByGuide: partsInEveryVariant(borrowedParts(), matrix, part => registry.get(occurrenceRegistryKey(part))),
+    drawnByGuide: partsDrawnByGuide({ matrix, registry }),
     ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
   };
 }
