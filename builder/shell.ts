@@ -1,5 +1,5 @@
 import { THEME, type Theme } from '../core/theme.js';
-import { builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, PARTS_PAGE, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.js';
+import { builderCreditHTML, builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, PARTS_PAGE, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.js';
 import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
 import { installAppHeight } from '../core/viewport.js';
 import { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.js';
@@ -83,6 +83,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
       ${builderPageIntroHTML({ id: 'buildHd', crumbs: true, kicker: 'Assemble', lead: '' })}
       <div id="buildChoiceStrip" class="build-choice-strip" aria-label="Current build choices" hidden></div>
       <div id="buildTiles"></div>
+      ${builderCreditHTML(theme)}
     </div>
     <div id="guidePanel" class="builder-page">
       ${builderPageTopHTML({ id: 'guideTop', journey: true, theme })}
@@ -131,6 +132,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
           </section>
         </div>
       </div>
+      ${builderCreditHTML(theme)}
     </div>
     <div id="aboutPanel" class="builder-page">
       ${builderPageTopHTML({ id: 'aboutTop', journey: true, theme })}
@@ -170,6 +172,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
           </section>
         </div>
       </div>
+      ${builderCreditHTML(theme)}
     </div>
   </div>
 </div>`;
