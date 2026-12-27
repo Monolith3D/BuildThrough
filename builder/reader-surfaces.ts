@@ -1,3 +1,4 @@
+import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { setCrumbs as renderCrumbs, setPageIntro, wireActionTile as wireTile, htmlFragmentEl, escHTML, externalLinkHTML, type PhaseName } from '../core/primitives.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
@@ -258,8 +259,9 @@ export function renderPrimer(doc: Document, primer: PrimerDocument, view: Primer
     const links = (item.links || []).filter(view.linkShown);
     const paragraphs = primerParagraphs(item.body);
     const head = '<span class="primer-head"><span class="bcname">' + escHTML(item.tag) + '</span><span class="primer-title">' + escHTML(item.title) + '</span><span class="delivnote">' + escHTML(item.short) + '</span></span>' + (!view.config && item.scope ? '<span class="bccount">' + escHTML(item.scope) + '</span>' : '');
-    if (!paragraphs.length && !links.length) return '<div class="bomcat primer-plain" data-item="' + escHTML(item.id) + '"><div class="primer-sum">' + head + '</div></div>';
-    return '<details class="bomcat" data-item="' + escHTML(item.id) + '"' + (open.has(item.id) ? ' open' : '') + '><summary>' + head + '</summary><div class="primer-body">'
+    const flag = flagHTML({ surface: 'primer_item', spot: 'primer:' + item.id, label: item.title, everyBuild: true, about: { section: item.tag, item: item.id } }, { room: paragraphs.length || links.length ? '+summary' : '.primer-plain' });
+    if (!paragraphs.length && !links.length) return '<div class="bomcat primer-plain" data-item="' + escHTML(item.id) + '"><div class="primer-sum">' + head + '</div>' + flag + '</div>';
+    return '<details class="bomcat" data-item="' + escHTML(item.id) + '"' + (open.has(item.id) ? ' open' : '') + '><summary>' + head + flag + '</summary><div class="primer-body">'
       + paragraphs.map(p => '<p>' + escHTML(p) + '</p>').join('') + (links.length ? '<div class="primer-links">' + links.map(linkHTML).join('') + '</div>' : '') + '</div></details>';
   };
   const set = (id: string, html: string, secId?: string, has?: boolean) => {
@@ -273,6 +275,11 @@ export function renderPrimer(doc: Document, primer: PrimerDocument, view: Primer
   set('primerGlance', glance.map(r => '<div class="pkgrow">' + (!view.config && r.scope ? '<div>' + escHTML(r.label) + '<div class="delivnote">' + escHTML(r.scope) + '</div></div>' : escHTML(r.label)) + '<span>' + escHTML(r.value) + '</span></div>').join(''), 'primerGlanceSec', !!glance.length);
   set('primerHelp', (primer.help || []).map(r => '<div class="pkgrow primer-ask">' + externalLinkHTML(r.href, r.label) + (r.note ? '<div class="delivnote">' + escHTML(r.note) + '</div>' : '') + '</div>').join(''), 'primerHelpSec', !!(primer.help || []).length);
 }
+
+onFlagArrival(spot => {
+  const item = spot.startsWith('primer:') ? [...document.querySelectorAll<HTMLElement>('#primerSections [data-item]')].find(el => 'primer:' + el.dataset.item === spot) : null;
+  if (item instanceof HTMLDetailsElement) item.open = true;
+});
 
 function syncBuildUrlDefault(): void {
   try {

@@ -21,9 +21,10 @@ import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
 import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
+import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomSheetRow, catalogueRecordFor, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
+import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomSheetRow, catalogueRecordFor, linkFlag, rowSubject, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
@@ -65,7 +66,8 @@ interface BomRowDetail {
   kitName: string;
   order: string;
   offers: { label: string; url: string; meta: string }[];
-  links: { label: string; url: string; meta: string }[]
+  links: { label: string; url: string; meta: string }[];
+  flag: ReturnType<typeof linkFlag>
 }
 interface BomTableState {
   cats: Set<string>;
@@ -211,18 +213,19 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
       const held = members.reduce((a, m) => a + countedParts(m), 0);
       const listedIn = it.kit.id;
       kitNames.set(listedIn, it.name);
-      return '<tr class="bomkit" data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td colspan="2" data-tick="' + esc(tickText) + '"><details class="bomkitlist"><summary><span class="kitname">' + esc(it.name) + '</span>'
+      return '<tr class="bomkit" data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td colspan="2" data-tick="' + esc(tickText) + '"><details class="bomkitlist"><summary><span class="kitname">' + esc(it.name) + flagHTML(rowSubject(key, it, it.name, cat), { room: '+summary' }) + '</span>'
         + '<span class="kitcount">' + itemsAndParts(members.length, held) + '</span></summary>'
-        + (info ? bomKitProductHtml(info) : '') + '<table class="bom"><tbody>' + members.map(m => rowHtml(m, cat, listedIn)).join('') + '</tbody></table></details></td></tr>';
+        + (info ? bomKitProductHtml(info, linkFlag(key, it, it.name, cat)) : '') + '<table class="bom"><tbody>' + members.map(m => rowHtml(m, cat, listedIn)).join('') + '</tbody></table></details></td></tr>';
     }
     const units = previews.unitFor(it);
     const own = bomItemLinks(it), links = [...offer, ...own];
     const opens = units.length > 0 || info !== null || links.length > 0;
-    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', order, offers: bomDetailLinks(offer), links: bomDetailLinks(own) });
+    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', order, offers: bomDetailLinks(offer), links: bomDetailLinks(own), flag: linkFlag(key, it, name, cat, kitId) });
     const label = opens
       ? '<button type="button" class="bomtoggle" id="bomtoggle-' + drawers + '" aria-expanded="false" data-bom-toggle="' + esc(key) + '">' + (units.length ? BOM_3D_CUBE : '') + '<span class="bomname">' + (links.length ? nameWithMark(name, BOM_LINK_MARK) : esc(name)) + '</span></button>'
       : esc(name);
-    return '<tr' + (opens ? ' class="bomrow"' : '') + ' data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td data-tick="' + esc(tickText) + '">' + label + (detail ? '<div class="delivnote">' + detail + '</div>' : '') + '</td><td class="filescell">' + links.map(s => externalLinkHTML(s.url, s.title || 'Source')).join(' ') + (offer.length && order ? '<span class="delivnote">' + esc(order) + '</span>' : '') + '</td></tr>';
+    const flag = flagHTML(rowSubject(key, it, name, cat, kitId), { room: 'tr' });
+    return '<tr' + (opens ? ' class="bomrow"' : '') + ' data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td data-tick="' + esc(tickText) + '">' + label + (detail ? '<div class="delivnote">' + detail + '</div>' : '') + '</td>' + (flag && '<td class="flagcell">' + flag + '</td>') + '<td class="filescell">' + links.map(s => externalLinkHTML(s.url, s.title || 'Source')).join(' ') + (offer.length && order ? '<span class="delivnote">' + esc(order) + '</span>' : '') + '</td></tr>';
   };
   const categoryHtml = ([cat, its]: BomCategory): string => {
     const q = its.reduce((a, it) => a + countedParts(it), 0);
@@ -441,7 +444,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
         if (!kit.contains(row)) kit.open = false;
       });
       const drawerId = 'bomdrawer-' + entry.index;
-      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links }));
+      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links, flag: entry.flag }));
       const drawerRow = row.nextElementSibling, report = currentPackageReport();
       if (drawerRow && report) markMissingFileRows(drawerRow, new Set(report.failures.map(f => String(f.url || ''))));
       row.classList.add('is-open');
@@ -480,6 +483,32 @@ export function createDeliverablesScreen(R: ReaderContext) {
       } else if (!kit.open && openBomKey !== null && inKit) closeBomRow(host, openBomKey);
     }, true);
   }
+
+  function openFlaggedRow(spot: string): string {
+    const host = $('bomTable'), isLink = spot.startsWith('link:');
+    if (!host || (!isLink && !spot.startsWith('row:'))) return '';
+    if (!SURFACES_STATE.delivOn) {
+      if (deliverables()) R.applyView('deliv');
+      if (SURFACES_STATE.delivOn) R.histPush('deliv');
+      return '';
+    }
+    const text = spot.slice(spot.indexOf(':') + 1);
+    let key: string, rest: string[] = [];
+    try {
+      const parts = isLink ? JSON.parse(text) as string[] : [text];
+      key = parts[0] ?? '';
+      rest = parts.slice(1);
+      const [, , project, item] = JSON.parse(key) as string[];
+      const keys = [...host.querySelectorAll<HTMLElement>('[data-flag-spot^="row:"]')].map(el => (el.dataset.flagSpot || '').slice(4));
+      key = keys.includes(key) ? key : keys.find(other => { const [, , p, i] = JSON.parse(other) as string[]; return p === project && i === item; }) ?? '';
+    } catch { return ''; }
+    const flag = [...host.querySelectorAll<HTMLElement>('.flagbtn')].find(el => el.dataset.flagSpot === 'row:' + key);
+    if (!flag) return '';
+    for (let box = flag.closest('details'); box; box = box.parentElement?.closest('details') ?? null) box.open = true;
+    if (bomRows.has(key) && openBomKey !== key) setBomRowOpen(host, key, true, false);
+    return isLink ? 'link:' + JSON.stringify([key, ...rest]) : 'row:' + key;
+  }
+  onFlagArrival(openFlaggedRow);
 
   function restoreBomTableState(host: HTMLElement, kept: BomTableState): void {
     host.querySelectorAll<HTMLDetailsElement>('details.bomcat').forEach(el => {

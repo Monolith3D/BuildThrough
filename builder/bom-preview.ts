@@ -1,3 +1,4 @@
+import { flagHTML } from '../core/flags.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
 import { MODEL_STATE } from '../core/state-model.js';
@@ -13,7 +14,7 @@ import { bomItemLinks, bomRowNames, configuredBom, itemDisplayName, type BomItem
 import { categoryDisplayName } from '../core/part-names.js';
 import { dialogFrameHTML, dialogShell } from '../core/chrome.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, catalogueRecordFor, ownerProjectId, safeBomPreviews, type BomRowFound } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, linkFlag, ownerProjectId, rowSubject, safeBomPreviews, type BomRowFound } from './bom-details.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { Lease } from '../core/state-lease.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
@@ -357,7 +358,7 @@ function partQuantityText(found: BomRowFound): string {
   return total ? total + ' in this build' + perKit : '';
 }
 
-export function openPartDialog(request: { item: string; category: string; name: string }): boolean {
+export function openPartDialog(request: { item: string; category: string; name: string; step?: string }): boolean {
   let found: BomRowFound | null = null;
   try {
     found = bomRowForItem(configuredBom(), request.item, request.category);
@@ -370,7 +371,9 @@ export function openPartDialog(request: { item: string; category: string; name: 
   const links = bomDetailLinks(bomItemLinks(row));
   const origin = categoryDisplayName(found.category);
   const { notes: rowNote, offer, order } = bomRowDetails(row);
-  const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' }), 'partdlg');
+  const { section = found.category, kitId } = found, key = bomRowKey(section, row, kitId, ownerProjectId()), flag = linkFlag(key, row, name, section, kitId);
+  const own = flagHTML({ surface: 'assemble_part', spot: 'part:' + JSON.stringify([request.step || '', request.item, request.category, name]), label: name, everyBuild: true, about: { ...rowSubject(key, row, name, section, kitId).about, stepId: request.step || '' } }, { room: '.flagline', worded: true });
+  const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' + (own && '<div class="flagline">' + own + '</div>') }), 'partdlg');
   const host = sh.q('.partdlg-in');
   let open = true, painted = partCatalogue;
   const shown = (): boolean => open && sh.back.isConnected;
@@ -380,7 +383,7 @@ export function openPartDialog(request: { item: string; category: string; name: 
   });
   const paint = (snapshot: CatalogueSnapshot | null, first: boolean): void => {
     if (!host) return;
-    const html = bomDetailHtml({ name, detail: bomDetail(catalogueRecordFor(snapshot, ownerProjectId(), row), name), preview: units.length > 0, inKit: !!found.kitName, origin, kitName: found.kitName, links, rowNote, offers: bomDetailLinks(offer), order });
+    const html = bomDetailHtml({ name, detail: bomDetail(catalogueRecordFor(snapshot, ownerProjectId(), row), name), preview: units.length > 0, inKit: !!found.kitName, origin, kitName: found.kitName, links, rowNote, offers: bomDetailLinks(offer), order, flag });
     if (first) {
       host.innerHTML = html;
       return;

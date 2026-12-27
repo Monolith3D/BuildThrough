@@ -4,6 +4,7 @@ import type { SavedRoute } from './builder-route.js';
 import type { Build, BuildProject } from './build-projects.js';
 import type { DatasetRow } from './datasets.js';
 import type { Box3 } from './size-recipe.js';
+import { installFlagReceiver, type FlagReceiver } from './flags.js';
 
 export const OVERLAY_LAYER = 1;
 const PLUGIN_MODULE_RE = /^\.\/(?:_runtime\/[a-f0-9]{64}\/)?plugins\/[a-z0-9][a-z0-9-]*\/.+\.m?js$/;
@@ -184,14 +185,17 @@ export function readDeclaredPluginUrls(): string[] | null {
   return urls;
 }
 
-interface SitePlugin { register?: () => void | Promise<void>; resolveSavedRoute?: (route: SavedRoute) => SavedRoute | null }
+interface SitePlugin { register?: () => void | Promise<void>; resolveSavedRoute?: (route: SavedRoute) => SavedRoute | null; flagReceiver?: () => FlagReceiver | null }
 let fetched: Promise<SitePlugin[]> | null = null, plugins: SitePlugin[] = [];
 export function fetchSitePlugins(): Promise<SitePlugin[]> {
   const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : new URL('..', import.meta.url).href;
   return fetched ??= Promise.all((readDeclaredPluginUrls() ?? []).map(relative => {
     const moduleUrl = new URL(relative, base).href;
     return import(moduleUrl) as Promise<SitePlugin>;
-  })).then(found => plugins = found);
+  })).then(found => {
+    for (const plugin of found) installFlagReceiver(plugin.flagReceiver?.() ?? null);
+    return plugins = found;
+  });
 }
 
 export function movedBuild(route: SavedRoute): SavedRoute | null {

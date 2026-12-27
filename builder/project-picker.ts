@@ -1,3 +1,5 @@
+import { flagHTML } from '../core/flags.js';
+import { fetchSitePlugins } from '../core/project-plugins.js';
 import { projectKeys, projectSlug, projectId } from '../core/project-links.js';
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { builderRouteUrl, readBuilderRoute, type BuilderRouteView } from '../core/builder-route.js';
@@ -158,6 +160,12 @@ export function renderProjectPicker(items: PickItem[]): void {
     });
   };
   const pill = (label: string, cls: string, onclick: () => void) => Object.assign(document.createElement('button'), { type: 'button', className: 'pick-pill ' + cls, textContent: label, onclick });
+  const flagCards = () => {
+    for (const item of items) {
+      const body = host.querySelector(`[data-item="${CSS.escape(item.id)}"] > .body:not(:has(.flagbtn))`);
+      body?.insertAdjacentHTML('beforeend', flagHTML({ surface: 'project_card', spot: 'card:' + item.id, label: item.label, everyBuild: true, about: { project: item.id, status: projectStatusLabel(item.id) } }, { room: '.body' }));
+    }
+  };
   const draw = () => {
     const earlier = new Map<string, Element>();
     for (const el of host.children) {
@@ -230,6 +238,7 @@ export function renderProjectPicker(items: PickItem[]): void {
       place(item.id, tile);
     }
     earlier.forEach(el => { el.remove(); });
+    flagCards();
     host.classList.toggle('selecting', selecting);
     if (refocus) host.querySelector<HTMLElement>(`[data-item="${refocus}"] .pv-open`)?.focus({ preventScroll: true });
     else if (refocusBar) host.querySelector<HTMLElement>('.pick-bar .pick-pill')?.focus({ preventScroll: true });
@@ -243,4 +252,5 @@ export function renderProjectPicker(items: PickItem[]): void {
   };
   if (items.length) draw();
   page.reveal();
+  void fetchSitePlugins().then(flagCards, () => {});
 }

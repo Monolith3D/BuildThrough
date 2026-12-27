@@ -163,6 +163,8 @@ test('a project opens again in the build its last one became, and Configure open
   await context.route('**/plugins/moved/index.js', route => route.fulfill({ contentType: 'text/javascript', body: "export const resolveSavedRoute = ({ project, code }) => code === 'A-B' ? { project, code: 'A-C' } : null;" }));
   const page = await context.newPage(), start = async (address: string) => { await page.goto(at.base + address); await page.locator('a', { hasText: 'All projects' }).first().waitFor(); return new URL(page.url()).hash; };
   assert.deepEqual([await start('/start#f/A-B/top/2'), await start('/moved#f')], ['#f/A-B/top/2', '#f/A-C/top/2']);
+  assert.equal(await start('/start?at=page%3AdelivHd#f'), '#f', 'a link to a flagged place is not traded for the last place');
+  await Promise.all([page.waitForRequest('**/plugins/moved/index.js'), page.goto(at.base + '/moved?c=A-B')]);
   const list = await open();
   await several(list);
   await pick(list, 'b');
