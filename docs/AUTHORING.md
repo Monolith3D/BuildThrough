@@ -131,7 +131,6 @@ A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg 
 - Link repeated work to its first occurrence (`orientationLink`, exact or mirrored).
 - Use `projection: "orthographic"` for gaps, flush edges, or single-axis offsets, perspective when two faces matter.
 - A stage tile uses its cover step's end camera, else its last step.
-- A stage whose parts arrive assembled in some builds is named in the settings of its project with the choices of those builds: `projectPresentation.preassembledStages: {"<stage id>": {"material": {"M": "need"}}}`. Its tile shows Pre-assembled instead of the step count, and its steps still play.
 
 ## Released guides
 
