@@ -242,8 +242,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) test('a row th
 }, { viewport: { width: 1600, height: 1000 }, reducedMotion }));
 
 // The real module of the page, without the rest of the Builder.
-const islandPage = (placement: string, tile: number, run: (page: Page) => Promise<void>, options: Parameters<Browser['newPage']>[0]) => pageWith(async page => {
-  const rest = { app: `export const $ = id => document.getElementById(id), readerSurfaces = { nextStageTile: () => ({ tile: Object.assign(document.createElement("div"), { style: "height:${String(tile)}px" }), name: "Panel" }) };`, 'app-tracker': 'export const trackerListEl = () => document.getElementById("pvTrackList");', 'app-playback': 'export const manualJobsActive = () => false;' };
+const islandPage = (placement: string, tile: number | 'card', run: (page: Page) => Promise<void>, options: Parameters<Browser['newPage']>[0]) => pageWith(async page => {
+  const card = tile === 'card' ? `tileEl({ cls: "stagetile ready", coverCls: "stagecover", coverInner: '<span class="stage-thumb"></span><span class="bar"></span>', ix: "2", name: "Panel", chip: "4 steps", facts: "9 parts", pv: "Play" })` : `Object.assign(document.createElement("div"), { style: "height:${String(tile)}px" })`;
+  const rest = { app: `import { tileEl } from "../core/primitives.js"; export const $ = id => document.getElementById(id), readerSurfaces = { nextStageTile: () => ({ tile: ${card}, name: "Panel" }) };`, 'app-tracker': 'export const trackerListEl = () => document.getElementById("pvTrackList");', 'app-playback': 'export const manualJobsActive = () => false;' };
   for (const [name, body] of Object.entries(rest)) await page.route(`**/builder/${name}.js`, route => route.fulfill({ contentType: 'text/javascript', body }));
   await page.goto(at.base + '/builder.html');
   await page.setContent(island('preview', `data-island-placement="${placement}"`));
@@ -312,6 +313,34 @@ test('a step with more parts or text than the island has room for scrolls as one
   }, at.base);
   assert.deepEqual(seen, []);
 }, { viewport: { width: 800, height: 900 }, reducedMotion: 'reduce' }));
+
+test('the card of the next stage is whole in sight in every size: the tall one where it fits beside the step, a row where it does not', async () => {
+  for (const [placement, width, heights] of [['bottombar', 412, [380, 422, 520]], ['bottombar', 800, [420, 512]], ['sidebar', 380, [560, 700, 900, 1100]]] as const) await islandPage(placement, 'card', async page => {
+    const seen = await page.evaluate(async ([base, width, heights]) => {
+      const load = (name: string) => import(base + '/' + name) as Promise<Record<string, (...args: unknown[]) => void>>, [panel, surfaces, guide, cursor] = [await load('builder/app-island.js'), await load('core/state-surfaces.js'), await load('core/state-guide.js'), await load('core/state-cursor.js')];
+      const el = (id: string) => document.getElementById(id) as HTMLElement, box = (id: string) => el(id).getBoundingClientRect(), shown: string[] = [], tall = new Set<boolean>();
+      const settled = async () => { for (let i = 0; i < 4; i++) { await new Promise(requestAnimationFrame); document.getAnimations().forEach(own => { own.finish(); }); } };
+      const rows = (count: number, cls: string) => Array.from({ length: count }, (_, i) => `<div class="${cls}"><span class="pvtrack-n">1x</span><span class="pvtrack-nm">Part ${String(i)}</span></div>`).join('');
+      surfaces.setSurfaces?.('builderPreview', true);
+      guide.setGuide?.('OPEN', { pages: [{ stage: 'Frame', moving: ['a'] }, { stage: 'Panel', moving: ['b'] }] });
+      cursor.setCursor?.('cur', 0);
+      for (const [height, lines, listed] of heights.flatMap(height => [1, 4, 9].flatMap(lines => [0, 20].map(listed => [height, lines, listed] as const)))) {
+        el('pvIsland').style.cssText = `display:flex;position:fixed;top:0;left:0;right:auto;bottom:auto;width:${String(width)}px;height:${String(height)}px`;
+        el('pvDesc').textContent = 'Hold the door open.\n'.repeat(lines).trim(); el('pvDesc').classList.add('on');
+        el('pvTrackList').innerHTML = rows(listed, 'pvtrack-row'); el('pvTracker').classList.toggle('on', listed > 0);
+        cursor.setCursor?.('t', 0); panel.syncTransportEnd?.(); panel.showStepFromTop?.(); await settled();
+        cursor.setCursor?.('t', 1); panel.syncTransportEnd?.(); await settled(); await settled();
+        const from = box('pvHead').bottom, to = (document.querySelector('.island-foot') as Element).getBoundingClientRect().top, card = box('pvNext'), text = box('pvDesc'), at = `${String(lines)} lines and ${String(listed)} parts in ${String(height)}`;
+        tall.add(card.height > 200);
+        if (card.height <= to - from && (card.top < from - 1 || card.bottom > to + 1)) shown.push(`${at}: the card is cut`);
+        if (card.height + text.height <= to - from && Math.abs(text.top - from) > 1) shown.push(`${at}: the text of the step leaves although both fit`);
+        if (card.height > 200 && card.height + text.height > to - from + 1) shown.push(`${at}: the tall card where it does not fit beside the step`);
+      }
+      return [shown, [...tall].sort()] as const;
+    }, [at.base, width, heights] as const);
+    assert.deepEqual(seen, [[], placement === 'sidebar' ? [false, true] : [false]], `${placement} ${String(width)}`);
+  }, { viewport: { width: 1000, height: 1200 }, reducedMotion: 'reduce' });
+});
 
 test('while a step with many parts plays, the part being installed stays in sight until the reader scrolls, and is followed again from the next press', () => islandPage('bottombar', 106, async page => {
   await page.evaluate(async base => {
