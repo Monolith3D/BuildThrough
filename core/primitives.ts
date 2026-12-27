@@ -1,5 +1,5 @@
 import { at, must } from './checked.js';
-import { THEME, type Theme } from './theme.js';
+import { NEUTRAL_THEME, THEME, type Theme } from './theme.js';
 
 type AttributeMap = Record<string, string | number | boolean | null | undefined>;
 
@@ -156,6 +156,10 @@ export const ENTRY_MARKS_HTML = {
 } as const;
 export type EntryMark = keyof typeof ENTRY_MARKS_HTML;
 export const externalLinkHTML = (href: string, label: string): string => `<a href="${escHTML(href)}" target="_blank" rel="noopener">${escHTML(label)}${EXTERNAL_MARK_HTML}</a>`;
+
+const ENGINE_URL = 'https://github.com/Monolith3D/BuildThrough';
+export const builderCreditHTML = (theme: Theme = THEME): string => theme.name === NEUTRAL_THEME.name || (typeof window !== 'undefined' && window.parent !== window) ? ''
+  : `<div class="builder-credit"><a href="${ENGINE_URL}" target="_blank" rel="noopener">Powered by <span>BuildThrough</span></a></div>`;
 const resolveHost = (hostOrId: string | Element) => typeof hostOrId === 'string' ? document.getElementById(hostOrId) : hostOrId;
 
 export function setPageIntro(hostOrId: string | Element, kicker: string | null | undefined, lead: string | null | undefined) {

@@ -142,6 +142,11 @@
   body.config #cfgBar{ display:flex; }
   #delivBody, #guideBody, .builder-page-body{ max-width:var(--builder-page-max); width:100%; margin:0 auto; padding:var(--builder-page-body-top) var(--builder-page-pad-x) calc(44px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; display:flex; flex-direction:column; gap:28px; }
   #delivBody, #aboutBody, #primerBody{ display:grid; grid-template-columns:minmax(0,816fr) minmax(0,404fr); gap:16px; align-items:start; padding-top:18px; padding-bottom:calc(var(--builder-page-body-bottom) + env(safe-area-inset-bottom, 0px)); }
+  .builder-credit{ --credit-h:32px; --credit-lift:24px; order:2; flex:0 0 auto; margin-top:auto; padding-bottom:env(safe-area-inset-bottom, 0px); display:flex; justify-content:center; pointer-events:none; }
+  .builder-credit a{ display:inline-flex; align-items:center; gap:4px; height:var(--credit-h); margin-top:calc(0px - var(--credit-lift) - env(safe-area-inset-bottom, 0px)); padding:0 12px; font-size:12px; color:var(--muted); text-decoration:none; pointer-events:auto; }
+  .builder-credit a span{ color:var(--txt); }
+  .builder-credit a:is(:hover,:focus-visible) span{ text-decoration:underline; }
+  .dev-touch .builder-credit{ --credit-h:44px; }
   #delivBody:not(:has(.delivcol-side)), #delivBody:has(> .delivcol-side[hidden]){ grid-template-columns:minmax(0,1fr); }
   #delivBody .delivcol-side[hidden], #delivBody .delivsec[hidden], #primerBody .delivsec[hidden]{ display:none; }
   :is(#delivBody,#aboutBody,#primerBody) .delivcol{ min-width:0; display:flex; flex-direction:column; gap:16px; }
