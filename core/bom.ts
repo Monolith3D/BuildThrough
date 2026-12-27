@@ -25,7 +25,9 @@ export const MANIFEST_DOCUMENT_LABEL = 'Project manifest', BOM_DOCUMENT_LABEL = 
 export interface ExternalLink { title: string; url: string; label?: string }
 export interface ExternalLinkInput { title?: string; url?: string; label?: string }
 export type BomRowKind = 'part' | 'assembly';
+const selectedSize = Symbol('selected size');
 export interface BomItem {
+  [selectedSize]?: { sheet: true; tick: string } | { stl: string; tick: string | undefined };
   category?: string;
   name?: string;
   componentId?: string;
@@ -415,6 +417,21 @@ function printedStraights(prints: BomPrints, at: Record<string, number>, size: R
   return out;
 }
 
+export function packageFileLeaf(url: string): string {
+  try {
+    const leaf = decodeURIComponent(new URL(String(url || ''), 'https://builder.invalid/').pathname.split('/').pop() || 'file');
+    return leaf.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'file';
+  } catch (_) { return 'file'; }
+}
+function withPrintCount(row: BomItem, line: BomItem, split = false): BomItem {
+  const count = Number(row.quantity), suffix = '_x' + count;
+  if (!Number.isInteger(count) || count < 1 || !row.name?.toLowerCase().endsWith(suffix)
+      || !line.url || !packageFileLeaf(line.url).toLowerCase().endsWith(suffix + '.stl')) return line;
+  const print = { ...line, [selectedSize]: { stl: line.url, tick: line.description } };
+  if (split) delete print.description;
+  return print;
+}
+
 const validCut = (mm: number) => mm >= 1 && mm <= 1e6;
 export const NO_CUT_SIZE = 'Its size rule gives no cut length from 1 to 1,000,000 mm for this build.';
 export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView): { rows: BomItem[]; lengths: Map<string, number> } {
@@ -434,13 +451,14 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       out.push(...made.map(line => {
         const { mergedFrom: _m, cadNames: _c, ...rest } = row;
         const own = `${String(row.componentId || '')}@${String(line.name || line.url || '')}`;
-        return { ...rest, ...line, componentId: own, geomId: own };
+        return withPrintCount(row, { ...rest, ...line, componentId: own, geomId: own }, made.length > 1);
       }));
       continue;
     }
     const file = sized.prints?.files[name];
     if (sized.prints && file) {
-      out.push({ ...row, url: sized.prints.root + file, fileLabel: 'STL' });
+      const url = sized.prints.root + file;
+      out.push(withPrintCount(row, { ...row, url, fileLabel: 'STL' }));
       continue;
     }
     const strip = sized.lengths?.[name];
@@ -452,7 +470,12 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
     if (sheet) {
       const [a = NaN, b = NaN] = sheet.cut.map(law => sizeLawMm(law, sized.at, size));
       if (!validCut(a) || !validCut(b)) out.push({ ...row, note: NO_CUT_SIZE });
-      else out.push({ ...row, ...(sheet.outline ? { cutOutline: { widthMm: a, heightMm: b, cornerRadiusMm: sheet.outline.cornerRadiusMm, holeDiaMm: 0, holes: [] } } : {}), description: `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a, b))} × ${Math.round(Math.min(a, b))} mm` });
+      else {
+        const description = `${sheet.thicknessMm} mm sheet, cut to ${round3(a)} × ${round3(b)} mm (width × height)`;
+        const tick = `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a, b))} × ${Math.round(Math.min(a, b))} mm`;
+        const cut = sheet.outline ? { cutOutline: { widthMm: a, heightMm: b, cornerRadiusMm: sheet.outline.cornerRadiusMm, holeDiaMm: 0, holes: [] } } : {};
+        out.push({ ...row, ...cut, description, [selectedSize]: { sheet: true, tick } });
+      }
       continue;
     }
     const cut = sized.cuts?.[name], mm = cut ? sizeLawMm(cut, sized.at, size) : NaN;
@@ -789,6 +812,13 @@ export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]
   return [...groups.entries()].filter(([, list]) => list.length > 0).map(([shop, list]) => [shop, [...list].sort((a, b) => shown(a).localeCompare(shown(b), undefined, { numeric: true }))]);
 }
 
+export const bomTickDescription = (row: BomItem): string | undefined => row[selectedSize]?.tick ?? row.description;
+
+export function sheetSpecification(row: BomItem): string | undefined {
+  const size = row[selectedSize];
+  return size && 'sheet' in size ? [bomOrdering(row)?.spec, row.description].filter(Boolean).join(' · ') : undefined;
+}
+
 export function bomCsv() {
   const quote = (value: unknown) => {
     const raw = String(value == null ? '' : value);
@@ -842,6 +872,18 @@ export const packageFolder = (row: BomItem | null | undefined): string => {
   const f = fileKindFolder(row);
   return row?.section ? row.section + '/' + f : f;
 };
+
+export function packagedFileName(row: BomItem, taken: Set<string>): string {
+  let leaf = packageFileLeaf(row.url || '');
+  const qty = Number(row.quantity), size = row[selectedSize];
+  if (size && 'stl' in size && size.stl === row.url) leaf = leaf.replace(/_x[1-9]\d*(?=\.stl$)/i, '');
+  const base = Number.isFinite(qty) && qty >= 1 ? Math.round(qty) + 'x_' + leaf : leaf;
+  const folder = packageFolder(row);
+  let name = base;
+  for (let i = 2; taken.has((folder + '/' + name).toLowerCase()); i++) name = base.replace(/(\.[^.]+)?$/, ` (${i})$1`);
+  taken.add((folder + '/' + name).toLowerCase());
+  return name;
+}
 
 const checkRecord = (value: unknown, path: string, fn: (rec: Record<string, unknown>, p: string) => string[]): string[] => {
   const s = requireRecord(value, path);

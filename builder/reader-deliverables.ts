@@ -5,7 +5,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bundledDisplayName, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bundledDisplayName, bomCsv, bomTickDescription, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
 import { categoryDisplayName, orderingWords, partDescription, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -42,7 +42,6 @@ interface FailureDetailsOptions {
   message: string;
   failure: FailureLike
 }
-interface DeliveryFileRow { url: string; name?: string; category?: string }
 interface ZipFolder { file(name: string, data: string | ArrayBuffer): void }
 interface ZipArchive extends ZipFolder {
   folder(name: string): ZipFolder;
@@ -107,17 +106,6 @@ const SHEET_REWORDS: ReadonlyArray<readonly [string, string]> = [BOM_NOTE, BOM_S
 const nameWithMark = (name: string, mark: string): string => {
   const cut = name.trimEnd().search(/\S+$/);
   return cut > 0 ? esc(name.slice(0, cut)) + '<span class="bomtail">' + esc(name.slice(cut).trimEnd()) + mark + '</span>' : '<span class="bomtail">' + esc(name) + mark + '</span>';
-};
-function fileName(url: string): string {
-  try {
-    const leaf = decodeURIComponent(new URL(String(url || ''), location.href).pathname.split('/').pop() || 'file');
-    return leaf.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'file';
-  } catch (_) { return 'file'; }
-}
-const packagedFileName = (row: DeliveryFileRow): string => {
-  const leaf = fileName(row.url);
-  const qty = Number((row as { quantity?: unknown }).quantity);
-  return Number.isFinite(qty) && qty >= 1 ? Math.round(qty) + 'x_' + leaf : leaf;
 };
 const failureDetails = ({ title, message, failure }: FailureDetailsOptions): HTMLElement => actionDetailsEl({
   className: 'deliv-failure', title, message,
@@ -220,7 +208,7 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
     const key = bomRowKey(scope + cat, it, kitId);
     const name = itemDisplayName(cat, it.name, bomRowNames(it)), { says, order } = orderingWords(bundledDisplayName(it.name, bomRowNames(it)), ordering, it.quantity, partDescription(it.name, bomRowNames(it)));
     const detail = [perKit, it.donor, offer.length ? '' : order, says, it.description, it.note].filter(Boolean).map(v => esc(v)).join(' · ');
-    const tickText = String(name) + [it.perKit ? it.perKit + ' per kit' : '', it.description, it.note].filter(Boolean).map(String).join(' - ');
+    const tickText = String(name) + [it.perKit ? it.perKit + ' per kit' : '', bomTickDescription(it), it.note].filter(Boolean).map(String).join(' - ');
     const info = bomDetail(catalogueRecordFor(catalogue, owner, it), it.kit ? it.name : name);
     if (it.kit) {
       const members = it.kit.items as BuilderBomItem[];
@@ -641,7 +629,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
 
   function captureBuildSnapshot() {
     if (!packable()) return null;
-    const rows = (offeredFileParts() as DeliveryFileRow[]).map(row => ({ ...row }));
+    const taken = new Set<string>();
+    const rows = offeredFileParts().map(row => ({ ...row, archiveName: packagedFileName(row, taken) }));
     const wholeBuild = offeredWholeBuild();
     const generated = generatedPackageFiles().map(file => ({ ...file }));
     const dataset = PROJECT_STATE.DS, datasetKey = String(PROJECT_STATE.projKey || '');
@@ -703,12 +692,12 @@ export function createDeliverablesScreen(R: ReaderContext) {
       const failed: FailureLike[] = [], read = patientReader();
       let done = 0;
       const total = rows.length;
-      const fetchOne = async (row: DeliveryFileRow): Promise<void> => {
+      const fetchOne = async (row: typeof rows[number]): Promise<void> => {
         try {
-          zip.folder(packageFolder(row)).file(packagedFileName(row), await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
+          zip.folder(packageFolder(row)).file(row.archiveName, await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
         }
         catch (e) {
-          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || fileName(row.url), folder: packageFolder(row) }));
+          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || packageFileLeaf(row.url), folder: packageFolder(row) }));
         }
         finally {
           done++;
