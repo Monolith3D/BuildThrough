@@ -10,8 +10,8 @@ const at = browserTests(), shell = builderShellHTML(), blocks = (html: string) =
 const between = (from: string, to: string) => shell.slice(shell.indexOf(from), shell.indexOf(to));
 
 test('the island says where you are, what moves and what to do, then scrolls through what is in and what is next, over the controls', () => {
-  assert.deepEqual(blocks(between('<div class="cfgttl island-head" id="pvHead"', '<div class="island-foot">')).filter(id => !/^\.(?:b|kbd|lbl|ic|gl)$/.test(id)).slice(0, 14),
-    ['pvHead', 'pvStageNo', 'pvStage', 'pvStep', 'pvTitle', 'pvInstalls', 'pvDesc', 'pvBody', 'pvTracker', 'pvTrackKicker', 'pvTrackList', 'pvNext', 'pvDrawer', '.island-kicker']);
+  assert.deepEqual(blocks(between('<div class="cfgttl island-head" id="pvHead"', '<div class="island-foot">')).filter(id => !/^\.(?:b|kbd|lbl|ic|gl)$/.test(id)).slice(0, 15),
+    ['pvHead', 'pvStageNo', 'pvStage', 'pvStep', 'pvTitle', 'pvMiddle', 'pvInstalls', 'pvDesc', 'pvBody', 'pvTracker', 'pvTrackKicker', 'pvTrackList', 'pvNext', 'pvDrawer', '.island-kicker']);
   assert.deepEqual([...between('id="pvBody"', '<div class="island-foot">').matchAll(/class="[^"]*island-mod[^"]*" id="(\w+)"/g)].map(([, id]) => id), ['pvTracker', 'pvNext', 'pvDrawer'], 'every block of the body keeps the same distance');
   assert.match(shell, /<div class="pvtrack island-mod" id="pvTracker"[^>]*><div class="[^"]*" id="pvTrackKicker">Installed so far<\/div><ol class="pvtrack-list" id="pvTrackList" role="list"/);
 });

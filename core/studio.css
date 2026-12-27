@@ -620,14 +620,18 @@
   #pvIsland{ --pv-head-top:14px; --island-head-edge:0 solid transparent; --island-mod-gap:14px; --island-rule:0 solid transparent; --island-rule-pad:0px; interpolate-size:allow-keywords; }
   html[data-corner-slot="header"] #pvIsland{ --pv-head-top:4px; }
   #pvIsland .cfgttl,
-  #pvIsland > .pvInstalls,
-  #pvIsland > .pvDesc,
+  #pvIsland .island-middle > .island-mod,
   #pvIsland .island-body > .island-mod:not(.pvnext):not(.island-drawer){ transition:height .3s cubic-bezier(.4,0,.2,1), padding .3s cubic-bezier(.4,0,.2,1), margin .3s cubic-bezier(.4,0,.2,1), opacity .26s ease; }
   #pvIsland.nextopen .island-drawer{ margin-top:0; }
   .cfg-selector,
   #pvIsland .island-body{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; align-items:stretch; gap:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; }
   .cfg-selector{ padding:17px 7px 17px 17px; }
   #pvIsland .island-body{ padding:0 var(--island-pad); }
+  #pvIsland .island-middle{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+  #pvIsland :is(.island-middle,.island-body){ transition:none; }
+  #pvIsland.onescroll .island-middle{ overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; }
+  #pvIsland.onescroll .island-body{ flex:0 0 auto; overflow:visible; }
+  #pvIsland.onescroll.nextroom .island-body{ flex-basis:100%; }
   #pvIsland .pvDesc{ flex:0 0 auto; padding:0 var(--island-pad); color:var(--note-ink); font-size:var(--m-ui-type-body); line-height:1.6; white-space:pre-wrap; }
   #pvIsland .pvDesc:not(.on){ display:none; }
   .pvInstalls.on + .pvDesc.on{ margin-top:var(--island-mod-gap); }
@@ -635,8 +639,7 @@
   #pvIsland .island-body > .island-mod.on ~ .island-mod.on,
   #pvIsland .island-body > .island-mod > .island-kicker{ margin-top:var(--island-mod-gap); padding-top:var(--island-rule-pad); border-top:var(--island-rule); }
   #pvIsland :is(.pvtrack,.island-kicker){ --island-rule:1px solid var(--line); --island-rule-pad:14px; }
-  #pvIsland > .pvInstalls{ padding:0 var(--island-pad); }
-  #pvIsland .pvInstalls{ display:none; flex:0 0 auto; flex-direction:column; }
+  #pvIsland .pvInstalls{ display:none; flex:0 0 auto; flex-direction:column; padding:0 var(--island-pad); }
   #pvIsland .pvInstalls.on{ display:flex; }
   #pvIsland .pvInstalls-row{ display:grid; grid-template-columns:auto var(--pvtrack-count-w,26px) minmax(0,1fr); column-gap:9px; align-items:baseline; line-height:22px; min-height:22px; }
   #pvIsland .pvInstalls-row + .pvInstalls-row{ margin-top:var(--pvtrack-row-gap); }

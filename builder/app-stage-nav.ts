@@ -16,7 +16,7 @@ import { clamp } from '../core/util.js';
 import { markSceneForeign } from '../core/scene-epoch.js';
 import { $, setDocTitle, exitSurface, enterSurface, builderPreviewModeKey, readerSurfaces, enterBuilder, exitBuilder } from './app.js';
 import { requestBuilderFrame, invalidate } from './app-frame-loop.js';
-import { clearStageEndBlock, syncTransportEnd, setPlayMore } from './app-island.js';
+import { clearStageEndBlock, showStepFromTop, syncTransportEnd, setPlayMore } from './app-island.js';
 import { trackerEnsureBom, syncStageTracker } from './app-tracker.js';
 import { rebuildUnits, clearMoveHighlight, updateMoveHighlight } from './app-highlight.js';
 import { updatePlayLabel, clearManualJobs, beginPlay, stopPlay } from './app-playback.js';
@@ -113,6 +113,7 @@ function updatePreviewText(): void {
   }
   syncTransportEnd();
   rebuildUnits();
+  showStepFromTop();
   updatePlayLabel();
 }
 
