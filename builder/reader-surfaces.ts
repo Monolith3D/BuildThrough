@@ -64,6 +64,7 @@ interface ReaderSurfaceLabels {
   resume: string;
   replay: string;
   done: string;
+  preassembled: string;
   jumpTitle: string;
   jumpMessage: (group: string) => string;
   jumpConfirm: string
@@ -364,7 +365,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   const deliverables = options.deliverablesEnabled || deployDeliverablesEnabled;
   const pathWithheld = () => !hasOwnGuide(currentProjectKey());
   const labels: ReaderSurfaceLabels = {
-    configureStart: 'Configure', deliverablesOpen: 'Open', play: 'Play', resume: 'Resume', replay: 'Replay', done: 'Done',
+    configureStart: 'Configure', deliverablesOpen: 'Open', play: 'Play', resume: 'Resume', replay: 'Replay', done: 'Done', preassembled: 'Pre-assembled',
     jumpTitle: 'Jump ahead?', jumpMessage: (g: string) => 'Earlier stages are not finished yet. Open "' + g + '" anyway?', jumpConfirm: 'Open anyway', ...options.labels,
   };
   const setCrumbs = (hostId: string, segs: CrumbSegment[]): void => renderCrumbs(hostId, segs.map(s => ({

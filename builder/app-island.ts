@@ -95,7 +95,40 @@ export function syncTransportEnd(): void {
 }
 
 const ISLAND_FOLLOW_SETTLE_MS = 60;
-function islandBodyEl(): HTMLElement | null { return $('pvBody'); }
+const STAGE_END_LIST_PX = 84, BODY_LEAST_PX = 98;
+const oneScroll = (): boolean => !!$('pvIsland')?.classList.contains('onescroll');
+const islandSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+  const was = oneScroll();
+  islandScroller();
+  const turned = was !== oneScroll(), drawer = $('pvDrawer');
+  if (!turned && entries.every(({ target }) => target === drawer || target.id === 'pvNext')) return;
+  if (stageEndShown) showStageEnd(false, !turned); else if (drawer && playMoreOpen()) revealDrawerBlock(drawer, false);
+}) : null;
+let following = true;
+const letGo = (event: Event): void => { if (!(event instanceof KeyboardEvent) || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End|Tab)$/.test(event.key)) following = false; };
+function islandScroller(): HTMLElement | null {
+  const middle = $('pvMiddle'), body = $('pvBody'), drawer = $('pvDrawer');
+  if (!middle || !body || !drawer) return null;
+  for (const el of [middle, $('pvInstalls'), $('pvDesc'), trackerListEl(), $('pvNext'), drawer]) if (el) islandSizes?.observe(el);
+  for (const by of ['wheel', 'touchmove', 'keydown']) middle.addEventListener(by, letGo, { passive: true });
+  const { top, height } = middle.getBoundingClientRect(), above = body.getBoundingClientRect().top - top + middle.scrollTop, least = playMoreOpen() ? drawer.scrollHeight : stageEndShown ? BODY_LEAST_PX : Math.min(BODY_LEAST_PX, body.scrollHeight);
+  const one = height > 0 && above + least > height + 1, was = oneScroll();
+  $('pvIsland')?.classList.toggle('onescroll', one);
+  if (one !== was) middle.scrollTop = islandStageEndAt = 0;
+  return one ? middle : body;
+}
+export const followInstructions = (): void => { following = true; };
+export function showInstruction(row: HTMLElement): void {
+  if (following && !playMoreOpen() && islandScroller() && oneScroll()) row.scrollIntoView({ block: 'nearest', behavior: stageEndReducedMotion() ? 'auto' : 'smooth' });
+}
+export function showStepFromTop(): void {
+  followInstructions();
+  const body = islandScroller();
+  if (!body || !oneScroll() || playMoreOpen()) return;
+  islandScrollToken++;
+  islandFollowToken++;
+  body.scrollTop = islandStageEndAt = 0;
+}
 function islandRevealTop(body: HTMLElement, top: number, height: number): number | null {
   const box = body.clientHeight;
   const at = body.scrollTop;
@@ -120,22 +153,20 @@ function islandScrollTo(body: HTMLElement, top: number, duration: number): void 
   requestAnimationFrame(tick);
 }
 export function revealIslandSpan(host: HTMLElement, top: number, height: number, duration: number): void {
-  const body = islandBodyEl();
+  const body = islandScroller();
   if (!body || !host.getClientRects().length) return;
   const want = islandRevealTop(body, host.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop + top, height);
   if (want != null) islandScrollTo(body, want, duration);
 }
 export function revealTrackerRows(names: readonly string[], duration: number): void {
   const list = trackerListEl();
-  if (!list || !names.length) return;
+  if (!list || !names.length || !islandScroller() || oneScroll()) return;
   const rows = [...list.children].filter((el): el is HTMLElement => el instanceof HTMLElement && names.includes(el.dataset.part || ''));
   if (!rows.length) return;
   const top = Math.min(...rows.map(el => el.offsetTop));
   const bottom = Math.max(...rows.map(el => el.offsetTop + el.offsetHeight));
   revealIslandSpan(list, top, bottom - top, duration);
 }
-const STAGE_END_LIST_PX = 84;
-const stageEndSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { showStageEnd(false, true); }) : null;
 const heightWith = (el: HTMLElement | null, inner = el?.scrollHeight ?? 0): number => {
   if (!el) return 0;
   const { marginTop, marginBottom, borderTopWidth, borderBottomWidth } = getComputedStyle(el);
@@ -146,9 +177,8 @@ function giveListRoom(island: HTMLElement, fits: boolean, gap: string): void {
   island.style.setProperty('--stage-end-gap', gap);
 }
 function showStageEnd(animate: boolean, resized = false, fresh = false): void {
-  const island = $('pvIsland'), body = islandBodyEl(), host = $('pvNext'), list = $('pvTracker'), drawer = $('pvDrawer');
+  const island = $('pvIsland'), body = islandScroller(), host = $('pvNext'), list = $('pvTracker'), drawer = $('pvDrawer');
   if (!island || !body || !host || !stageEndShown) return;
-  for (const el of [body, trackerListEl()]) if (el) stageEndSizes?.observe(el);
   if (!island.classList.contains('nextopen')) islandStageEndAt = body.scrollTop;
   const had = island.classList.contains('nextroom'), below = body.scrollHeight - body.clientHeight - body.scrollTop;
   island.classList.add('nextopen');
@@ -162,7 +192,7 @@ function showStageEnd(animate: boolean, resized = false, fresh = false): void {
   if (!resized || (had && !fits) || below < 2) revealDrawerBlock(more && drawer ? drawer : host, animate);
 }
 function closeIslandStageEnd(animate: boolean): boolean {
-  const island = $('pvIsland'), body = islandBodyEl();
+  const island = $('pvIsland'), body = islandScroller();
   if (!island || !body || !island.classList.contains('nextopen')) return false;
   giveListRoom(island, false, '');
   islandScrollTo(body, Math.max(0, islandStageEndAt ?? 0), animate ? STAGE_END_DRAWER_MS : 0);

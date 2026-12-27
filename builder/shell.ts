@@ -53,19 +53,21 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
     <div id="pvIsland" class="island surface-card">
       ${ASSEMBLE_CORNER_HTML}
       ${ASSEMBLE_HEAD_HTML}
-      <div class="pvInstalls island-mod" id="pvInstalls"></div>
-      <div class="pvDesc island-mod" id="pvDesc"></div>
-      <div class="island-body" id="pvBody">
-        <div class="pvtrack island-mod" id="pvTracker" aria-labelledby="pvTrackKicker"><div class="island-kicker t-kicker pvtrack-kicker" id="pvTrackKicker">Installed so far</div><ol class="pvtrack-list" id="pvTrackList" role="list"></ol></div>
-        <div class="pvnext island-mod pvcollapsed" id="pvNext"></div>
-        <div class="island-drawer island-mod pvcollapsed" id="pvDrawer">
-          <div class="island-kicker t-kicker">Playback</div>
-          <div class="island-drawer-items">
-            <button class="b" id="playBtn" title="Replay the finished animation"><span id="playLbl">&#x25B7; Play</span><kbd class="kbd">Space</kbd></button>
-            <button class="b" id="playAll" title="Play from the current step to the end">Play all<kbd class="kbd">A</kbd></button>
-            <button class="b tgl" id="repeatAll" aria-pressed="false" title="Loop back to the first step after the last">Repeat<kbd class="kbd">R</kbd></button>
-            <button class="b tgl on" id="animTgl" aria-pressed="true" title="Animate step &amp; inter-step motion (off = instant jumps). When on, animations always play in full and can't be skipped.">Animate<kbd class="kbd">M</kbd></button>
-            <button class="b tgl" id="substepTgl" aria-pressed="false" title="Stop at every staggered sub-step of a step (off = one press plays the whole step, stagger and all)">Sub-steps<kbd class="kbd">S</kbd></button>
+      <div class="island-middle" id="pvMiddle">
+        <div class="pvInstalls island-mod" id="pvInstalls"></div>
+        <div class="pvDesc island-mod" id="pvDesc"></div>
+        <div class="island-body" id="pvBody">
+          <div class="pvtrack island-mod" id="pvTracker" aria-labelledby="pvTrackKicker"><div class="island-kicker t-kicker pvtrack-kicker" id="pvTrackKicker">Installed so far</div><ol class="pvtrack-list" id="pvTrackList" role="list"></ol></div>
+          <div class="pvnext island-mod pvcollapsed" id="pvNext"></div>
+          <div class="island-drawer island-mod pvcollapsed" id="pvDrawer">
+            <div class="island-kicker t-kicker">Playback</div>
+            <div class="island-drawer-items">
+              <button class="b" id="playBtn" title="Replay the finished animation"><span id="playLbl">&#x25B7; Play</span><kbd class="kbd">Space</kbd></button>
+              <button class="b" id="playAll" title="Play from the current step to the end">Play all<kbd class="kbd">A</kbd></button>
+              <button class="b tgl" id="repeatAll" aria-pressed="false" title="Loop back to the first step after the last">Repeat<kbd class="kbd">R</kbd></button>
+              <button class="b tgl on" id="animTgl" aria-pressed="true" title="Animate step &amp; inter-step motion (off = instant jumps). When on, animations always play in full and can't be skipped.">Animate<kbd class="kbd">M</kbd></button>
+              <button class="b tgl" id="substepTgl" aria-pressed="false" title="Stop at every staggered sub-step of a step (off = one press plays the whole step, stagger and all)">Sub-steps<kbd class="kbd">S</kbd></button>
+            </div>
           </div>
         </div>
       </div>
