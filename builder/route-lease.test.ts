@@ -121,13 +121,18 @@ test('a choice whose files do not come puts the shown build back, and leaving Co
 });
 
 test('no stage picture is drawn before the shapes of the build are here, and then the stages come again', () => {
-  const calls: string[] = [], state = { here: false, shown: true };
-  let arrive = (): void => {};
+  const calls: string[] = [], state = { here: false, shown: true, build: 'A' };
+  let arrive = (): void => {}, fail = (): void => {};
   const thumbs = runInNewContext('(' + shipped('tileThumbs') + ')', {
-    thumbsDrawable: (redraw: () => void) => { arrive = redraw; return state.here; }, tilesShown: () => state.shown, loadLikely: () => {},
+    thumbsDrawable: (redraw: () => void, failed: () => void) => { arrive = redraw; fail = failed; return state.here; }, stageJobs: () => [{ g: 'a' }, { g: 'b' }], tilesShown: () => state.shown, loadLikely: () => {},
+    coverLease: () => { const build = state.build; return () => state.build === build; },
     ensureConsumerBuildThumbs: () => { calls.push('pictures'); return { a: 'a.jpg' }; }, readerSurfaces: { buildBuildTiles: () => { calls.push('stages'); } },
-  }) as (onCover: () => void) => Record<string, string>;
-  assert.deepEqual([Object.keys(thumbs(() => {})), calls], [[], []]);
+  }) as (onCover: (stage?: string, cover?: string) => void) => Record<string, string>;
+  assert.deepEqual([Object.keys(thumbs((stage, cover) => { calls.push(`${String(stage)}:${String(cover)}`); })), calls], [[], []]);
+  state.build = 'B'; fail();
+  assert.deepEqual(calls, [], 'files of the build before do not end the wait of this one');
+  state.build = 'A'; fail();
+  assert.deepEqual(calls.splice(0), ['a:', 'b:'], 'without them no stage waits for a picture');
   arrive();
   assert.deepEqual(calls.splice(0), ['stages']);
   state.shown = false; arrive();
