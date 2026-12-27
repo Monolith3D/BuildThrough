@@ -25,7 +25,7 @@ const pf = (value: number): StoredNumber => toFloat(value);
 const n = (value: StoredNumber): number => (value instanceof JsonFloat ? value.value : value);
 const sub = (a: Vec, b: Vec): Vec => a.map((v, i) => v - numAt(b, i));
 
-export function boundsOf(values: Float64Array): Bounds {
+function boundsOf(values: Float64Array): Bounds {
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < values.length; i += 3) for (let a = 0; a < 3; a++) {
     const v = values[i + a];

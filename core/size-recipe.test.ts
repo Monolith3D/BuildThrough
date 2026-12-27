@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { holdAt, regionMove, sizeRecipeProblems, sizedBox, sizedScene, stretchCut } from './size-recipe.js';
+import { holdAt, recipeShapes, regionMove, sizeRecipeProblems, sizedBox, sizedScene, stretchCut } from './size-recipe.js';
 import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
 import { at, must } from './checked.js';
 
@@ -118,6 +118,15 @@ test('multi-region rules move each region of a part by its own anchor',()=>{
   const badCuts={...rail,parts:{[family]:{[occ]:{x:{cuts:[10,5],at:['min','mid','max']},y:'mid',z:'min'}}}};
   assert.ok(sizeRecipeProblems(badCuts).some(p=>p.includes('ascending cuts')));
 
+});
+
+test('a part can name its own shape for each size, and stays itself at the reference',()=>{
+  const family=at(Object.keys(recipe.families),0), rules=must(recipe.parts[family],'the first family'), occ=at(Object.keys(rules),0), base=must(recipe.families[family],'the family').size;
+  const named=(shape:unknown)=>({...recipe,parts:{[family]:{[occ]:{...rules[occ],shape}}}}) as SizeRecipe, doc=named({dim:'build_x',at:[300,350],of:['long','longer']});
+  assert.deepEqual([sizeRecipeProblems(doc),[...recipeShapes(doc)],recipeShapes(recipe).size],[[],['long','longer'],0]);
+  const shapes=[Number(base['build_x']),300,350,400].map(build_x=>sizedScene(doc,{[recipe.axis]:family},{...base,build_x})?.part(occ)?.shape);
+  assert.deepEqual(shapes,[null,'long','longer',null],'a size without a shape has none');
+  for(const wrong of [{dim:'build_x',at:[300,350],of:['long']},{at:[300],of:['long']},{dim:'build_x',at:[],of:[]},{dim:'build_x',at:[300],of:['']}]) assert.ok(sizeRecipeProblems(named(wrong)).some(p=>p.endsWith('shape must be a dim with matching at and of')));
 });
 
 test('a box held on one face per axis grows by mm per mm of each size axis it names',()=>{

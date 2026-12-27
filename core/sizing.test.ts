@@ -13,7 +13,7 @@ globalThis.window = {} as Window & typeof globalThis;
 const { geometryArrived, setBuildState } = await import('./boot.js');
 const { currentBuild } = await import('./build-projects.js');
 const { arrangePages } = await import('./build-scene.js');
-const { recipeSizer } = await import('./recipe-sizer.js');
+const { recipeSizer, sizeShapes } = await import('./recipe-sizer.js');
 const { forgetOpenGuide, openGuideOfBuild } = await import('./open-guide.js');
 const { boxAsLoaded, readSizes, registerSizer, sizedBoxKey, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
 const { ST } = await import('./state.js');
@@ -61,6 +61,20 @@ test('a chosen size moves some parts and stretches others, and the standard size
   choose();
   assert.deepEqual(now(), standard);
   assert.deepEqual(['post', 'beam'].map(id => part(id).geometry), shapes);
+});
+
+test('a part that has its own shape for a size is drawn with it, in the place the size gives the part', () => {
+  const A = must(RECIPE.parts['A'], 'the family'), shape = { dim: 'build_x', at: [350], of: ['wide'] };
+  const beam = sized(undefined, undefined, { ...RECIPE, parts: { A: { ...A, beam: { ...must(A['beam'], 'the beam'), shape } } } })('beam'), own = beam.geometry;
+  const wide = new THREE.BoxGeometry(400, 10, 10).translate(200, 0, 0), ends = () => beam.userData.ends?.boundingBox?.max.x;
+  sizeShapes.set(must(currentBuild().projects[0], 'the project').id, new Map([['wide', [{ geom: wide, mat: beam.material as THREE.Material, meshIndex: 0 }]]]));
+  choose({ build_x: 350 });
+  assert.deepEqual([beam.geometry === wide, reach(beam, 'x'), ends()], [true, [-200, 200], 400], 'wherever the origin of that shape is, and the ends of the part lie on those of the shape');
+  choose({ build_x: 400 });
+  assert.deepEqual([reach(beam, 'x'), ends()], [[-225, 225], undefined], 'a size without a shape is stretched');
+  choose();
+  assert.deepEqual([beam.geometry === own, reach(beam, 'x'), ends()], [true, [-150, 150], undefined]);
+  sizeShapes.clear();
 });
 
 test('Configure can tell how far the model reaches at the chosen size', () => {

@@ -2,50 +2,48 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { BuildMatrix, MatrixDimension } from '../core/build-lanes.ts';
-import { clampDimension, matrixDimensions } from '../core/dimensions.ts';
+import type { Matrix16 } from '../core/matrix.ts';
 import { recipeShapes, SIZE_SHAPES_FILE, sizedBox, sizedScene, type SizeRecipe } from '../core/size-recipe.ts';
 import { must } from '../server/checked.ts';
 import { runCli } from '../server/cli_args.ts';
 import { InputError } from '../server/errors.ts';
-import { readGlb, type GlbScene } from '../server/glb.ts';
-import { boxSize, transformBox, type Box, type Vec3 } from '../server/joins/vec.ts';
-import type { Mat } from '../server/numeric.ts';
+import { gltfNodeMatrix, readGlbChunks } from '../server/glb.ts';
+import { boxOf, boxSize, rowsOf, transformBox, type Box, type Vec3 } from '../server/joins/vec.ts';
 import { compareCodePoints, manifestParts } from '../server/json_value.ts';
 import { folderName, type ProjectFileKind } from '../server/project_files.ts';
-import { boundsOf, objectMesh } from '../server/studio_geometry_meshes.ts';
-import { buildGeometry } from './build_studio_assets.ts';
-import { effectiveMatrixMm } from './placement.ts';
+import { sani } from '../server/text.ts';
 import { quantizeFile } from './quantize_glb.ts';
-import { importStep } from './step_obj_import.ts';
 
-const everyValue = (dimension: MatrixDimension): number[] => [...new Set(Array.from({ length: dimension.max - dimension.min + 1 }, (_, n) => clampDimension(dimension, dimension.min + n)))];
+interface Model { nodes: { name: string; mesh?: number }[]; meshes: { primitives: { attributes: { POSITION: number } }[] }[]; accessors: Box[] }
+function bodiesOf(file: string): (name: string) => Box[] {
+  const { nodes, meshes, accessors } = JSON.parse(new TextDecoder().decode(readGlbChunks(fs.readFileSync(file)).json)) as Model;
+  return name => nodes.filter(node => node.mesh !== undefined && node.name.replace(/--\d+$/, '') === name)
+    .flatMap(node => must(meshes[node.mesh as number], node.name).primitives.map(({ attributes }) => transformBox(gltfNodeMatrix({ ...node }), must(accessors[attributes.POSITION], node.name))));
+}
+const everyValue = ({ min, max, step, snap }: MatrixDimension): number[] => Array.from({ length: Math.floor((max - min) / (snap ? step : 1)) + 1 }, (_, n) => min + n * (snap ? step : 1));
 
 export function sizeShapeProblems(folder: string): string[] {
   const file = (kind: ProjectFileKind): string => path.join(folder, folderName(kind)), read = (kind: ProjectFileKind): unknown => JSON.parse(fs.readFileSync(file(kind), 'utf8'));
   const recipe = fs.existsSync(file('sizeRecipe')) ? read('sizeRecipe') as SizeRecipe : null;
   if (!recipe || !recipeShapes(recipe).size) return [];
   if (!fs.existsSync(file('sizeShapes'))) return [`${SIZE_SHAPES_FILE} is missing`];
-  const [library, shapes] = (['meshLibrary', 'sizeShapes'] as const).map(kind => readGlb(fs.readFileSync(file(kind)))) as [GlbScene, GlbScene];
-  const parts = new Map(manifestParts(read('manifest')).map(part => [part.occId, part])), dimensions = matrixDimensions(read('decisionTree') as BuildMatrix);
-  const seen = (scene: GlbScene, name: string, at: Mat): { box: Box; bodies: number } => {
-    const [vertices, , nodes] = objectMesh(scene, `${name}.obj`), [min, max] = boundsOf(vertices) as [Vec3, Vec3];
-    return { box: transformBox(at, { min, max }), bodies: nodes.length };
-  };
+  const library = bodiesOf(file('meshLibrary')), shapes = bodiesOf(file('sizeShapes')), parts = new Map(manifestParts(read('manifest')).map(part => [part.occId, part])), { dimensions = [] } = read('decisionTree') as BuildMatrix;
   return Object.entries(recipe.parts).flatMap(([family, rules]) => Object.entries(rules).flatMap(([id, { shape }]) => {
     if (!shape) return [];
-    const { size } = must(recipe.families[family], family), part = must(parts.get(id), id), at = effectiveMatrixMm(part), own = seen(library, String(part.comp), at);
+    const { size } = must(recipe.families[family], family), part = must(parts.get(id), id), comp = String(part.comp), at = rowsOf(part.m as Matrix16), own = library(sani(comp));
     return everyValue(must(dimensions.find(dimension => dimension.id === shape.dim), shape.dim)).flatMap(value => {
-      const sized = sizedScene(recipe, { [recipe.axis]: family }, { ...size, [shape.dim]: value })?.part(id), where = `${String(part.comp)} at ${shape.dim} ${value}`;
+      const sized = sizedScene(recipe, { [recipe.axis]: family }, { ...size, [shape.dim]: value })?.part(id), made = shapes(sized?.shape ?? ''), where = `${comp} at ${shape.dim} ${value}`;
       if (!sized || value === size[shape.dim]) return [];
-      if (!sized.shape || !shapes.geometry.has(sized.shape)) return [`${where} has no shape`];
-      const made = seen(shapes, sized.shape, at), wanted = boxSize(sizedBox(sized, own.box)), drawn = boxSize(made.box);
-      return made.bodies !== own.bodies || wanted.some((mm, i) => Math.abs(mm - (drawn[i] as number)) > 0.05) ? [`${where} is ${wanted.join(' x ')} mm in ${own.bodies}, ${sized.shape} is ${drawn.join(' x ')} mm in ${made.bodies}`] : [];
+      if (!made.length) return [`${where} has no shape`];
+      const wanted = boxSize(sizedBox(sized, transformBox(at, boxOf(own)))), drawn: Vec3 = boxSize(transformBox(at, boxOf(made)));
+      return made.length !== own.length || wanted.some((mm, i) => Math.abs(mm - (drawn[i] as number)) > 0.05) ? [`${where} is ${wanted.join(' x ')} mm in ${own.length}, ${String(sized.shape)} is ${drawn.join(' x ')} mm in ${made.length}`] : [];
     });
   }));
 }
 
 export async function main([steps, folder]: string[]): Promise<number> {
   if (!steps || !folder) throw new InputError('usage: node pipeline/size_shapes.ts <folder with one STEP file per shape, named like the shape> <model folder of the project>');
+  const { buildGeometry } = await import('./build_studio_assets.ts'), { importStep } = await import('./step_obj_import.ts');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'size-shapes-')), shapes: Record<string, string> = {};
   for (const file of fs.readdirSync(steps).filter(name => /\.(step|stp)$/i.test(name)).sort(compareCodePoints)) {
     const { name } = path.parse(file), work = path.join(root, 'components', name);
