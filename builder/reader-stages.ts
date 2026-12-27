@@ -481,7 +481,7 @@ export function createStagesScreen(R: ReaderContext) {
     collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
     const sections = guideSections(), steps = journeySteps(phase, journeyPhases(), passed);
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
-    for (const section of [...sections.filter(({ state }) => state !== 'unwritten'), ...sections.filter(({ state }) => state === 'unwritten')]) {
+    for (const section of sections) {
       const { part, project, partner, runs, state, soon } = section, phases = phasesOf(section);
       const rows = part ? projectChoiceRows(part.project) : [];
       const body = part ? partSectionEl(host, part.label, collapsedParts, rows.length ? strip => renderBuildChoiceStripRows(strip, rows, buildChoiceCellHTML) : undefined) : host;

@@ -171,6 +171,8 @@ test('two projects in one build have one order: the page names the stage to play
   assert.deepEqual([turned.lead, turned.order], [START + 'Other: 1 Shaft.', ['Other', '1 Shaft Play now', '2 Motor Locked', 'Demo', '1 Frame Play', '2 Panel Locked']], 'they stand as in Configure, and the first of them starts');
   const played = await play(2);
   assert.deepEqual([played.lead, played.order], [NEXT + 'Other: 1 Shaft.', ['Other', '1 Shaft Play now', '2 Motor Locked', 'Demo', '1 Frame Replay', '2 Panel Play']], 'what was played counts wherever its project stands');
+  const bare = await open({ ...CHOSEN, guide: null, rows: parts('a', 'b'), beside, tabs: ['demo', 'other'] });
+  assert.deepEqual([bare.lead, bare.order], [START + '1 Shaft.', ['Demo', 'Other', '1 Shaft Play now', '2 Motor Locked']], 'a project without a guide keeps its place too, and is never the start');
 });
 test('a locked download opens nothing and says so', async () => {
   await open({ rows: ROWS, guide: ONE, ...CHOSEN, flags: { deliverables: false } });
