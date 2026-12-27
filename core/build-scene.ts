@@ -181,7 +181,7 @@ function arrangePartner(partner: BuildProject, stand: Stand, frame: THREE.Matrix
 }
 
 function arrange(build: Build, view: View): void {
-  const onPages = view === 'pages', guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), attached = onPages && partners.some(({ role }) => role === 'context'), { stands } = standsOf(build, view), own = stands.get(guide.id);
+  const onPages = view === 'pages', guide = guideOf(build), root = guide.cell, partners = build.projects.filter(project => project !== guide && project.cell), { stands } = standsOf(build, view), own = stands.get(guide.id);
   for (const group of copies) group.removeFromParent();
   for (const { userData } of pushed) delete userData.placedSeat;
   copies = [];
@@ -195,12 +195,12 @@ function arrange(build: Build, view: View): void {
   if (!root) return;
   if (own && onPages) seatGuide(guide, own);
   else if (own) arrangeGuide(guide, own);
-  const base = attached ? new THREE.Matrix4() : new THREE.Matrix4().compose(root.position, new THREE.Quaternion(), root.scale);
+  const base = onPages ? new THREE.Matrix4() : new THREE.Matrix4().compose(root.position, new THREE.Quaternion(), root.scale);
   for (const project of partners) {
     const cell = project.cell as THREE.Object3D, stand = stands.get(project.id);
     if (!onPages) cell.visible = !!stand;
     if (!stand || (onPages && project.role === 'out')) continue;
-    (attached ? root : root.parent)?.add(cell);
+    (onPages ? root : root.parent)?.add(cell);
     arrangePartner(project, stand, base.clone().multiply(stand.frame));
   }
 }
@@ -224,14 +224,14 @@ export function pageContext(shows: (key: string) => boolean, inPlace: () => bool
   const partners = new Set<string>(), replaced = new Set<string>(), away = new Set<string>();
   if (!allPartners().length) return { partners, replaced, seated: false };
   const build = stageBuild(), guide = guideOf(build).id, { stands } = standsOf(build, 'pages'), beside = alignmentOf(build, guide)?.partner;
-  for (const { id, role } of build.projects) if (stands.has(id) && (role === 'view' || role === 'context')) {
-    const standIns = role === 'view' ? [] : [...pairEffects(build.pairs.filter(({ projects }) => projects.includes(id)), build.choices).get(guide) ?? []].map(occurrenceRegistryKey);
+  for (const { id, role } of build.projects) if (role === 'context' && stands.has(id)) {
+    const standIns = [...pairEffects(build.pairs.filter(({ projects }) => projects.includes(id)), build.choices).get(guide) ?? []].map(occurrenceRegistryKey);
     if (standIns.length && !standIns.some(shows)) continue;
     partners.add(id);
     for (const key of standIns) replaced.add(key);
-    if (role === 'context' && !standIns.length && !inPlace()) away.add(id);
+    if (!standIns.length && !inPlace()) away.add(id);
   }
-  return { partners: new Set([...partners].filter(id => !away.has(id))), replaced, seated: beside?.role === 'context' && partners.has(beside.id) };
+  return { partners: new Set([...partners].filter(id => !away.has(id))), replaced, seated: !!beside && partners.has(beside.id) };
 }
 export function showPartners({ partners }: PageContext): void {
   for (const { id, cell } of allPartners()) if (cell) {

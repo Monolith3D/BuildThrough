@@ -186,20 +186,28 @@ const seenOn = (at: ReturnType<typeof openBuild>, page: string) => {
   return parts().map(mesh => String(mesh.userData.partKey).slice(4)).filter(id => !at('slider').registry.has('occ|' + id));
 };
 
-test('a guide shows its partner only on the pages with the part it stands in for, and every other project always', () => {
-  const at = openBuild('slider', { sides: { lamp, rail, slider }, pairs: [beside, { projects: ['lamp', 'slider'], rows: [out('slider', 'left')] }] });
-  assert.deepEqual(seenOn(at, 'dummy'), ['bulb', 'beam', 'cap']);
-  assert.deepEqual(seenOn(at, 'right'), ['bulb']);
-  assert.deepEqual(seenOn(at, 'left'), ['bulb'], 'a part another project replaces does not bring the partner in');
+test('a guide shows its partner only on the pages with the part it stands in for, and no other project of the build', () => {
+  const at = openBuild('slider', { sides: { lamp, rail, slider }, pairs: [beside, { projects: ['lamp', 'slider'], rows: [out('slider', 'left')], align: [{ project: 'slider', points: [{ at: [0, 0, 0] }], fallback: true }] }] });
+  assert.deepEqual(['dummy', 'right', 'left'].map(page => seenOn(at, page)), [['beam', 'cap'], [], []], 'a part another project replaces does not bring the partner in');
   assert.deepEqual([...pageContext(() => true, () => true).replaced], ['occ|dummy']);
 });
 
 test('on a page at the bench the partner around the guide is away, and the guide keeps its place', () => {
   const around: PairMatrix = { ...beside, rows: [] }, at = openBuild('slider', { sides: { lamp, rail, slider }, pairs: [around, { projects: ['lamp', 'slider'], rows: [] }] });
   const drawn = [true, false, true].map(inPlace => { arrangePages(); const context = pageContext(() => true, () => inPlace); showPartners(context); return [at('rail').cell?.visible, at('lamp').cell?.visible, context.seated]; });
-  assert.deepEqual(drawn, [[true, true, true], [false, true, true], [true, true, true]]);
+  assert.deepEqual(drawn, [[true, false, true], [false, false, true], [true, false, true]]);
   openBuild('slider', { sides: { rail, slider }, pairs: [beside] });
   assert.deepEqual([...pageContext(() => true, () => false).partners], ['rail'], 'a partner with a stand-in follows that part alone');
+});
+
+test('however many projects a build has, the pages of each guide show it as with the partners its pairs name', () => {
+  const world: World = { sides: { lamp, rail, slider }, pairs: [{ ...beside, rows: [] }, { projects: ['lamp', 'rail'], rows: [], align: [{ project: 'lamp', points: [{ at: [0, 0, 0] }] }] }, { projects: ['lamp', 'slider'], rows: [] }] };
+  const pagesOf = (guide: string, ...ids: string[]) => {
+    openBuild(guide, only(world, ...ids));
+    arrangePages();
+    return [true, false].map(inPlace => { showPartners(pageContext(() => true, () => inPlace)); return drawnFrom({ lamp: 'bulb', rail: 'beam', slider: 'left' }[guide] ?? ''); });
+  };
+  for (const [guide, ...named] of [['lamp'], ['rail'], ['slider', 'rail']] as const) assert.deepEqual(pagesOf(guide, 'lamp', 'rail', 'slider'), pagesOf(guide, guide, ...named), guide);
 });
 
 test('on the pages a partner leaves out the parts the guide draws itself, in Configure it shows them', () => {
@@ -211,10 +219,11 @@ test('on the pages a partner leaves out the parts the guide draws itself, in Con
 
 test('on a guide page the camera frames the work, and in Configure all that is drawn', () => {
   const wide = () => Math.round(fitSamples().box.getSize(new THREE.Vector3()).x);
-  openBuild('clips', everyAlignment(300));
+  const world = everyAlignment(300);
+  openBuild('clips', { ...world, pairs: [...world.pairs, { projects: ['clips', 'shell'], rows: [], assemble: [{ project: 'clips', partner: 'shell' }] }] });
   openTestGuide(guideOf([{ id: 'one', stage: 'Stage', shows: ['occ|left', 'occ|right'] }]));
   showPage(0, 1);
-  assert.deepEqual(parts().map(mesh => mesh.userData.partKey).sort(), ['occ|left', 'occ|pad', 'occ|pad', 'occ|panel', 'occ|right']);
+  assert.deepEqual(parts().map(mesh => mesh.userData.partKey).sort(), ['occ|left', 'occ|panel', 'occ|right']);
   assert.equal(wide(), 120);
   configure();
   assert.equal(wide(), 340);
@@ -310,15 +319,11 @@ test('a partner turns with the work on the pages, and Configure puts it back', (
   assert.equal(at('rail').cell?.parent, ST.spreadRoot);
 });
 
-test('without a partner this guide is built onto the other projects stand still while the work turns, also where a guide has no pages', () => {
-  for (const [guide, sides, rules] of [['slider', { lamp, slider }, []], ['rail', { lamp, rail, slider }, [beside]]] as const) {
-    const at = openBuild(guide, { sides, pairs: [...rules, { projects: ['lamp', guide], rows: [] }] }), bulb = partOf(at('lamp'), 'bulb');
-    must(at(guide).cell, 'guide').rotation.z = Math.PI / 2;
-    arrangePages();
-    assert.deepEqual(middleOf(bulb), [3, 3, 93], guide);
-    showPage(0, 1);
-    assert.ok(parts().includes(bulb));
-  }
+test('where a guide has no pages every project of the build stands in its place', () => {
+  const at = openBuild('rail', { sides: { lamp, rail, slider }, pairs: [beside, { projects: ['lamp', 'rail'], rows: [] }] }), bulb = partOf(at('lamp'), 'bulb');
+  arrangePages();
+  showPage(0, 1);
+  assert.deepEqual([middleOf(bulb), parts().includes(bulb)], [[3, 3, 93], true]);
 });
 
 test('on its pages a guide is neither copied nor pushed nor cut, whatever its pair says', () => {

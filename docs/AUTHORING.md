@@ -58,9 +58,9 @@ that others follow leads in Configure and alone shows what it settles.
 ## A partner as guide context
 
 A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
-partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in).
-It is never a step, and the camera frames the guide's own parts. While the partner's guide plays, the project is left
-out. Projects without an entry stay in view in every step.
+partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in), or
+without a stand-in in every step off the bench. It is never a step, and the camera frames the guide's own parts. No
+other project of the build is drawn in these steps.
 
 To work on the partner's own parts, add `assets/<id>/asset.json` with
 `{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it

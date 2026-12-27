@@ -147,7 +147,7 @@ test('the projects of an address load beside the open one, each with its own par
   const base = must(partnerOf('base'), 'base'), gen = must(partnerOf('gen'), 'gen');
   assert.deepEqual([[...base.registry.keys()], base.materialBindings, base.partDetails], [['occ|occ_aa'], { Steel: 'steel' }, { geometryMeta: { plate: { note: 'kept' } } }]);
   assert.equal(MODEL_STATE.registry.size, 0, 'the open project keeps its own parts');
-  assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and a generated project has no part in a guide');
+  assert.deepEqual([base.role, gen.role], ['context', 'out'], 'a pair names what a guide needs beside it, and no other project has a part in its pages');
   assert.deepEqual([base.cell?.visible, gen.cell?.visible], [false, false]);
 });
 
