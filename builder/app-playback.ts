@@ -6,7 +6,7 @@ import { CURSOR_STATE } from '../core/state-cursor.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
 import { currentPage } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
-import { queuePeers, showJobs, showPage, spanOf } from '../core/page-player.js';
+import { type PlayJob, queuePeers, rewindTurns, showJobs, showPage, spanOf } from '../core/page-player.js';
 import { captureRewind, dropTransition, returnToDefaultThen, runTransition, tickCamTween, tickPreviewTransition } from '../core/consumer-fit.js';
 import { recordReach } from '../core/store.js';
 import { $ } from './app.js';
@@ -32,9 +32,7 @@ interface RewindPose {
   q1: THREE.Quaternion
 }
 
-let rewindPoses: RewindPose[] = [];
-let rewindStart = 0;
-let rewindDuration = 1;
+let rewind: { from: number; poses: RewindPose[]; jobs: PlayJob[] } | null = null;
 let backAfterRewind = false;
 const busy = (): boolean => !!(PLAYER_STATE.playing || PLAYER_STATE.pvTrans || PLAYER_STATE.camTween);
 export const updatePlayLabel = (): void => {
@@ -43,7 +41,7 @@ export const updatePlayLabel = (): void => {
 };
 export const clearManualJobs = (): void => { setPlayer('manualJobs', []); };
 export const manualJobsActive = (): boolean => !!PLAYER_STATE.manualJobs?.length;
-export const rewinding = (): boolean => rewindPoses.length > 0;
+export const rewinding = (): boolean => rewind !== null;
 export const syncPlayAll = (): void => { $('playAll')?.classList.toggle('on', PLAYER_STATE.playAll); };
 
 function expireStaleMotion(): void {
@@ -99,46 +97,50 @@ function launchManualUnit(unit: HighlightUnit | undefined, dir: number): boolean
 }
 
 function drawRewind(): void {
-  if (!rewindPoses.length) return;
-  const s = Math.max(0, Math.min(1, (performance.now() - rewindStart) / rewindDuration));
+  if (!rewind) return;
+  const s = Math.max(0, Math.min(1, 1 - CURSOR_STATE.t / rewind.from));
   const e = 0.5 - 0.5 * Math.cos(Math.PI * s);
-  rewindPoses.forEach(p => {
+  rewind.poses.forEach(p => {
     p.mesh.position.lerpVectors(p.p0, p.p1, e);
     p.mesh.quaternion.slerpQuaternions(p.q0, p.q1, e);
   });
+  for (const job of rewind.jobs) job.q = 1 - e;
+  if (rewind.jobs.length) showJobs(CURSOR_STATE.cur, rewind.jobs);
 }
 
 function beginRewind(): void {
   if (!SURFACES_STATE.builderPreview) return;
-  const span = PLAYER_STATE.annoSpan || spanOf(currentPage());
+  const page = currentPage(), span = PLAYER_STATE.annoSpan || spanOf(page);
   const tt = CURSOR_STATE.t * span;
   const t = CURSOR_STATE.t;
   const longest = Math.max(0, ...PLAYER_STATE.hlUnits.filter((u: HighlightUnit) => u.win[0] < tt - 1).map((u: HighlightUnit) => Math.min(tt, u.win[1]) - u.win[0]));
   const back = Math.max(1, longest > 0 ? longest / 2 : tt / 2);
   beginPlay(-1, Math.max(1e-6, tt) / back);
-  rewindDuration = back;
-  if (!PLAYER_STATE.animOn || tt <= 1) return;
+  if (!page || !PLAYER_STATE.animOn || tt <= 1) return;
+  const jobs = rewindTurns(page, PLAYER_STATE.hlUnits), turning = new Set(jobs.flatMap(job => job.keys));
   const seen = new Set<THREE.Object3D>();
-  PLAYER_STATE.hlUnits.forEach((u: HighlightUnit) => u.keys.forEach((k: string) => (MODEL_STATE.registry.get(k)?.meshes || []).forEach((m: THREE.Object3D) => {
-    seen.add(m);
-  })));
-  if (!seen.size) return;
+  for (const unit of PLAYER_STATE.hlUnits) for (const key of unit.keys) {
+    if (!turning.has(key)) for (const mesh of MODEL_STATE.registry.get(key)?.meshes ?? []) seen.add(mesh);
+  }
+  if (!seen.size && !jobs.length) return;
   const poses: RewindPose[] = [...seen].map(mesh => ({ mesh, p0: mesh.position.clone(), q0: mesh.quaternion.clone(), p1: new THREE.Vector3(), q1: new THREE.Quaternion() }));
-  showPage(CURSOR_STATE.cur, 0);
-  poses.forEach(p => {
-    p.p1.copy(p.mesh.position);
-    p.q1.copy(p.mesh.quaternion);
-  });
-  showPage(CURSOR_STATE.cur, t);
-  rewindPoses = poses.filter(p => p.p0.distanceToSquared(p.p1) > 1e-10 || p.q0.angleTo(p.q1) > 1e-6);
-  rewindStart = performance.now();
+  if (poses.length) {
+    showPage(CURSOR_STATE.cur, 0);
+    poses.forEach(p => {
+      p.p1.copy(p.mesh.position);
+      p.q1.copy(p.mesh.quaternion);
+    });
+    showPage(CURSOR_STATE.cur, t);
+  }
+  const changed = poses.filter(p => p.p0.distanceToSquared(p.p1) > 1e-10 || p.q0.angleTo(p.q1) > 1e-6);
+  if (changed.length || jobs.length) rewind = { from: t, poses: changed, jobs };
   drawRewind();
 }
 
 export function beginPlay(dir = 1, speed = 1): void {
   if (!SURFACES_STATE.builderPreview) return;
   clearManualJobs();
-  rewindPoses = [];
+  rewind = null;
   setPlayer('playGate', null);
   setPlayer('playing', true);
   setPlayer('paused', false);
@@ -152,7 +154,7 @@ export function beginPlay(dir = 1, speed = 1): void {
 
 export function stopPlay(opts: { clearAll?: boolean; clearTransitions?: boolean } = {}): void {
   backAfterRewind = false;
-  rewindPoses = [];
+  rewind = null;
   setPlayer('playing', false);
   clearManualJobs();
   if (opts.clearAll !== false) setPlayer('playAll', false);

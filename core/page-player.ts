@@ -32,6 +32,7 @@ interface Row extends Course {
   spins?: boolean;
   about?: Vec | undefined;
   moves: boolean;
+  turnTime?: number;
   smart?: SmartObjectRuntimeRow;
   driven?: boolean;
 }
@@ -120,6 +121,7 @@ function screwed(time: number, ms: number, from: Vec, to: Vec, thread?: ScrewThr
 function drawRow(row: Row, { page, tt, slideBy }: Frame): void {
   if (row.smart) { applySmartObjectRuntimeRow(row.smart, tt, { entranceDistance: slideBy, entranceRight: screenRight }); return; }
   if (row.driven) return;
+  if (row.turns) row.turnTime = tt;
   const { mesh, seat, p1 } = row, { at, turn: held, about: around, from, time, progress } = standsAt(page, row.key, row, tt, PLAYER_STATE.unison ?? null);
   let angle = 0;
   if (PLAYER_STATE.unison == null) {
@@ -199,6 +201,23 @@ export function showJobs(index: number, jobs: readonly PlayJob[] | null | undefi
   }
   const now = clamp(Number(CURSOR_STATE.t) || 0, 0, 1) * scene.plan.span;
   for (const row of scene.rows) if (row.smart && row.mesh.visible && row.smart.instance.followsCarriers?.()) drawRow(row, { page, tt: own.get(row) ?? now, slideBy });
+}
+
+export function rewindTurns(page: BuildPage, units: readonly PlayUnit[]): PlayUnit[] {
+  if (shown?.page !== page) return [];
+  const windows = new Map(units.flatMap(({ keys, win }) => keys.map(key => [key, win] as const)));
+  const jobs = new Map<string, PlayUnit>();
+  for (const { key, plan, turnTime } of shown.moving) {
+    if (turnTime === undefined || plan.queue) continue;
+    const win = windows.get(key);
+    if (!win || turnTime <= win[0]) continue;
+    windows.delete(key);
+    const moves = page.movesOf(key);
+    if (moves.some(move => move.how.feed) || !moves.some(move => turns(move) && matters(move, moves))) continue;
+    const end = Math.min(turnTime, win[1]), id = win[0] + ':' + end, job = jobs.get(id);
+    if (job) job.keys.push(key); else jobs.set(id, { keys: [key], win: [win[0], end] });
+  }
+  return [...jobs.values()];
 }
 
 export function unitsOf(page: BuildPage, keys: Iterable<string>): PlayUnit[] {
