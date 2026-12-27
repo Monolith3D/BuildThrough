@@ -178,10 +178,11 @@ type Within = <T>(run: () => T) => T | undefined;
 const athome: Within = run => run();
 const beside = new WeakMap<BuildGuide, ThumbnailCache>();
 let drawing = Promise.resolve();
-function drawCovers(cache: ThumbnailCache, wanted: () => boolean, within = athome, shapes = nextTask): void {
+function drawCovers(cache: ThumbnailCache, wanted: () => boolean, within = athome, shapes?: () => Promise<void>): void {
   const project = projectLease(), key = cacheKey();
+  const draw = (): void => { drawing = drawing.then(nextTask).then(() => captureIncrementally(cache, () => project.current() && cacheKey() === key && wanted(), within)).catch((error: unknown) => { console.warn('thumbs', error); }); };
   cache.running = true;
-  void shapes().then(() => { drawing = drawing.then(() => captureIncrementally(cache, () => project.current() && cacheKey() === key && wanted(), within)); }, (error: unknown) => {
+  if (!shapes) draw(); else void shapes().then(draw, (error: unknown) => {
     Object.assign(cache, { running: false, error: String(error) });
     console.warn('The stage pictures wait for a model that did not load', error);
   });

@@ -179,12 +179,13 @@ test('the pictures of a project beside come from its own guide, once its model i
     assert.equal(asked, false, 'and they are drawn once');
     await until(() => kept.length > 1);
     choose('Y');
-    const others = look(() => Promise.resolve());
-    assert.deepEqual(others, {}, 'another choice around them asks for other pictures');
-    await until(() => shown.length > 4);
+    ensureConsumerBuildThumbs(stage => { shown.push(stage); });
+    assert.deepEqual(look(() => Promise.resolve()), {}, 'another choice around them asks for other pictures');
+    await until(() => shown.length > 5);
     choose('X');
+    assert.deepEqual(shown.slice(3), ['Slide', 'Cut', 'Drill'], 'the own pictures come first, however soon the other model is there');
     for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
-    assert.equal(kept.length, 2, 'and pictures that are ready when the choice is gone are not kept for the new one');
+    assert.equal(kept.length, 3, 'and pictures that are ready when the choice is gone are not kept for the new one');
   } finally { console.warn = warn; }
 });
 
