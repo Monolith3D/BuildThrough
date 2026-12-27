@@ -363,6 +363,7 @@
   }
   @media print{
     html.pkgsheet{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .pkgsheet #delivBody{ padding-bottom:0; }
     .pkgsheet :is(.pkgtop, table.bom tr, .bomcat > summary, .bomshop > summary, .build-choice-strip){ break-inside:avoid; }
   }
   .delivsec table.bom tr.bomdrawer{ display:block; padding:2px var(--card-pad-x) 16px; }

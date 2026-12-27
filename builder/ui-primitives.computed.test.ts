@@ -1117,6 +1117,18 @@ for (const row of TABLE) {
   test(row.desc, async () => judge(row, await tableReading(row)));
 }
 
+test('the downloaded build sheet leaves scrolling room below the list only on screen', async () => {
+  const { page } = await lay({ html: 'dev-pointer pkgsheet', body: BUILDER + ' deliv', desc: 'build sheet', target: '#delivBody', expect: {} });
+  const padding = () => page.locator('#delivBody').evaluate(el => getComputedStyle(el).paddingBottom);
+  assert.ok(parseFloat(await padding()) > 0);
+  try {
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await padding(), '0px');
+  } finally {
+    await page.emulateMedia({ media: null });
+  }
+});
+
 // THE NEUTRAL HUE (core/tokens.css THE HUE). Without a pack every name the pack restates is a grey, and each tint channel is still its role.
 test('without a theme every hue token is a grey, and each channel is its role', async () => {
   if (!context) throw new Error('the browser is not running');
