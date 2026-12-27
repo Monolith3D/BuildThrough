@@ -123,13 +123,14 @@ const flagTile = (tile: HTMLElement, project: string, stageId: string, stage: st
 };
 const soonTileEl = (withNote = true, project = String(PROJECT_STATE.projKey || '')): HTMLElement => flagTile(wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true), project, 'none', tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE), 'missing');
 
-export function projectChoiceRows(project = '', asked = false): BuildChoiceRow[] {
+export function projectChoiceRows(project = '', told: Set<string> | null = null): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
   const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg };
   const applied = appliedDimensions(), own = applied.filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
-  const once = asked && c && member, above = new Set(once ? MATRIX_STATE.MAT?.axes.flatMap(axis => axis.inherited ? axis.id : []) : []);
+  const once = told && c && member, above = new Set(once ? MATRIX_STATE.MAT?.axes.flatMap(axis => axis.inherited ? axis.id : []) : []);
   const dims = once ? applied.filter(dim => fieldTab(MATRIX_STATE.MAT, dim) === project) : own;
-  const chosen = configChoiceRows(matrix, cfg).filter(({ id }) => !once || !above.has(c.field(project + '.' + id)));
+  const chosen = configChoiceRows(matrix, cfg).filter(({ id, label }) => !once || !above.has(c.field(project + '.' + id)) || !told.has(label));
+  chosen.forEach(({ label }) => told?.add(label));
   const rows = buildChoiceRows(chosen, cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
   const [a, b] = own.length === 2 && (own[0]?.unit || '') === (own[1]?.unit || '') ? own.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {
@@ -144,8 +145,8 @@ export function projectChoiceRows(project = '', asked = false): BuildChoiceRow[]
 }
 
 function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boolean): void {
-  const parts = orderedParts();
-  const groups = !ready || (parts && sectioned) ? [] : (parts ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, true) })).filter(({ rows }) => rows.length);
+  const parts = orderedParts(), told = new Set<string>();
+  const groups = !ready || (parts && sectioned) ? [] : (parts ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, told) })).filter(({ rows }) => rows.length);
   host.classList.toggle('parted', !!parts && groups.length > 0);
   host.hidden = !groups.length;
   host.onclick = null;

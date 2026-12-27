@@ -153,15 +153,15 @@ test('each project lists its own options and sizes as when it stands alone, whic
 test('the choices of a combined build stand once, in the order of Configure, on the project that asks for them', () => {
   const length = (id: string) => ({ ...beamLength, id, label: id });
   const sides = {
-    door: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], hinge: ['LEFT'] }, ['left'], { dimensions: ['length', 'depth', 'hood'].map(length) }), choices: { colour: 'BLUE', hinge: 'LEFT' } },
+    door: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], seat: ['LOW', 'HIGH'], hinge: ['LEFT'] }, ['left'], { dimensions: ['length', 'depth', 'hood'].map(length) }), choices: { colour: 'BLUE', seat: 'HIGH', hinge: 'LEFT' } },
     frame: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'] }, ['left', 'right', 'stop'], { dimensions: ['length', 'depth'].map(length) }), choices: { colour: 'BLUE' } },
   };
-  const pairs: PairMatrix[] = [{ projects: ['door', 'frame'], align: [{ project: 'door', points: [{ at: [0, 0, 0] }] }], rows: ['RED', 'BLUE'].map(colour => ({ when: { 'frame.colour': [colour] }, cells: { 'door.colour': { [colour]: 'need' } }, reason: 'The door has the colour of the frame.' })) }];
-  const said = (project: string, asked: boolean) => projectChoiceRows(project, asked).map(({ label }) => label);
-  const [order, once, all] = inEvery({ sides, pairs, size: { length: 200, depth: 100, hood: 0 } }, () => [MATRIX_STATE.MAT?.tabs?.map(({ id }) => id), [said('frame', true), said('door', true)], said('door', false)]);
+  const pairs: PairMatrix[] = [{ projects: ['door', 'frame'], align: [{ project: 'door', points: [{ at: [0, 0, 0] }] }], rows: ['RED', 'BLUE'].map(colour => ({ when: { 'frame.colour': [colour] }, cells: { 'door.colour': { [colour]: 'need' }, 'door.seat': { HIGH: 'need' } }, reason: 'The frame decides it.' })) }];
+  const said = (project: string, told?: Set<string>) => projectChoiceRows(project, told).map(({ label }) => label), both = () => { const told = new Set<string>(); return [said('frame', told), said('door', told)]; };
+  const [order, once, all] = inEvery({ sides, pairs, size: { length: 200, depth: 100, hood: 0 } }, () => [MATRIX_STATE.MAT?.tabs?.map(({ id }) => id), both(), said('door')]);
   assert.deepEqual(order, ['frame', 'door']);
-  assert.deepEqual(once, [['Build size', 'colour'], ['hinge', 'hood']], 'the colour and the shared sizes stand on the frame alone');
-  assert.deepEqual(all, ['colour', 'hinge', 'length', 'depth', 'hood'], 'the stages of a project still tell all of its own');
+  assert.deepEqual(once, [['Build size', 'colour'], ['seat', 'hinge', 'hood']], 'the colour and the shared sizes stand on the frame alone, a seat the frame decides is told nowhere else');
+  assert.deepEqual(all, ['colour', 'seat', 'hinge', 'length', 'depth', 'hood'], 'the stages of a project still tell all of its own');
 });
 
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
