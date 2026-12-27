@@ -1,3 +1,5 @@
+import { flagHTML, flagsMoved, onFlagArrival, readFlagBuild } from './flags.js';
+import { readBuilderRoute, routeProjects } from './builder-route.js';
 import { projectRecords } from './project-links.js';
 import { ST, type TimerId } from './state.js';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
@@ -7,7 +9,7 @@ import { at, must } from './checked.js';
 import { isRecord } from './doc-check.js';
 import { optExclusions, pickCfgValue } from './config-resolve.js';
 import { cfgDetail, cfgDetailId } from './config-detail.js';
-import { esc } from './util.js';
+import { cfgCode, esc } from './util.js';
 import { setDrawerOpen } from './primitives.js';
 import { axisValueLabel, fieldOnTab, fieldTab, matrixTabs, sizeKeyed, unstoredSizeKey, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
 import { applySizeKeys, clampDimension, dimensionApplies, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, readTypedDimension, stepDimension, unstoredSizeText } from './dimensions.js';
@@ -218,6 +220,7 @@ export function syncCfgDetailDrawers(target: CfgTarget = 'cfgSel') {
     if (!seg.classList.contains('stepper')) seg.querySelectorAll('.stab').forEach(x => x.setAttribute('aria-pressed', String(x.classList.contains('on'))));
   });
   ST._detailPrev = {};
+  flagsMoved();
 }
 
 function wireCfgDetailHint(seg: FusedSegment, b: HTMLButtonElement, key: string, val: string) {
@@ -602,8 +605,33 @@ function collectExistingCells(host: HTMLElement, selector: string, attr: 'axisId
   });
   return map;
 }
-function appendConfigNotice(host: HTMLElement, dataKey: string, dataVal: string, text: string) {
+const configTab = (): string => document.querySelector<HTMLElement>('#cfgBar .m-ui-tab[aria-selected="true"]')?.dataset.val || '';
+const addFlag = (host: HTMLElement, flag: string): void => { if (flag) host.insertAdjacentHTML('beforeend', flag); };
+readFlagBuild(() => {
+  const { view } = readBuilderRoute();
+  return view === 'config' || (CONFIGURATION_STATE.configured && view !== 'intro') ? cfgCode() : '';
+});
+const tabProject = (tab: string): string => routeProjects(readBuilderRoute()).find(id => id === tab) ?? '';
+function flagChoices(cell: HTMLElement, tab: string, axis: MatrixAxis, options: readonly SegmentOption[]) {
+  const label = axis.label || axis.id, choices = options.filter(o => o.on !== false).map(o => o.label);
+  const details = [...cell.querySelectorAll<HTMLElement>('.cfgdetail')];
+  for (const { value, label: shown } of options) {
+    const head = details.find(d => d.dataset.detailId === cfgDetailId(axis.id, value))?.querySelector<HTMLElement>('.cfgdt');
+    if (head) addFlag(head, flagHTML({ surface: 'configure_option', spot: 'option:' + tab + '|' + axis.id + '|' + value, label: label + ', ' + shown, everyBuild: true, about: { project: tabProject(tab), option: axis.id, value, choices } }, { room: '.cfgdetail' }));
+  }
+}
+onFlagArrival(spot => {
+  const tab = /^(?:option|note):([^|]+)\|/.exec(spot)?.[1];
+  if (tab && tab !== configTab()) document.getElementById(configTabButtonId(tab))?.click();
+  const detail = [...document.querySelectorAll<HTMLElement>('.cfg-selector .cfgdetail')].find(d => d.querySelector<HTMLElement>('.flagbtn')?.dataset.flagSpot === spot);
+  const host = detail?.closest<HTMLElement>('.cfg-selector');
+  if (!detail || !host) return;
+  setConfiguration('cfgDetailKey', detail.dataset.detailId || '');
+  syncCfgDetailDrawers(host);
+});
+function appendConfigNotice(host: HTMLElement, tab: string, dataKey: string, dataVal: string, text: string) {
   const notice = mkEl('div', 'cfgdn', text);
+  addFlag(notice, flagHTML({ surface: 'configure_note', spot: 'note:' + tab + '|' + dataKey + ':' + dataVal, label: text, about: { project: tabProject(tab), notice: dataKey + ':' + dataVal } }, { room: '.cfgdn' }));
   notice.dataset[dataKey] = dataVal;
   notice.setAttribute('role', 'status');
   host.appendChild(notice);
@@ -660,6 +688,7 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
       preview();
     }, host));
     appendCfgDetails(w, a.id, segOpts);
+    flagChoices(w, activeTab, a, segOpts);
     return w;
   };
   if (ttl) renderConfigHead(ttl, live, activeTab, host.id || '', id => {
@@ -697,12 +726,12 @@ export function buildConfigPanel(opts: BuildConfigPanelOptions = {}) {
   }
   for (const sel of ['[data-plugin-notice]', '[data-size-unstored]', '[data-member-problem]', '[data-build-choice]']) host.querySelectorAll(sel).forEach(el => el.remove());
   const unstored = unstoredSizeKey(MATRIX_STATE.MAT, CONFIGURATION_STATE.treeCfg);
-  if (unstored && shownDims.length) appendConfigNotice(host, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
+  if (unstored && shownDims.length) appendConfigNotice(host, activeTab, 'sizeUnstored', unstored.id, unstoredSizeText(String(PROJECT_STATE.DS?.label || 'project'), String(CONFIGURATION_STATE.treeCfg[unstored.id]), unstored.values.map(v => v.code)));
   const reasons = new Set((MATRIX_STATE.MAT.constraints ?? []).flatMap(rule => matches(rule.when, CONFIGURATION_STATE.treeCfg) && cells.some(({ axis, on }) => on && rule.cells[axis.id]) ? [rule.reason] : []));
   if (activeTab && ![...cells, ...dimStates].some(({ on }) => on)) reasons.add('No options left to choose here, because the rest of your build already sets them.');
-  if (reasons.size) appendConfigNotice(host, 'memberProblem', '1', [...reasons].join(' '));
+  if (reasons.size) appendConfigNotice(host, activeTab, 'memberProblem', '1', [...reasons].join(' '));
   for (const notice of pluginConfigNotices({ dataset: PROJECT_STATE.DS, matrix: MATRIX_STATE.MAT, config: CONFIGURATION_STATE.treeCfg || {}, activeTab, liveTabs: live })) {
-    appendConfigNotice(host, 'pluginNotice', notice.key, notice.text);
+    appendConfigNotice(host, activeTab, 'pluginNotice', notice.key, notice.text);
   }
   positionThumbs(host);
   syncCfgDetailDrawers(host);

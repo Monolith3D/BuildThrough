@@ -8,6 +8,7 @@ import { resolveBomPreviewKeys } from '../core/project-plugins.js';
 import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
 import { escHTML, externalLinkHTML } from '../core/primitives.js';
 import { occurrenceRegistryKey } from '../core/util.js';
+import { flagHTML, stripFlags, type FlagSubject } from '../core/flags.js';
 import { inBuild } from '../core/in-build.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
 
@@ -25,6 +26,8 @@ export interface BomRowFound {
   row: BomItem;
   category: string;
   kitName: string;
+  kitId?: string;
+  section?: string;
   total: number
 }
 interface BomPreviewIndex { unitFor(row: BomItem): string[] }
@@ -38,7 +41,8 @@ interface BomDetailOptions {
   offers?: readonly BomDetailLink[];
   order?: string;
   links?: readonly BomDetailLink[];
-  rowNote?: string
+  rowNote?: string;
+  flag?: LinkFlag
 }
 
 const clean = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
@@ -94,6 +98,12 @@ export function ambiguousSheetRows(): Set<string> {
   }
   return ambiguous;
 }
+
+const rowFacts = (row: BomItem, category: string, kitId: string): NonNullable<FlagSubject['about']> => ({ project: String(row.project || ownerProjectId()), category, componentId: row.componentId || '', item: row.kit ? row.kit.id : bomIdentity(row), kit: kitId, quantity: Number(row.quantity) || 0, part: String(row.name || '') });
+export const rowSubject = (key: string, row: BomItem, name: string, category: string, kitId = ''): FlagSubject =>
+  ({ surface: 'bom_row', spot: 'row:' + key, label: name, everyBuild: true, about: rowFacts(row, category, kitId) });
+export const linkFlag = (key: string, row: BomItem, name: string, category: string, kitId = ''): LinkFlag => link =>
+  flagHTML({ surface: 'bom_shop_link', spot: 'link:' + JSON.stringify([key, link.url, link.meta]), label: name + ', ' + link.label, everyBuild: true, about: { ...rowFacts(row, category, kitId), link: link.url, shop: link.label, variant: link.meta } }, { room: '.bomdrawer-in' });
 
 export function safeHttpUrl(value: unknown): string {
   const text = clean(value);
@@ -198,9 +208,10 @@ export function bomPreviewIndex(registry: ReadonlyMap<string, BuilderRegistryEnt
   };
 }
 
-const linkSectionHtml = (title: string, links: readonly BomDetailLink[], order = ''): string => !links.length ? ''
+type LinkFlag = (link: BomDetailLink) => string;
+const linkSectionHtml = (title: string, links: readonly BomDetailLink[], flag: LinkFlag = () => '', order = ''): string => !links.length ? ''
   : '<section class="bomdrawer-sec"><h4 class="t-section--sm">' + escHTML(title) + '</h4><ul class="bomdrawer-links">'
-  + links.map(l => '<li>' + externalLinkHTML(l.url, l.label) + (l.meta ? '<span class="bomdrawer-meta">' + escHTML(l.meta) + '</span>' : '') + '</li>').join('') + '</ul>' + (order ? '<p class="bomdrawer-order delivnote">' + escHTML(order) + '</p>' : '') + '</section>';
+  + links.map(l => '<li>' + externalLinkHTML(l.url, l.label) + flag(l) + (l.meta ? '<span class="bomdrawer-meta">' + escHTML(l.meta) + '</span>' : '') + '</li>').join('') + '</ul>' + (order ? '<p class="bomdrawer-order delivnote">' + escHTML(order) + '</p>' : '') + '</section>';
 const detailTextHtml = (detail: BomDetail | null, lead = ''): string => {
   const text = lead + (!detail ? '' : (detail.title ? '<div class="bomdrawer-name">' + escHTML(detail.title) + '</div>' : '')
     + (detail.specification ? '<div class="bomdrawer-spec">' + escHTML(detail.specification) + '</div>' : '')
@@ -208,7 +219,7 @@ const detailTextHtml = (detail: BomDetail | null, lead = ''): string => {
     + (detail.notes.length ? '<ul class="bomdrawer-notes">' + detail.notes.map(n => '<li class="delivnote">' + escHTML(n) + '</li>').join('') + '</ul>' : ''));
   return text ? '<div class="bomdrawer-text">' + text + '</div>' : '';
 };
-const detailLinksHtml = (detail: BomDetail | null, buyTitle: string, offers: readonly BomDetailLink[] = [], order = ''): string => linkSectionHtml(buyTitle, [...detail?.offers ?? [], ...offers.filter(({ url }) => !detail?.offers.some(known => known.url === url))], order) + linkSectionHtml('GitHub source', detail?.github ?? []);
+const detailLinksHtml = (detail: BomDetail | null, buyTitle: string, flag?: LinkFlag, offers: readonly BomDetailLink[] = [], order = ''): string => linkSectionHtml(buyTitle, [...detail?.offers ?? [], ...offers.filter(({ url }) => !detail?.offers.some(known => known.url === url))], flag, order) + linkSectionHtml('GitHub source', detail?.github ?? [], flag);
 
 export function bomDetailHtml(o: BomDetailOptions, surface: 'dialog' | 'drawer' = 'dialog'): string {
   const text = detailTextHtml(o.detail, o.rowNote ? '<p class="bomdrawer-desc delivnote">' + escHTML(o.rowNote) + '</p>' : '');
@@ -216,8 +227,8 @@ export function bomDetailHtml(o: BomDetailOptions, surface: 'dialog' | 'drawer' 
   const from = o.kitName ? 'Part of the ' + o.kitName : o.origin || '';
   const origin = from ? '<section class="bomdrawer-sec"><h4 class="t-section--sm">Source</h4><p class="bomdrawer-origin delivnote">' + escHTML(from) + '</p></section>' : '';
   const title = o.inKit ? 'Sold separately' : surface === 'dialog' && o.offers?.length ? 'Where to buy' : 'Buy this part';
-  const buying = detailLinksHtml(o.detail, title, o.offers, o.offers?.length ? o.order : '');
-  const sources = (surface === 'dialog' ? origin + buying : buying || origin) + linkSectionHtml('Files', o.links || []);
+  const buying = detailLinksHtml(o.detail, title, o.flag, o.offers, o.offers?.length ? o.order : '');
+  const sources = (surface === 'dialog' ? origin + buying : buying || origin) + linkSectionHtml('Files', o.links || [], o.flag);
   return (identify ? '<div class="bomdrawer-id">' + identify + '</div>' : '') + (sources ? '<div class="bomdrawer-src">' + sources + '</div>' : '');
 }
 
@@ -229,7 +240,7 @@ export function bomRowForItem(categories: ReadonlyArray<readonly [string, readon
   for (const [cat, rows] of categories) for (const row of rows) {
     if (row.project) continue;
     if (row.kit) {
-      for (const member of row.kit.items) if (bomIdentity(member) === item) found.push({ row: member, category: 'kit', kitName: String(row.name || ''), total: 0 });
+      for (const member of row.kit.items) if (bomIdentity(member) === item) found.push({ row: member, category: 'kit', kitName: String(row.name || ''), kitId: row.kit.id, section: cat, total: 0 });
     }
     else if (bomIdentity(row) === item) found.push({ row, category: cat, kitName: '', total: 0 });
   }
@@ -237,13 +248,14 @@ export function bomRowForItem(categories: ReadonlyArray<readonly [string, readon
   return hit ? { ...hit, total: found.reduce((sum, e) => sum + (Number(e.row.quantity) || 0), 0) } : null;
 }
 
-export function bomKitProductHtml(detail: BomDetail): string {
+export function bomKitProductHtml(detail: BomDetail, flag?: LinkFlag): string {
   const text = detailTextHtml(detail);
-  const sources = detailLinksHtml(detail, 'Buy this kit');
+  const sources = detailLinksHtml(detail, 'Buy this kit', flag);
   return !text && !sources ? '' : '<div class="bomkit-product"><div class="bomdrawer-in">' + (text ? '<div class="bomdrawer-id">' + text + '</div>' : '') + (sources ? '<div class="bomdrawer-src">' + sources + '</div>' : '') + '</div></div>';
 }
 
 export function stripBomDetails(root: ParentNode): void {
+  stripFlags(root);
   root.querySelectorAll('.bomdrawer, .bomkit-product, .bom3d, .bomlink').forEach(el => el.remove());
   root.querySelectorAll('button.bomtoggle').forEach(toggle => toggle.replaceWith(...Array.from(toggle.childNodes)));
   root.querySelectorAll('tr.is-open').forEach(row => row.classList.remove('is-open'));
