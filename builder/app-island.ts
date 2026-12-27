@@ -100,17 +100,18 @@ const oneScroll = (): boolean => !!$('pvIsland')?.classList.contains('onescroll'
 const islandSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
   const was = oneScroll();
   islandScroller();
-  const turned = was !== oneScroll();
-  if (turned || entries.some(({ target }) => target.id !== 'pvNext' && target.id !== 'pvDrawer')) showStageEnd(false, !turned);
+  const turned = was !== oneScroll(), drawer = $('pvDrawer');
+  if (!turned && entries.every(({ target }) => target === drawer || target.id === 'pvNext')) return;
+  if (stageEndShown) showStageEnd(false, !turned); else if (drawer && playMoreOpen()) revealDrawerBlock(drawer, false);
 }) : null;
 let following = true;
-const letGo = (): void => { following = false; };
+const letGo = (event: Event): void => { if (!(event instanceof KeyboardEvent) || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End|Tab)$/.test(event.key)) following = false; };
 function islandScroller(): HTMLElement | null {
-  const middle = $('pvMiddle'), body = $('pvBody');
-  if (!middle || !body) return null;
-  for (const el of [middle, $('pvInstalls'), $('pvDesc'), trackerListEl(), $('pvNext'), $('pvDrawer')]) if (el) islandSizes?.observe(el);
-  for (const by of ['wheel', 'touchmove']) middle.addEventListener(by, letGo, { passive: true });
-  const { top, height } = middle.getBoundingClientRect(), above = body.getBoundingClientRect().top - top + middle.scrollTop, least = stageEndShown || playMoreOpen() ? BODY_LEAST_PX : Math.min(BODY_LEAST_PX, body.scrollHeight);
+  const middle = $('pvMiddle'), body = $('pvBody'), drawer = $('pvDrawer');
+  if (!middle || !body || !drawer) return null;
+  for (const el of [middle, $('pvInstalls'), $('pvDesc'), trackerListEl(), $('pvNext'), drawer]) if (el) islandSizes?.observe(el);
+  for (const by of ['wheel', 'touchmove', 'keydown']) middle.addEventListener(by, letGo, { passive: true });
+  const { top, height } = middle.getBoundingClientRect(), above = body.getBoundingClientRect().top - top + middle.scrollTop, least = playMoreOpen() ? drawer.scrollHeight : stageEndShown ? BODY_LEAST_PX : Math.min(BODY_LEAST_PX, body.scrollHeight);
   const one = height > 0 && above + least > height + 1, was = oneScroll();
   $('pvIsland')?.classList.toggle('onescroll', one);
   if (one !== was) middle.scrollTop = islandStageEndAt = 0;
@@ -118,12 +119,12 @@ function islandScroller(): HTMLElement | null {
 }
 export const followInstructions = (): void => { following = true; };
 export function showInstruction(row: HTMLElement): void {
-  if (following && islandScroller() && oneScroll()) row.scrollIntoView({ block: 'nearest', behavior: stageEndReducedMotion() ? 'auto' : 'smooth' });
+  if (following && !playMoreOpen() && islandScroller() && oneScroll()) row.scrollIntoView({ block: 'nearest', behavior: stageEndReducedMotion() ? 'auto' : 'smooth' });
 }
 export function showStepFromTop(): void {
   followInstructions();
   const body = islandScroller();
-  if (!body || !oneScroll()) return;
+  if (!body || !oneScroll() || playMoreOpen()) return;
   islandScrollToken++;
   islandFollowToken++;
   body.scrollTop = islandStageEndAt = 0;

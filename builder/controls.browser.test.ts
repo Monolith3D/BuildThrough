@@ -302,7 +302,9 @@ test('a step with more parts or text than the island has room for scrolls as one
       if (Math.abs(start - from) > 1) says('the step does not start at its first part');
       reach('the last part of the step', last); reach('the end of the text', lines ? el('pvDesc').appendChild(document.createElement('i')) : undefined); reach('the last installed part', all('.pvtrack-row').at(-1));
       if (above + Math.min(98, listed && 14 + 30 + listed * 28) <= to - from && box(first).top !== start) says('the step moves although there is room for it');
-      await step(0, true); reach('the drawer', all('#pvDrawer .b').at(-1));
+      await step(0, true); if (box(el('pvDrawer')).height <= to - from && !within(el('pvDrawer'))) says('the open drawer is not whole in sight');
+      fill('pvTrackList', rows(listed + 1, 'pvtrack-row')); panel.showStepFromTop?.(); await settled(); if (box(el('pvDrawer')).height <= to - from && !within(el('pvDrawer'))) says('the next step hides the open drawer');
+      reach('the drawer', all('#pvDrawer .b').at(-1));
       await step(1, false); if (above + 98 > to - from && to - from > 140 && !within(el('pvNext'))) says('the next stage is not in sight');
       reach('the first part at the end', first);
     }
@@ -315,7 +317,7 @@ test('while a step with many parts plays, the part being installed stays in sigh
   await page.evaluate(async base => {
     const panel = Object.assign(window, await import(base + '/builder/app-island.js') as { showStepFromTop: () => void }), installs = document.getElementById('pvInstalls') as HTMLElement;
     (document.getElementById('pvIsland') as HTMLElement).style.cssText = 'display:flex;position:fixed;top:0;left:0;right:auto;bottom:auto;width:412px;height:422px';
-    installs.innerHTML = Array.from({ length: 12 }, (_, i) => `<div class="pvInstalls-row"><span class="pvInstalls-dot"></span><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart">Part ${String(i)}</span></div>`).join('');
+    installs.innerHTML = Array.from({ length: 12 }, (_, i) => `<div class="pvInstalls-row"><span class="pvInstalls-dot"></span><span class="pvtrack-n">1x</span><span class="pvtrack-nm pvPart" tabindex="0">Part ${String(i)}</span></div>`).join('');
     installs.classList.add('on');
     document.getElementById('loadOverlay')?.remove();
     panel.showStepFromTop();
@@ -333,6 +335,13 @@ test('while a step with many parts plays, the part being installed stays in sigh
   await page.waitForFunction(() => document.getElementById('pvMiddle')?.scrollTop === 0);
   assert.equal(await plays(11), false, 'the reader is not pulled away');
   assert.equal(await plays(11, true), true);
+  await page.locator('.pvPart').first().focus();
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => { const middle = document.getElementById('pvMiddle'); return middle && middle.scrollTop + middle.clientHeight >= middle.scrollHeight - 1; });
+  assert.equal(await plays(0), false, 'nor with the keyboard');
+  assert.equal(await plays(0, true), true);
+  await page.evaluate(() => { (window as unknown as { setPlayMore: (open: boolean, animate: boolean) => void }).setPlayMore(true, false); });
+  assert.deepEqual([await plays(0, true), await page.locator('#pvDrawer .b').last().evaluate(el => el.getBoundingClientRect().bottom <= (document.querySelector('.island-foot') as Element).getBoundingClientRect().top + 1)], [false, true], 'nor from the drawer');
 }, { viewport: { width: 800, height: 600 }, reducedMotion: 'reduce' }));
 
 test('at the end of a stage no line of the parts list is cut, in any height and when the height changes: it keeps its heading, or is scrolled away as a whole', () => islandPage('sidebar', 380, async page => {
