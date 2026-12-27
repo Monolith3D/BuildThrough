@@ -64,9 +64,9 @@ test('what the guide beside has borrowed from the open project it draws itself, 
   await loadSceneAssetLibrary(borrowed, () => Promise.resolve({ format: 'monolith-scene-asset-v1', id: 'unit', label: 'Unit', project: 'rail', occurrences: ['occ_aa'] }), () => Promise.reject(new Error('it has no library of its own')), new Map(), () => Promise.resolve({ manifest: { _main: { parts: made } }, scene }));
   const beside = () => inGuideOf('slider', () => { showPage(1, 1); return parts().map(mesh => String(mesh.userData.partKey)).sort(); });
   openAt('rail', 0);
-  assert.deepEqual(beside(), ['occ|beam', 'occ|bulb', 'occ|left', 'occ|occ_aa', 'occ|old', 'occ|right']);
+  assert.deepEqual(beside(), ['occ|beam', 'occ|left', 'occ|occ_aa', 'occ|old', 'occ|right']);
   must(partnerOf('slider'), 'slider').smartObjects = borrowed;
-  assert.deepEqual(beside(), ['occ|beam', 'occ|bulb', 'occ|left', 'occ|old', 'occ|right']);
+  assert.deepEqual(beside(), ['occ|beam', 'occ|left', 'occ|old', 'occ|right']);
   showPage(0, 1);
   assert.ok(parts().some(mesh => mesh.userData.partKey === 'occ|occ_aa'), 'its own page has it');
 });

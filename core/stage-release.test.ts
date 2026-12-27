@@ -81,7 +81,7 @@ test('a drawn thing of a stage to come counts in the builds whose matrix has it'
     setModel('BUILD', partialBuild({out:new Set(out)}));
     openTestGuide(guide);
     assert.equal(currentStageReleaseView('alpha').comingSoon, more);
-    const row={id:'belt',name:'Belt',section:'S',kind:'part',cells:out.length?{size:{B:'need'}}:{},smartObjects:['belt|wide']}, project=loadedProject('beta',{guide,registry:MODEL_STATE.registry,matrix:partial<MatrixDocument>({axes:[{id:'size',values:[{code:'A'},{code:'B'}]}],rows:[row]})}), member={...project,role:'view' as const,config:{size:'A'},view:{size:'A'}};
+    const row={id:'belt',name:'Belt',section:'S',kind:'part',cells:out.length?{size:{B:'need'}}:{},smartObjects:['belt|wide']}, project=loadedProject('beta',{guide,registry:MODEL_STATE.registry,matrix:partial<MatrixDocument>({axes:[{id:'size',values:[{code:'A'},{code:'B'}]}],rows:[row]})}), member={...project,role:'out' as const,config:{size:'A'},view:{size:'A'}};
     const partner=must(guideOfPartner({projects:[member],pairs:[],choices:{},size:{},hidden:new Map()},member),'the guide of the partner');
     assert.equal(partnerStageReleaseView('beta',partner).comingSoon, more, 'and the guide of a partner reads its own matrix');
   }
