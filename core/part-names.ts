@@ -43,7 +43,10 @@ export interface PartNamesDocument {
   groups?: Record<string, string>;
   ordering?: Record<string, PartOrdering>;
   shops?: PartShop[];
+  texts?: PartTexts;
 }
+export interface PartText { name?: string; description?: string }
+type PartTexts = Record<string, PartText>;
 
 let table: PartNamesDocument | null = null;
 let library: Record<string, string> | null = null;
@@ -122,10 +125,13 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
 export const setPartNames = (doc: unknown): void => { table = validPartNamesDocument(doc) ? doc : null; };
 export const partNamesDocument = (): PartNamesDocument | null => table;
 export const setLibraryPartNames = (doc: unknown): void => { library = validPartNamesDocument(doc) ? doc.names : null; };
-export function tablePartName(comp: string, source: PartNamesDocument | null = table): string | null {
+export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(partNameKey(comp), source)?.name || bundledPartName(comp, source);
+export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = partNameKey(comp);
   return (library && Object.hasOwn(library, key) ? library[key] : null) || (source && Object.hasOwn(source.names, key) ? source.names[key] : null) || null;
 }
+const partText = (key: string, source: PartNamesDocument | null): PartText | null => source?.texts && Object.hasOwn(source.texts, key) ? source.texts[key] ?? null : null;
+export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source)?.description || '';
 export function calloutPartName(comp: string): string | null {
   if (!table?.callouts) return null;
   const key = String(comp || '').trim();
@@ -151,7 +157,7 @@ const spaced = (text: string): string => ' ' + text.toLowerCase().replace(/[^a-z
 const wordsOf = (text: string): string[] => text.replace(/(\d)\s+(?=(?:mm|cm|m|v|w|a|g|kg|nm|t)\b)/gi, '$1').split(/\s+/).filter(word => /[a-z0-9]/i.test(word));
 const said = (text: string, before: string): boolean => wordsOf(text).every(word => GLUE.test(word) || before.includes(spaced(word)));
 const sentences = (text: string): string[] => text.split(/(?<=\.)\s+/).filter(Boolean);
-export function orderingWords(name: string, ordering: PartOrdering | null, quantity?: number | null): { says: string; order: string } {
+export function orderingWords(name: string, ordering: PartOrdering | null, quantity?: number | null, description = ''): { says: string; order: string } {
   const { spec = '', option = '' } = ordering ?? {}, title = spaced(name), shop = spaced(option), moved: string[] = [];
   const isOrderCode = (word: string): boolean => word.length > 3 && /\d/.test(word) && /[a-z]/i.test(word) && !SIZE.test(word) && shop.includes(spaced(word)) && !title.includes(spaced(word));
   const says = sentences(spec).flatMap(sentence => {
@@ -164,7 +170,7 @@ export function orderingWords(name: string, ordering: PartOrdering | null, quant
     return text ? [(kept[0] === clauses[0] ? text : text.charAt(0).toUpperCase() + text.slice(1)) + (sentence.endsWith('.') ? '.' : '')] : [];
   }).join(' ');
   const hint = sentences(orderHint(ordering, quantity)).filter(sentence => !option || / or /.test(option) || !said(sentence, title + shop)).join(' ');
-  return { says, order: [option && 'Option: ' + option, ...moved, hint].filter(Boolean).join(' \u00b7 ') };
+  return { says: description || says, order: [option && 'Option: ' + option, ...moved, hint].filter(Boolean).join(' \u00b7 ') };
 }
 
 async function readNames(path: string): Promise<PartNamesDocument | null> {
@@ -185,5 +191,19 @@ export async function loadPartNames(base: string, present = true): Promise<void>
 }
 
 export async function readPartNames(base: string, present = true): Promise<PartNamesDocument | null> {
-  return base && present ? readNames(String(base).replace(/\/?$/, '/') + 'part_names.json') : null;
+  if (!base || !present) return null;
+  const folder = String(base).replace(/\/?$/, '/'), [doc, texts] = await Promise.all([readNames(folder + 'part_names.json'), readPartTexts(folder.split('/').at(-2) || '')]);
+  return doc && texts ? { ...doc, texts } : doc;
+}
+
+const validPartText = (v: unknown): v is PartText => isRecord(v) && [v.name, v.description].every(words => words === undefined || filled(words));
+const TEXTS_WAIT_MS = 4000;
+async function readPartTexts(project: string): Promise<PartTexts | null> {
+  const path = globalThis.document?.documentElement?.dataset?.builderTexts;
+  if (!path) return null;
+  try {
+    const r = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(TEXTS_WAIT_MS) }), doc: unknown = r.ok ? await r.json() : null;
+    const own = isRecord(doc) && doc.version === 1 && isRecord(doc.projects) && Object.hasOwn(doc.projects, project) ? doc.projects[project] : null;
+    return isRecord(own) ? Object.fromEntries(Object.entries(own).filter((entry): entry is [string, PartText] => validPartText(entry[1]))) : null;
+  } catch (_) { return null; }
 }
