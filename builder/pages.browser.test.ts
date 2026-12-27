@@ -229,14 +229,14 @@ test('a stage that is not ready to be shown keeps its part of the build open', a
   assert.deepEqual(await played('Frame', 'Panel'), ['Assemble', ORDER, 'Assemble active', 'Assemble']);
   assert.deepEqual(await played('Parts', 'Frame'), ['Assemble', ORDER, 'Prepare done', 'Assemble active', 'Prepare done', 'Assemble']);
 });
-test('a stage counts the parts it adds: not those from before, not one the build leaves out, not a copy that only shows a way', async () => {
+test('a stage counts the parts it adds: not those from before, also one set aside meanwhile, not one the build leaves out, not a copy that only shows a way', async () => {
   const guide = guideOf([
     { stage: 'Frame', id: 's1', shows: ['occ|a'] },
     { stage: 'Panel', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] },
     { stage: 'Panel', id: 's3', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|n1', 'occ|other'] },
     { stage: 'Screws', id: 's4', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|desk', 'occ|n1', 'occ|n2', 'occ|n3', 'tmpdup|copy'] },
   ]);
-  assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '1 part', '2 parts'], 'and a bought part counts once, however many bodies it has');
+  assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '2 parts', '1 part'], 'a part set aside counts where it came first, and a bought part counts once, however many bodies it has');
 });
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };
