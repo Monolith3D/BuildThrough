@@ -11,7 +11,7 @@ import { unitsOf } from '../core/page-player.js';
 import { COPY_PREFIX, copiedParts, copiesStandFor, isCopy } from '../core/copies.js';
 import { manualNameForComp } from '../core/callout-name.js';
 import { isTrackerCartKey, landingParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFittedOwners, trackerFold, trackerIntroductions, trackerParts, trackerRowsSame, trackerTintAfter, type TrackerAssembly, type TrackerRow, type TrackerTint } from '../core/stage-tracker.js';
-import { bomCategoryFor, bomCategoryOrder, bomDonorId, bomItemForOccurrence, bomUnitCategories, linkedBomIdentities, REUSED_CATEGORY } from '../core/bom.js';
+import { bomCategoryFor, bomCategoryOrder, bomDonorId, bomIdentity, bomItemForOccurrence, bomUnitSources, linkedBomIdentities, REUSED_CATEGORY } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
 import { $, readerSurfaces } from './app.js';
 import { openPartDialog } from './bom-preview.js';
@@ -22,7 +22,7 @@ const TRACKER_ARRIVED_MS = 1600;
 const TRACKER_LINK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.9.9M9.4 6.6a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const trackerLinkEl = (): HTMLElement => Object.assign(document.createElement('span'), { className: 'pvtrack-link', innerHTML: TRACKER_LINK_SVG });
 
-interface TrackerBomUnit { unit: string; item: string; name: string; category: string }
+interface TrackerBomUnit { unit: string; item: string; detail: string; name: string; printName: string; category: string }
 interface TrackerIntroducedRow { name: string; count: number; keys: string[]; assembly: boolean }
 interface TrackerContentRow { name: string; count: number; units: string[] }
 interface TrackerCache {
@@ -34,7 +34,7 @@ interface TrackerCache {
   cartParts: Map<string, Set<string>>;
   byKey: Map<string, TrackerBomUnit | null>;
   byUnit: Map<string, TrackerBomUnit>;
-  categories?: Map<string, string>;
+  sources?: ReturnType<typeof bomUnitSources>;
   linked?: Set<string>;
 }
 
@@ -69,9 +69,11 @@ function trackerBomUnit(key: string): TrackerBomUnit | null {
   const hit = bomItemForOccurrence(String(MODEL_STATE.registry.get(key)?.occId || '')), unit = hit ? 'bom|' + hit.unit : '', config = CONFIGURATION_STATE.treeCfg;
   out = cache.byUnit.get(unit) ?? null;
   if (hit && !out) {
-    cache.categories ??= bomUnitCategories(config, readerSurfaces.buildMembers().map(index => at(pages(), index)).flatMap(page => [...introducedOn(page), ...landingParts(page)]).flatMap(part => MODEL_STATE.registry.get(part)?.occId || []));
-    const cad = String(hit.row.name || '');
-    out = { unit, item: hit.item, name: manualNameForComp(cad) || cad, category: cache.categories.get(hit.unit) || bomCategoryFor(hit.row, String(config?.material || '')) || '' };
+    cache.sources ??= bomUnitSources(config, readerSurfaces.buildMembers().map(index => at(pages(), index)).flatMap(page => [...introducedOn(page), ...landingParts(page)]).flatMap(part => MODEL_STATE.registry.get(part)?.occId || []));
+    const cad = String(hit.row.name || ''), target = cache.sources.details.get(hit.unit);
+    out = { unit, item: hit.item, detail: target === undefined ? hit.item : bomIdentity(target),
+      name: manualNameForComp(cad) || cad, printName: target?.componentId ? target.name || '' : '',
+      category: cache.sources.categories.get(hit.unit) || bomCategoryFor(target ?? hit.row, String(config?.material || '')) || '' };
     cache.byUnit.set(unit, out);
   }
   cache.byKey.set(key, out);
@@ -153,10 +155,12 @@ function trackerStepAssemblies(page: BuildPage): TrackerAssembly[] {
 }
 
 function trackerContentRows(units: Iterable<string>): TrackerContentRow[] {
-  const rows = new Map<string, Set<string>>();
-  for (const unit of units) {
-    const name = trackerUnitName(unit);
-    if (name) rows.set(name, (rows.get(name) ?? new Set<string>()).add(unit));
+  const { byUnit } = known(), parts = [...units].flatMap(unit => byUnit.get(unit) ?? []);
+  const prints = new Map<string, Set<string>>(), rows = new Map<string, Set<string>>();
+  for (const { item, printName } of parts) if (printName) prints.set(item, (prints.get(item) ?? new Set<string>()).add(printName));
+  for (const { item, unit, name, printName } of parts) {
+    const label = printName && (prints.get(item)?.size ?? 0) > 1 ? printName : name;
+    if (label) rows.set(label, (rows.get(label) ?? new Set<string>()).add(unit));
   }
   return [...rows].map(([name, own]) => ({ name, count: own.size, units: [...own] }));
 }
@@ -279,10 +283,11 @@ function trackerRowMark(el: HTMLElement, keys: readonly string[]): void {
   if (!name) return;
   if (!BUILDER_DOCS_STATE._deliv && SURFACES_STATE.builderPreview) trackerEnsureBom();
   const cache = known(), linked = cache.linked ??= linkedBomIdentities(), units = keys.map(key => cache.byUnit.get(key));
-  const has = name.querySelector('.pvtrack-link'), want = units.some(unit => unit && linked.has(unit.item));
+  const part = units.every(unit => unit?.detail && unit.detail === units[0]?.detail) ? units[0] : undefined;
+  const has = name.querySelector('.pvtrack-link'), want = part && linked.has(part.detail);
   if (want && !has) name.appendChild(trackerLinkEl());
   else if (!want) has?.remove();
-  const isCart = el.classList.contains('pvtrack-cart'), part = units.every(unit => unit && unit.item === units[0]?.item) ? units[0] : undefined;
+  const isCart = el.classList.contains('pvtrack-cart');
   if (!part) {
     if (el.dataset.partItem === undefined) return;
     delete el.dataset.partItem;
@@ -293,9 +298,9 @@ function trackerRowMark(el: HTMLElement, keys: readonly string[]): void {
     return;
   }
   trackerListenForParts();
-  el.dataset.partItem = part.item;
+  el.dataset.partItem = part.detail;
   el.dataset.partCategory = part.category;
-  el.dataset.partName = part.name;
+  el.dataset.partName = part.detail === part.item ? part.name : '';
   el.classList.add('pvtrack-opens');
   if (isCart) return;
   name.setAttribute('role', 'button');

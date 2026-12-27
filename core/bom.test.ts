@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, sheetSpecification, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, sheetSpecification, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -212,7 +212,7 @@ test('the units of one part are shared out in the order they are built in, a kit
   const units = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], rel = (id: string) => ['Mount:1', id === 'u3' ? 'KitSub 9mm:1' : 'Generic:1', 'Screw:' + id];
   build({ parts: { material: { M: units } }, config: { material: 'M' }, donor: 'd', manifest: { m: { parts: units.map(occId => ({ occId, rel: rel(occId) })) } }, bom: { schemaVersion: 2, data: [{ name: 'Screw', category: 'self-sourced', quantity: 6, componentId: 'cmp_s' }], occurrences: Object.fromEntries(units.map(id => [id, { item: 'cmp_s' }])) },
     names: names({ supplyAxis: 'material', kitSubassembly: 'KitSub', kits: [{ id: 'k', name: { '*': 'K' }, material: 'M', contents: { '*': { Screw: 4 } } }], donors: [{ id: 'd', label: 'Donor', parts: [{ name: 'Screw', quantity: 1 }] }] }) });
-  const shared = (...order: string[]) => { const found = bomUnitCategories({ material: 'M' }, order.map(id => 'occ|' + id)); return units.map(id => found.get(id)); };
+  const shared = (...order: string[]) => { const found = bomUnitSources({ material: 'M' }, order.map(id => 'occ|' + id)).categories; return units.map(id => found.get(id)); };
   assert.deepEqual(shared(...units), ['kit', 'kit', 'kit', 'kit', 'reused', 'self-sourced']);
   assert.deepEqual(shared('u1', 'u2', 'u3', 'u4', 'u6', 'u5'), ['kit', 'kit', 'kit', 'kit', 'self-sourced', 'reused']);
 });
@@ -260,6 +260,7 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   ],sized,{build_x:300,build_y:350,build_z:300},{ids:['occ|occ_x','occ|occ_y'],itemOf:id=>occMap[id]});
   assert.equal(res.rows.length,5,'consumed length strips drop and sized rails split per released length');
   assert.equal(res.rows[0]?.description,'3 mm sheet, cut to 450 × 450 mm (width × height)');
+  assert.deepEqual(res.rows.filter(r=>r.fileFolder==='STLs/Horizontals').map(r=>r.preview),[['occ|occ_x'],['occ|occ_y']]);
   assert.deepEqual(res.rows.filter(r=>r.fileFolder==='STLs/Horizontals').map(r=>[r.name,r.quantity,r.url]),[
     ['Horizontal side 328 mm',1,'https://example.invalid/repo/blob/main/STLs/Horizontals/300_side.stl'],
     ['Horizontal side 378 mm',1,'https://example.invalid/repo/blob/main/STLs/Horizontals/350_side.stl'],

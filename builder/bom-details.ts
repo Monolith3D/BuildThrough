@@ -2,7 +2,8 @@ import { ST } from '../core/state.js';
 import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
-import { bomIdentity, bomItemForOccurrence, manifestParts, openBomMember, type BomItem } from '../core/bom.js';
+import { orderingWords, partDescription } from '../core/part-names.js';
+import { bomIdentity, bomItemForOccurrence, bomOrdering, bomRowNames, bundledDisplayName, manifestParts, openBomMember, type BomItem } from '../core/bom.js';
 import { resolveBomPreviewKeys } from '../core/project-plugins.js';
 import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
 import { escHTML, externalLinkHTML } from '../core/primitives.js';
@@ -45,6 +46,14 @@ const comparable = (v: string): string => v.toLowerCase().replace(/\s+/g, ' ').t
 const NO_PREVIEW: BomPreviewIndex = { unitFor: () => [] };
 
 export const ownerProjectId = (): string => String(PROJECT_STATE.DS?.id || PROJECT_STATE.projKey);
+export function bomRowDetails(row: BomItem) {
+  const ordering = bomOrdering(row), names = bomRowNames(row), name = row.name ?? '';
+  const { says, order } = orderingWords(bundledDisplayName(name, names), ordering, row.quantity, partDescription(name, names));
+  const offer = ordering?.url ? [{ url: ordering.url, title: ordering.seller || '' }] : [];
+  const notes = [offer.length ? '' : order, says, row.description, row.note].filter(Boolean).join(' · ');
+  return { notes, offer, order };
+}
+
 export const bomDetailLinks = (links: readonly { title?: string; url: string }[]): BomDetailLink[] => links.map(s => ({ label: s.title || 'Source', url: s.url, meta: '' }));
 export const bomRowKey = (category: string, row: BomItem, kitId = ''): string => JSON.stringify([kitId, category, row.project || '', row.kit ? 'kit:' + row.kit.id : (bomIdentity(row) || String(row.name || ''))]);
 
@@ -178,6 +187,7 @@ export const bomDrawerHtml = (o: BomDetailOptions & { id: string; labelId: strin
 export function bomRowForItem(categories: ReadonlyArray<readonly [string, readonly BomItem[]]>, item: string, category = ''): BomRowFound | null {
   const found: BomRowFound[] = [];
   for (const [cat, rows] of categories) for (const row of rows) {
+    if (row.project) continue;
     if (row.kit) {
       for (const member of row.kit.items) if (bomIdentity(member) === item) found.push({ row: member, category: 'kit', kitName: String(row.name || ''), total: 0 });
     }

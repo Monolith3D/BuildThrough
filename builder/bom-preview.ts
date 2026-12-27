@@ -9,11 +9,11 @@ import { configureIso } from '../core/camera-fit.js';
 import { applyEnvironment, setPartHighlight } from '../core/appearance.js';
 import { occurrenceRegistryKey } from '../core/util.js';
 import { builderPixelRatio } from '../core/scene.js';
-import { bomItemLinks, configuredBom, sheetSpecification, type BomItem } from '../core/bom.js';
+import { bomItemLinks, bomRowNames, configuredBom, itemDisplayName, type BomItem } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
 import { dialogFrameHTML, dialogShell } from '../core/chrome.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowForItem, catalogueRecordFor, ownerProjectId, safeBomPreviews, type BomRowFound } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, catalogueRecordFor, ownerProjectId, safeBomPreviews, type BomRowFound } from './bom-details.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { Lease } from '../core/state-lease.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
@@ -365,11 +365,11 @@ export function openPartDialog(request: { item: string; category: string; name: 
     console.warn('[part dialog]', error);
   }
   if (!found) return false;
-  const row: BomItem = found.row, name = request.name || String(row.name || '');
+  const row: BomItem = found.row, name = request.name || itemDisplayName(found.category, String(row.name || ''), bomRowNames(row));
   const units = safeBomPreviews('[part dialog]').unitFor(row);
   const links = bomDetailLinks(bomItemLinks(row));
   const origin = categoryDisplayName(found.category);
-  const rowNote = [sheetSpecification(row) ?? row.description, row.note].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
+  const { notes: rowNote, offer, order } = bomRowDetails(row);
   const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' }), 'partdlg');
   const host = sh.q('.partdlg-in');
   let open = true, painted = partCatalogue;
@@ -380,7 +380,7 @@ export function openPartDialog(request: { item: string; category: string; name: 
   });
   const paint = (snapshot: CatalogueSnapshot | null, first: boolean): void => {
     if (!host) return;
-    const html = bomDetailHtml({ name, detail: bomDetail(catalogueRecordFor(snapshot, ownerProjectId(), row), name), preview: units.length > 0, inKit: !!found.kitName, origin, kitName: found.kitName, links, rowNote });
+    const html = bomDetailHtml({ name, detail: bomDetail(catalogueRecordFor(snapshot, ownerProjectId(), row), name), preview: units.length > 0, inKit: !!found.kitName, origin, kitName: found.kitName, links, rowNote, offers: bomDetailLinks(offer), order });
     if (first) {
       host.innerHTML = html;
       return;

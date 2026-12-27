@@ -23,16 +23,72 @@ const BOOT = `
     tracker.trackerRowDecorate(el, ['occ|s1', 'occ|s2', 'occ|s3']);
     return el.querySelector('.pvtrack-cat')?.textContent ?? null;
   };
+  window.sized = guide => {
+    window.play(guide);
+    conf.setConfiguration('cfgSize', { width: 300, depth: 200 });
+    names.setPartNames({ version: 1, names: { Rail: 'Side member', 'Foam tape': 'Foam tape' }, texts: { 'Foam tape': { name: 'Gasket tape', description: '3 mm thick.' } }, ordering: { 'Foam tape': { spec: 'Foam on a roll.', seller: 'Supplies', url: 'https://example.org/roll', option: 'Black' } }, kits: [{ id: 'rail', name: { '*': 'Rail kit' }, contents: { '*': { 'Rail 300 mm': 1 } } }] });
+    const prints = { root: 'https://example.org/', files: {}, types: { rail: { label: 'Rail', folder: 'STLs', released: [{ mm: 200, file: 'short.stl' }, { mm: 300, file: 'long.stl' }] } },
+      occurrences: { s1: { mm: 'width', type: 'rail' }, s2: { mm: 'depth', type: 'rail' } } };
+    docs.setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Rail', category: 'Parts', componentId: 'rail' }, { name: 'Strip', category: 'Parts', componentId: 'strip' }],
+      occurrences: { s1: { item: 'rail' }, s2: { item: 'rail' }, s3: { item: 'strip' } },
+      rules: { sized: { at: { width: 200, depth: 200 }, prints, lengths: { Strip: { mm: 125, supply: 'Foam tape' } } },
+        supplies: [{ name: 'Foam tape', category: 'Parts', unit: 'm', quantityFrom: 'sizedLength' }] } } });
+    const row = keys => {
+      const el = Object.assign(document.createElement('li'), { innerHTML: '<span class="pvtrack-nm">Part</span>' });
+      document.getElementById('pvTrackList').append(el);
+      tracker.trackerRowDecorate(el, keys);
+      return el;
+    };
+    const details = el => {
+      el.querySelector('[role=button]').click();
+      const dialog = document.querySelector('.dlgback[data-visible] .partdlg');
+      const result = ['.dtitle', '.dsubtitle', '.bomdrawer-origin'].map(selector => dialog.querySelector(selector)?.textContent);
+      result.push(dialog.querySelector('a')?.href ?? '');
+      if (result[0] === 'Gasket tape') result.push(dialog.querySelector('.bomdrawer-desc')?.textContent, dialog.querySelector('.bomdrawer-order')?.textContent);
+      dialog.querySelector('[data-dialog-close]').click();
+      return result;
+    };
+    const rails = ['occ|s1', 'occ|s2'], keys = [...rails, 'occ|s3'], assembly = row(keys);
+    tracker.trackerAttachContents(assembly, () => tracker.trackerKeysContents(keys), 'frame');
+    assembly.querySelector('[role=button]').click();
+    const expanded = [...assembly.querySelectorAll('.pvtrack-subrow')].map(details);
+    const contents = () => tracker.trackerKeysContents(rails).map(({ name, count }) => [name, count]);
+    const mixed = contents(), isAssembly = tracker.trackerIsAssembly(rails);
+    conf.setConfiguration('cfgSize', { width: 200, depth: 200 });
+    guides.setGuide('OPEN', new scene.BuildGuide(guide, { config: {}, has: () => true }));
+    return { expanded, mixed, isAssembly, same: contents(), together: details(row(rails)) };
+  };
   document.body.dataset.ready = '1';`;
-const at = browserTests(() => ({ '/builder.html': moduleDocument('', '<div id="pvTracker"><ul id="pvTrackList"></ul></div>', BOOT) }));
+const at = browserTests(() => ({ '/builder.html': moduleDocument('', '<div id="pvIsland"><div id="pvTracker"><ul id="pvTrackList"></ul></div></div>', BOOT) }));
+const guide = guideOf([{ stage: 'Frame', id: 'one', shows: ['occ|s1', 'occ|s2', 'occ|s3'] }]);
 
-test('a part the reader has from an old machine is marked while the guide plays, and the mark follows the machine that is chosen', async () => {
-  const page = await at.browser.newPage(), guide = guideOf([{ stage: 'Frame', id: 'one', shows: ['occ|s1', 'occ|s2', 'occ|s3'] }]);
-  const rest = { app: 'export const $ = id => document.getElementById(id), readerSurfaces = { buildMembers: () => [0] };', 'bom-preview': 'export const openPartDialog = () => {};', 'app-island': 'export const revealTrackerRows = () => {}, stageEndReducedMotion = () => true;' };
+async function openTracker() {
+  const page = await at.browser.newPage();
+  const rest = { app: 'export const $ = id => document.getElementById(id), readerSurfaces = { buildMembers: () => [0] };', 'app-island': 'export const revealTrackerRows = () => {}, stageEndReducedMotion = () => true;' };
   for (const [name, body] of Object.entries(rest)) await page.route(`**/builder/${name}.js`, route => route.fulfill({ contentType: 'text/javascript', body }));
   await page.goto(at.base + '/builder.html');
   await page.locator('body[data-ready="1"]').waitFor({ state: 'attached' });
+  return page;
+}
+
+test('a part the reader has from an old machine is marked while the guide plays, and the mark follows the machine that is chosen', async () => {
+  const page = await openTracker();
   const seen = await page.evaluate(own => { const w = window as unknown as { play(guide: unknown): void; row(donor: string): string | null }; w.play(own); return ['', 'old', ''].map(donor => w.row(donor)); }, guide);
   assert.deepEqual(seen, ['Fasteners', '2 Reused + 1 Fasteners', 'Fasteners']);
+  await page.close();
+});
+
+test('expanded parts open each selected print and the stock length, keeping the guide name when the sizes match', async () => {
+  const page = await openTracker();
+  const seen = await page.evaluate(own => (window as unknown as { sized(guide: unknown): unknown }).sized(own), guide);
+  assert.deepEqual(seen, {
+    expanded: [
+      ['Rail 300 mm', '1 in this build', 'Part of the Rail kit', 'https://example.org/long.stl'],
+      ['Rail 200 mm', '1 in this build', 'Parts', 'https://example.org/short.stl'],
+      ['Gasket tape', '0.2 m in this build', undefined, 'https://example.org/roll', '3 mm thick.', 'Option: Black'],
+    ],
+    mixed: [['Rail 300 mm', 1], ['Rail 200 mm', 1]], isAssembly: false,
+    same: [['Side member', 2]], together: ['Rail 200 mm', '2 in this build', 'Parts', 'https://example.org/short.stl'],
+  });
   await page.close();
 });

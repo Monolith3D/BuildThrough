@@ -5,8 +5,8 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bundledDisplayName, bomCsv, bomTickDescription, bomDonorId, bomDonorOptions, setBomDonor, bomOrdering, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
-import { categoryDisplayName, orderingWords, partDescription, shopDisplayName } from '../core/part-names.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, bomTickDescription, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, itemDisplayName, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { categoryDisplayName, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { copyText } from '../core/builder-copy.js';
@@ -23,7 +23,7 @@ import { esc } from '../core/util.js';
 import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { bomDetail, bomDetailLinks, bomDrawerHtml, bomKitProductHtml, bomRowKey, catalogueRecordFor, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
+import { bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomRowKey, catalogueRecordFor, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
@@ -201,13 +201,11 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
   const kitNames = new Map<string, string>();
   let drawers = 0, scope = '';
   const rowHtml = (it: BuilderBomItem, cat: string, kitId = ''): string => {
-    const ordering = bomOrdering(it);
-    const offer = ordering?.url ? [{ url: ordering.url, title: ordering.seller || '' }] : [];
     const qty = it.quantity != null ? (it.unit ? it.quantity + ' ' + esc(it.unit) : it.quantity + 'x') : '';
     const perKit = it.perKit && String(it.perKit) !== String(it.quantity) ? it.quantity + ' used \u00b7 ' + it.perKit + ' in the kit' : '';
     const key = bomRowKey(scope + cat, it, kitId);
-    const name = itemDisplayName(cat, it.name, bomRowNames(it)), { says, order } = orderingWords(bundledDisplayName(it.name, bomRowNames(it)), ordering, it.quantity, partDescription(it.name, bomRowNames(it)));
-    const detail = [perKit, it.donor, offer.length ? '' : order, says, it.description, it.note].filter(Boolean).map(v => esc(v)).join(' · ');
+    const name = itemDisplayName(cat, it.name, bomRowNames(it)), { notes, offer, order } = bomRowDetails(it);
+    const detail = [perKit, it.donor, notes].filter(Boolean).map(v => esc(v)).join(' · ');
     const tickText = String(name) + [it.perKit ? it.perKit + ' per kit' : '', bomTickDescription(it), it.note].filter(Boolean).map(String).join(' - ');
     const info = bomDetail(catalogueRecordFor(catalogue, owner, it), it.kit ? it.name : name);
     if (it.kit) {

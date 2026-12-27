@@ -102,3 +102,12 @@ test('a part met while building finds its row, first in the supply asked for, wi
   assert.deepEqual([bomRowForItem(list, 'cmp_screw', 'kit'), bomRowForItem(list, 'cmp_screw', 'self-sourced'), bomRowForItem(list, 'cmp_pin'), bomRowForItem(list, 'cmp_missing')],
     [{ row: inKit, category: 'kit', kitName: 'Hardware kit', total: 28 }, { row: loose, category: 'self-sourced', kitName: '', total: 28 }, { row: pin, category: 'self-sourced', kitName: '', total: 2 }, null]);
 });
+test('a paired project with the same component and stock names cannot supply the guide’s part button', () => {
+  const project = 'other', stock = { name: 'Foam tape', quantity: 0.3, unit: 'm' };
+  const list: [string, BomItem[]][] = [
+    ['kit', [{ project, name: 'Other kit', kit: { id: 'foreign', items: [{ ...screw, project, quantity: 12 }] } }]],
+    ['Parts', [{ ...stock, project, quantity: 2 }, stock]],
+  ];
+  assert.equal(bomRowForItem(list, 'cmp_screw'), null);
+  assert.deepEqual(bomRowForItem(list, 'foam tape'), { row: stock, category: 'Parts', kitName: '', total: 0.3 });
+});
