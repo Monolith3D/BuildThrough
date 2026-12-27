@@ -175,18 +175,17 @@ test('a locked download opens nothing and says so', async () => {
   await tile.dispatchEvent('click');
   assert.deepEqual((await does(null)).log, ['builder']);
 });
-test('the parts tile says what is behind it and leads to each in one press, and to the list alone where nothing is offered to fetch', async () => {
+test('the parts tile says what is behind it and is one button to it', async () => {
   const own = await page(), given: Given = { rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], names: { version: 1, names: {}, ordering: { a: { url: 'https://shop.example/a', seller: 'Shop' } } } }, tile = own.locator('.delivtile');
-  const lands = () => own.evaluate(() => ({ view: String((window as unknown as InPage).api.curView?.()), first: document.querySelector('#delivBody.listfirst') ? 'list' : 'files', lead: document.querySelector('#delivHd .lead')?.textContent, note: document.querySelector('#bomNote')?.textContent }));
-  for (const [name, first, press] of [['Parts list', 'list', 'Enter'], ['Files', 'files', ' ']] as const) {
+  const lands = () => own.evaluate(() => ({ view: String((window as unknown as InPage).api.curView?.()), lead: document.querySelector('#delivHd .lead')?.textContent, note: document.querySelector('#bomNote')?.textContent }));
+  for (const press of ['Enter', ' ']) {
     assert.equal((await open(given)).says[1], '1 file · 1 distinct item · shop links');
-    assert.deepEqual([await tile.getAttribute('role'), await tile.locator('button').allTextContents()], [null, ['Parts list', 'Files']]);
-    await tile.getByRole('button', { name }).press(press);
+    assert.deepEqual([await tile.getAttribute('role'), await tile.locator('button').count(), await tile.locator('.pv').textContent(), await tile.locator('.entrymark svg').count()], ['button', 0, 'Open', 1]);
+    await tile.press(press);
     await own.locator('#bomTable details.bomcat').first().waitFor({ state: 'attached' });
-    assert.deepEqual(await lands(), { view: 'deliv', first, lead: 'Everything your configuration needs, generated from the resolved build.', note: 'This list updates automatically from the parts in your selected configuration. Open a group, then open a part to see shop links.' }, name);
+    assert.deepEqual(await lands(), { view: 'deliv', lead: 'Everything your configuration needs, generated from the resolved build.', note: 'This list updates automatically from the parts in your selected configuration. Open a group, then open a part to see shop links.' });
   }
   assert.equal((await open({ ...given, names: { version: 1, names: {} }, bare: true })).says[1], '1 distinct item', 'no shop links and no files where there are none');
-  assert.deepEqual([await tile.getAttribute('role'), await tile.locator('button').count(), await tile.locator('.pv').textContent()], ['button', 0, 'Open']);
 });
 test('a parts list that did not load is asked for again when the page opens again, and only then', async () => {
   const own = await page(), asks: number[] = [], says = (what: RegExp) => own.locator('.delivtile .meta', { hasText: what }).waitFor(), list = '**/projects/demo/bom.json';

@@ -13,7 +13,7 @@ import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
 import { confirmDialog } from '../core/chrome.js';
-import { actionDetailsEl, clearEl, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
+import { actionDetailsEl, clearEl, ENTRY_MARKS_HTML, type EntryMark, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
 import { pagePhase, persistReconcile, progForBuild, resumeFrom } from '../core/store.js';
 import { currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
@@ -29,7 +29,7 @@ import { guideOfPartner } from '../core/open-guide.js';
 import { narrates } from '../core/smart-descriptor.js';
 import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
 import type { BuildGuide, BuildPage } from '../core/guide.js';
-import type { BomCategory, PartsWay, ReaderContext, StageRun } from './reader-surfaces.js';
+import type { BomCategory, ReaderContext, StageRun } from './reader-surfaces.js';
 
 export const CONFIGURE_START_NOTE = 'Pick the options that fit your build';
 interface BuildChoiceRow {
@@ -96,7 +96,6 @@ export function selectOverviewChoiceRows(rows: readonly BuildChoiceRow[] | null 
   return selected.slice(0, Math.max(0, limit));
 }
 
-const PARTS_WAYS: Readonly<Record<PartsWay, string>> = { list: 'Parts list', files: 'Files' };
 export function deliverablesMeta({ files = 0, kits = 0, lines = 0, kitRows = kits, shops = false }: DeliverablesStats = {}): string {
   const count = (n: number, what: string) => n + ' ' + what + (n === 1 ? '' : 's');
   return [files ? count(files, 'file') : '', count(Math.max(0, lines - kitRows), 'distinct item'), kits ? count(kits, 'kit') : '', shops ? 'shop links' : ''].filter(Boolean).join(' \u00b7 ');
@@ -212,8 +211,8 @@ export function createStagesScreen(R: ReaderContext) {
     });
   }
 
-  function deliverablesTileState(): { meta: string; ways: PartsWay[] } | null {
-    const tile = (meta: string, ways: PartsWay[] = []) => ({ meta, ways });
+  function deliverablesTileState(): { meta: string } | null {
+    const tile = (meta: string) => ({ meta });
     if (packageWithheld()) return tile('');
     if (!BUILDER_DOCS_STATE._deliv) return tileWaits ? tile('Loading the files and the bill of materials…') : null;
     if (BUILDER_DOCS_STATE._deliv.sourceFailed) return tile(Object.keys(BUILDER_DOCS_STATE._deliv.failures || {}).includes('bom') ? 'The bill of materials did not load. Open to try again' : 'Part of the download did not load. Open to try again');
@@ -221,7 +220,7 @@ export function createStagesScreen(R: ReaderContext) {
     if (bomNativeIssue()) return tile('The bill of materials has a problem. Open to see it');
     const files = offeredFileParts().length + generatedPackageFiles().length + Number(offeredWholeBuild());
     const { lines, kitRows, kits } = R.bomCounts(cats);
-    return tile(deliverablesMeta({ files, lines, kits, kitRows, shops: hasShopLinks(cats) }), lines && files ? ['list', 'files'] : []);
+    return tile(deliverablesMeta({ files, lines, kits, kitRows, shops: hasShopLinks(cats) }));
   }
 
   function enterBuilder(): void {
@@ -410,11 +409,8 @@ export function createStagesScreen(R: ReaderContext) {
     renderBuildChoiceStrip('buildChoiceStrip', staged);
     const entry = document.createElement('div');
     entry.className = 'buildentry';
-    const appendEntryTile = (cls: string, name: string, meta: string, pv: string, onOpen: () => void, { facts = null, locked = false, lead = false, ways = [] }: { facts?: string | null; locked?: boolean; lead?: boolean; ways?: readonly (readonly [string, () => void])[] } = {}): void => {
-      const el = tileEl({ cls, name: esc(name), meta: esc(meta), facts: facts ? esc(facts) : null, pv: ways.length ? '' : pv });
-      el.querySelector('.pv')?.append(...ways.map(([textContent, go]) => Object.assign(document.createElement('button'), { type: 'button', textContent, onclick: (e: Event) => { e.stopPropagation(); go(); } })));
-      if (ways.length) el.onclick = onOpen;
-      else wireTile(el, onOpen, locked);
+    const appendEntryTile = (cls: string, name: string, meta: string, pv: string, onOpen: () => void, { facts = null, locked = false, lead = false, mark }: { facts?: string | null; locked?: boolean; lead?: boolean; mark?: EntryMark } = {}): void => {
+      const el = wireTile(tileEl({ cls, name: esc(name), meta: esc(meta), facts: facts ? esc(facts) : null, pv, mark: mark ? ENTRY_MARKS_HTML[mark] : '' }), onOpen, locked);
       if (lead) el.classList.add('entry-lead');
       entry.appendChild(el);
     };
@@ -426,7 +422,7 @@ export function createStagesScreen(R: ReaderContext) {
     if (primer && R.primerAvailable()) appendEntryTile('guidetile primertile', primer.title, 'What to decide, buy and check first', 'Read', () => {
       applyView('primer');
       histPush('primer');
-    });
+    }, { mark: 'primer' });
     if (hasGuide) {
       const gs = R.guideTileState();
       appendEntryTile('guidetile', tcopy('guide', 'title', 'Guided setup'), gs ? gs.meta : tcopy('guide', 'note', 'No answers assumed'), gs ? gs.pv : 'Start', () => {
@@ -437,7 +433,7 @@ export function createStagesScreen(R: ReaderContext) {
     if (hasConfig) appendEntryTile('cfgtile', tcopy('configure', 'title', 'Configure your build'), tcopy('configure', 'note', CONFIGURATION_STATE.configured && MATRIX_STATE.MAT ? 'Review selected options' : CONFIGURE_START_NOTE), CONFIGURATION_STATE.configured ? 'Reconfigure' : labels.configureStart, () => {
       enterConfig();
       histPush('config');
-    }, { lead: unconfig });
+    }, { lead: unconfig, mark: 'configure' });
     let entryPlaced = false;
     if (entry.children.length) {
       host.appendChild(entry);
@@ -446,8 +442,11 @@ export function createStagesScreen(R: ReaderContext) {
     const appendDeliverablesTile = (): void => {
       const delivOffered = deliverables();
       if (delivOffered) ensureDeliverablesTileData();
-      const ds = delivOffered ? deliverablesTileState() : null, ways = ds?.ways ?? [], open = (way?: PartsWay) => () => { R.enterDeliverables(way); histPush('deliv'); };
-      appendEntryTile('delivtile', tcopy('prepare', 'title', PARTS_PAGE), ds ? ds.meta : tcopy('prepare', 'note', 'Files, BOM & your config'), delivOffered ? labels.deliverablesOpen : LOCKED_LABEL, open(ways[0]), { locked: !delivOffered, ways: ways.map(way => [PARTS_WAYS[way], open(way)]) });
+      const ds = delivOffered ? deliverablesTileState() : null;
+      appendEntryTile('delivtile', tcopy('prepare', 'title', PARTS_PAGE), ds ? ds.meta : tcopy('prepare', 'note', 'Files, BOM & your config'), delivOffered ? labels.deliverablesOpen : LOCKED_LABEL, () => {
+        R.enterDeliverables();
+        histPush('deliv');
+      }, { locked: !delivOffered, mark: 'parts' });
       if (!entryPlaced) {
         host.appendChild(entry);
         entryPlaced = true;
