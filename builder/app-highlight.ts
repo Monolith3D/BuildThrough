@@ -14,7 +14,7 @@ import { setPartHighlight } from '../core/appearance.js';
 import { returnToSharedFinish, takeOwnFinish } from '../core/part-mesh.js';
 import { $ } from './app.js';
 import { invalidate, requestBuilderFrame } from './app-frame-loop.js';
-import { onTrackerBomArrived, trackerAttachContents, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerRowDecorate } from './app-tracker.js';
+import { onTrackerBomArrived, trackerForgetDecorated, trackerIntroducedRows, trackerIsAssembly, trackerRowDecorate } from './app-tracker.js';
 import { TRACKER_SINGLE_COUNT, namedParts, trackerLegendCopies, trackerLegendRows, trackerParts } from '../core/stage-tracker.js';
 import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playback.js';
 import { displayedStep } from './app-stage-nav.js';
@@ -55,14 +55,14 @@ function legendParts(label: string): { count: string; name: string } {
   return m ? { count: at(m, 1), name: at(m, 2) } : { count: '', name: label || '' };
 }
 
-function installsRowEl(count: string, label: string, keys: readonly string[]): HTMLElement {
+function installsRowEl(count: string, label: string, keys: readonly string[], contentsId = ''): HTMLElement {
   const el = Object.assign(document.createElement('div'), { className: 'pvInstalls-row' });
   const dot = Object.assign(document.createElement('span'), { className: 'pvInstalls-dot' });
   dot.setAttribute('aria-hidden', 'true');
   const name = Object.assign(document.createElement('span'), { className: 'pvtrack-nm pvPart' });
   name.append(document.createTextNode(label));
   el.append(dot, Object.assign(document.createElement('span'), { className: 'pvtrack-n', textContent: count || TRACKER_SINGLE_COUNT }), name);
-  trackerRowDecorate(el, keys);
+  trackerRowDecorate(el, keys, contentsId);
   return el;
 }
 
@@ -71,9 +71,8 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
   const rows: HTMLElement[] = [], page = shownPage();
   trackerIntroducedRows(CURSOR_STATE.cur).forEach(row => {
     const parts = trackerParts(row.name, row.count);
-    const el = installsRowEl(parts.count, parts.name, row.keys);
+    const el = installsRowEl(parts.count, parts.name, row.keys, row.assembly ? 'intro:' + CURSOR_STATE.cur + ':' + row.name : '');
     el.classList.add('pvInstalls-intro');
-    if (row.assembly) trackerAttachContents(el, () => trackerKeysContents(row.keys), 'intro:' + CURSOR_STATE.cur + ':' + row.name);
     rows.push(el);
   });
   const legend = trackerLegendRows(units.map(u => {
@@ -86,9 +85,8 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
     rows.push(el);
   });
   legend.forEach(row => {
-    const el = installsRowEl(row.count + 'x', row.name, row.keys);
+    const el = installsRowEl(row.count + 'x', row.name, row.keys, row.assembly ? 'legend:' + CURSOR_STATE.cur + ':' + row.units[0] : '');
     el.dataset.unit = row.units.join(' ');
-    if (row.assembly) trackerAttachContents(el, () => trackerKeysContents(row.keys), 'legend:' + CURSOR_STATE.cur + ':' + row.units[0]);
     rows.push(el);
   });
   host.replaceChildren(...rows);

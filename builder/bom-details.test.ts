@@ -1,10 +1,11 @@
 // What stands behind a row of the parts list: the bodies its picture turns, its record in the catalogue, and what the open row prints.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BomDocument, BomItem } from '../core/bom.js';
+import { sizedBomRows, type BomDocument, type BomItem } from '../core/bom.js';
 import type { MatrixDocument } from '../core/build-resolve.js';
 import { parseCatalogue, type CatalogueRecord } from '../core/catalogue.js';
 import { must } from '../core/checked.js';
+import { partNamesDocument, setPartNames } from '../core/part-names.js';
 import { registerGeneratorPlugin } from '../core/project-plugins.js';
 import { setBuilderDocs } from '../core/state-builder-docs.js';
 import { setConfiguration } from '../core/state-configuration.js';
@@ -12,7 +13,7 @@ import { partial, registryEntries } from '../core/state-doubles.support.ts';
 import { setGuide } from '../core/state-guide.js';
 import { setMatrix } from '../core/state-matrix.js';
 import { setModel } from '../core/state-model.js';
-import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl } from './bom-details.js';
 
 // Two motors bought whole, each a body and a shaft. Three screws. A bracket made of two that are the same.
 const motor = { name: 'Motor', componentId: 'asm:motor' }, screw = { name: 'Screw', componentId: 'cmp_screw' }, bracket = { name: 'Bracket', componentId: 'cmp_bracket', mergedFrom: ['cmp_copy'] };
@@ -84,12 +85,26 @@ test('an open row prints its picture, its words as words, every seller, and its 
   is(bomDetailHtml(bare), id(canvas('Bearing')), 'nothing known, nothing said');
   is(bomDetailHtml({ ...bare, kitName: 'Hardware Kit', origin: 'Motion', links: files, rowNote: 'Use the <short> ones' }), id(canvas('Bearing'), '<div class="bomdrawer-text"><p class="bomdrawer-desc delivnote">Use the &lt;short&gt; ones</p></div>') + from(section('Source', '<p class="bomdrawer-origin delivnote">Part of the Hardware Kit</p>'), own));
   const shop = { label: 'Shop', url: 'https://shop.example/bearing', meta: '' }, buys = (title: string) => id(canvas('Bearing')) + from(links(title, link(shop.label, shop.url)), own);
-  is(bomDetailHtml({ ...bare, origin: 'Motion', offers: [shop], links: files }), buys('Buy this part'), 'where to buy it is no file');
+  const included = { ...bare, origin: 'Included with the chain', offers: [shop], links: files };
+  is(bomDetailHtml(included), id(canvas('Bearing')) + from(section('Source', '<p class="bomdrawer-origin delivnote">Included with the chain</p>'), links('Where to buy', link(shop.label, shop.url)), own));
+  is(bomDetailHtml(included, 'drawer'), buys('Buy this part'), 'the parts table already identifies the source');
   is(bomDetailHtml({ ...bare, inKit: true, offers: [shop], links: files }), buys('Sold separately'));
-  is(bomDetailHtml({ ...bare, offers: [shop], order: 'Option: <A>' }), id(canvas('Bearing')) + from(links('Buy this part', link(shop.label, shop.url)).replace('</ul>', '</ul><p class="bomdrawer-order delivnote">Option: &lt;A&gt;</p>')), 'how to order it stands under its shop');
-  is(bomDetailHtml({ ...base, offers: [{ ...shop, url: must(SCREW.offers[0], 'a seller').url }] }), id(canvas('Screw &lt;b&gt;'), words) + from(sold('Buy this part')), 'a seller the catalogue names is named once');
+  const kitSource = section('Source', '<p class="bomdrawer-origin delivnote">Part of the Hardware Kit</p>');
+  is(bomDetailHtml({ ...base, inKit: true, kitName: 'Hardware Kit', preview: false }), id(words) + from(kitSource, sold('Sold separately')), 'a seller cannot replace the kit that supplies the part');
+  is(bomDetailHtml({ ...bare, offers: [shop], order: 'Option: <A>' }), id(canvas('Bearing')) + from(links('Where to buy', link(shop.label, shop.url)).replace('</ul>', '</ul><p class="bomdrawer-order delivnote">Option: &lt;A&gt;</p>')), 'how to order it stands under its shop');
+  is(bomDetailHtml({ ...base, offers: [{ ...shop, url: must(SCREW.offers[0], 'a seller').url }] }), id(canvas('Screw &lt;b&gt;'), words) + from(sold('Where to buy')), 'a seller the catalogue names is named once');
   is(bomDetailHtml({ ...bare, preview: false, origin: 'Motion' }), from(section('Source', '<p class="bomdrawer-origin delivnote">Motion</p>')));
   is(bomKitProductHtml(must(bomDetail(KIT, 'Hardware Kit'), 'the kit')), `<div class="bomkit-product"><div class="bomdrawer-in">${from(links('Buy this kit', ...KIT.offers.map(({ label, url }) => link(label, url))))}</div></div>`);
+});
+test('the sheet details keep the selected width and height beside the ordering specification', t => {
+  const prior = partNamesDocument();
+  t.after(() => setPartNames(prior));
+  const sized = sizedBomRows([{ name: 'Rear sheet' }], { at: {}, sheets: { 'Rear sheet': { thicknessMm: 3, cut: [{ mm: 191.25 }, { mm: 520 }] } } }, {});
+  const sheet = must(sized.rows[0], 'the selected sheet');
+  setPartNames(null);
+  assert.equal(bomRowDetails(sheet).notes, '3 mm sheet, cut to 191.25 × 520 mm (width × height)');
+  setPartNames({ version: 1, names: {}, ordering: { 'Rear sheet': { spec: 'Notch on the top edge.' } } });
+  assert.equal(bomRowDetails(sheet).notes, 'Notch on the top edge. · 3 mm sheet, cut to 191.25 × 520 mm (width × height)');
 });
 test('a row is known by what it is and by the kit it is in', () => {
   const key = (...of: Parameters<typeof bomRowKey>) => bomRowKey(...of), kit = (name: string) => ({ name: 'Kit', kit: { id: name, items: [] } });
@@ -101,4 +116,13 @@ test('a part met while building finds its row, first in the supply asked for, wi
   const list: [string, BomItem[]][] = [['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [inKit] } }]], ['self-sourced', [loose, pin]]];
   assert.deepEqual([bomRowForItem(list, 'cmp_screw', 'kit'), bomRowForItem(list, 'cmp_screw', 'self-sourced'), bomRowForItem(list, 'cmp_pin'), bomRowForItem(list, 'cmp_missing')],
     [{ row: inKit, category: 'kit', kitName: 'Hardware kit', total: 28 }, { row: loose, category: 'self-sourced', kitName: '', total: 28 }, { row: pin, category: 'self-sourced', kitName: '', total: 2 }, null]);
+});
+test('a paired project with the same component and stock names cannot supply the guide’s part button', () => {
+  const project = 'other', stock = { name: 'Foam tape', quantity: 0.3, unit: 'm' };
+  const list: [string, BomItem[]][] = [
+    ['kit', [{ project, name: 'Other kit', kit: { id: 'foreign', items: [{ ...screw, project, quantity: 12 }] } }]],
+    ['Parts', [{ ...stock, project, quantity: 2 }, stock]],
+  ];
+  assert.equal(bomRowForItem(list, 'cmp_screw'), null);
+  assert.deepEqual(bomRowForItem(list, 'foam tape'), { row: stock, category: 'Parts', kitName: '', total: 0.3 });
 });

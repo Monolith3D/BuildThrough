@@ -4,6 +4,7 @@ import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
+import { occurrenceRegistryKey } from './util.js';
 import type { BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
@@ -27,7 +28,7 @@ export interface ExternalLinkInput { title?: string; url?: string; label?: strin
 export type BomRowKind = 'part' | 'assembly';
 const selectedSize = Symbol('selected size');
 export interface BomItem {
-  [selectedSize]?: { sheet: true; tick: string } | { stl: string; tick: string | undefined };
+  [selectedSize]?: { tick: string } | { stl: string; tick: string | undefined };
   category?: string;
   name?: string;
   componentId?: string;
@@ -389,8 +390,10 @@ export function sizeLawMm(law: BomSizeLaw, at: Record<string, number>, size: Rea
   }
   return mm;
 }
-function printedStraights(prints: BomPrints, at: Record<string, number>, size: Readonly<Record<string, unknown>> | null | undefined, view: BomOccurrenceView): Map<string, BomItem[]> {
-  const groups = new Map<string, Map<string, { type: string; mm: number; count: number }>>();
+interface SizedLinks { prints: Map<string, string>; supplies: Map<string, string> }
+interface PrintGroup { line: BomItem; ids: string[] }
+function printedStraights(prints: BomPrints, at: Record<string, number>, size: Readonly<Record<string, unknown>> | null | undefined, view: BomOccurrenceView): Map<string, PrintGroup[]> {
+  const groups = new Map<string, Map<string, { type: string; mm: number; ids: string[] }>>();
   for (const raw of view.ids) {
     const id = stripOcc(raw);
     const law = prints.occurrences[id];
@@ -403,16 +406,16 @@ function printedStraights(prints: BomPrints, at: Record<string, number>, size: R
       groups.set(item, byItem);
     }
     let group = byItem.get(key);
-    if (!group) byItem.set(key, group = { type: law.type, mm, count: 0 });
-    group.count++;
+    if (!group) byItem.set(key, group = { type: law.type, mm, ids: [] });
+    group.ids.push(id);
   }
-  const out = new Map<string, BomItem[]>();
-  groups.forEach((byItem, item) => out.set(item, [...byItem.values()].sort((a, b) => a.mm - b.mm).map(({ type, mm, count }) => {
+  const out = new Map<string, PrintGroup[]>();
+  groups.forEach((byItem, item) => out.set(item, [...byItem.values()].sort((a, b) => a.mm - b.mm).map(({ type, mm, ids }) => {
     const kind = prints.types[type] as BomReleasedPrintType;
     const text = String(mm);
     const released = kind.released.find(e => Math.abs(e.mm - mm) < 0.01);
-    const line: BomItem = { name: `${kind.label} ${text} mm`, quantity: count, fileLabel: 'STL', fileFolder: kind.folder };
-    return released ? { ...line, url: prints.root + released.file, description: `Printed to ${text} mm: ${released.file.split('/').pop()}.` } : { ...line, note: `No released STL matches ${text} mm.` };
+    const line: BomItem = { name: `${kind.label} ${text} mm`, quantity: ids.length, preview: ids.map(occurrenceRegistryKey), fileLabel: 'STL', fileFolder: kind.folder };
+    return { ids, line: released ? { ...line, url: prints.root + released.file, description: `Printed to ${text} mm: ${released.file.split('/').pop()}.` } : { ...line, note: `No released STL matches ${text} mm.` } };
   })));
   return out;
 }
@@ -434,7 +437,7 @@ function withPrintCount(row: BomItem, line: BomItem, split = false): BomItem {
 
 const validCut = (mm: number) => mm >= 1 && mm <= 1e6;
 export const NO_CUT_SIZE = 'Its size rule gives no cut length from 1 to 1,000,000 mm for this build.';
-export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView): { rows: BomItem[]; lengths: Map<string, number> } {
+export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView, links?: SizedLinks): { rows: BomItem[]; lengths: Map<string, number> } {
   const lengths = new Map<string, number>();
   if (!sized) return { rows, lengths };
   const out: BomItem[] = [], rowOf = new Map<string, string>();
@@ -448,9 +451,10 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
     const name = String(row.name || '');
     const made = straights?.get(String(row.componentId || ''));
     if (made) {
-      out.push(...made.map(line => {
+      out.push(...made.map(({ line, ids }) => {
         const { mergedFrom: _m, cadNames: _c, ...rest } = row;
         const own = `${String(row.componentId || '')}@${String(line.name || line.url || '')}`;
+        if (links) for (const id of ids) links.prints.set(id, bomIdentity({ componentId: own }));
         return withPrintCount(row, { ...rest, ...line, componentId: own, geomId: own }, made.length > 1);
       }));
       continue;
@@ -463,6 +467,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
     }
     const strip = sized.lengths?.[name];
     if (strip) {
+      links?.supplies.set(bomIdentity(row), bomIdentity({ name: strip.supply }));
       addCount(lengths, strip.supply, (Number(row.quantity) || 0) * sizeLawMm(strip, sized.at, size));
       continue;
     }
@@ -474,7 +479,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
         const description = `${sheet.thicknessMm} mm sheet, cut to ${round3(a)} × ${round3(b)} mm (width × height)`;
         const tick = `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a, b))} × ${Math.round(Math.min(a, b))} mm`;
         const cut = sheet.outline ? { cutOutline: { widthMm: a, heightMm: b, cornerRadiusMm: sheet.outline.cornerRadiusMm, holeDiaMm: 0, holes: [] } } : {};
-        out.push({ ...row, ...cut, description, [selectedSize]: { sheet: true, tick } });
+        out.push({ ...row, ...cut, description, [selectedSize]: { tick } });
       }
       continue;
     }
@@ -526,14 +531,14 @@ function memberOf(build: Build, project: BuildProject): BomMember {
 }
 export const openBomMember = (build: Build = currentBuild()): BomMember => memberOf(build, guideOf(build));
 
-export function memberBomRows(member: BomMember): BomItem[] {
+export function memberBomRows(member: BomMember, links?: SizedLinks): BomItem[] {
   const nothingListed = member.optional && ![...member.occurrences].length;
   const configured: BomOccurrenceResult = nothingListed ? { applied: true, matchedOccurrences: 0, rows: [] } : bomRowsForOccurrences(member.source, member.manifest, member.occurrences, member.geometryMeta, member.material);
   if (!member.project) ST._bomNativeIssue = configured.applied ? null : { code: configured.reason, message: BOM_ISSUE_MESSAGES[configured.reason || ''] || 'The configured BOM could not be generated from imported project data.' };
   if (!configured.applied) return [];
   const occurrenceMap = bomOccurrences(member.source);
   const view: BomOccurrenceView = { ids: member.occurrences, itemOf: id => occurrenceMap?.[id]?.item };
-  const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, member.size, view);
+  const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, member.size, view, links);
   const sets = member.sets ?? 1;
   const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
   const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
@@ -716,16 +721,27 @@ export function inKitSubassembly(rel: readonly string[] | null | undefined, patt
   return (rel || []).slice(0, -1).some(name => match.test(String(name || '')));
 }
 
-let unitCategoryMemo: { key: string; source: unknown; manifest: unknown; table: unknown; map: Map<string, string> } | null = null;
-export function bomUnitCategories(cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, installOrder: readonly string[] = []): Map<string, string> {
-  const member = openBomMember();
+interface UnitSources { categories: Map<string, string>; details: Map<string, BomItem | null> }
+let unitSourcesMemo: { key: string; build: Build; result: UnitSources } | null = null;
+export function bomUnitSources(cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, installOrder: readonly string[] = []): UnitSources {
+  const build = currentBuild(), key = bomDonorId() + '|' + JSON.stringify(cfg || {}) + '|' + installOrder.join(',');
+  if (unitSourcesMemo?.build === build && unitSourcesMemo.key === key) return unitSourcesMemo.result;
+  const member = openBomMember(build);
   const { source, manifest } = member;
   const table = partNamesDocument();
-  const key = bomDonorId() + '|' + JSON.stringify(cfg || {}) + '|' + installOrder.join(',');
-  if (unitCategoryMemo && unitCategoryMemo.key === key && unitCategoryMemo.source === source && unitCategoryMemo.manifest === manifest && unitCategoryMemo.table === table) return unitCategoryMemo.map;
-  const map = new Map<string, string>();
+  const map = new Map<string, string>(), details = new Map<string, BomItem | null>();
   const occurrences = bomOccurrences(source);
-  const plain = aggregateBom(memberBomRows(member));
+  const links: SizedLinks = { prints: new Map(), supplies: new Map() };
+  const plain = aggregateBom(memberBomRows(member, links));
+  if (occurrences && (links.prints.size || links.supplies.size)) {
+    const rows = new Map(plain.flatMap(([, items]) => items.map(row => [bomIdentity(row), row] as const)));
+    for (const raw of member.occurrences) {
+      const id = stripOccTrim(raw), ref = occurrences[id];
+      if (!ref) continue;
+      const item = links.prints.get(id) ?? links.supplies.get(bomIdentity({ componentId: ref.item }));
+      if (item) details.set(ref.unit || id, rows.get(item) ?? null);
+    }
+  }
   const split = bomWithKits(plain, cfg);
   if (occurrences && split !== plain) {
     const supplied = new Map<string, number>();
@@ -746,8 +762,8 @@ export function bomUnitCategories(cfg: Record<string, unknown> | null | undefine
     for (const id of ordered) {
       const ref = occurrences[id];
       if (!ref || typeof ref !== 'object') continue;
-      const row = templates.get(bomIdentity({ componentId: ref.item }));
       const unit = String(ref.unit || id);
+      const row = details.get(unit) ?? templates.get(bomIdentity({ componentId: ref.item }));
       if (!row || map.has(unit)) continue;
       const name = String(row.name || '');
       const nth = (used.get(name) || 0) + 1;
@@ -760,8 +776,9 @@ export function bomUnitCategories(cfg: Record<string, unknown> | null | undefine
       map.set(unit, category);
     }
   }
-  unitCategoryMemo = { key, source, manifest, table, map };
-  return map;
+  const result = { categories: map, details };
+  unitSourcesMemo = { key, build, result };
+  return result;
 }
 
 export function bomSections(rows: BomItem[] = currentBomRows()): BomSection[] {
@@ -793,7 +810,7 @@ export function linkedBomIdentities(): Set<string> {
   const out = new Set<string>();
   if (!bomSourceRows(bomSource()).length) return out;
   aggregateBom().forEach(([, items]) => items.forEach(item => {
-    if (!bomItemLinks(item).length) return;
+    if (item.project || !bomItemLinks(item).length) return;
     const identity = bomIdentity(item);
     if (identity) out.add(identity);
   }));
@@ -813,11 +830,6 @@ export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]
 }
 
 export const bomTickDescription = (row: BomItem): string | undefined => row[selectedSize]?.tick ?? row.description;
-
-export function sheetSpecification(row: BomItem): string | undefined {
-  const size = row[selectedSize];
-  return size && 'sheet' in size ? [bomOrdering(row)?.spec, row.description].filter(Boolean).join(' · ') : undefined;
-}
 
 export function bomCsv() {
   const quote = (value: unknown) => {
