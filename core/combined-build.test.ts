@@ -47,6 +47,20 @@ const inEvery = <T>(build: World, read: (guide: string) => T): T => {
   return first as T;
 };
 
+test('a preview of reuse changes the same donor group as the parts list control', () => {
+  const withDonors = (side: Side, group: string, name: string) => ({ ...side, partNames: { ...side.partNames, version: 1 as const, names: {}, donors: [group, 'shared'].map(id => ({ id, label: id, parts: [{ name, quantity: 1 }] })) } });
+  const sides = { carrier: withDonors(carrier, 'first', 'Beam'), slide: withDonors(slide, 'second', 'End') };
+  const reused = inEvery(world({ sides }), () => {
+    const from = (id?: string) => bomSections(undefined, id).flatMap(s => s.categories.filter(([cat]) => cat === 'reused').flatMap(([, items]) => items.map(it => it.name)));
+    const projected = from('shared');
+    assert.deepEqual(from(), []);
+    setBomDonor('shared');
+    assert.deepEqual(from(), projected);
+    setBomDonor('');
+    return projected;
+  });
+  assert.deepEqual(reused, ['Beam']);
+});
 test('the parts list names the same kits, files, shops and reused parts whichever guide is open', () => {
   const { bill, csv, reused } = inEvery(world(), () => {
     const seen = { bill: listed(), csv: bomCsv(), donors: bomDonorOptions().map(donor => donor.id) };

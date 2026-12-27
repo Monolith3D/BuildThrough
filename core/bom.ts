@@ -654,14 +654,14 @@ export function setBomDonor(id: string) {
   if (group) selectedDonors.set(group, id);
 }
 
-export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, naming: BomNaming = guideNaming(cfg)): Array<[string, BomItem[]]> {
+export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, naming: BomNaming = guideNaming(cfg), donorId = donorChoice(naming.table)): Array<[string, BomItem[]]> {
   const { table, source, project } = naming;
   const kits = table?.kits || [];
   const config = cfg || {};
   const supply = table?.supplyAxis ? String(config[table.supplyAxis] ?? '') : '';
   const platform = table?.platformAxis ? String(config[table.platformAxis] ?? '') : '';
   const applies = kits.filter(kit => (!kit.material || kit.material === supply) && matchesBomConfig(kit.when, config));
-  const donor = donorOptions({ ...naming, cfg: config }).find(o => o.id === donorChoice(table));
+  const donor = donorOptions({ ...naming, cfg: config }).find(o => o.id === donorId);
   if (!applies.length && !donor) return categories;
   const stock = new Map(donor?.parts.filter(p => matchesBomConfig(p.when, config)).map(p => [p.name, p.quantity]));
   const countable = (item: BomItem) => !item.unit, need = new Map<string, number>();
@@ -781,13 +781,15 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
   return result;
 }
 
-export function bomSections(rows: BomItem[] = currentBomRows()): BomSection[] {
+export function bomSections(rows: BomItem[] = currentBomRows(), donorId?: string): BomSection[] {
   const labels = [...new Set(rows.map(row => row.section || ''))];
   if (!labels.length) labels.push('');
   const parts = buildParts(), { projects } = currentBuild();
+  const group = donorId === undefined ? undefined : donorGroup(donorNaming().table);
   return labels.map(label => {
     const owner = label ? projects.find(({ id }) => parts?.some(part => part.project === id && part.label === label)) : undefined, naming = owner ? namingOf(owner) : guideNaming();
-    return { label, categories: bomWithKits(aggregateBom(rows.filter(row => (row.section || '') === label), bomCategoryOrder(naming.source)), naming.cfg, naming) };
+    const donor = group && group === donorGroup(naming.table) ? donorId : undefined;
+    return { label, categories: bomWithKits(aggregateBom(rows.filter(row => (row.section || '') === label), bomCategoryOrder(naming.source)), naming.cfg, naming, donor) };
   });
 }
 export const configuredBom = (): Array<[string, BomItem[]]> => bomSections().flatMap(section => section.categories);

@@ -2,8 +2,8 @@ import { ST } from '../core/state.js';
 import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
-import { orderingWords, partDescription } from '../core/part-names.js';
-import { bomIdentity, bomItemForOccurrence, bomOrdering, bomRowNames, bundledDisplayName, manifestParts, openBomMember, type BomItem } from '../core/bom.js';
+import { categoryDisplayName, orderingWords, partDescription } from '../core/part-names.js';
+import { bomDonorId, bomDonorOptions, bomIdentity, bomItemForOccurrence, bomOrdering, bomRowNames, bomSections, bomTickDescription, bundledDisplayName, currentBomRows, itemDisplayName, manifestParts, openBomMember, type BomItem } from '../core/bom.js';
 import { resolveBomPreviewKeys } from '../core/project-plugins.js';
 import { catalogueDetail, type CatalogueRecord, type CatalogueSnapshot } from '../core/catalogue.js';
 import { escHTML, externalLinkHTML } from '../core/primitives.js';
@@ -55,7 +55,45 @@ export function bomRowDetails(row: BomItem) {
 }
 
 export const bomDetailLinks = (links: readonly { title?: string; url: string }[]): BomDetailLink[] => links.map(s => ({ label: s.title || 'Source', url: s.url, meta: '' }));
-export const bomRowKey = (category: string, row: BomItem, kitId = ''): string => JSON.stringify([kitId, category, row.project || '', row.kit ? 'kit:' + row.kit.id : (bomIdentity(row) || String(row.name || ''))]);
+export const bomRowKey = (category: string, row: BomItem, kitId = '', owner = ''): string => JSON.stringify([kitId, category, row.project || owner, row.kit ? 'kit:' + row.kit.id : (row.componentId || row.geomId ? bomIdentity(row) : row.name || '')]);
+
+export function bomSheetRow(cat: string, it: BomItem, kitId: string, owner: string) {
+  const name = itemDisplayName(cat, it.name ?? '', bomRowNames(it));
+  const qty = it.quantity == null ? '' : it.quantity + (it.unit ? ' ' + it.unit : 'x');
+  const tickText = it.kit ? it.name ?? '' : name + [it.perKit ? it.perKit + ' per kit' : '', bomTickDescription(it), it.note].filter(Boolean).map(String).join(' - ');
+  return { name, qty, tickText, key: bomRowKey(cat, it, kitId, owner) };
+}
+
+function sheetChecks(sections: ReturnType<typeof bomSections>, owner: string) {
+  const checks: [string, string][] = [];
+  for (const { categories } of sections) for (const [cat, items] of categories) {
+    const heading = categoryDisplayName(cat, bomRowNames(items[0])).trim();
+    const add = (item: BomItem, kitId = '') => {
+      const { qty, tickText, key } = bomSheetRow(cat, item, kitId, owner);
+      checks.push([[heading, tickText.trim(), qty.trim()].join(' | '), key]);
+    };
+    for (const item of items) {
+      add(item);
+      if (item.kit) for (const member of item.kit.items) add(member, item.kit.id);
+    }
+  }
+  return checks;
+}
+
+export function ambiguousSheetRows(): Set<string> {
+  const donors = bomDonorOptions(), ambiguous = new Set<string>();
+  if (!donors.length) return ambiguous;
+  const rows = currentBomRows(), owner = ownerProjectId(), selected = bomDonorId();
+  const onSheet = new Map(sheetChecks(bomSections(rows), owner));
+  for (const donor of ['', ...donors.map(d => d.id)]) {
+    if (donor === selected) continue;
+    for (const [saved, key] of sheetChecks(bomSections(rows, donor), owner)) {
+      const current = onSheet.get(saved);
+      if (current && current !== key) ambiguous.add(current);
+    }
+  }
+  return ambiguous;
+}
 
 export function safeHttpUrl(value: unknown): string {
   const text = clean(value);

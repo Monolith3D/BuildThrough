@@ -348,6 +348,89 @@ test('the offline checklist reads the selected cut and keeps a tick saved under 
     assert.equal(await sheet.evaluate(k => localStorage.getItem(k), key), '{}');
   } finally { await sheet.close(); }
 });
+test('two lines with the same category, name and count keep independent checks in the downloaded sheet', async () => {
+  await shared?.close();
+  shared = undefined;
+  const own = await page(), items = ['a', 'b', 'c'];
+  await does({ rows: parts(...items), guide: ONE, ...CHOSEN, bom: items, bare: true, names: { version: 1, names: { a: 'Bolt', b: 'Bolt', c: 'Nut' } } }, ['enterDeliverables']);
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]);
+  const { files } = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = await at.browser.newPage();
+  try {
+    const original = String(await files['Build_sheet.html']?.async('string')), ticks = String(await files['checklist.js']?.async('string'));
+    let html = original;
+    await sheet.route('**/Build_sheet.html', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await sheet.route('**/checklist.js', route => route.fulfill({ contentType: 'text/javascript', body: ticks }));
+    await sheet.goto(at.base + '/Build_sheet.html');
+    const boxes = sheet.locator('#bomSec input[type=checkbox]'), marks = () => boxes.evaluateAll(els => els.map(el => (el as HTMLInputElement).checked));
+    assert.deepEqual(await sheet.locator('#bomSec td[data-tick]').evaluateAll(els => els.map(el => el.getAttribute('data-tick'))), ['Bolt', 'Bolt', 'Nut']);
+    await sheet.evaluate(() => localStorage.setItem('monolith.package.checks.' + (document.body.dataset.packageBuild || 'build'), JSON.stringify({ 'Parts | Bolt | 1x': 1, 'Parts | Nut | 1x': 1 })));
+    await sheet.reload();
+    assert.deepEqual(await marks(), [false, false, true], 'a former tick with two possible owners cannot pick either line');
+    assert.deepEqual(await boxes.evaluateAll(els => els.map(el => el.getAttribute('aria-label'))), [
+      'Picked: Parts | Bolt | 1x', 'Picked: Parts | Bolt | 1x', 'Picked: Parts | Nut | 1x',
+    ]);
+    const toggle = async (index: number) => {
+      await boxes.nth(index).evaluate(el => (el as HTMLInputElement).click());
+      await sheet.reload();
+      return marks();
+    };
+    assert.deepEqual(await toggle(1), [false, true, true]);
+    html = original.replace('<td class="qty">1x</td><td data-tick="Bolt">', '<td class="qty">2x</td><td data-tick="Bolt">');
+    await sheet.reload();
+    assert.deepEqual(await sheet.locator('#bomSec td.qty').allTextContents(), ['2x', '1x', '1x']);
+    assert.deepEqual(await marks(), [false, true, true], 'a new quantity for the first line leaves the second alone');
+    assert.deepEqual(await toggle(1), [false, false, true]);
+    html = original;
+    await sheet.reload();
+    assert.deepEqual(await marks(), [false, false, true], 'bringing the first line back does not revive an old tick');
+    assert.deepEqual(await toggle(1), [false, true, true]);
+    assert.deepEqual(await toggle(0), [true, true, true]);
+    assert.deepEqual(await toggle(1), [true, false, true]);
+    assert.deepEqual(await toggle(0), [false, false, true]);
+  } finally { await sheet.close(); }
+});
+test('reusing stock does not let the only remaining match inherit a shared check', async () => {
+  await shared?.close();
+  shared = undefined;
+  const own = await page();
+  await does({ rows: parts('a1', 'a2', 'b1', 'b2', 'c'), guide: ONE, ...CHOSEN, bom: ['a', 'b', 'c'], bare: true,
+    names: { version: 1, names: { a: 'Bolt', b: 'Bolt', c: 'Nut' }, donors: [{ id: 'old', label: 'Old machine', parts: [{ name: 'a', quantity: 1 }] }] } }, ['enterDeliverables']);
+  const donor = own.locator('#bomDonorChoice');
+  await donor.evaluate(el => (el as HTMLInputElement).click());
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]);
+  assert.ok(await donor.isChecked());
+  assert.equal(await own.locator('[data-shared-tick]').count(), 0, 'only a saved sheet needs migration');
+  const { files } = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = await at.browser.newPage();
+  try {
+    await sheet.goto(at.base + '/builder.html');
+    const html = String(await files['Build_sheet.html']?.async('string'));
+    await sheet.setContent(html.replace('<script src="checklist.js"></script>', ''));
+    assert.deepEqual(await sheet.locator('tr[data-shared-tick] .qty').allTextContents(), ['2x']);
+    const former = { 'Parts | Bolt | 2x': 1, 'Parts | Bolt | 1x': 1, 'Parts | Nut | 1x': 1 };
+    const key = await sheet.evaluate(() => 'monolith.package.checks.' + (document.body.dataset.packageBuild || 'build'));
+    await sheet.evaluate(([key, former]) => localStorage.setItem(key, JSON.stringify(former)), [key, former] as const);
+    await sheet.addScriptTag({ content: String(await files['checklist.js']?.async('string')) });
+    const checked = await sheet.locator('#bomSec input:checked').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+    assert.deepEqual(checked.sort(), ['Picked: Parts | Bolt | 1x', 'Picked: Parts | Nut | 1x']);
+    assert.ok(!(await sheet.evaluate(k => Object.keys(JSON.parse(localStorage.getItem(k) || '{}') as Record<string, number>), key)).includes('Parts | Bolt | 2x'));
+  } finally { await sheet.close(); }
+});
+test('a saved kit list can only restore a kit it identifies uniquely', async () => {
+  const sheet = await at.browser.newPage(), key = 'monolith.package.checks.demo';
+  try {
+    await sheet.goto(at.base + '/builder.html');
+    const kit = (id: string, name: string) => '<tr class="bomkit" data-bom-key="' + id + '"><td class="qty">1x</td><td data-tick="' + name + '">' + name + '</td></tr>';
+    await sheet.setContent('<body data-package-build="demo"><div id="bomSec"><details open class="bomcat"><summary class="bcname">Kits</summary><table class="bom"><tbody>'
+      + kit('a', 'Small') + kit('b', 'Small') + kit('c', 'Large') + '</tbody></table></details></div></body>');
+    const older = { 'Kits | Small1 distinct itemScrew | 1x': 1, 'Kits | Large2 distinct itemsBoltNut | 1x': 1 };
+    await sheet.evaluate(([key, older]) => localStorage.setItem(key, JSON.stringify(older)), [key, older] as const);
+    await sheet.addScriptTag({ url: at.base + '/assets/package/checklist.js' });
+    const boxes = sheet.getByRole('checkbox');
+    assert.deepEqual(await boxes.evaluateAll(els => els.map(el => (el as HTMLInputElement).checked)), [false, false, true]);
+    await boxes.last().uncheck();
+    assert.equal(await sheet.evaluate(k => localStorage.getItem(k), key), '{}');
+  } finally { await sheet.close(); }
+});
 test('what is measured in metres is no count of parts, and a zero is left out on the tile and on the page', async () => {
   const foam: Given = { rows: parts('a', 'foam', 'tape'), guide: ONE, ...CHOSEN, bom: ['a', 'foam', 'tape'], units: { foam: 'm', tape: 'm' }, categories: { foam: 'Soft', tape: 'Soft' } }, own = await page(), counts = () => own.locator('#bomCount, .bccount').allTextContents();
   const tile = async (given: Given) => (await open(given)).says[1];

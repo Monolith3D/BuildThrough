@@ -194,6 +194,10 @@ test('kits take what they hold, a machine taken apart gives what fits, and the r
     kit: [['General FL Kit', 2, [['Insert', 8], ['Plate', 3], ['Screw', 10]]], ['Z Kit', 2, [['Block', 8], ['Screw', 20]]]],
     'self-sourced': [['Belt', 4], ['Grease', 'Buy tube'], ['Screw', 4], ['SubScrew', 2]], custom: [['Insert', 2]], reused: [['Rail', 2, 'Donor A'], ['Screw', 4, 'Donor A']],
   }, 'as many kits as the part that counts them asks for, the more particular kit first, and of 38 screws 30 from kits and 4 from the donor');
+  const without = split(bomWithKits(input, config, undefined, ''));
+  assert.deepEqual(without['self-sourced'], [['Belt', 4], ['Grease', 'Buy tube'], ['Rail', 2], ['Screw', 8], ['SubScrew', 2]]);
+  assert.equal(bomDonorId(), 'fl');
+  assert.deepEqual(split(bomWithKits(input, config)), all, 'comparing with no reuse leaves the chosen stock allocation alone');
   assert.deepEqual(Object.keys(all), ['kit', 'self-sourced', 'custom', 'reused'], 'in the order of the project');
   assert.deepEqual(split(bomWithKits(input, { ...config, rail: 'large' })).reused, [['Screw', 4, 'Donor A']], 'what the donor has for another choice stays there');
 
