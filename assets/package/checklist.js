@@ -62,9 +62,13 @@
     var qty = row.querySelector('td.qty');
     var category = (label && label.textContent || '').trim();
     var tick = name && name.getAttribute('data-tick');
+    var item = (name && (tick || name.textContent) || '').trim(), count = (qty && qty.textContent || '').trim();
+    var kit = /(^|\s)bomkit(\s|$)/.test(row.className || '');
+    var words = name && !kit ? Array.prototype.map.call(name.childNodes, function (node) { return node.textContent.trim(); }).filter(Boolean).join(' ') : item;
     return {
-      id: [category, (name && (tick || name.textContent) || '').trim(), (qty && qty.textContent || '').trim()].join(' | '),   // the row's saved identity, in the wording earlier sheets saved
-      kit: /(^|\s)bomkit(\s|$)/.test(row.className || '') && tick ? { head: category + ' | ' + tick.trim(), tail: ' | ' + (qty && qty.textContent || '').trim() } : null
+      id: [category, item, count].join(' | '),
+      label: [category, words || item, count].join(' | '),
+      kit: kit && tick ? { head: category + ' | ' + item, tail: ' | ' + count } : null
     };
   }
   // A shop heading (tr.bomshop) groups the lines under it and is not a part, so it gets no box.
@@ -102,7 +106,7 @@
     box.type = 'checkbox';
     box.className = 'chrome-choice-native';
     box.checked = state[id] === 1;
-    box.setAttribute('aria-label', 'Picked: ' + id);
+    box.setAttribute('aria-label', 'Picked: ' + identities[index].label);
     box.addEventListener('change', function () {
       if (box.checked) state[id] = 1;
       else delete state[id];

@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, sheetSpecification, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitCategories, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -259,7 +259,7 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
     {name:'M3 nut',quantity:32,category:'self-sourced'},
   ],sized,{build_x:300,build_y:350,build_z:300},{ids:['occ|occ_x','occ|occ_y'],itemOf:id=>occMap[id]});
   assert.equal(res.rows.length,5,'consumed length strips drop and sized rails split per released length');
-  assert.equal(res.rows[0]?.description,'3 mm sheet, cut to 450 × 450 mm');
+  assert.equal(res.rows[0]?.description,'3 mm sheet, cut to 450 × 450 mm (width × height)');
   assert.deepEqual(res.rows.filter(r=>r.fileFolder==='STLs/Horizontals').map(r=>[r.name,r.quantity,r.url]),[
     ['Horizontal side 328 mm',1,'https://example.invalid/repo/blob/main/STLs/Horizontals/300_side.stl'],
     ['Horizontal side 378 mm',1,'https://example.invalid/repo/blob/main/STLs/Horizontals/350_side.stl'],
@@ -273,6 +273,55 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   const badSized=validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},supplies:{'Foam tape':{roundUpM:-1}},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}});
   assert.ok(badSized.length>=6);
   assert.ok(badSized.some(p=>p.includes('must be above zero')));
+});
+
+test('sheet sizes keep width, height and fractional cuts in the CSV beside any ordering specification', () => {
+  const open = (spec?: string) => {
+    build({ config: { size: 'small' }, names: spec ? names({ ordering: { Bracket: { spec } } }) : null,
+      bom: { ...motors, rules: { sized: { at: {}, sheets: { Bracket: { thicknessMm: 3, cut: [{ mm: 191.25 }, { mm: 520 }] } } } } } });
+    return bomCsv().split('\r\n');
+  };
+  const [header, ...plain] = open();
+  const sheet = must(currentBomRows().find(row => row.name === 'Bracket'), 'the selected sheet');
+  assert.equal(sheet.description, '3 mm sheet, cut to 191.25 × 520 mm (width × height)');
+  assert.equal(bomTickDescription(sheet), '3 mm sheet, cut to 520 × 191 mm');
+  assert.equal(sheetSpecification(sheet), sheet.description);
+  assert.equal(header, 'Part Name,Quantity,Category,Kit,Per Kit,Source,Description');
+  assert.ok(plain.includes('Bracket,2,Parts,,,,"3 mm sheet, cut to 191.25 × 520 mm (width × height)"'));
+  open('Notch on the top edge.');
+  assert.equal(sheetSpecification(must(currentBomRows().find(row => row.name === 'Bracket'), 'notched sheet')), 'Notch on the top edge. · 3 mm sheet, cut to 191.25 × 520 mm (width × height)');
+  assert.ok(open('+Cut, "A"').includes('Bracket,2,Parts,,,,,,"\'+Cut, ""A""","3 mm sheet, cut to 191.25 × 520 mm (width × height)"'));
+});
+
+test('split print sets use their selected counts in the archive and keep distinct files', () => {
+  const rails = (other: string, b = 200, name = 'Rail_x3') => sizedBomRows([{ name, componentId: 'rail', quantity: 3 }], {
+    at: {}, prints: { root: 'files/', files: {}, types: { rail: { label: 'Rail', folder: 'STLs', released: [{ mm: 100, file: 'short_x3.stl' }, { mm: 200, file: other }] } },
+      occurrences: { a: { type: 'rail', mm: 100 }, b: { type: 'rail', mm: b }, c: { type: 'rail', mm: b } } }
+  }, {}, { ids: ['a', 'b', 'c'], itemOf: () => 'rail' }).rows;
+  const taken = new Set<string>(), [short, long] = rails('long_x3.stl');
+  assert.ok(short && long);
+  assert.equal(short.description, undefined);
+  assert.equal(bomTickDescription(short), 'Printed to 100 mm: short_x3.stl.');
+  const together = at(rails('long_x3.stl', 100), 0);
+  assert.equal(bomTickDescription(together), together.description);
+  assert.deepEqual([short.url, long.url], ['files/short_x3.stl', 'files/long_x3.stl']);
+  assert.equal(packagedFileName({ ...short }, taken), '1x_short.stl');
+  assert.equal(packagedFileName(long, taken), '2x_long.stl');
+  assert.equal(packagedFileName({ url: 'LONG.stl', quantity: 2, fileFolder: 'STLs' }, taken), '2x_LONG (2).stl');
+  assert.equal(packagedFileName({ url: 'LONG.stl', quantity: 2, fileFolder: 'Other' }, taken), '2x_LONG.stl');
+  assert.equal(packagedFileName({ ...short, url: 'files/controller_x3.stl' }, taken), '1x_controller_x3.stl');
+  assert.equal(packagedFileName(at(rails('other_x86.stl'), 1), taken), '2x_other_x86.stl');
+  assert.equal(packagedFileName(at(rails('long_x3.stl', 200, 'Rail'), 0), taken), '1x_short_x3.stl');
+  assert.equal(packagedFileName(together, taken), '3x_short.stl');
+  for (const url of ['long_x3.stl?raw=1', 'long%5Fx3.stl', 'long_x3.stl#file']) {
+    assert.equal(packagedFileName(at(rails(url), 1), new Set()), '2x_long.stl');
+  }
+  assert.equal(packagedFileName(at(rails('invalid%xy_x3.stl'), 1), new Set()), '2x_file');
+  const fixed = sizedBomRows([{ name: 'clip_x4', quantity: 4 }], {
+    at: {}, prints: { root: 'files/', files: { clip_x4: 'clip_x4.stl' }, types: {}, occurrences: {} }
+  }, {}).rows;
+  assert.equal(packagedFileName(at(fixed, 0), taken), '4x_clip.stl');
+  assert.equal(packagedFileName({ name: 'clip_x4', quantity: 4, url: 'clip_x4.stl' }, taken), '4x_clip_x4.stl');
 });
 
 test('a project sizes its own sheet and cut pieces from size expressions, and the package cuts the sheet at the chosen size',()=>{
@@ -293,7 +342,7 @@ test('a project sizes its own sheet and cut pieces from size expressions, and th
   for(const [a,b,width,height] of [[120,140,200,200],[200,160,360,220],[460,300,880,360],[250,410,460,470]] as const){
     setConfiguration('cfgSize', {size_a:a,size_b:b});
     const rows=currentBomRows();
-    assert.equal(rows.find(row=>row.name==='Plate')?.description,`2 mm sheet, cut to ${Math.max(width,height)} × ${Math.min(width,height)} mm`);
+    assert.equal(rows.find(row=>row.name==='Plate')?.description,`2 mm sheet, cut to ${width} × ${height} mm (width × height)`);
     assert.equal(rows.find(row=>row.name==='Rod')?.description,`Cut to ${a+55} mm`,'the rod row shows its length at this size');
     assert.equal(rows.find(row=>row.name==='Peg')?.description,undefined,'a row with no size rule is left alone');
     const files=generatedPackageFiles();

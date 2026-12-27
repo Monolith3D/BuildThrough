@@ -324,6 +324,24 @@ test('a row says what the part is, its shop says how to order it, and the sheet 
   assert.match(String(await packed['BOM/BOM.csv']?.async('string')), /FFB0361-R00,Order 1 pack of 2,"Maker FFB0361, 12 V"/, 'the table for the shop keeps every field');
   await sheet.close();
 });
+test('the offline checklist reads the selected cut and keeps a tick saved under the former dimensions', async () => {
+  const sheet = await at.browser.newPage(), key = 'monolith.package.checks.demo', saved = 'Sheets | Panel3 mm sheet, cut to 400 × 200 mm | 1x';
+  try {
+    await sheet.goto(at.base + '/builder.html');
+    await sheet.setContent('<body data-package-build="demo"><div id="bomSec"><details open class="bomcat"><summary class="bcname">Sheets</summary><table class="bom"><tbody>'
+      + '<tr><td class="qty">1x</td><td data-tick="Panel3 mm sheet, cut to 400 × 200 mm"><span class="bomname">Panel</span><div class="delivnote">3 mm sheet, cut to 200.25 × 400 mm (width × height)</div></td></tr>'
+      + '<tr><td class="qty">2x</td><td data-tick="Rail 200 mmPrinted to 200 mm: rail_x6.stl.">Rail 200 mm</td></tr></tbody></table></details></div></body>');
+    await sheet.evaluate(([key, saved]) => localStorage.setItem(key, JSON.stringify({ [saved]: 1 })), [key, saved] as const);
+    await sheet.addScriptTag({ url: at.base + '/assets/package/checklist.js' });
+    const boxes = sheet.getByRole('checkbox');
+    assert.deepEqual(await boxes.evaluateAll(els => els.map(el => el.getAttribute('aria-label'))), [
+      'Picked: Sheets | Panel 3 mm sheet, cut to 200.25 × 400 mm (width × height) | 1x', 'Picked: Sheets | Rail 200 mm | 2x',
+    ]);
+    assert.ok(await boxes.first().isChecked());
+    await boxes.first().uncheck();
+    assert.equal(await sheet.evaluate(k => localStorage.getItem(k), key), '{}');
+  } finally { await sheet.close(); }
+});
 test('what is measured in metres is no count of parts, and a zero is left out on the tile and on the page', async () => {
   const foam: Given = { rows: parts('a', 'foam', 'tape'), guide: ONE, ...CHOSEN, bom: ['a', 'foam', 'tape'], units: { foam: 'm', tape: 'm' }, categories: { foam: 'Soft', tape: 'Soft' } }, own = await page(), counts = () => own.locator('#bomCount, .bccount').allTextContents();
   const tile = async (given: Given) => (await open(given)).says[1];

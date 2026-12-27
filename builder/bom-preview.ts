@@ -9,7 +9,7 @@ import { configureIso } from '../core/camera-fit.js';
 import { applyEnvironment, setPartHighlight } from '../core/appearance.js';
 import { occurrenceRegistryKey } from '../core/util.js';
 import { builderPixelRatio } from '../core/scene.js';
-import { bomItemLinks, configuredBom, type BomItem } from '../core/bom.js';
+import { bomItemLinks, configuredBom, sheetSpecification, type BomItem } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
 import { dialogFrameHTML, dialogShell } from '../core/chrome.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
@@ -369,7 +369,7 @@ export function openPartDialog(request: { item: string; category: string; name: 
   const units = safeBomPreviews('[part dialog]').unitFor(row);
   const links = bomDetailLinks(bomItemLinks(row));
   const origin = categoryDisplayName(found.category);
-  const rowNote = [row.description, row.note].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
+  const rowNote = [sheetSpecification(row) ?? row.description, row.note].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
   const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' }), 'partdlg');
   const host = sh.q('.partdlg-in');
   let open = true, painted = partCatalogue;
