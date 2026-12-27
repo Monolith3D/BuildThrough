@@ -8,10 +8,10 @@ import { guideOf } from '../core/guide.support.ts';
 import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
 import { builderShellHTML } from './shell.js';
 
-/** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out. */
+/** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out, `bodies` say which other part a part is bought with. */
 interface Given {
   axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
-  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>;
+  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bodies?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>;
 }
 const BOOT = `
   const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve, store, player, builds, selector] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
@@ -19,7 +19,7 @@ const BOOT = `
   const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', primer: 'primer', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
   Object.assign(window, { log: [], leave: state.supersedeRoute });
   window.openProject = given => {
-    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, folders = {}, units = {}, bare, later, beside } = given;
+    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, folders = {}, units = {}, bodies = {}, bare, later, beside } = given;
     const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
     for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'primerOn', 'builderPreview']) state.setSurfaces(key, false);
     document.body.className = 'm-ui-root';
@@ -37,7 +37,7 @@ const BOOT = `
     model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
     const said = { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' };
     docs.setBuilderDocs('_delivFailures', bom === 'failed' ? { bom: said } : {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, '') }]] : [])) } });
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
     builds.setPartners(beside ? [{ id: 'other', ds: { id: 'other', label: 'Other', base: '' }, registry: new Map(beside.parts.map(key => [key, { meshes: [], occId: key.slice(4) }])), manifest: null, materialBindings: {}, smartObjects: null, matrix: { version: 1, sections: [], axes: [], rows: [] }, guide: beside, bom: null, partNames: null, sizes: null, partDetails: {} }] : []);
     selector.installProjectSelectorHooks(beside ? { projectsAddress: () => '', leaveForProjects() {}, crumbs: (id, label) => [{ label }], buildParts: () => [{ project: 'demo', label: 'Demo', guide: true }, { project: 'other', label: 'Other', guide: false }] } : null);
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
@@ -235,9 +235,9 @@ test('a stage counts the parts it adds: not those from before, not one the build
     { stage: 'Frame', id: 's1', shows: ['occ|a'] },
     { stage: 'Panel', id: 's2', opens: ['occ|a'], shows: ['occ|a', 'occ|b'] },
     { stage: 'Panel', id: 's3', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|n1', 'occ|other'] },
-    { stage: 'Screws', id: 's4', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|desk', 'occ|n1', 'occ|n2', 'tmpdup|copy'] },
+    { stage: 'Screws', id: 's4', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|desk', 'occ|n1', 'occ|n2', 'occ|n3', 'tmpdup|copy'] },
   ]);
-  assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], download: false })).facts, ['1 part', '1 part', '2 parts']);
+  assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '1 part', '2 parts'], 'and a bought part counts once, however many bodies it has');
 });
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };

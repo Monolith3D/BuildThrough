@@ -245,10 +245,10 @@ export function createStagesScreen(R: ReaderContext) {
     const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomDocument | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
     const before = new Set((partner?.runs ?? stageRuns()).filter(r => r.end < i).flatMap(r => at(shown, r.end).shows));
     const { descriptors } = (partner?.own.smartObjects ?? {}) as { descriptors?: Parameters<typeof narrates>[1] };
-    const parts = at(shown, end).shows.filter(key => {
-      const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0];
-      return !!entry && !entry.narrationOnly && !before.has(key) && (!bomed || !entry.occId || !!bomItemInSource(entry.occId, bom));
-    }).length;
+    const parts = new Set(at(shown, end).shows.flatMap(key => {
+      const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0], bought = entry?.occId ? bomItemInSource(entry.occId, bom) : null;
+      return !entry || entry.narrationOnly || before.has(key) || (bomed && entry.occId && !bought) ? [] : [bought?.unit ?? key];
+    })).size;
     const node = ctx.progress.groups[g], r = node ? Math.min(node.r, n - 1) : -1;
     const isDone = !!(node && n > 0 && r >= n - 1);
     const isPartial = !!(node && !isDone && r >= 0);
