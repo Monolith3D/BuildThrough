@@ -148,7 +148,6 @@ export const INFO_MARK_HTML = svgMark('<circle cx="12" cy="12" r="8.6"/><path d=
 export const DOWNLOAD_MARK_HTML = svgMark('<path d="M12 3.6v10.8"/><path d="M7.6 10 12 14.4 16.4 10"/><path d="M4.2 16.4v2.4a1.6 1.6 0 0 0 1.6 1.6h12.4a1.6 1.6 0 0 0 1.6-1.6v-2.4"/>', 15, '2');
 export const FOLDER_MARK_HTML = svgMark('<path d="M3.2 18.6V6.4a1.6 1.6 0 0 1 1.6-1.6h4.1l2.4 2.8h7.9a1.6 1.6 0 0 1 1.6 1.6v9.4a1.6 1.6 0 0 1-1.6 1.6H4.8a1.6 1.6 0 0 1-1.6-1.6Z"/>', 12, '2');
 
-// The marks of the entry cards, drawn at 32 px: .tone is the soft second colour of studio.css.
 const entryMark = (body: string) => svgMark(body, 32, '1.5');
 export const ENTRY_MARKS_HTML = {
   primer: entryMark('<path class="tone" d="M8.3 4.7H6.8a2 2 0 0 0-2 2v12.4a2 2 0 0 0 2 2h10.4a2 2 0 0 0 2-2V6.7a2 2 0 0 0-2-2h-1.5"/><rect x="8.3" y="2.9" width="7.4" height="3.6" rx="1.3"/><path d="m8.5 13.4 2.5 2.5 4.6-5.2"/>'),
