@@ -18,6 +18,14 @@ test('what a project needs leads to what was picked, a project that nothing lead
   const refused: PairMatrix[] = [{ projects: ['a','b'], rows: [{ cells: { pair: { both: 'out' } }, reason: 'Pick one of the two.' }] }, { projects: ['b','c'], rows: [] }];
   assert.deepEqual([evaluateSelection(['a','c'], refused), evaluateSelection(['a','b'], refused)], ['c cannot connect to this selection.', 'Pick one of the two.'], 'two that never go together lead nowhere');
 });
+test('a way is offered only when everything then fits together, and a refusal says the names', () => {
+  const on = (host: string): PairMatrix => ({ projects: ['head', host], rows: [{ target: { project: 'head', occurrences: ['block'] }, cells: { pair: { both: 'out' } }, replaces: true }] });
+  const kind = (id: string, code: string): PairMatrix => ({ projects: ['frame', id], rows: [{ cells: { 'frame.kind': { [code]: 'need' } }, reason: 'Pick the other frame.' }] });
+  const pairs = [on('kit'), on('machine'), on('rig'), kind('kit', 'low'), kind('rig', 'tall'), kind('lift', 'tall')], says = (...ids: string[]) => evaluateSelection(ids, pairs, id => id.toUpperCase());
+  assert.deepEqual([says('kit', 'machine'), says('kit', 'lift')], ['MACHINE cannot connect to this selection.', 'LIFT cannot connect to this selection.'], 'the only way between the two is refused');
+  assert.deepEqual([says('lift', 'head'), says('lift', 'head', 'rig'), says('lift', 'head', 'rig', 'frame')], ['HEAD needs RIG to connect.', 'HEAD needs FRAME to connect.', ''], 'the way that fits, not the first one');
+  assert.equal(says('kit', 'head', 'machine'), 'KIT and MACHINE both replace the same part in HEAD.');
+});
 test('a veto wins across pairs and competing replacements refuse in either order', () => {
   const target = {project:'b', occurrences:['part']};
   const pairs: PairMatrix[] = [

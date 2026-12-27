@@ -54,14 +54,17 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
     if (projects.some(id => reached.has(id))) projects.forEach(id => reached.add(id));
   const missing = ids.find(id => !reached.has(id));
   if (missing) {
-    const met = new Set([missing]), ways = [[missing]], joins = pairs.filter(p => !p.rows.some(row => !row.target && !row.when && row.cells.pair?.both === 'out'));
-    for (const way of ways) for (const { projects } of joins) {
+    const met = new Set([missing]), ways = [[missing]];
+    for (const way of ways) for (const { projects } of pairs) {
       const next = projects.includes(way.at(-1) ?? '') ? projects.find(id => !met.has(id)) : undefined;
-      if (next) { met.add(next); ways.push([...way, next]); }
+      if (next && !refusal(activePairs([...ids, ...way, next], pairs), label)) { met.add(next); ways.push([...way, next]); }
     }
     const via = ways.find(way => reached.has(way.at(-1) ?? ''))?.find(id => !ids.includes(id));
     return via ? label(missing) + ' needs ' + label(via) + ' to connect.' : label(missing) + ' cannot connect to this selection.';
   }
+  return refusal(active, label);
+}
+function refusal(active: PairMatrix[], label: (id: string) => string): string {
   const limits = new Map<string, [number, number]>();
   const rules = active.flatMap(p => p.rows).filter(row => !row.target && !row.when);
   for (const p of active) for (const s of p.sizes ?? []) if (!s.when) {
@@ -74,12 +77,12 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
     if ((axis === 'pair' && marks.both === 'out') || (need.length && !need.some(code => rules.every(r => cellSelected(r.cells[axis], code)))))
       return row.reason || 'These projects have no common option.';
   }
-  try { pairEffects(active.map(p => ({...p, rows:p.rows.filter(r => !r.when && r.cells.pair?.both === 'out')})), {}); }
+  try { pairEffects(active.map(p => ({...p, rows:p.rows.filter(r => !r.when && r.cells.pair?.both === 'out')})), {}, label); }
   catch (error) { return (error as Error).message; }
   return '';
 }
 
-export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig) {
+export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig, label: (id: string) => string = id => id) {
   const hidden = new Map<string,Set<string>>(), replaced = new Map<string,string>();
   for (const {projects,rows} of pairs) for (const {target, cells, replaces, when} of rows) {
     if (!target || !matches(when,cfg) || cellsSelected(cells,{ ...cfg, pair:'both' })) continue;
@@ -88,7 +91,7 @@ export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig) {
       ids.add(id);
       if (!replaces) continue;
       const key = target.project + '/' + id, by = projects.find(p => p !== target.project) ?? '';
-      if (replaced.has(key) && replaced.get(key) !== by) throw new Error(replaced.get(key) + ' and ' + by + ' both replace the same part in ' + target.project + '.');
+      if (replaced.has(key) && replaced.get(key) !== by) throw new Error(label(replaced.get(key) ?? '') + ' and ' + label(by) + ' both replace the same part in ' + label(target.project) + '.');
       replaced.set(key,by);
     }
     hidden.set(target.project,ids);
