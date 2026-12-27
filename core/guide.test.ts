@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BuildGuide, GUIDE_FORMAT, type Guide } from './guide.ts';
+import { BuildGuide, GUIDE_FORMAT, type Guide, type Vec } from './guide.ts';
 import { readList, writeList } from './guide-lists.ts';
 import { trackerFittedOwners } from './stage-tracker.ts';
 
@@ -102,4 +102,16 @@ test('a copy takes the size step of the build it is drawn in', () => {
 test('lists are written short and read back the same', () => {
   for (const list of [[], [4], [1, 2, 3], [7, 3, 4, 5, 1, 2], [0, 2, 4, 5]]) assert.deepEqual(readList(writeList(list)), list);
   assert.deepEqual(writeList([3, 4, 5, 9]), [3, -2, 9]);
+});
+
+test('a page knows whether a part of it ends at its place, or all of it lies at the bench', () => {
+  const page = { stage: 0, title: 'Page', ms: 500, lead: 0, shows: 0, moving: 1 }, up: Vec = [0, 0, 90];
+  const build = new BuildGuide({ ...guide, parts: ['occ|plate', 'occ|screw', 'tmpdup|more'], lists: [[0, 1], [1], [0], [0, 1, 2]], carts: [], copies: [{ id: 'more', of: 0, page: 3, copies: 1, offset: [0, 0, 9] }], pages: [
+    { ...page, id: 'lies', lay: [{ of: 0, at: up }] },
+    { ...page, id: 'joined', lay: [{ of: 2, at: up }, { of: 1, at: [0, 0, 120] }], moves: [{ of: 1, start: 0, ms: 500, from: [0, 0, 120], to: up }] },
+    { ...page, id: 'turned', lay: [{ of: 0, turn: [1, 0, 0, 0] }] },
+    { ...page, id: 'copied', shows: 3, lay: [{ of: 0, at: up }] },
+    { ...page, id: 'fitted', lay: [{ of: 0, at: up }], moves: [{ of: 1, start: 0, ms: 500, from: up, to: [0, 0, 0] }] },
+  ] }, { config: {}, has: () => true });
+  assert.deepEqual(build.pages.map(({ id, inPlace }) => [id, inPlace]), [['lies', false], ['joined', false], ['turned', false], ['copied', false], ['fitted', true]]);
 });

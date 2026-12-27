@@ -182,7 +182,7 @@ const beside: PairMatrix = {
 };
 const seenOn = (at: ReturnType<typeof openBuild>, page: string) => {
   arrangePages();
-  showPartners(pageContext(key => key === 'occ|' + page));
+  showPartners(pageContext(key => key === 'occ|' + page, () => true));
   return parts().map(mesh => String(mesh.userData.partKey).slice(4)).filter(id => !at('slider').registry.has('occ|' + id));
 };
 
@@ -191,7 +191,15 @@ test('a guide shows its partner only on the pages with the part it stands in for
   assert.deepEqual(seenOn(at, 'dummy'), ['bulb', 'beam', 'cap']);
   assert.deepEqual(seenOn(at, 'right'), ['bulb']);
   assert.deepEqual(seenOn(at, 'left'), ['bulb'], 'a part another project replaces does not bring the partner in');
-  assert.deepEqual([...pageContext(() => true).replaced], ['occ|dummy']);
+  assert.deepEqual([...pageContext(() => true, () => true).replaced], ['occ|dummy']);
+});
+
+test('on a page at the bench the partner around the guide is away, and the guide keeps its place', () => {
+  const around: PairMatrix = { ...beside, rows: [] }, at = openBuild('slider', { sides: { lamp, rail, slider }, pairs: [around, { projects: ['lamp', 'slider'], rows: [] }] });
+  const drawn = [true, false, true].map(inPlace => { arrangePages(); const context = pageContext(() => true, () => inPlace); showPartners(context); return [at('rail').cell?.visible, at('lamp').cell?.visible, context.seated]; });
+  assert.deepEqual(drawn, [[true, true, true], [false, true, true], [true, true, true]]);
+  openBuild('slider', { sides: { rail, slider }, pairs: [beside] });
+  assert.deepEqual([...pageContext(() => true, () => false).partners], ['rail'], 'a partner with a stand-in follows that part alone');
 });
 
 test('on the pages a partner leaves out the parts the guide draws itself, in Configure it shows them', () => {
@@ -263,7 +271,7 @@ test('what another project draws has its materials, turns its parts back when it
 test('a project built later in the guide of another has no place on its pages', () => {
   const at = openBuild('rail', { sides: { rail, slider }, pairs: [beside] });
   arrangePages();
-  showPartners(pageContext(() => true));
+  showPartners(pageContext(() => true, () => true));
   assert.equal(at('slider').cell?.visible, false);
 });
 
@@ -277,7 +285,7 @@ test('beside its partner a guide plays at the chosen size, and a tool goes along
   setGuide('OPEN', { holds: () => true, guide: { copies: [] } } as never);
   arrangePages();
   assert.deepEqual(['left', 'right', 'jig', 'ruler'].map(id => { const { seat, placedSeat } = partOf({ registry: openRegistry() }, id).userData; return placedSeat && placedSeat.x - must(seat, id).x; }), [-50, 50, -50, undefined]);
-  assert.equal(pageContext(() => true).seated, true);
+  assert.equal(pageContext(() => true, () => true).seated, true);
 });
 
 test('on the pages only the project whose guide is open keeps its standard size', () => {

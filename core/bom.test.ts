@@ -118,6 +118,8 @@ test('the sheet has a column only for what a line of it says', () => {
   answer = { quantity: 3.5 };
   assert.equal(open(belt), sheet(COLUMNS + ',Unit', 'NEMA17 S45R,1,Parts,,,,', '"GT2 belt, 9/10 mm",3.5,self-sourced,,,,m'));
   assert.equal(open(silent, { name: 'Glue', category: 'self-sourced', note: 'Labelled "spare".' }), sheet(COLUMNS + ',Unit,Note', 'NEMA17 S45R,1,Parts,,,,,', 'Glue,,self-sourced,,,,,"Labelled ""spare""."', '"GT2 belt, 9/10 mm",3.5,self-sourced,,,,m,'));
+  build({ config: { size: 'large' }, bom: { ...motors, data: (motors.data ?? []).map(row => ({ ...row, description: 'Cut to 730 mm' })) } });
+  assert.equal(bomCsv(), sheet(COLUMNS + ',Description', 'NEMA17 S45R,1,Parts,,,,Cut to 730 mm'), 'what the page says under a part');
   answer = {};
 });
 

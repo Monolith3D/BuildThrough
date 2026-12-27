@@ -3,7 +3,7 @@ import type { BuildSpec } from './build-resolve.js';
 import { must } from './checked.js';
 import { indexOccurrenceSlots } from './instance.js';
 import { openGuideOfBuild } from './open-guide.js';
-import { partsDrawnByGuide } from './scene-asset-runtime.js';
+import { partsDrawnByGuide, syncSceneAssetSeats } from './scene-asset-runtime.js';
 import { CURSOR_STATE, setCursor } from './state-cursor.js';
 import { GUIDE_STATE, setGuide } from './state-guide.js';
 import { setMatrix } from './state-matrix.js';
@@ -31,7 +31,7 @@ function open({ id, ds, registry, cell, manifest, materialBindings, smartObjects
 export function inGuideOf<T>(id: string, run: () => T): T | undefined {
   const guest = partnerOf(id), home = openProject(), others = allPartners(), { BUILD } = MODEL_STATE, { OPEN } = GUIDE_STATE, { cur, t } = CURSOR_STATE;
   if (!guest?.guide || !guest.cell || !home.cell || !BUILD) return undefined;
-  const build = currentBuild(BUILD.config), out = leftOut(build, must(build.projects.find(project => project.id === id), id)), root = home.cell;
+  const build = currentBuild(BUILD.config), own = must(build.projects.find(project => project.id === id), id), out = leftOut(build, own), root = home.cell;
   const stood = [home, ...others].flatMap(({ cell }) => cell ? [{ cell, parent: cell.parent, visible: cell.visible, position: cell.position.clone(), quaternion: cell.quaternion.clone(), scale: cell.scale.clone() }] : []);
   try {
     open(guest, () => [home, ...others.filter(other => other !== guest)].map(project => ({ ...project, drawnByGuide: partsDrawnByGuide(project) })), { ...BUILD, out });
@@ -40,6 +40,7 @@ export function inGuideOf<T>(id: string, run: () => T): T | undefined {
     guest.cell.quaternion.identity();
     guest.cell.scale.copy(root.scale);
     guest.cell.visible = true;
+    syncSceneAssetSeats(own.config);
     openGuideOfBuild();
     return run();
   } finally {
