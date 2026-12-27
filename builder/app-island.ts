@@ -9,11 +9,11 @@ import { manualJobsActive } from './app-playback.js';
 
 let _transportEndApplied: boolean | null = null, _transportStartApplied: boolean | null = null;
 let _stageEndApplied: boolean | null = null, _stageEndPending: boolean | null = null;
-let stageEndShown = '';
+let stageEndShown = '', tallCard = { wide: 0, high: 0 };
 let stageEndClearToken = 0;
 let islandScrollToken = 0;
 let islandFollowToken = 0;
-let islandStageEndAt: number | null = null;
+let islandStageEndAt: readonly [HTMLElement, number] | null = null, listAt = 0;
 
 export const stepStill = (index: number): boolean => SURFACES_STATE.builderPreview && pages()[index]?.moving.length === 0;
 
@@ -70,8 +70,10 @@ function syncStageEndBlock(end: boolean): void {
   kicker.className = 'island-kicker t-kicker';
   kicker.textContent = 'Next stage';
   host.replaceChildren(kicker, next.tile);
-  setStageEndDrawer(host, true, stageEndDrawerAnimate());
   stageEndShown = next.name;
+  tallCard = { wide: 0, high: 0 };
+  pickNextCard();
+  setStageEndDrawer(host, true, stageEndDrawerAnimate());
   showStageEnd(stageEndDrawerAnimate(), false, true);
 }
 function settleStageEnd(): void {
@@ -95,26 +97,44 @@ export function syncTransportEnd(): void {
 }
 
 const ISLAND_FOLLOW_SETTLE_MS = 60;
-const STAGE_END_LIST_PX = 84, BODY_LEAST_PX = 98;
+const STAGE_END_LIST_PX = 84, BODY_LEAST_PX = 98, NEXT_CARD_EDGE_PX = 15;
 const oneScroll = (): boolean => !!$('pvIsland')?.classList.contains('onescroll');
 const islandSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
   const was = oneScroll();
   islandScroller();
-  const turned = was !== oneScroll(), drawer = $('pvDrawer');
-  if (!turned && entries.every(({ target }) => target === drawer || target.id === 'pvNext')) return;
+  const turned = was !== oneScroll() || entries.some(({ target }) => target.id === 'pvMiddle'), drawer = $('pvDrawer'), next = $('pvNext');
+  if (!turned && entries.every(({ target }) => target === drawer || (target === next && next.style.height))) return;
   if (stageEndShown) showStageEnd(false, !turned); else if (drawer && playMoreOpen()) revealDrawerBlock(drawer, false);
 }) : null;
 let following = true;
 const letGo = (event: Event): void => { if (!(event instanceof KeyboardEvent) || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End|Tab)$/.test(event.key)) following = false; };
+const roomUnderStep = (middle: HTMLElement, body: HTMLElement): number => {
+  const { top, height } = middle.getBoundingClientRect();
+  return top + height - middle.scrollTop - body.getBoundingClientRect().top;
+};
+function pickNextCard(): void {
+  const island = $('pvIsland'), middle = $('pvMiddle'), body = $('pvBody'), kicker = $('pvNext')?.firstElementChild, card = kicker?.nextElementSibling;
+  if (!island || !middle || !body || !kicker || !card) return;
+  if (tallCard.wide !== body.clientWidth) {
+    const probe = card.cloneNode(true) as Element;
+    island.classList.remove('nextsmall');
+    kicker.after(probe);
+    tallCard = { wide: body.clientWidth, high: probe.getBoundingClientRect().bottom - kicker.getBoundingClientRect().top + NEXT_CARD_EDGE_PX };
+    probe.remove();
+  }
+  island.classList.toggle('nextsmall', tallCard.high > roomUnderStep(middle, body) + 1);
+}
 function islandScroller(): HTMLElement | null {
   const middle = $('pvMiddle'), body = $('pvBody'), drawer = $('pvDrawer');
   if (!middle || !body || !drawer) return null;
   for (const el of [middle, $('pvInstalls'), $('pvDesc'), trackerListEl(), $('pvNext'), drawer]) if (el) islandSizes?.observe(el);
   for (const by of ['wheel', 'touchmove', 'keydown']) middle.addEventListener(by, letGo, { passive: true });
-  const { top, height } = middle.getBoundingClientRect(), above = body.getBoundingClientRect().top - top + middle.scrollTop, least = playMoreOpen() ? drawer.scrollHeight : stageEndShown ? BODY_LEAST_PX : Math.min(BODY_LEAST_PX, body.scrollHeight);
-  const one = height > 0 && above + least > height + 1, was = oneScroll();
+  const least = playMoreOpen() ? drawer.scrollHeight : stageEndShown ? $('pvNext')?.scrollHeight ?? 0 : Math.min(BODY_LEAST_PX, body.scrollHeight);
+  const one = middle.clientHeight > 0 && least > roomUnderStep(middle, body) + 1, was = oneScroll();
+  if (one && !was) listAt = body.scrollTop;
   $('pvIsland')?.classList.toggle('onescroll', one);
-  if (one !== was) middle.scrollTop = islandStageEndAt = 0;
+  if (one !== was) middle.scrollTop = 0;
+  if (was && !one) body.scrollTop = listAt;
   return one ? middle : body;
 }
 export const followInstructions = (): void => { following = true; };
@@ -127,7 +147,8 @@ export function showStepFromTop(): void {
   if (!body || !oneScroll() || playMoreOpen()) return;
   islandScrollToken++;
   islandFollowToken++;
-  body.scrollTop = islandStageEndAt = 0;
+  islandStageEndAt = null;
+  body.scrollTop = 0;
 }
 function islandRevealTop(body: HTMLElement, top: number, height: number): number | null {
   const box = body.clientHeight;
@@ -177,9 +198,12 @@ function giveListRoom(island: HTMLElement, fits: boolean, gap: string): void {
   island.style.setProperty('--stage-end-gap', gap);
 }
 function showStageEnd(animate: boolean, resized = false, fresh = false): void {
-  const island = $('pvIsland'), body = islandScroller(), host = $('pvNext'), list = $('pvTracker'), drawer = $('pvDrawer');
-  if (!island || !body || !host || !stageEndShown) return;
-  if (!island.classList.contains('nextopen')) islandStageEndAt = body.scrollTop;
+  const island = $('pvIsland'), host = $('pvNext'), list = $('pvTracker'), drawer = $('pvDrawer');
+  if (!island || !host || !stageEndShown) return;
+  pickNextCard();
+  const body = islandScroller();
+  if (!body) return;
+  if (!island.classList.contains('nextopen')) islandStageEndAt = [body, body.scrollTop];
   const had = island.classList.contains('nextroom'), below = body.scrollHeight - body.clientHeight - body.scrollTop;
   island.classList.add('nextopen');
   if (fresh && list) {
@@ -195,7 +219,7 @@ function closeIslandStageEnd(animate: boolean): boolean {
   const island = $('pvIsland'), body = islandScroller();
   if (!island || !body || !island.classList.contains('nextopen')) return false;
   giveListRoom(island, false, '');
-  islandScrollTo(body, Math.max(0, islandStageEndAt ?? 0), animate ? STAGE_END_DRAWER_MS : 0);
+  if (islandStageEndAt?.[0] === body) islandScrollTo(body, islandStageEndAt[1], animate ? STAGE_END_DRAWER_MS : 0);
   return true;
 }
 function revealDrawerBlock(host: HTMLElement, animate: boolean): void {

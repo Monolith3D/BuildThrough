@@ -1,9 +1,10 @@
 // Pages for the tests that need a real browser: the shipped stylesheets, and a small server for the shipped modules.
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before } from 'node:test';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 /** The stylesheets of the Builder in the order builder.html links them. */
@@ -40,3 +41,12 @@ export function browserTests(pages: (base: string) => Record<string, string> = (
   });
   return open;
 }
+
+/** Opens a page of its own for each run, and a run with an error in the page fails. */
+export const pagesOf = (at: { browser: Browser }) => async (run: (page: Page) => Promise<void>, options: Parameters<Browser['newPage']>[0] = {}): Promise<void> => {
+  const page = await at.browser.newPage(options), errors: string[] = [];
+  page.setDefaultTimeout(10_000);
+  page.on('pageerror', error => { errors.push(String(error)); });
+  try { await run(page); } finally { await page.close(); }
+  assert.deepEqual(errors, [], 'no browser errors');
+};
