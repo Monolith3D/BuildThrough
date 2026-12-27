@@ -14,6 +14,7 @@ import * as stepImport from '../../pipeline/step_obj_import.ts';
 import * as sx from '../../pipeline/step_structure_extract.ts';
 import type { Body } from '../../pipeline/step_obj_import.ts';
 import { at, got, must, numAt } from '../../server/checked.ts';
+import { displayMaterialName } from '../../core/material-identity.ts';
 import { parse } from '../../server/storage_json.ts';
 import { numberValueOf } from '../../server/json_value.ts';
 import { kernelSkip, writeAssemblyStep, writeBoxStep } from './step_kernel.support.ts';
@@ -630,27 +631,35 @@ test('every valid surface of real exports lies within the rule at centres and ed
   assert.deepEqual(over, [], 'faces past their chord');
 });
 
-test('every body and face keeps its STEP colour', { skip }, () => withTemp('builder-step-looks-', async root => {
+test('every body and face keeps its STEP colour, and the finish the file names', { skip }, () => withTemp('builder-step-looks-', async root => {
   // A grey box with one face painted red, as a two-tone part's STEP carries it.
   const oc = await freshKernel();
   const doc = new oc.TDocStd_Document(new oc.TCollection_ExtendedString('XmlXCAF', true));
-  const shapes = oc.XCAFDoc_DocumentTool.ShapeTool(doc.Main()), colours = oc.XCAFDoc_DocumentTool.ColorTool(doc.Main());
+  const shapes = oc.XCAFDoc_DocumentTool.ShapeTool(doc.Main()), paint = oc.XCAFDoc_DocumentTool.ColorTool(doc.Main());
   const box = new oc.BRepPrimAPI_MakeBox(20, 30, 10).Shape(), label = shapes.AddShape(box, false, false);
   oc.TDataStd_Name.Set(label, new oc.TCollection_ExtendedString('Two tone', true));
-  colours.SetColor(label, new oc.Quantity_ColorRGBA(0.2, 0.2, 0.2, 1), oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
-  colours.SetColor(shapes.AddSubShape(label, new oc.TopExp_Explorer(box, oc.TopAbs_ShapeEnum.TopAbs_FACE).Current()), new oc.Quantity_ColorRGBA(0.8, 0, 0, 1), oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+  paint.SetColor(label, new oc.Quantity_ColorRGBA(0.2, 0.2, 0.2, 1), oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+  paint.SetColor(shapes.AddSubShape(label, new oc.TopExp_Explorer(box, oc.TopAbs_ShapeEnum.TopAbs_FACE).Current()), new oc.Quantity_ColorRGBA(0.8, 0, 0, 1), oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
   shapes.UpdateAssemblies();
   const writer = new oc.STEPCAFControl_Writer();
   writer.SetNameMode(true);
   writer.SetColorMode(true);
   assert.ok(writer.Perform(doc, '/two-tone.step', new oc.Message_ProgressRange()));
-  fs.writeFileSync(path.join(root, 'two-tone.step'), oc.FS.readFile('/two-tone.step'));
-  const meta = await stepImport.importStep(path.join(root, 'two-tone.step'), path.join(root, 'out'));
-  const { materials } = objRows(path.join(root, 'out', 'components', 'Two_tone.obj'));
-  const counts = new Map<string, number>();
-  for (const name of materials) counts.set(name, (counts.get(name) ?? 0) + 1);
-  assert.deepEqual([...counts.values()].sort((a, b) => a - b), [2, 10], 'one face of two triangles red, five grey');
-  assert.deepEqual(((meta.product_materials as Dict)['Two tone'] as Dict).materials, [...counts.keys()].sort());
+  const written = Buffer.from(oc.FS.readFile('/two-tone.step')).toString('latin1');
+  const worn = async (grey: string, red: string): Promise<Record<string, number>> => {
+    const out = path.join(root, crypto.randomUUID()), step = path.join(root, 'two-tone.step');
+    fs.writeFileSync(step, written.replace(/COLOUR_RGB\('',([\d.]+)/g, (_, r: string) => `COLOUR_RGB('${Number(r) > 0.5 ? red : grey}',${r}`), 'latin1');
+    const meta = await stepImport.importStep(step, out), counts = new Map<string, number>();
+    for (const name of objRows(path.join(out, 'components', 'Two_tone.obj')).materials) counts.set(name, (counts.get(name) ?? 0) + 1);
+    assert.deepEqual(((meta.product_materials as Dict)['Two tone'] as Dict).materials, [...counts.keys()].sort());
+    return Object.fromEntries(counts);
+  };
+  const colours = await worn('', '');
+  assert.deepEqual(Object.entries(colours).map(([name, n]) => [name.slice(0, 12), n]).sort(), [['Source_Color', 10], ['Source_Color', 2]], 'one face of two triangles red, five grey');
+  assert.deepEqual(await worn('alu-anodized-grey', 'Steel - Satin'), { 'alu-anodized-grey': 10, 'Steel - Satin': 2 }, 'a finish the file names is kept');
+  assert.deepEqual(await worn('Colour', 'Colour'), colours, 'a name that stands for two colours is no finish');
+  assert.deepEqual(await worn('Custom(51,51,51)', 'Custom(204,0,0)'), colours, 'a colour spelled out is no finish');
+  assert.deepEqual(['alu-anodized-grey', 'Steel_-_Satin', 'Steel  -Satin'].map(displayMaterialName), ['alu-anodized-grey', 'Steel - Satin', 'Steel - Satin'], 'a hyphen inside a name stays');
 }));
 
 const tNut = catalogueFile('parts/m5-2020-drop-in-t-nut.step');

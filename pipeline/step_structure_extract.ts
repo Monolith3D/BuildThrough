@@ -8,6 +8,7 @@ import { OperationError } from '../server/errors.ts';
 import { numberValueOf, show, storedText } from '../server/json_value.ts';
 import { roundHalfEven, toFixedHalfEven } from '../server/rounding.ts';
 import { dumps, toFloat } from '../server/storage_json.ts';
+import { isAppearanceName } from './mesh_rules.ts';
 import { freshKernel, isCompound, labelEntry, locationValues, progress, shapeTypeName, type Oc } from './step_kernel.ts';
 import type { TDF_Label, TopLoc_Location, TopoDS_Shape } from '../core/step-assembly/occt-types.js';
 import { STEP_PREDEFINED_COLORS, decodeStepString, listOf, numberOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf, type StepArg } from '../core/step-assembly/step-parse.ts';
@@ -16,6 +17,7 @@ export { decodeStepString };
 
 type Dict = Record<string, unknown>;
 export type Rgb = [number, number, number];
+export interface Colour { rgb: Rgb; finish: string }
 interface StepEntity {
   id: number;
   rank: number;
@@ -74,7 +76,7 @@ interface XLabel {
   referred: XLabel | null;
   components: XLabel[];
   assembly: boolean;
-  surf: Rgb | null;
+  surf: Colour | null;
   node: ShapeNode;
   child: ShapeChild | null;
   nextComponentTag: number;
@@ -88,8 +90,8 @@ export interface StepDocument {
 }
 export interface BodyColours {
   body: TopoDS_Shape | null;
-  surf: Rgb | null;
-  faces: { face: TopoDS_Shape; surf: Rgb }[]
+  surf: Colour | null;
+  faces: { face: TopoDS_Shape; surf: Colour }[]
 }
 
 export const UNNAMED = 'unnamed';
@@ -104,6 +106,7 @@ const STYLED_ITEMS = new Set(['STYLED_ITEM', 'OVER_RIDING_STYLED_ITEM', 'CONTEXT
 const SHAPE_ITEMS = new Set(['MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'FACETED_BREP', 'SHELL_BASED_SURFACE_MODEL', 'MAPPED_ITEM', 'GEOMETRIC_CURVE_SET', 'GEOMETRIC_SET', 'FACE_BASED_SURFACE_MODEL', 'SOLID_REPLICA']);
 const FACE_ITEMS = new Set(['ADVANCED_FACE', 'FACE_SURFACE']);
 const BODY_ITEMS = new Set(['MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'SHELL_BASED_SURFACE_MODEL']);
+const SAME_FINISH_SPAN = 0.06;
 
 const hasUsefulChar = (text: string): boolean => {
   for (let i = text.length - 1; i >= 0; i--) {
@@ -310,25 +313,37 @@ function styleColours(file: StepFile, style: StepEntity): StyleColours {
 
 const srgbToLinear = (value: number): number => Math.fround(value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
 
-function decodeColour(file: StepFile, colour: StepEntity): Rgb {
+function finishNames(file: StepFile): Set<string> {
+  const spans = new Map<string, [number, number][]>();
+  for (const entity of file.byRank) if (entity.type === 'COLOUR_RGB') {
+    const args = file.args(entity), name = textOf(args[0])?.trim() ?? '';
+    spans.set(name, [1, 2, 3].map((n, i) => {
+      const v = numberOf(args[n]) ?? 0, [lo, hi] = spans.get(name)?.[i] ?? [v, v];
+      return [Math.min(lo, v), Math.max(hi, v)];
+    }));
+  }
+  return new Set([...spans].filter(([name, span]) => isAppearanceName(name) && !/\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/.test(name) && span.every(([lo, hi]) => hi - lo <= SAME_FINISH_SPAN)).map(([name]) => name));
+}
+
+function decodeColour(file: StepFile, colour: StepEntity, finishes: ReadonlySet<string>): Colour {
   if (file.types(colour).includes('COLOUR_RGB')) {
-    const args = colour.type ? file.args(colour) : file.parts(colour).get('COLOUR_RGB') ?? [];
+    const args = colour.type ? file.args(colour) : file.parts(colour).get('COLOUR_RGB') ?? [], name = textOf(args[0])?.trim() ?? '';
     let [r, g, b] = [numberOf(args[1]) ?? 0, numberOf(args[2]) ?? 0, numberOf(args[3]) ?? 0];
     if (r > 1 || g > 1 || b > 1) {
       const norm = Math.max(r, g, b);
       [r, g, b] = [r / norm, g / norm, b / norm];
     }
-    return [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)];
+    return { rgb: [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)], finish: finishes.has(name) ? name : '' };
   }
   const named = STEP_PREDEFINED_COLORS[textOf(file.args(colour)[0]) ?? ''];
-  return named ? [named[0], named[1], named[2]] : [1, 1, 0];
+  return { rgb: named ? [named[0], named[1], named[2]] : [1, 1, 0], finish: '' };
 }
 
 function readColors(
   file: StepFile, resultOf: (entity: StepEntity) => TopoDS_Shape | null, labelOfShape: (shape: TopoDS_Shape | null) => XLabel | null,
   xcafLabelOf: (shape: TopoDS_Shape | null) => XLabel | null, nodeOfShape: (shape: TopoDS_Shape) => ShapeNode | null, shapeLabel: Map<string, XLabel>,
 ): BodyColours[] {
-  const styles: StepEntity[] = [];
+  const styles: StepEntity[] = [], finishes = finishNames(file);
   const seen = new Set<number>();
   const invisible = new Set<number>();
   const srUsage = new Map<number, StepEntity | null>();
@@ -370,7 +385,7 @@ function readColors(
       const colour = colours.render ?? colours.surf;
       const face = colour ? resultOf(item) : null;
       const owner = owners.get(item.id);
-      if (colour && face && owner !== undefined) bodyOf(owner).faces.push({ face, surf: decodeColour(file, colour) });
+      if (colour && face && owner !== undefined) bodyOf(owner).faces.push({ face, surf: decodeColour(file, colour, finishes) });
       continue;
     }
     if (!item || !SHAPE_ITEMS.has(item.type)) continue;
@@ -383,7 +398,7 @@ function readColors(
     }
     const colour = shape ? (colours.render ?? colours.surf) : null;
     if (!shape || !colour) continue;
-    const surf = decodeColour(file, colour), target = xcafLabelOf(shape);
+    const surf = decodeColour(file, colour, finishes), target = xcafLabelOf(shape);
     if (target) {
       target.surf = surf;
       continue;
@@ -405,11 +420,11 @@ function labelMatrix(label: XLabel): Mat {
   return rowsOf([...locationValues(label.location ?? label.shape.Location()), 0, 0, 0, 1]);
 }
 
-export function occurrenceColor(label: XLabel): number[] | null {
+export function occurrenceColour(label: XLabel): { rgb: number[]; finish: string } | null {
   const product = label.referred ?? label;
   const located = label !== product && label.location !== null && !label.location.IsIdentity();
   const surf = located ? label.surf ?? product.surf : product.surf;
-  return surf ? surf.map(value => roundHalfEven(value, 6)) : null;
+  return surf && { rgb: surf.rgb.map(value => roundHalfEven(value, 6)), finish: surf.finish };
 }
 
 export function bbox(oc: Oc, shape: TopoDS_Shape, world: Mat): [number[], number[]] | null {
@@ -474,7 +489,7 @@ export function extractDocument(document: StepDocument, stem: string): Dict {
     bump(instanceName ? 'named_instance' : 'synthesized_from_product');
     const world = mul(parentWorld, labelMatrix(label));
     const shape = product.shape;
-    const rgb = occurrenceColor(label);
+    const rgb = occurrenceColour(label)?.rgb;
     const rec: Dict = { path: route.join('+'), name: base, comp: productName || base, product_entry: product.entry, m: floats(builderM(world)), color: rgb ? floats(rgb) : null, is_leaf: isLeaf, depth: route.length, c: null, bbox: null };
     if (isLeaf && !shape.IsNull()) {
       const key = [product.entry, ...[0, 1, 2].flatMap(r => [0, 1, 2].map(c => {
