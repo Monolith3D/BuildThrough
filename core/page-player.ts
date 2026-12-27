@@ -64,7 +64,7 @@ export const spanOf = (page: BuildPage | null | undefined): number => page ? pla
 function contextOf(page: BuildPage): PageContext {
   const { guide } = page.guide;
   let seen: Set<string> | null = null;
-  return pageContext(key => (seen ??= new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)))).has(key));
+  return pageContext(key => (seen ??= new Set([page.page.shows, page.page.opens ?? page.page.shows].flatMap(list => publishedParts(guide, list)))).has(key), () => page.inPlace);
 }
 
 const scenes = new WeakMap<BuildPage, Scene>();

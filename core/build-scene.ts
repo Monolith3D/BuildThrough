@@ -220,8 +220,8 @@ export function arrangePages(): void {
 }
 
 export interface PageContext { readonly partners: ReadonlySet<string>; readonly replaced: ReadonlySet<string>; readonly seated: boolean }
-export function pageContext(shows: (key: string) => boolean): PageContext {
-  const partners = new Set<string>(), replaced = new Set<string>();
+export function pageContext(shows: (key: string) => boolean, inPlace: () => boolean): PageContext {
+  const partners = new Set<string>(), replaced = new Set<string>(), away = new Set<string>();
   if (!allPartners().length) return { partners, replaced, seated: false };
   const build = stageBuild(), guide = guideOf(build).id, { stands } = standsOf(build, 'pages'), beside = alignmentOf(build, guide)?.partner;
   for (const { id, role } of build.projects) if (stands.has(id) && (role === 'view' || role === 'context')) {
@@ -229,8 +229,9 @@ export function pageContext(shows: (key: string) => boolean): PageContext {
     if (standIns.length && !standIns.some(shows)) continue;
     partners.add(id);
     for (const key of standIns) replaced.add(key);
+    if (role === 'context' && !standIns.length && !inPlace()) away.add(id);
   }
-  return { partners, replaced, seated: beside?.role === 'context' && partners.has(beside.id) };
+  return { partners: new Set([...partners].filter(id => !away.has(id))), replaced, seated: beside?.role === 'context' && partners.has(beside.id) };
 }
 export function showPartners({ partners }: PageContext): void {
   for (const { id, cell } of allPartners()) if (cell) {

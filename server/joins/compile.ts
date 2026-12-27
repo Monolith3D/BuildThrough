@@ -374,10 +374,11 @@ class Compiler {
   }
 
   private nameCopies(carts: readonly GuideCart[]): void {
-    const { book } = this, named = (list: number | undefined): string => JSON.stringify([...new Set(readList(book.lists[list ?? -1] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return typeof part === 'string' ? part : part[0]; }))].sort());
-    const units = carts.flatMap(({ name, at }) => name ? [{ name, parts: named(at[0]?.[1]) }] : []);
+    const { book, samples } = this, partsOf = (list: number): Set<string> => new Set(readList(book.lists[list] ?? []).map(at => { const part = book.parts[at] as Guide['parts'][number]; return bareOf(typeof part === 'string' ? part : part[0]); }));
+    const units = carts.flatMap(({ name, at }) => name ? at.map(([, of]) => ({ name, parts: partsOf(of) })) : []);
     for (const { copy } of this.copies) if (copy.standsFor !== undefined) {
-      const parts = named(copy.standsFor), names = new Set(units.flatMap(unit => unit.parts === parts ? [unit.name] : []));
+      const own = partsOf(copy.standsFor), builds = samples.filter(({ sample }) => [...own].some(part => sample.occIds.has(part)));
+      const names = new Set(units.filter(({ parts }) => [...own].every(part => parts.has(part)) && [...parts].every(part => own.has(part) || !builds.some(({ sample }) => sample.occIds.has(part)))).map(({ name }) => name));
       if (names.size === 1) copy.title = [...names][0] as string;
     }
   }

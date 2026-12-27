@@ -803,8 +803,8 @@ export function bomCsv() {
   const withOrdering = everyRow.some(r => !!partOrdering(String(r.name || ''), bomRowNames(r)));
   const withOffer = everyRow.some(r => !r.donor && !!partOrdering(String(r.name || ''), bomRowNames(r))?.url);
   const withProject = everyRow.some(r => !!r.section);
-  const withDonor = everyRow.some(r => !!r.donor);
-  const header = [...(withProject ? ['Project'] : []), 'Part Name', 'Quantity', 'Category', 'Kit', 'Per Kit', 'Source', ...(withOrdering ? ['Where to buy', ...(withOffer ? ['Seller', 'Offer link', 'Option'] : []), 'Order', 'Specification'] : []), ...(withUnit ? ['Unit'] : []), ...(withNote ? ['Note'] : []), ...(withDonor ? ['Donor'] : [])];
+  const withDonor = everyRow.some(r => !!r.donor), withText = everyRow.some(r => !!r.description);
+  const header = [...(withProject ? ['Project'] : []), 'Part Name', 'Quantity', 'Category', 'Kit', 'Per Kit', 'Source', ...(withOrdering ? ['Where to buy', ...(withOffer ? ['Seller', 'Offer link', 'Option'] : []), 'Order', 'Specification'] : []), ...(withUnit ? ['Unit'] : []), ...(withNote ? ['Note'] : []), ...(withDonor ? ['Donor'] : []), ...(withText ? ['Description'] : [])];
   const lines = [header.map(quote).join(',')];
   const orderingCells = (row: BomItem) => {
     const names = bomRowNames(row), ordering = row.donor ? null : partOrdering(String(row.name || ''), names);
@@ -817,7 +817,8 @@ export function bomCsv() {
     ...(withOrdering ? orderingCells(row) : []),
     ...(withUnit ? [row.unit ?? ''] : []),
     ...(withNote ? [unquantified(row) ? row.note : ''] : []),
-    ...(withDonor ? [row.donor ?? ''] : [])
+    ...(withDonor ? [row.donor ?? ''] : []),
+    ...(withText ? [row.description ?? ''] : [])
   ].map(quote).join(','));
   for (const [category, items] of groups) for (const [, list] of bomShopGroups(items)) for (const item of list) {
     line(item, category, '');

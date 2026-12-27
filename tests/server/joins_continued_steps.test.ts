@@ -131,6 +131,13 @@ test('copies are called by the name of the unit they stand for', () => {
   assert.deepEqual([titles({ name: 'Shaft with its spacer' }), titles()], [['Shaft with its spacer'], [undefined]]);
 });
 
+test('a copy has the name of its unit also once more was put into it, and where each option has parts of its own', () => {
+  const made = (option: string, x: number): Part[] => [0, 1].flatMap(i => [box(`corner${option}${i}`, 'corner', x + i * 100), box(`insert${option}${i}`, 'insert', x + i * 100, 6, [4, 4, 2]), box(`nut${option}${i}`, 'nut', x + i * 100, 10, [3, 3, 2])]);
+  const p = made('P', 0), e = made('E', 1000), builds = [['P', p], ['E', e]] as const, steps = [{ ...prep, name: 'Corner with its insert' }, join('nuts', { result: 'prep' }, { name: 'nut' })];
+  const { guide } = compileGraph(modelOf(design([...p, ...e], builds.map(([mount, parts]) => ({ params: { mount }, parts: parts.map(({ id }) => id) }))), steps));
+  assert.deepEqual(guide.copies.map(({ title }) => title), ['Corner with its insert']);
+});
+
 test('a copy a later step works on as real parts stands for none of them: that step shows them', () => {
   const parts = [1, 2].flatMap(i => [box(`r${i}`, 'rail', i * 300, 0, [100, 10, 6]), box(`c${i}`, 'carriage', i * 300, 7, [20, 14, 8])]);
   const model = modelOf(design(parts), [join('rail', { part: { name: 'rail' } }, { name: 'carriage' }, place('+x', 80)),
