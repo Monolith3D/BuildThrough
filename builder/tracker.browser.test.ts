@@ -7,8 +7,8 @@ import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
 const BOOT = `
   const [docs, conf, matrix, project, model, guides, names, scene, bom, tracker] = await Promise.all(['core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js', 'core/state-project.js', 'core/state-model.js', 'core/state-guide.js',
     'core/part-names.js', 'core/guide.js', 'core/bom.js', 'builder/app-tracker.js'].map(url => import(url)));
-  window.play = guide => {
-    const ids = ['s1', 's2', 's3'], screw = { name: 'Screw', componentId: 'screw', category: 'Fasteners', quantity: 3 };
+  window.play = (guide, ids = ['s1', 's2', 's3']) => {
+    const screw = { name: 'Screw', componentId: 'screw', category: 'Fasteners', quantity: 3 };
     project.setProject('projKey', 'demo'); project.setProject('DS', { id: 'demo', matrix: 'demo.json', base: 'variants/projects/demo/' });
     matrix.setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: ids.map(id => 'occ|' + id) }] });
     conf.setConfiguration('treeCfg', {}); conf.setConfiguration('configured', true);
@@ -24,19 +24,20 @@ const BOOT = `
     return el.querySelector('.pvtrack-cat')?.textContent ?? null;
   };
   window.sized = guide => {
-    window.play(guide);
+    window.play(guide, ['s1', 's2', 's3', 's4']);
     conf.setConfiguration('cfgSize', { width: 300, depth: 200 });
     names.setPartNames({ version: 1, names: { Rail: 'Side member', 'Foam tape': 'Foam tape' }, texts: { 'Foam tape': { name: 'Gasket tape', description: '3 mm thick.' } }, ordering: { 'Foam tape': { spec: 'Foam on a roll.', seller: 'Supplies', url: 'https://example.org/roll', option: 'Black' } }, kits: [{ id: 'rail', name: { '*': 'Rail kit' }, contents: { '*': { 'Rail 300 mm': 1 } } }] });
     const prints = { root: 'https://example.org/', files: {}, types: { rail: { label: 'Rail', folder: 'STLs', released: [{ mm: 200, file: 'short.stl' }, { mm: 300, file: 'long.stl' }] } },
       occurrences: { s1: { mm: 'width', type: 'rail' }, s2: { mm: 'depth', type: 'rail' } } };
-    docs.setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Rail', category: 'Parts', componentId: 'rail' }, { name: 'Strip', category: 'Parts', componentId: 'strip' }],
-      occurrences: { s1: { item: 'rail' }, s2: { item: 'rail' }, s3: { item: 'strip' } },
-      rules: { sized: { at: { width: 200, depth: 200 }, prints, lengths: { Strip: { mm: 125, supply: 'Foam tape' } } },
+    docs.setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Rail', category: 'Parts', componentId: 'rail' }, { name: 'Strip', category: 'Parts', componentId: 'strip' },
+      { name: 'End', category: 'Parts', componentId: 'end' }],
+      occurrences: { s1: { item: 'rail' }, s2: { item: 'rail' }, s3: { item: 'strip' }, s4: { item: 'end' } },
+      rules: { sized: { at: { width: 200, depth: 200 }, prints, lengths: { Strip: { mm: 125, supply: 'Foam tape' }, End: { mm: 50, supply: 'Foam tape' } } },
         supplies: [{ name: 'Foam tape', category: 'Parts', unit: 'm', quantityFrom: 'sizedLength' }] } } });
-    const row = keys => {
+    const row = (keys, contentsId = '') => {
       const el = Object.assign(document.createElement('li'), { innerHTML: '<span class="pvtrack-nm">Part</span>' });
       document.getElementById('pvTrackList').append(el);
-      tracker.trackerRowDecorate(el, keys);
+      tracker.trackerRowDecorate(el, keys, contentsId);
       return el;
     };
     const details = el => {
@@ -48,15 +49,17 @@ const BOOT = `
       dialog.querySelector('[data-dialog-close]').click();
       return result;
     };
-    const rails = ['occ|s1', 'occ|s2'], keys = [...rails, 'occ|s3'], assembly = row(keys);
-    tracker.trackerAttachContents(assembly, () => tracker.trackerKeysContents(keys), 'frame');
+    const rails = ['occ|s1', 'occ|s2'], assembly = row([...rails, 'occ|s3'], 'frame');
+    const strips = ['occ|s3', 'occ|s4'], cuts = row(strips), joined = row(strips, 'gasket');
+    const cutSource = cuts.querySelector('.pvtrack-cat')?.textContent;
+    const joinedDetails = !!joined.querySelector('[aria-haspopup], .pvtrack-cat'), expandable = joined.querySelector('[aria-expanded]')?.getAttribute('aria-expanded');
     assembly.querySelector('[role=button]').click();
     const expanded = [...assembly.querySelectorAll('.pvtrack-subrow')].map(details);
     const contents = () => tracker.trackerKeysContents(rails).map(({ name, count }) => [name, count]);
-    const mixed = contents(), isAssembly = tracker.trackerIsAssembly(rails);
+    const roll = details(cuts), mixed = contents(), isAssembly = tracker.trackerIsAssembly(rails);
     conf.setConfiguration('cfgSize', { width: 200, depth: 200 });
     guides.setGuide('OPEN', new scene.BuildGuide(guide, { config: {}, has: () => true }));
-    return { expanded, mixed, isAssembly, same: contents(), together: details(row(rails)) };
+    return { expanded, mixed, isAssembly, cutSource, joinedDetails, expandable, roll, same: contents(), together: details(row(rails)) };
   };
   document.body.dataset.ready = '1';`;
 const at = browserTests(() => ({ '/builder.html': moduleDocument('', '<div id="pvIsland"><div id="pvTracker"><ul id="pvTrackList"></ul></div></div>', BOOT) }));
@@ -78,7 +81,7 @@ test('a part the reader has from an old machine is marked while the guide plays,
   await page.close();
 });
 
-test('expanded parts open each selected print and the stock length, keeping the guide name when the sizes match', async () => {
+test('selected prints open their own files and grouped cuts from one roll open that supply', async () => {
   const page = await openTracker();
   const seen = await page.evaluate(own => (window as unknown as { sized(guide: unknown): unknown }).sized(own), guide);
   assert.deepEqual(seen, {
@@ -87,6 +90,8 @@ test('expanded parts open each selected print and the stock length, keeping the 
       ['Rail 200 mm', '1 in this build', 'Parts', 'https://example.org/short.stl'],
       ['Gasket tape', '0.2 m in this build', undefined, 'https://example.org/roll', '3 mm thick.', 'Option: Black'],
     ],
+    cutSource: 'Parts', joinedDetails: false, expandable: 'false',
+    roll: ['Gasket tape', '0.2 m in this build', undefined, 'https://example.org/roll', '3 mm thick.', 'Option: Black'],
     mixed: [['Rail 300 mm', 1], ['Rail 200 mm', 1]], isAssembly: false,
     same: [['Side member', 2]], together: ['Rail 200 mm', '2 in this build', 'Parts', 'https://example.org/short.stl'],
   });

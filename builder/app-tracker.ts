@@ -227,7 +227,7 @@ function trackerContentsSync(el: HTMLElement, contents: () => TrackerContentRow[
   el.appendChild(list);
 }
 
-export function trackerAttachContents(el: HTMLElement, contents: () => TrackerContentRow[], id: string): void {
+function trackerAttachContents(el: HTMLElement, contents: () => TrackerContentRow[], id: string): void {
   el.classList.add('pvtrack-cart');
   el.dataset.openId = id;
   const name = el.querySelector('.pvtrack-nm');
@@ -340,11 +340,15 @@ function trackerRowOrigin(el: HTMLElement, keys: readonly string[]): void {
   if (tag.textContent !== want) tag.textContent = want;
 }
 
-export function trackerRowDecorate(el: HTMLElement, keys: readonly string[]): void {
-  const units = trackerIsAssembly(keys) ? [] : trackerBomUnits(keys).map(({ unit }) => unit);
+export function trackerRowDecorate(el: HTMLElement, keys: readonly string[], contentsId = ''): void {
+  if (contentsId) {
+    trackerAttachContents(el, () => trackerKeysContents(keys), contentsId);
+    return;
+  }
+  const units = trackerBomUnits(keys).map(({ unit }) => unit);
   trackerDecorated.set(el, [...keys]);
   trackerRowMark(el, units);
-  trackerRowOrigin(el, units);
+  trackerRowOrigin(el, el.dataset.partItem || !trackerIsAssembly(keys) ? units : []);
 }
 
 export const trackerForgetDecorated = (): void => { trackerDecorated.clear(); };

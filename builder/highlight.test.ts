@@ -46,7 +46,7 @@ const doubles: Record<string, (...args: never[]) => unknown> = {
 };
 const STUBS: Record<string, string[]> = {
   '../core/appearance.js': ['setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate', 'requestBuilderFrame'], '../core/part-mesh.js': ['takeOwnFinish', 'returnToSharedFinish'],
-  './app-tracker.js': ['onTrackerBomArrived', 'trackerAttachContents', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerKeysContents', 'trackerRowDecorate'],
+  './app-tracker.js': ['onTrackerBomArrived', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerRowDecorate'],
   './app-playback.js': ['manualJobsActive', 'rewinding'], './app-stage-nav.js': ['displayedStep'],
 };
 Object.assign(globalThis, { highlightDoubles: doubles });
