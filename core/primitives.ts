@@ -148,6 +148,13 @@ export const INFO_MARK_HTML = svgMark('<circle cx="12" cy="12" r="8.6"/><path d=
 export const DOWNLOAD_MARK_HTML = svgMark('<path d="M12 3.6v10.8"/><path d="M7.6 10 12 14.4 16.4 10"/><path d="M4.2 16.4v2.4a1.6 1.6 0 0 0 1.6 1.6h12.4a1.6 1.6 0 0 0 1.6-1.6v-2.4"/>', 15, '2');
 export const FOLDER_MARK_HTML = svgMark('<path d="M3.2 18.6V6.4a1.6 1.6 0 0 1 1.6-1.6h4.1l2.4 2.8h7.9a1.6 1.6 0 0 1 1.6 1.6v9.4a1.6 1.6 0 0 1-1.6 1.6H4.8a1.6 1.6 0 0 1-1.6-1.6Z"/>', 12, '2');
 
+const entryMark = (body: string) => svgMark(body, 32, '1.5');
+export const ENTRY_MARKS_HTML = {
+  primer: entryMark('<path class="tone" d="M8.3 4.7H6.8a2 2 0 0 0-2 2v12.4a2 2 0 0 0 2 2h10.4a2 2 0 0 0 2-2V6.7a2 2 0 0 0-2-2h-1.5"/><rect x="8.3" y="2.9" width="7.4" height="3.6" rx="1.3"/><path d="m8.5 13.4 2.5 2.5 4.6-5.2"/>'),
+  configure: entryMark('<path d="M3.2 7.2h7.2M16.4 7.2h4.4M3.2 16.8h4.4M13.6 16.8h7.2"/><circle class="tone" cx="13.4" cy="7.2" r="3"/><circle class="tone" cx="10.6" cy="16.8" r="3"/>'),
+  parts: entryMark('<path class="tone" d="M9.6 20.8H6.2a2 2 0 0 1-2-2V5.2a2 2 0 0 1 2-2h6.6l4.6 4.6v1.4"/><path d="M12.8 3.2v4.6h4.6M7.8 11.6h3.4M7.8 15.2h1.6"/><path class="tone" d="m16.6 11.7 4.4 2.55v5.1l-4.4 2.55-4.4-2.55v-5.1Z"/><circle cx="16.6" cy="16.8" r="1.7"/>')
+} as const;
+export type EntryMark = keyof typeof ENTRY_MARKS_HTML;
 export const externalLinkHTML = (href: string, label: string): string => `<a href="${escHTML(href)}" target="_blank" rel="noopener">${escHTML(label)}${EXTERNAL_MARK_HTML}</a>`;
 const resolveHost = (hostOrId: string | Element) => typeof hostOrId === 'string' ? document.getElementById(hostOrId) : hostOrId;
 
@@ -207,6 +214,7 @@ interface TileOptions {
   coverCls?: string;
   coverStyle?: string;
   coverInner?: string;
+  mark?: string;
   ix?: string | number;
   name?: string;
   chip?: string | number;
@@ -222,7 +230,7 @@ export function tileEl(o: TileOptions) {
   const t = makeEl('div', 'btile' + (o.cls ? ' ' + o.cls : ''));
   if (o.data) for (const [k, v] of Object.entries(o.data)) t.dataset[k] = String(v);
   t.innerHTML = `<div class="cover${o.coverCls ? ' ' + o.coverCls : ''}"${o.coverStyle ? ` style="${o.coverStyle}"` : ''}>${o.coverInner || ''}</div>`
-    + `<div class="body">${tileCaptionHTML(o)}<div class="meta">${o.meta || ''}</div>${o.facts != null ? `<div class="facts">${o.facts}</div>` : ''}<div class="pv">${o.pv || ''}</div></div>`;
+    + `<div class="body">${o.mark ? `<span class="entrymark">${o.mark}</span>` : ''}${tileCaptionHTML(o)}<div class="meta">${o.meta || ''}</div>${o.facts != null ? `<div class="facts">${o.facts}</div>` : ''}<div class="pv">${o.pv || ''}</div></div>`;
   return t;
 }
 

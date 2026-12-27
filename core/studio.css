@@ -223,7 +223,7 @@
   .dlprog.quiet{ color:var(--muted); }
   @media(max-width:980px){
     #delivBody, #aboutBody, #primerBody{ grid-template-columns:minmax(0,1fr); }
-    :is(#delivBody:not(.listfirst),#aboutBody) .delivcol-side{ order:-1; }
+    :is(#delivBody,#aboutBody) .delivcol-side{ order:-1; }
     html:not(.pkgsheet) #delivChoiceStrip{ order:1; margin:0 auto var(--builder-page-body-bottom); }
     #delivBody .delivcol-side :is(#pkgList,.pkglist){ order:1; }
     #primerBody .delivcol-side{ display:contents; }
@@ -384,7 +384,7 @@
   .partdlg .bomdrawer-links a:hover{ text-decoration:underline; }
   .partdlg .bomdrawer-links a > svg{ flex:0 0 auto; width:12px; height:12px; }
   .dev-touch :is(#delivBody,#aboutBody,#primerBody){ grid-template-columns:minmax(0,1fr); }
-  .dev-touch :is(#delivBody:not(.listfirst),#aboutBody) .delivcol-side{ order:-1; }
+  .dev-touch :is(#delivBody,#aboutBody) .delivcol-side{ order:-1; }
   .dev-touch #delivChoiceStrip{ order:1; margin:0 auto var(--builder-page-body-bottom); }
   .dev-touch #delivBody .delivcol-side :is(#pkgList,.pkglist){ order:1; }
   .dev-touch #primerBody .delivcol-side{ display:contents; }
@@ -437,18 +437,16 @@
   :is(.guidetile,.cfgtile,.delivtile):hover{ border-color:rgba(var(--accent-rgb),.42); box-shadow:none; transform:translateY(-2px); }
   body.builder #buildTiles :is(.guidetile,.cfgtile,.delivtile) .cover{ display:none !important; }
   body.builder #buildTiles :is(.guidetile,.cfgtile,.delivtile) .body{ position:relative; min-height:76px; padding:13px 16px 13px 15px; display:grid; grid-template-columns:20px minmax(0,1fr) auto; grid-template-rows:auto auto; align-content:center; column-gap:15px; row-gap:4px; }
-  body.builder #buildTiles :is(.guidetile,.cfgtile,.delivtile) .body::before{ content:''; grid-column:1; grid-row:1/3; align-self:center; width:20px; height:20px; background-repeat:no-repeat; }
-  .guidetile .body::before{ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Crect x='0' y='1' width='20' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3Crect x='0' y='8' width='12' height='4' rx='2' fill='white' fill-opacity='.72'/%3E%3Crect x='0' y='16' width='16' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3C/svg%3E"); }
-  .cfgtile .body::before{ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Crect x='0' y='3' width='20' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3Crect x='11' y='0' width='6' height='9' rx='2' fill='white' fill-opacity='.72'/%3E%3Crect x='0' y='14' width='20' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3Crect x='3' y='11' width='6' height='9' rx='2' fill='white' fill-opacity='.72'/%3E%3C/svg%3E"); }
-  .delivtile .body::before{ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Crect x='8.5' y='0' width='3' height='11' rx='1.5' fill='white' fill-opacity='.72'/%3E%3Cpath d='M14.5 5.5v8h-8' transform='rotate(45 10.5 9.5)' fill='none' stroke='white' stroke-opacity='.72' stroke-width='3' stroke-linecap='butt' stroke-linejoin='round'/%3E%3Crect x='0' y='17' width='20' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3C/svg%3E"); }
+  body.builder #buildTiles .guidetile .body:not(:has(> .entrymark))::before{ content:''; grid-column:1; grid-row:1/3; align-self:center; width:20px; height:20px; background-repeat:no-repeat; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Crect x='0' y='1' width='20' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3Crect x='0' y='8' width='12' height='4' rx='2' fill='white' fill-opacity='.72'/%3E%3Crect x='0' y='16' width='16' height='3' rx='1.5' fill='white' fill-opacity='.34'/%3E%3C/svg%3E"); }
+  body.builder #buildTiles .btile .body:has(> .entrymark){ grid-template-columns:32px minmax(0,1fr) auto; column-gap:14px; }
+  .entrymark{ grid-column:1; grid-row:1/3; align-self:center; display:flex; color:var(--accent-pale); }
+  .entrymark .tone{ fill:rgba(var(--accent-rgb),.26); }
   :is(.guidetile,.cfgtile,.delivtile) .nm{ grid-column:2; grid-row:1; min-width:0; color:var(--txt); font-size:14px; font-weight:600; line-height:1.25; }
   :is(.guidetile,.cfgtile,.delivtile) .meta{ grid-column:2; grid-row:2; min-width:0; color:var(--low); font-size:12px; line-height:1.4; white-space:normal; text-wrap:pretty; }
   body.builder #buildTiles :is(.guidetile,.cfgtile,.delivtile) .facts{ display:none; }
   :is(.guidetile,.cfgtile,.delivtile) .pv{ position:absolute; right:18px; top:50%; width:auto; min-width:0; min-height:0; height:auto; margin:0; padding:0; transform:translateY(-50%); background:var(--entry-act-bg); border:0; border-radius:var(--entry-act-r); color:var(--entry-act-ink); font-size:var(--entry-act-size); font-weight:500; transition:color .22s cubic-bezier(.2,.8,.2,1); }
   :is(.guidetile,.cfgtile,.delivtile):hover .pv{ background:var(--entry-act-bg); border:0; color:var(--entry-act-hover-ink, var(--accent-pale)); }
   body.builder #buildTiles :is(.guidetile,.cfgtile,.delivtile) .pv{ position:static; transform:none; grid-column:3; grid-row:1 / 3; align-self:center; justify-self:end; width:auto; min-width:0; min-height:0; height:var(--ctl-btn-h); margin:0; padding:0 14px; display:flex; align-items:center; white-space:nowrap; background:var(--entry-act-bg); border:0; border-radius:var(--entry-act-r); color:var(--entry-act-ink); font-size:var(--entry-act-size); font-weight:500; transition:color .22s cubic-bezier(.2,.8,.2,1); }
-  body.builder #buildTiles .delivtile .pv:has(button){ padding:0; gap:8px; background:none; }
-  .delivtile .pv button{ height:100%; padding:0 14px; border:0; border-radius:var(--entry-act-r); background:var(--entry-act-bg); color:inherit; font:inherit; cursor:pointer; }
   .btile.entry-lead{ --entry-act-bg:var(--lit); --entry-act-ink:var(--lit-ink); --entry-act-hover-ink:var(--lit-ink); }
   .btile.entry-lead .pv{ box-shadow:var(--lit-edge); }
   .buildentry{ display:contents; }

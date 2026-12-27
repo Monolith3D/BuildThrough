@@ -27,7 +27,7 @@ import { bomDetail, bomDetailLinks, bomDrawerHtml, bomKitProductHtml, bomRowKey,
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
-import type { BomCategory, BuilderBomItem, LoadDeliverablesOptions, PartsWay, ReaderContext } from './reader-surfaces.js';
+import type { BomCategory, BuilderBomItem, LoadDeliverablesOptions, ReaderContext } from './reader-surfaces.js';
 
 interface FailureLike {
   kind: string;
@@ -757,7 +757,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     });
   }
 
-  function enterDeliverables(way?: PartsWay): void {
+  function enterDeliverables(): void {
     if (!deliverables()) {
       R.openProject();
       return;
@@ -768,10 +768,6 @@ export function createDeliverablesScreen(R: ReaderContext) {
     setSurfaces('guideOn', false);
     setSurfaces('delivOn', true);
     enterSurface('deliverables', escapeKey(() => onDeliverablesEscape(R.api)));
-    if (way) {
-      $('delivBody')?.classList.toggle('listfirst', way === 'list');
-      $('delivPanel')?.scrollTo(0, 0);
-    }
     bomFresh = true;
     void loadCatalogue().then(s => {
       if (!s || JSON.stringify(s) === JSON.stringify(catalogue)) return;

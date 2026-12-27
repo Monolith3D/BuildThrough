@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
 import { builderShellHTML } from './shell.js';
 import { NEUTRAL_THEME } from '../core/theme.js';
-import { CLOSE_MARK_HTML, journeyHTML, tileCaptionHTML } from '../core/primitives.js';
+import { CLOSE_MARK_HTML, ENTRY_MARKS_HTML, journeyHTML, tileCaptionHTML } from '../core/primitives.js';
 import { solveIslandFrame } from '../core/island-frame.js';
 import type { DeviceCategory } from '../core/island-frame.js';
 
@@ -41,20 +41,20 @@ const equalTracks = (n: number): RegExp => new RegExp('^([\\d.]+px)' + '( \\1)'.
 
 // ── fixtures: the real shell, and the markup the app fills into it ──────────────────────────────
 const SHELL = builderShellHTML(NEUTRAL_THEME);
-interface TileOptions { cls?: string; coverCls?: string; coverStyle?: string; coverInner?: string; ix?: string | number; name?: string; chip?: string | number; meta?: string; facts?: string | null; pv?: string; attrs?: string }
+interface TileOptions { cls?: string; coverCls?: string; coverStyle?: string; coverInner?: string; ix?: string | number; name?: string; chip?: string | number; meta?: string; facts?: string | null; pv?: string; attrs?: string; mark?: string }
 // core/primitives.ts tileEl, as a string: it builds with document.createElement, so it cannot run here.
 function tileHTML(o: TileOptions): string {
   return '<div class="btile' + (o.cls ? ' ' + o.cls : '') + '"' + (o.attrs ? ' ' + o.attrs : '') + '>'
     + '<div class="cover' + (o.coverCls ? ' ' + o.coverCls : '') + '"' + (o.coverStyle ? ' style="' + o.coverStyle + '"' : '') + '>' + (o.coverInner || '') + '</div>'
-    + '<div class="body">' + tileCaptionHTML(o) + '<div class="meta">' + (o.meta || '') + '</div>'
+    + '<div class="body">' + (o.mark ? '<span class="entrymark">' + o.mark + '</span>' : '') + tileCaptionHTML(o) + '<div class="meta">' + (o.meta || '') + '</div>'
     + (o.facts != null ? '<div class="facts">' + o.facts + '</div>' : '') + '<div class="pv">' + (o.pv || '') + '</div></div></div>';
 }
 const RAIL = '<span class="stage-thumb"></span><span class="bar"></span>';
 const stageTile = (state: string, ix = 1): string => tileHTML({ cls: 'stagetile' + (state ? ' ' + state : ''), coverCls: 'stagecover',
   coverStyle: '--stage-progress:50%;--stage-segment:25.0000%', coverInner: RAIL, ix, name: 'Frame', chip: '4 step', meta: 'Square the frame', facts: '', pv: 'Play', attrs: 'tabindex="0"' });
-const entryTile = (cls: string): string => tileHTML({ cls, coverCls: 'cfgcover', name: 'Configure', meta: 'Pick your build', pv: 'Edit' });
+const entryTile = (cls: string, mark = ''): string => tileHTML({ cls, coverCls: 'cfgcover', name: 'Configure', meta: 'Pick your build', pv: 'Edit', mark });
 const STAGE_TILES = stageTile('done', 1) + stageTile('inprogress', 2) + stageTile('ready', 3) + stageTile('seqlocked', 4) + stageTile('', 5);
-const BUILD_TILES = '<div class="buildentry">' + entryTile('cfgtile') + entryTile('delivtile') + '</div>' + STAGE_TILES;
+const BUILD_TILES = '<div class="buildentry">' + entryTile('cfgtile', ENTRY_MARKS_HTML.configure) + entryTile('delivtile', ENTRY_MARKS_HTML.parts) + '</div>' + STAGE_TILES;
 const CRUMBS = '<a class="clink" data-ci="0">Projects</a><span class="csep">&gt;</span><a class="clink" data-ci="1">Example</a><span class="csep">&gt;</span><span class="ccur">Guided setup</span>';
 const stripVars = (cells: number, width: number, vars: string): string => strip(cells, width).replace('<div class="build-choice-strip">', '<div class="build-choice-strip" style="' + vars + '">');
 const strip = (cells: number, width: number): string => '<div style="width:' + width + 'px"><div class="build-choice-strip">'
@@ -256,7 +256,7 @@ const ROWS: Row[] = [
     ['the keyboard ring is appended to the composed shadow, never overridden by the tint', '#buildTiles .stagetile.ready', { 'box-shadow': /^rgb\(250, 250, 250\) 0px 0px 0px 2px, / }, { state: ['focus', 'focus-visible'] }],
     ['the Builder\'s stage grid is three columns on a wide page, with a 16px gap', '#buildTiles', { 'grid-template-columns': equalTracks(3), 'column-gap': '16px', 'row-gap': '16px' }],
     ['the entry row spans the grid and divides itself between the entries it holds', '#buildTiles > .buildentry', { 'grid-template-columns': equalTracks(2), 'column-gap': '16px' }],
-    ['setup cards use a literal icon column and concept text spacing', '#buildTiles .cfgtile .body', { 'grid-template-columns': /^20px [\d.]+px [\d.]+px$/, 'column-gap': '15px', 'row-gap': '4px', 'padding-right': '16px' }],
+    ['setup cards use a literal icon column and concept text spacing', '#buildTiles .cfgtile .body', { 'grid-template-columns': /^32px [\d.]+px [\d.]+px$/, 'column-gap': '14px', 'row-gap': '4px', 'padding-right': '16px' }],
     ['the lit foot keeps the hairline above it, flush and framed on top only', '#buildTiles .stagetile.ready .pv',
       { ...hairline('top'), 'border-left-width': '0px', 'border-bottom-width': '0px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', color: C.onPrimary }]),
   ...on({ body: STAGES, fixture: '<div style="width:320px">' + tileHTML({ cls: 'stagetile', coverCls: 'stagecover', coverInner: RAIL, name: 'Frame' }) + '</div>' },
@@ -642,17 +642,18 @@ const ROWS: Row[] = [
     ['and the number of steps stands under the name', '#pvNext .btile .chip', { 'grid-column-start': '2', 'grid-row-start': '2' }]),
   ...on({ body: BUILDER }, ['the playback panel is the last thing in the island', '#pvDrawer', { 'margin-top': 'auto' }]),
   ...on({ body: CONFIGURE, attrs: SIDEBAR }, ['Done fills the width of the island', '#cfgDone', { 'align-self': 'stretch', 'line-height': '20px' }]),
-  ...on({ viewport: [1000, 800], body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile') + entryTile('delivtile') + entryTile('guidetile') + '</div>']] },
+  ...on({ viewport: [1000, 800], body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile', ENTRY_MARKS_HTML.configure) + entryTile('delivtile', ENTRY_MARKS_HTML.parts) + entryTile('guidetile') + '</div>']] },
     ['three entries stand one below the other until each has room', '#buildTiles > .buildentry', { 'grid-template-columns': /^[\d.]+px$/ }]),
   ...on({ body: STAGES, fill: [['#buildTiles', stageTile('ready', 1)]] },
     ['only the edge of the tile to open next is lit', '#buildTiles .stagetile', { content: '""', 'mask-composite': 'exclude, exclude', 'padding-top': '1px' }, { pseudo: '::before' }]),
   ...(['seqlocked', 'done'] as const).map((state): Row => ({ desc: 'and no other is (' + state + ')', body: STAGES, fill: [['#buildTiles', stageTile(state, 1)]], target: '#buildTiles .stagetile', pseudo: '::before', expect: { content: 'none' } })),
-  ...on({ body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile') + entryTile('delivtile') + entryTile('guidetile') + '</div>']] },
+  ...on({ body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile', ENTRY_MARKS_HTML.configure) + entryTile('delivtile', ENTRY_MARKS_HTML.parts) + entryTile('guidetile') + '</div>']] },
     ['three entries share a row where each keeps its one line', '#buildTiles > .buildentry', { 'grid-template-columns': equalTracks(3) }],
     ['an entry is a compact row without a cover', '#buildTiles .cfgtile .cover', { display: 'none' }],
-    ['Configure has the sliders', '#buildTiles .cfgtile .body', { 'background-image': /^url\("data:image\/svg/ }, { pseudo: '::before' }],
-    ['Download the arrow', '#buildTiles .delivtile .body', { 'background-image': /^url\("data:image\/svg/ }, { pseudo: '::before' }],
-    ['and Guided Setup the bars', '#buildTiles .guidetile .body', { 'background-image': /^url\("data:image\/svg/ }, { pseudo: '::before' }]),
+    ['its mark stands beside both lines', '#buildTiles .cfgtile .entrymark', { display: 'flex', 'grid-column-start': '1', 'grid-row-end': '3', color: 'rgb(255, 255, 255)' }],
+    ['and has a soft second colour', '#buildTiles .cfgtile .entrymark .tone', { fill: 'rgba(250, 250, 250, 0.26)' }],
+    ['an entry without a mark keeps its bars', '#buildTiles .guidetile .body', { 'background-image': /^url\("data:image\/svg/, width: '20px' }, { pseudo: '::before' }],
+    ['in the column it had', '#buildTiles .guidetile .body', { 'grid-template-columns': /^20px /, 'column-gap': '15px' }]),
   ...on({ viewport: [390, 800], body: STAGES, fill: STAGE_FILL }, ['on a phone the entries stand under each other', '#buildTiles > .buildentry', { 'grid-template-columns': /^[\d.]+px$/ }]),
   ...on({ body: BUILDER + ' bootfailed', attrs: SIDEBAR }, ['a start that failed shows no half of a model', '#c', { visibility: 'hidden' }]),
   ...on({ body: EDITOR, fixture: '<div id="buildTiles"><div class="buildentry"></div></div>' }, ['outside the Builder the row of entries is no box of its own', '.buildentry', { display: 'contents' }]),
@@ -824,8 +825,6 @@ const MATRIX_ROWS: Row[] = [
     ['the package card leads a single column', '#pkgCol', { order: '-1' }, { 'desktop laptop': { order: '0' } }],
     ['in a single column its button stands before its list', '#pkgList', { order: '1' }, { 'desktop laptop': { order: '0' } }],
     ['and the choices of the build end the page', '#delivChoiceStrip', { order: '1' }, { 'desktop laptop': { order: '0' } }]),
-  ...across({ body: BUILDER + ' deliv', mark: [['#delivBody', 'listfirst']] },
-    ['the parts list leads for who asked for it', '#pkgCol', { order: '0' }]),
   ...across({ body: BUILDER + ' about' },
     ['the About page columns', '#aboutBody', { 'grid-template-columns': /^[\d.]+px$/, 'padding-top': '18px', 'padding-bottom': '40px' },
       { desktop: { 'grid-template-columns': '816px 404px' }, laptop: { 'grid-template-columns': /^[\d.]+px [\d.]+px$/ } }],
@@ -836,7 +835,7 @@ const MATRIX_ROWS: Row[] = [
     ['a licence row is name then licence, on the card\'s inner pad', '#licRow', { display: 'grid', 'grid-template-columns': /^[\d.]+px [\d.]+px$/, 'padding-left': '15px', 'padding-right': '15px', 'padding-top': '10px' }],
     ['the licence is 11px in the accent at the far end', '#licRow td.qty', { 'grid-column-start': '2', 'font-size': '11px', color: C.accent }],
     ['the licence name is the row size, a size up on touch', '#licRow td:nth-child(2)', { 'font-size': '13px', 'grid-column-start': '1' }, { 'tablet-land tablet-port phone-land phone-port': { 'font-size': '14px' } }]),
-  ...across({ body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile entry-lead') + entryTile('delivtile') + '</div>']] },
+  ...across({ body: STAGES, fill: [['#buildTiles', '<div class="buildentry">' + entryTile('cfgtile entry-lead') + entryTile('delivtile', ENTRY_MARKS_HTML.parts) + '</div>']] },
     ['the lead entry\'s action is the lit primary', '#buildTiles .cfgtile.entry-lead .pv',
       { 'background-image': /^linear-gradient\(rgb\(224, 224, 224\), rgb\(208, 208, 208\)\)$/, color: C.onPrimary, 'box-shadow': /inset/, height: '42px' }],
     ['and the other entries keep the wash', '#buildTiles .delivtile .pv', { 'background-image': 'none', 'background-color': 'rgba(250, 250, 250, 0.14)' }]),
