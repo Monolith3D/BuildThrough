@@ -112,6 +112,7 @@ test('a page knows whether a part of it ends at its place, or all of it lies at 
     { ...page, id: 'turned', lay: [{ of: 0, turn: [1, 0, 0, 0] }] },
     { ...page, id: 'copied', shows: 3, lay: [{ of: 0, at: up }] },
     { ...page, id: 'fitted', lay: [{ of: 0, at: up }], moves: [{ of: 1, start: 0, ms: 500, from: up, to: [0, 0, 0] }] },
-  ] }, { config: {}, has: () => true });
-  assert.deepEqual(build.pages.map(({ id, inPlace }) => [id, inPlace]), [['lies', false], ['joined', false], ['turned', false], ['copied', false], ['fitted', true]]);
+    { ...page, id: 'prepared', stage: 1 },
+  ], stages: [{ id: 's', label: 'Motors' }, { id: 'p', label: 'Prepare the parts', phase: 'Prepare' }] }, { config: {}, has: () => true });
+  assert.deepEqual(build.pages.map(({ id, inPlace }) => [id, inPlace]), [['lies', false], ['joined', false], ['turned', false], ['copied', false], ['fitted', true], ['prepared', false]], 'a stage that prepares plays at the bench, also where its parts lie as they will sit');
 });
