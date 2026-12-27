@@ -71,8 +71,8 @@ function primerDocProblems(doc: unknown): string[] {
   if (root['version'] !== 1) out.push('document: version must be 1');
   checkStr(root, 'document', ['title', 'lead']);
   listOf(root['glance'], 'glance').forEach((row, i) => {
-    checkKeys(row, `glance ${i + 1}`, ['label', 'value']);
-    checkStr(row, `glance ${i + 1}`, ['label', 'value']);
+    checkKeys(row, `glance ${i + 1}`, ['label', 'value'], ['scope', 'when']);
+    checkStr(row, `glance ${i + 1}`, ['label', 'value', 'scope']);
   });
   listOf(root['help'], 'help').forEach((row, i) => {
     const w = `help ${i + 1}`;

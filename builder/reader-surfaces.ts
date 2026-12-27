@@ -28,7 +28,7 @@ import { configurableMatrix } from '../core/dimensions.js';
 import { matrixAxes, type BuildMatrix } from '../core/build-lanes.js';
 import { choiceOf, introductionConcludes, introductionDocValid, type IntroductionDocument } from '../core/introduction.js';
 import { mkFusedSeg } from '../core/config-ui.js';
-import { primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.js';
+import { primerGlance, primerParagraphs, primerProblems, primerSections, type PrimerDocument, type PrimerItem, type PrimerLink } from '../core/primer.js';
 import { sceneAssetCredits } from '../core/scene-asset-runtime.js';
 import { cfgCode, esc, prettyBuildId } from '../core/util.js';
 import { stepDownloadOffered } from '../core/step-assembly/client.js';
@@ -269,7 +269,8 @@ export function renderPrimer(doc: Document, primer: PrimerDocument, view: Primer
     if (sec && has !== undefined) sec.hidden = !has;
   };
   set('primerSections', primerSections(primer, view.config).map(s => '<section class="delivsec" data-section="' + escHTML(s.id) + '"><div class="delivhead"><h3>' + escHTML(s.title) + ' <span class="delivc">' + s.items.length + ' topic' + (s.items.length === 1 ? '' : 's') + '</span></h3>' + (s.note ? '<div class="delivnote">' + escHTML(s.note) + '</div>' : '') + '</div>' + s.items.map(itemHTML).join('') + '</section>').join(''));
-  set('primerGlance', (primer.glance || []).map(r => '<div class="pkgrow">' + escHTML(r.label) + '<span>' + escHTML(r.value) + '</span></div>').join(''), 'primerGlanceSec', !!(primer.glance || []).length);
+  const glance = primerGlance(primer, view.config);
+  set('primerGlance', glance.map(r => '<div class="pkgrow">' + (!view.config && r.scope ? '<div>' + escHTML(r.label) + '<div class="delivnote">' + escHTML(r.scope) + '</div></div>' : escHTML(r.label)) + '<span>' + escHTML(r.value) + '</span></div>').join(''), 'primerGlanceSec', !!glance.length);
   set('primerHelp', (primer.help || []).map(r => '<div class="pkgrow primer-ask">' + externalLinkHTML(r.href, r.label) + (r.note ? '<div class="delivnote">' + escHTML(r.note) + '</div>' : '') + '</div>').join(''), 'primerHelpSec', !!(primer.help || []).length);
 }
 

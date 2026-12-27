@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BuildMatrix } from '../core/build-lanes.js';
 
-const { loadProjectIntroduction, loadProjectPrimer } = await import('./reader-surfaces.js');
+const { loadProjectIntroduction, loadProjectPrimer, renderPrimer } = await import('./reader-surfaces.js');
 const { BUILDER_DOCS_STATE, setBuilderDocs } = await import('../core/state-builder-docs.js');
 const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js');
 
@@ -37,6 +37,17 @@ test('a primer is checked against a matrix that loads only after boot asks for i
   assert.equal(loaded(), null, 'a "when" code the matrix lacks keeps the page away');
   await boot(['4']);
   assert.equal(loaded()?.title, 'Before you build', 'a valid primer loads');
+});
+
+test('two short rows with one label say which build each is for until a build is chosen, then only its own row stands', () => {
+  const page = { version: 1 as const, title: 'T', lead: 'L', sections: [], glance: [{ label: 'Fits', value: 'All' }, { label: 'Screws', value: '10 mm', scope: 'Two-motor', when: { drive: ['2'] } }, { label: 'Screws', value: '12 mm', scope: 'Four-motor', when: { drive: ['4'] } }] };
+  const rows = (config: Record<string, string> | null) => {
+    const els: Record<string, { innerHTML: string; hidden?: boolean }> = {};
+    renderPrimer({ getElementById: (id: string) => els[id] ??= { innerHTML: '' } } as unknown as Document, page, { config, linkShown: () => true }, new Set());
+    return (els['primerGlance']?.innerHTML ?? '').split('</div><div class="pkgrow">').map(row => row.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'));
+  };
+  assert.deepEqual(rows(null), ['|Fits|All|', '|Screws|Two-motor|10 mm|', '|Screws|Four-motor|12 mm|']);
+  assert.deepEqual(rows({ drive: '4' }), ['|Fits|All|', 'Screws|12 mm|']);
 });
 
 test('a project with the page switched off never asks for its file, nor does a build of several projects', async () => {
