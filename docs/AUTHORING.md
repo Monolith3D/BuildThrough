@@ -42,8 +42,8 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 
 ## Two projects as one build
 
-`pairs/<a>+<b>.json`, the two project ids in alphabetical order, says how two projects go together. Each keeps its own decision
-matrix.
+`pairs/<a>+<b>.json`, both ids in alphabetical order, says how two projects go together. Each keeps its own matrix. The project
+that others follow leads in Configure and alone shows what it settles.
 
 - `rows` are matrix rows between the two. `cells` name a field as `<project>.<field>` and mark its values `need` or `out`, so a choice
   in one can rule out a choice in the other, with a `reason` the reader sees. A row with a `target` (`project` and

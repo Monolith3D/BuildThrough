@@ -67,6 +67,12 @@ test('a choice another project rules out is shown, and a press on it says why in
   locked().onclick(); dom.flushFrames();
   assert.deepEqual([CONFIGURATION_STATE.treeCfg['drive'], locked().getAttribute('aria-disabled')], ['two', null], 'it can be chosen once nothing rules it out');
 });
+test('a choice settled by a project above is on no page, its reason neither, and a page without any other says so', () => {
+  const tabs = ['frame', 'doors', 'mod'].map(id => ({ id, label: id })), notes = () => dom.host.querySelectorAll('.cfgdn').map(note => note.textContent), page = (id: string) => { tabStrip(dom.tabs).click(id); dom.flushFrames(); return [cells().filter(cell => cell.dataset.on === '1').map(cell => cell.dataset.axisId), notes()]; };
+  const constraints = [{ cells: { 'doors.platform': { low: 'out' }, 'mod.fit': { small: 'out' } }, when: { platform: ['high'] }, reason: 'Match the frame.' }];
+  show({ tabs, combination: { members: [], field: (name: string) => name }, constraints, axes: [axis('platform', 'low high', { tab: 'frame' }), axis('doors.platform', 'low high', { tab: 'doors', inherited: true }), axis('hinge', 'left right', { tab: 'doors' }), axis('mod.fit', 'small large', { tab: 'mod', inherited: true })] }, { platform: 'high', 'doors.platform': 'high', hinge: 'left', 'mod.fit': 'large' });
+  assert.deepEqual(['frame', 'doors', 'mod'].map(page), [[['platform'], []], [['hinge'], []], [[], ['No options left to choose here, because the rest of your build already sets them.']]]);
+});
 test('a size goes by its own step within the range the other choices leave, and says when no size like it is kept', () => {
   const mode = axis('mode', 'free locked'), locked = { when: { mode: ['locked'] } };
   const choose = show({ axes: [mode, { ...axis('size', '300 250 350'), fromDimensions: ['bx'] }], dimensions: [

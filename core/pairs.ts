@@ -1,6 +1,6 @@
 import { MEMBER_LIMIT } from './member-ids.js';
-import { cellsSelected, cellSelected, type MatrixRow } from './matrix-selection-domain.js';
-import { configCode, readCode, withDefaults, type BuildConfig, type MatrixDimension } from './build-lanes.js';
+import { cellsSelected, cellSelected, selectedOccurrenceIds, type MatrixRow } from './matrix-selection-domain.js';
+import { configCode, optionExclusions, readCode, withDefaults, type BuildConfig, type MatrixAxis, type MatrixDimension } from './build-lanes.js';
 import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
 import type { MatrixDocument } from './matrix-document.js';
 
@@ -104,6 +104,31 @@ export interface Combination {
 const remap = <T>(record: Record<string,T>, key: (name: string) => string) =>
   Object.fromEntries(Object.entries(record).map(([name,value]) => [key(name),value]));
 
+const followerOf = ({projects,rows,align}: PairMatrix): string | undefined => {
+  const decided = projects.filter(id => rows.some(({target,cells}) => !target && Object.entries(cells).some(([name,marks]) => name.startsWith(id + '.') && Object.values(marks).includes('need'))));
+  return align?.[0]?.project ?? (decided.length === 1 ? decided[0] : undefined);
+};
+function rankMembers(members: MemberMatrix[], pairs: PairMatrix[]): MemberMatrix[] {
+  const below = (id: string, met = new Set<string>()): Set<string> => {
+    for (const pair of pairs) {
+      const next = pair.projects.includes(id) ? followerOf(pair) : undefined;
+      if (next && next !== id && !met.has(next)) below(next,met.add(next));
+    }
+    return met;
+  };
+  const parts = (matrix: MatrixDocument) => selectedOccurrenceIds(matrix,withDefaults(matrix,{},matrix.axes.map(({id}) => id))).size;
+  return members.map(member => ({member, below:below(member.id).size, parts:parts(member.matrix)})).sort((a,b) => b.below - a.below || b.parts - a.parts).map(({member}) => member);
+}
+type Constraints = NonNullable<MatrixDocument['constraints']>;
+function settled({axes,rows}: MatrixDocument, axis: MatrixAxis, constraints: Constraints): boolean {
+  const choice = {axes,rows:rows.filter(row => row.kind === 'option'),constraints};
+  const open = (config: BuildConfig) => {
+    const out = optionExclusions(choice,config);
+    return axis.values.filter(({code}) => !out.has(axis.id + '|' + code)).length > 1;
+  };
+  return !open({}) || axes.some(by => by !== axis && (by.tab === axis.tab || constraints.some(({when}) => when[by.id])) && !by.values.some(({code}) => open({[by.id]:code})));
+}
+
 export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], guide: string): MatrixDocument {
   members = [...members].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const first = members.find(m => m.id === guide);
@@ -121,11 +146,11 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     if (!key) throw new Error('Unknown pair field ' + name);
     return key;
   };
-  const doc: MatrixDocument = {...first.matrix, axes:[], rows:[], tabs:[], dimensions:[], codeOrder:[], combination:{members,field}, constraints:[]};
+  const order = rankMembers(members,pairs), tabs = order.map(({id,label}) => ({id,label,guide:id === guide})), constraints: Constraints = [], above = new Map<string,Constraints>();
+  const doc: MatrixDocument = {...first.matrix, axes:[], rows:[], tabs, dimensions:[], codeOrder:[], combination:{members,field}, constraints};
   const dims = new Map<string,MatrixDimension>();
-  for (const {id,label,matrix} of members) {
+  for (const {id,matrix} of members) {
     const key = (name: string) => field(id + '.' + name);
-    doc.tabs?.push({id,label,guide:id === guide});
     for (const axis of matrix.axes) doc.axes.push({...axis, id:key(axis.id), tab:id,
       ...(axis.labelsWhen ? {labelsWhen:remap(axis.labelsWhen,key)} : {}),
       ...(axis.codeFields ? {codeFields:axis.codeFields.map(c => id + '.' + c)} : {})});
@@ -146,7 +171,8 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
       } else dims.set(d.id,{...d,tabs:[id],...(d.when ? {when:remap(d.when,key)} : {}),bounds:(d.bounds ?? []).map(b => ({...b,when:remap(b.when,key)}))});
     }
   }
-  for (const pair of pairs) {
+  for (const pair of activePairs(members.map(m => m.id),pairs)) {
+    const follower = followerOf(pair) ?? '';
     for (const row of pair.rows) {
       if (row.target) continue;
       const cells: NonNullable<MatrixRow['cells']> = {};
@@ -156,7 +182,9 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
         if (!axis || Object.keys(marks).some(c => !axis.values.some(v => v.code === c))) throw new Error('Unknown option in ' + name);
         cells[axis.id] = Object.fromEntries(axis.values.filter(v => !cellSelected(marks,v.code)).map(v => [v.code,'out']));
       }
-      doc.constraints?.push({cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'});
+      const rule = {cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'};
+      constraints.push(rule);
+      above.set(follower,[...above.get(follower) ?? [],rule]);
     }
     for (const s of pair.sizes ?? []) {
       const d = dims.get(s.dim);
@@ -170,7 +198,11 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
       }
     }
   }
-  doc.dimensions = [...dims.values()];
+  for (const axis of doc.axes) {
+    const rules = above.get(axis.tab ?? '')?.filter(rule => rule.cells[axis.id]);
+    if (rules?.length && settled(doc,axis,rules)) axis.inherited = true;
+  }
+  doc.dimensions = [...dims.values()].map(d => ({...d,tabs:order.flatMap(({id}) => d.tabs?.includes(id) ? [id] : [])}));
   if (doc.dimensions.some(d => d.min > d.max)) throw new Error('These projects have no common size.');
   return doc;
 }

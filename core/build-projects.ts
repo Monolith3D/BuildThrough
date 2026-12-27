@@ -81,7 +81,7 @@ const loaded = (): LoadedProject[] => [openProject(), ...partners].sort((a, b) =
 
 export function combinedMatrix(own: MatrixDocument): MatrixDocument {
   const members = loaded().flatMap(({ id, role, matrix, fixed }) => fixed ? [] : [{ id, label: labelOf(id) || id, matrix: role === 'guide' ? own : matrix as MatrixDocument }]);
-  return members.length < 2 ? own : combineMatrices(members, activePairs(members.map(member => member.id), pairs), currentProjectKey());
+  return members.length < 2 ? own : combineMatrices(members, pairs, currentProjectKey());
 }
 
 let builds: { of: readonly unknown[]; build: Build }[] = [];
