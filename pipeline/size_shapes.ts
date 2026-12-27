@@ -31,7 +31,9 @@ export function sizeShapeProblems(folder: string): string[] {
   return Object.entries(recipe.parts).flatMap(([family, rules]) => Object.entries(rules).flatMap(([id, { shape }]) => {
     if (!shape) return [];
     const { size } = must(recipe.families[family], family), part = must(parts.get(id), id), comp = String(part.comp), at = rowsOf(part.m as Matrix16), own = library(sani(comp));
-    return everyValue(must(dimensions.find(dimension => dimension.id === shape.dim), shape.dim)).flatMap(value => {
+    const dimension = must(dimensions.find(own => own.id === shape.dim), shape.dim);
+    if (dimension.bounds?.length) return [`${comp}: ${shape.dim} has bounds for single options, and shapes are checked against one range`];
+    return everyValue(dimension).flatMap(value => {
       const sized = sizedScene(recipe, { [recipe.axis]: family }, { ...size, [shape.dim]: value })?.part(id), made = shapes(sized?.shape ?? ''), where = `${comp} at ${shape.dim} ${value}`;
       if (!sized || value === size[shape.dim]) return [];
       if (!made.length) return [`${where} has no shape`];

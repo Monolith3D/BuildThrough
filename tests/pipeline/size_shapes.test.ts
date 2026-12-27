@@ -32,6 +32,9 @@ test('every size of a part gets its shape from a STEP file, and a missing or wro
   assert.equal(await main([steps, model]), 0);
   recipe({ dim: 'length', at: [150], of: ['bar_200'] });
   assert.deepEqual(sizeShapeProblems(model).map(said => said.replace(/ x [^,]*?mm/g, ' mm')), ['bar at length 150 is 150 mm in 1, bar_200 is 200 mm in 1', 'bar at length 200 has no shape']);
+  recipe({ dim: 'length', at: [150, 200], of: ['bar_150', 'bar_200'] });
+  write('decision_matrix.json', { axes: [], rows: [], dimensions: [{ id: 'length', min: 100, max: 200, step: 50, default: 100, snap: true, bounds: [{ when: { kind: ['A'] }, min: 125 }] }] });
+  assert.deepEqual(sizeShapeProblems(model), ['bar: length has bounds for single options, and shapes are checked against one range']);
   await step(steps, 'pair', [150, 150]);
   await assert.rejects(main([steps, model]), /pair\.step holds .* parts, and a shape is one part/);
   await assert.rejects(main([]), /usage/);
