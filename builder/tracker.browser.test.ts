@@ -26,7 +26,7 @@ const BOOT = `
   window.sized = guide => {
     window.play(guide, ['s1', 's2', 's3', 's4']);
     conf.setConfiguration('cfgSize', { width: 300, depth: 200 });
-    names.setPartNames({ version: 1, names: { Rail: 'Side member', 'Foam tape': 'Foam tape' }, texts: { 'Foam tape': { name: 'Gasket tape', description: '3 mm thick.' } }, ordering: { 'Foam tape': { spec: 'Foam on a roll.', seller: 'Supplies', url: 'https://example.org/roll', option: 'Black' } }, kits: [{ id: 'rail', name: { '*': 'Rail kit' }, contents: { '*': { 'Rail 300 mm': 1 } } }] });
+    names.setPartNames({ version: 1, names: { Rail: 'Side member', 'Foam tape': 'Foam tape' }, texts: { 'Foam tape': { name: 'Gasket tape', description: '3 mm thick.' } }, ordering: { 'Rail 300 mm': { seller: 'Rails', url: 'https://example.org/rail' }, 'Foam tape': { spec: 'Foam on a roll.', seller: 'Supplies', url: 'https://example.org/roll', option: 'Black' } }, kits: [{ id: 'rail', name: { '*': 'Rail kit' }, contents: { '*': { 'Rail 300 mm': 1 } } }] });
     const prints = { root: 'https://example.org/', files: {}, types: { rail: { label: 'Rail', folder: 'STLs', released: [{ mm: 200, file: 'short.stl' }, { mm: 300, file: 'long.stl' }] } },
       occurrences: { s1: { mm: 'width', type: 'rail' }, s2: { mm: 'depth', type: 'rail' } } };
     docs.setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Rail', category: 'Parts', componentId: 'rail' }, { name: 'Strip', category: 'Parts', componentId: 'strip' },
@@ -44,8 +44,8 @@ const BOOT = `
       el.querySelector('[role=button]').click();
       const dialog = document.querySelector('.dlgback[data-visible] .partdlg');
       const result = ['.dtitle', '.dsubtitle', '.bomdrawer-origin'].map(selector => dialog.querySelector(selector)?.textContent);
-      result.push(dialog.querySelector('a')?.href ?? '');
-      if (result[0] === 'Gasket tape') result.push(dialog.querySelector('.bomdrawer-desc')?.textContent, dialog.querySelector('.bomdrawer-order')?.textContent);
+      result.push(...[...dialog.querySelectorAll('a')].map(link => link.href));
+      if (result[0] === 'Gasket tape') result.push(dialog.querySelector('.bomdrawer-order')?.closest('section')?.querySelector('h4')?.textContent, dialog.querySelector('.bomdrawer-desc')?.textContent, dialog.querySelector('.bomdrawer-order')?.textContent);
       dialog.querySelector('[data-dialog-close]').click();
       return result;
     };
@@ -86,12 +86,12 @@ test('selected prints open their own files and grouped cuts from one roll open t
   const seen = await page.evaluate(own => (window as unknown as { sized(guide: unknown): unknown }).sized(own), guide);
   assert.deepEqual(seen, {
     expanded: [
-      ['Rail 300 mm', '1 in this build', 'Part of the Rail kit', 'https://example.org/long.stl'],
+      ['Rail 300 mm', '1 in this build', 'Part of the Rail kit', 'https://example.org/rail', 'https://example.org/long.stl'],
       ['Rail 200 mm', '1 in this build', 'Parts', 'https://example.org/short.stl'],
-      ['Gasket tape', '0.2 m in this build', undefined, 'https://example.org/roll', '3 mm thick.', 'Option: Black'],
+      ['Gasket tape', '0.2 m in this build', 'Parts', 'https://example.org/roll', 'Where to buy', '3 mm thick.', 'Option: Black'],
     ],
     cutSource: 'Parts', joinedDetails: false, expandable: 'false',
-    roll: ['Gasket tape', '0.2 m in this build', undefined, 'https://example.org/roll', '3 mm thick.', 'Option: Black'],
+    roll: ['Gasket tape', '0.2 m in this build', 'Parts', 'https://example.org/roll', 'Where to buy', '3 mm thick.', 'Option: Black'],
     mixed: [['Rail 300 mm', 1], ['Rail 200 mm', 1]], isAssembly: false,
     same: [['Side member', 2]], together: ['Rail 200 mm', '2 in this build', 'Parts', 'https://example.org/short.stl'],
   });

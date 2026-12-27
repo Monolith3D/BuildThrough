@@ -84,10 +84,14 @@ test('an open row prints its picture, its words as words, every seller, and its 
   is(bomDetailHtml(bare), id(canvas('Bearing')), 'nothing known, nothing said');
   is(bomDetailHtml({ ...bare, kitName: 'Hardware Kit', origin: 'Motion', links: files, rowNote: 'Use the <short> ones' }), id(canvas('Bearing'), '<div class="bomdrawer-text"><p class="bomdrawer-desc delivnote">Use the &lt;short&gt; ones</p></div>') + from(section('Source', '<p class="bomdrawer-origin delivnote">Part of the Hardware Kit</p>'), own));
   const shop = { label: 'Shop', url: 'https://shop.example/bearing', meta: '' }, buys = (title: string) => id(canvas('Bearing')) + from(links(title, link(shop.label, shop.url)), own);
-  is(bomDetailHtml({ ...bare, origin: 'Motion', offers: [shop], links: files }), buys('Buy this part'), 'where to buy it is no file');
+  const included = { ...bare, origin: 'Included with the chain', offers: [shop], links: files };
+  is(bomDetailHtml(included), id(canvas('Bearing')) + from(section('Source', '<p class="bomdrawer-origin delivnote">Included with the chain</p>'), links('Where to buy', link(shop.label, shop.url)), own));
+  is(bomDetailHtml(included, 'drawer'), buys('Buy this part'), 'the parts table already identifies the source');
   is(bomDetailHtml({ ...bare, inKit: true, offers: [shop], links: files }), buys('Sold separately'));
-  is(bomDetailHtml({ ...bare, offers: [shop], order: 'Option: <A>' }), id(canvas('Bearing')) + from(links('Buy this part', link(shop.label, shop.url)).replace('</ul>', '</ul><p class="bomdrawer-order delivnote">Option: &lt;A&gt;</p>')), 'how to order it stands under its shop');
-  is(bomDetailHtml({ ...base, offers: [{ ...shop, url: must(SCREW.offers[0], 'a seller').url }] }), id(canvas('Screw &lt;b&gt;'), words) + from(sold('Buy this part')), 'a seller the catalogue names is named once');
+  const kitSource = section('Source', '<p class="bomdrawer-origin delivnote">Part of the Hardware Kit</p>');
+  is(bomDetailHtml({ ...base, inKit: true, kitName: 'Hardware Kit', preview: false }), id(words) + from(kitSource, sold('Sold separately')), 'a seller cannot replace the kit that supplies the part');
+  is(bomDetailHtml({ ...bare, offers: [shop], order: 'Option: <A>' }), id(canvas('Bearing')) + from(links('Where to buy', link(shop.label, shop.url)).replace('</ul>', '</ul><p class="bomdrawer-order delivnote">Option: &lt;A&gt;</p>')), 'how to order it stands under its shop');
+  is(bomDetailHtml({ ...base, offers: [{ ...shop, url: must(SCREW.offers[0], 'a seller').url }] }), id(canvas('Screw &lt;b&gt;'), words) + from(sold('Where to buy')), 'a seller the catalogue names is named once');
   is(bomDetailHtml({ ...bare, preview: false, origin: 'Motion' }), from(section('Source', '<p class="bomdrawer-origin delivnote">Motion</p>')));
   is(bomKitProductHtml(must(bomDetail(KIT, 'Hardware Kit'), 'the kit')), `<div class="bomkit-product"><div class="bomdrawer-in">${from(links('Buy this kit', ...KIT.offers.map(({ label, url }) => link(label, url))))}</div></div>`);
 });
