@@ -1437,3 +1437,31 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
   assert.deepEqual(seen.reopened, { expanded: 'true', hidden: false, display: 'contents' }, 'its heading opens it again');
   assert.deepEqual(seen.nextBuild, { expanded: 'true', hidden: false, display: 'contents' }, 'a part closed in one build is open in the next');
 });
+
+test('the build picture and QR code print side by side even at a width that stacks them on screen', async () => {
+  const fixture = '<div class="pkgshare"><div class="pkgtop surface-card">'
+    + '<div class="pkgproj"><h1 class="pkgproj-title">Frame, drive, covers and brackets</h1><div class="cover stagecover"></div></div>'
+    + '<div class="pkgway"><div class="qrcard"><svg viewBox="0 0 41 41"></svg></div>'
+    + '<a class="qrlink">https://example.test/' + 'a'.repeat(240) + '</a></div></div></div>';
+  for (const width of [720, 560]) {
+    const { page } = await lay({ html: 'dev-pointer pkgsheet', body: 'm-ui-root deliv', fixture,
+      viewport: [width, 960], desc: 'printed cover', target: '.pkgtop', expect: {} });
+    const layout = () => page.locator('.pkgtop').evaluate(card => {
+      const box = (selector: string) => {
+        const el = card.querySelector(selector);
+        if (!el) throw new Error('Missing ' + selector);
+        return el.getBoundingClientRect();
+      };
+      const picture = box('.pkgproj'), link = box('.pkgway'), qr = box('.qrcard');
+      return { stacked: link.top >= picture.bottom, beside: link.left >= picture.right,
+        fits: qr.left >= link.left && qr.right <= link.right && qr.width > 0 && qr.width === qr.height && card.scrollWidth === card.clientWidth };
+    });
+    assert.ok((await layout()).stacked);
+    try {
+      await page.emulateMedia({ media: 'print' });
+      assert.deepEqual(await layout(), { stacked: false, beside: true, fits: true });
+    } finally {
+      await page.emulateMedia({ media: null });
+    }
+  }
+});
