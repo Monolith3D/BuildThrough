@@ -24,7 +24,7 @@ import { currentProjectKey, PROJECT_STATE } from './state-project.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { occurrenceRegistryKey } from './util.js';
 
-export type ProjectRole = 'guide' | 'view' | 'context' | 'out';
+export type ProjectRole = 'guide' | 'context' | 'out';
 export interface LoadedProject {
   id: string;
   ds: DatasetRow;
@@ -58,9 +58,7 @@ export function setPartners(list: readonly Omit<LoadedProject, 'role'>[]): void 
   for (const { cell } of partners) cell?.removeFromParent();
   for (const { id, cell } of list) if (cell) cell.userData.project = id;
   const guide = currentProjectKey(), rules = activePairs([guide, ...list.map(project => project.id)], pairs).flatMap(pair => pair.assemble ?? []);
-  partners = list.map(project => ({
-    ...project, role: rules.some(rule => rule.project === guide && rule.partner === project.id) ? 'context' : project.ds.generated || rules.some(rule => rule.project === project.id && rule.partner === guide) ? 'out' : 'view',
-  }));
+  partners = list.map(project => ({ ...project, role: rules.some(rule => rule.project === guide && rule.partner === project.id) ? 'context' : 'out' }));
 }
 export const allPartners = (): readonly LoadedProject[] => partners;
 export const partnerOf = (id: string): LoadedProject | null => partners.find(project => project.id === id) ?? null;
