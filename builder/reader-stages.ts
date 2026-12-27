@@ -16,7 +16,7 @@ import { confirmDialog } from '../core/chrome.js';
 import { actionDetailsEl, clearEl, ENTRY_MARKS_HTML, type EntryMark, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
 import { pagePhase, persistReconcile, progForBuild, resumeFrom } from '../core/store.js';
-import { currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
+import { comesPreassembled, currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
 import { LOCKED_LABEL, NO_GUIDE_NOTE, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE } from '../core/deploy-flags.js';
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { cfgCode, esc } from '../core/util.js';
@@ -253,12 +253,13 @@ export function createStagesScreen(R: ReaderContext) {
     const seqLocked = !ctx.reachable && !node;
     const isReady = !isDone && !isPartial && !seqLocked && !ctx.waits;
     const pct = n > 0 ? Math.round(100 * (isDone ? n : Math.max(0, r + 1)) / n) : 0;
+    const { config } = (partner?.open ?? GUIDE_STATE.OPEN)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
     const pv = seqLocked ? 'Locked' : isDone ? labels.replay : isPartial ? labels.resume + ' <span class="pvcount">' + (r + 1) + ' / ' + n + '</span>' : labels.play;
     const tile = tileEl({
       cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked'].filter(Boolean).join(' '),
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
-      ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + n + ' step' + (n === 1 ? '' : 's'),
+      ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + (preassembled ? labels.preassembled : n + ' step' + (n === 1 ? '' : 's')),
       facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
     wireTile(tile, () => {

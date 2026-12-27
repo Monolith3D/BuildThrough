@@ -23,7 +23,7 @@ const { guideOfPartner }=await import('./open-guide.js');
 const { loadedProject, partial, partialBuild, registryEntries }=await import('./state-doubles.support.ts');
 const { guideOf, openTestGuide }=await import('./guide.support.ts');
 const { normalizeBuilderSettingsDoc }=await import('./builder-settings.js');
-const { currentStageReleaseView, isStageReleased, partnerStageReleaseView, stageReleaseView, unreleasedParts }=await import('./stage-release.js');
+const { comesPreassembled, currentStageReleaseView, isStageReleased, partnerStageReleaseView, stageReleaseView, unreleasedParts }=await import('./stage-release.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setProject } = await import('./state-project.js');
@@ -31,6 +31,14 @@ const { GUIDE_STATE } = await import('./state-guide.js');
 const { currentBuildId } = await import('./config-resolve.js');
 const { storeCovers, storedCoversOf } = await import('./consumer-thumbs.js');
 
+test('a stage comes pre-assembled only in the builds its project names', ()=>{
+  const settings={projectPresentation:{alpha:{preassembledStages:{a:{material:{M:'need'}},b:'yes'}}}};
+  assert.equal(comesPreassembled('alpha','a',{material:'M',belt:'9'},settings), true);
+  assert.equal(comesPreassembled('alpha','a',{material:'P',belt:'9'},settings), false, 'another choice of the same project');
+  assert.equal(comesPreassembled('alpha','b',{material:'M'},settings), false, 'not a condition');
+  assert.equal(comesPreassembled('alpha','c',{material:'M'},settings), false);
+  assert.equal(comesPreassembled('beta','a',{material:'M'},settings), false, 'one project at a time');
+});
 test('the release switch reads real entries only', ()=>{
   const reloaded=normalizeBuilderSettingsDoc({version:1,_rev:1,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null,
     stageReleases:{alpha:{a:true,b:'no'},'bad key':{c:true},other:[]}});
