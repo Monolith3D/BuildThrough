@@ -6,7 +6,6 @@ import { inBuild } from './in-build.js';
 import { claimOccurrenceSlot } from './instance.js';
 import { applySmartObjectsConfigureState } from './smart-objects.js';
 import { putBack } from './meshlib.js';
-import { meshOpacity } from './util.js';
 import { arrangeConfigure } from './build-scene.js';
 import { openProject } from './build-projects.js';
 import { configureHides } from './configure-hidden.js';
@@ -23,7 +22,6 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
     for (const mesh of entry.meshes) {
       putBack(mesh);
       mesh.visible = visible;
-      if (visible) meshOpacity(mesh, 1);
     }
   });
   applySmartObjectsConfigureState(hides);

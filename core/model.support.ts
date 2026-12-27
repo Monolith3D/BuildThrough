@@ -1,5 +1,5 @@
 // A small model of boxes and a guide over it that names its parts, for the tests that draw pages. Nothing here is used at runtime.
-import type { Mesh } from 'three';
+import type { Group, Mesh } from 'three';
 import type { DrawnThing, Guide, GuideBuild, GuideCopy, GuidePage, PageLay, PageMark, PageMove, PageView, Vec } from './guide.js';
 import { guideOf, openTestGuide } from './guide.support.ts';
 import type { SmartObjectInstance } from './smart-objects.js';
@@ -68,12 +68,14 @@ export function model<K extends string>(seats: Record<K, Vec>): Record<K, Mesh> 
   return meshes;
 }
 
-/** Puts another project beside the guide, whose own parts are seated for it. */
-export function partner(): void {
+/** Puts another project beside the guide, whose own parts are seated for it. It is on every page, or only on those with a part it stands in for. */
+export function partner(...standsInFor: string[]): Group {
+  const cell = new THREE.Group();
   setProject('DS', datasetRow({ id: 'guide' }));
   setProject('projKey', 'guide');
-  setPairs([{ projects: ['guide', 'partner'], rows: [], align: [{ project: 'guide' }], assemble: [{ project: 'guide', partner: 'partner' }] }]);
-  setPartners([loadedProject('partner', { cell: new THREE.Group() })]);
+  setPairs([{ projects: ['guide', 'partner'], rows: standsInFor.map(part => ({ target: { project: 'guide', occurrences: [part] }, cells: { pair: { both: 'out' as const } } })), align: [{ project: 'guide' }], assemble: [{ project: 'guide', partner: 'partner' }] }]);
+  setPartners([loadedProject('partner', { cell })]);
+  return cell;
 }
 
 /** Where parts lie when a page opens: where their first moves pick them up. */

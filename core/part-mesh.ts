@@ -70,7 +70,7 @@ export function takeOwnFinish(mesh: THREE.Mesh): void {
 }
 export function returnToSharedFinish(mesh: THREE.Mesh): void {
   const kept = owned.get(mesh);
-  if (kept && !kept.own.userData.hlTint && kept.own.opacity === kept.from.opacity) wear(mesh, kept.own, kept.from);
+  if (kept && !kept.own.userData.hlTint) wear(mesh, kept.own, kept.from);
 }
 export function forgetOwnFinish(mesh: THREE.Mesh): void {
   const kept = owned.get(mesh);
