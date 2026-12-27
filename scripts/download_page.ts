@@ -107,7 +107,7 @@ export async function withholdFromProject(folder: string, project: string, withh
   const primer = path.join(to, folderFile('primer') as string);
   if (fs.existsSync(primer)) {
     const document = readJson(primer) as Row;
-    write('primer', { ...document, sections: (document['sections'] as Row[]).map(section => ({ ...section, items: allAllowed(section['items'], withheld) })).filter(section => section.items.length) });
+    write('primer', { ...document, ...(document['glance'] ? { glance: allAllowed(document['glance'], withheld) } : {}), sections: (document['sections'] as Row[]).map(section => ({ ...section, items: allAllowed(section['items'], withheld) })).filter(section => section.items.length) });
   }
   const copy = path.join(to, folderFile('builderCopy') as string);
   if (!fs.existsSync(copy)) return to;
