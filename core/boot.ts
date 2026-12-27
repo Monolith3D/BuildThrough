@@ -262,14 +262,14 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   if (cell) cell.visible = false;
   let lent: Promise<void> | undefined;
   const borrow = async (): Promise<void> => {
-    const parts = await borrowed(loader, ds, smartObjects, library);
+    const own = new Map(library), parts = await borrowed(loader, ds, smartObjects, own);
     if (!cell || !parts.length) return;
-    const made = [...buildShared(parts, library, registry).children];
+    const made = [...buildShared(parts, own, registry).children];
     cell.add(...made);
     dress(made);
   };
   return {
-    id, ds, registry, cell, borrow: () => lent ??= borrow(), manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, partDetails,
+    id, ds, registry, cell, borrow: () => lent ??= borrow().catch((error: unknown) => { lent = undefined; throw error; }), manifest, materialBindings: bindingsOf(bindings), smartObjects, matrix, guide, bom, partNames, sizes, partDetails,
     drawnByGuide: partsDrawnByGuide({ matrix, registry }),
     ...(alone ? { fixed: { config: alone.config, size: effectiveDimensionValues(matrix, alone.size, alone.config, matrix.dimensions) } } : {}),
   };

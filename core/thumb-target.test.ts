@@ -16,6 +16,8 @@ const { openBuild, tree } = await import('./build-scene.support.ts');
 const { currentBuild } = await import('./build-projects.js');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+const { MATRIX_STATE } = await import('./state-matrix.js');
 const { datasetRow } = await import('./state-doubles.support.ts');
 const { setProject } = await import('./state-project.js');
 const { setSurfaces } = await import('./state-surfaces.js');
@@ -149,13 +151,15 @@ test('each picture of a stage is shown at once and gives the view back, and they
 test('the pictures of a project beside come from its own guide, once its model is there, and what did not load is tried again', { timeout: 20_000 }, async () => {
   canvases();
   model({ a: [0, 0, 0] });
-  const box: [[number, number, number], [number, number, number]] = [[0, 0, 0], [10, 10, 10]], side = (part: string, ...stages: string[]) => ({ matrix: tree({ [part]: ['X'] }, [part]), boxes: { [part]: box }, guide: guideOf(stages.map(stage => ({ id: stage, stage, shows: ['occ|' + part] }))) }), sides = { rail: side('beam', 'Cut', 'Drill'), slider: side('left', 'Slide') };
+  const box: [[number, number, number], [number, number, number]] = [[0, 0, 0], [10, 10, 10]], side = (part: string, ...stages: string[]) => ({ matrix: tree({ [part]: ['X', 'Y'] }, [part]), boxes: { [part]: box }, guide: guideOf(stages.map(stage => ({ id: stage, stage, shows: ['occ|' + part] }))) }), sides = { rail: side('beam', 'Cut', 'Drill'), slider: side('left', 'Slide') };
   const at = openBuild('slider', { sides, pairs: [{ projects: ['rail', 'slider'], rows: [] }] }), { warn } = console, drawn: unknown[] = [], shown: string[] = [];
   setGuide('GUIDE', sides.slider.guide);
   openGuideOfBuild();
   setSurfaces('builderOn', true);
   show(() => { drawn.push(GUIDE_STATE.OPEN?.pages.map(({ id }) => id).join()); });
-  Object.assign(globalThis, { sessionStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => undefined, removeItem: () => undefined } });
+  const kept: string[] = [], choose = (code: string) => { setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, [must(MATRIX_STATE.MAT?.combination, 'both').field('slider.left')]: code }); };
+  Object.assign(document.documentElement, { dataset: { builderBundle: 'c'.repeat(64) } });
+  Object.assign(globalThis, { sessionStorage: Object.defineProperties({}, { getItem: { value: () => null }, setItem: { value: (key: string) => { kept.push(key); } }, removeItem: { value: () => undefined } }) });
   const own = GUIDE_STATE.OPEN, beside = must(guideOfPartner(currentBuild(), at('rail')), 'the guide beside'), look = (shapes: () => Promise<void>) => ensureCoversBeside('rail', beside, stage => { shown.push(stage); assert.ok(GUIDE_STATE.OPEN === own, 'between two pictures the open guide is back'); }, shapes), until = async (done: () => boolean) => { while (!done()) await new Promise(resolve => setImmediate(resolve)); };
   let told = 0;
   console.warn = () => { told++; };
@@ -173,6 +177,14 @@ test('the pictures of a project beside come from its own guide, once its model i
     let asked = false;
     assert.equal(look(() => { asked = true; return Promise.resolve(); }), covers);
     assert.equal(asked, false, 'and they are drawn once');
+    await until(() => kept.length > 1);
+    choose('Y');
+    const others = look(() => Promise.resolve());
+    assert.deepEqual(others, {}, 'another choice around them asks for other pictures');
+    await until(() => shown.length > 4);
+    choose('X');
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(kept.length, 2, 'and pictures that are ready when the choice is gone are not kept for the new one');
   } finally { console.warn = warn; }
 });
 

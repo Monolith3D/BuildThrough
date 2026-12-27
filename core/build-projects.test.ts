@@ -134,7 +134,8 @@ async function load(address: string, pairs: PairMatrix[], broken = ''): Promise<
     const path = String(url), doc = path === broken ? undefined : documents[path];
     return Promise.resolve({ ok: !!doc, status: doc ? 200 : 404, json: () => Promise.resolve(doc ?? {}) });
   }) as unknown as typeof fetch;
-  try { await loadPartners({ loadAsync: () => Promise.resolve({ scene: new THREE.Group() }) }); }
+  const tool = (name: string) => new THREE.Group().add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()), { name }));
+  try { await loadPartners({ loadAsync: path => Promise.resolve({ scene: path.includes('library/') ? tool(path.split('/').at(-2) ?? '') : new THREE.Group() }) }); }
   finally {
     Object.assign(globalThis, saved);
     for (const id of Object.keys(rows)) delete DATASETS[id];
@@ -161,6 +162,26 @@ test('what the guide borrows it draws itself, so every project of the build that
   try { await load('#base+lamp', []); } finally { setModel('smartObjectDescriptors', null); }
   const base = must(partnerOf('base'), 'base');
   assert.deepEqual([[...base.registry.keys()], base.drawnByGuide], [['occ|occ_aa'], new Set(['occ_aa'])], 'also when it was borrowed from another project with the same model');
+});
+
+test('the tools of a guide beside load when they are asked for, and again after a failure', async () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], sha = 'a'.repeat(64), placed = (id: string) => ({ kind: 'asset', role: 'narration', asset: `variants/library/${id}/asset.json`, label: id, registration: I });
+  const asset = (id: string, occ: string) => ({ format: 'monolith-scene-asset-v1', id, label: id, source: { file: 'tool.step', sha256: sha }, library: `variants/library/${id}/shared.${sha}.glb`, credit: { id: 'maker', name: 'Maker', source: 'https://example.org/tool', licence: 'MIT', licenseUrl: 'https://example.org/licence' }, parts: [{ id: occ, geomId: 'geo_' + id, comp: id, name: id, path: id, m: I, bounds: [[-1, -1, -1], [1, 1, 1]] }] });
+  documents['p/base/smart.json'] = { format: 'monolith-smart-objects-v1', descriptors: { jig: placed('jig'), wrench: placed('wrench') } };
+  try { await load('#base+lamp', []); } finally { delete documents['p/base/smart.json']; }
+  const base = must(partnerOf('base'), 'base'), borrow = must(base.borrow, 'borrow'), kept = globalThis.fetch, asked: string[] = [], own = () => [...base.registry.keys()].length;
+  let there = false;
+  globalThis.fetch = ((url: string | URL) => { const id = String(url).split('/').at(-2) ?? '', ok = there || id === 'jig'; asked.push(id); return Promise.resolve({ ok, status: ok ? 200 : 404, json: () => Promise.resolve(asset(id, id === 'jig' ? 'occ_a1' : 'occ_b2')) }); }) as unknown as typeof fetch;
+  try {
+    assert.equal(own(), 1);
+    await assert.rejects(borrow(), /404/);
+    assert.equal(own(), 1, 'half of them is not drawn');
+    there = true;
+    await borrow();
+    assert.deepEqual([own(), base.cell?.children.length, asked], [3, 2, ['jig', 'wrench', 'jig', 'wrench']]);
+    await borrow();
+    assert.equal(asked.length, 4, 'what is there is not asked for again');
+  } finally { globalThis.fetch = kept; }
 });
 
 test('a load that fails leaves nothing in the scene, and partners that go take their parts along', async () => {

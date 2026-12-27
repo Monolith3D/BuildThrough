@@ -179,9 +179,9 @@ const athome: Within = run => run();
 const beside = new WeakMap<BuildGuide, ThumbnailCache>();
 let drawing = Promise.resolve();
 function drawCovers(cache: ThumbnailCache, wanted: () => boolean, within = athome, shapes = nextTask): void {
-  const project = projectLease();
+  const project = projectLease(), key = cacheKey();
   cache.running = true;
-  void shapes().then(() => { drawing = drawing.then(() => captureIncrementally(cache, () => project.current() && wanted(), within)); }, (error: unknown) => {
+  void shapes().then(() => { drawing = drawing.then(() => captureIncrementally(cache, () => project.current() && cacheKey() === key && wanted(), within)); }, (error: unknown) => {
     Object.assign(cache, { running: false, error: String(error) });
     console.warn('The stage pictures wait for a model that did not load', error);
   });
@@ -200,6 +200,7 @@ async function captureIncrementally(cache: ThumbnailCache, wanted: () => boolean
       }
       await nextTask();
     }
+    if (!wanted()) return;
     cache.complete = true;
     within(() => { storeCovers(cacheKey(), cache.thumbs); });
   } catch (error) {
@@ -233,7 +234,7 @@ export function ensureConsumerBuildThumbs(onCover: ThumbnailCache['onCover'] = n
 const drawOwn = (cache: ThumbnailCache): void => { drawCovers(cache, () => ST._thumbCache === cache); };
 
 export function ensureCoversBeside(project: string, open: BuildGuide, onCover: (stage: string, cover: string) => void, shapes: () => Promise<void>): Record<string, string> {
-  const cache: ThumbnailCache = beside.get(open) ?? { key: null, thumbs: storedCoversOf(project, open) };
+  const key = cacheKey(), known = beside.get(open), cache: ThumbnailCache = known?.key === key ? known : { key, thumbs: storedCoversOf(project, open) };
   beside.set(open, cache);
   cache.onCover = onCover;
   if (!cache.running && !cache.complete && open.tiles.some(({ stage }) => !cache.thumbs[stage.label])) drawCovers(cache, () => beside.get(open) === cache, run => inGuideOf(project, run), shapes);
