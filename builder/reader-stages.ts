@@ -21,7 +21,7 @@ import { LOCKED_LABEL, NO_GUIDE_NOTE, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INT
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { cfgCode, esc } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
-import type { MatrixDimension } from '../core/build-lanes.js';
+import { matrixTabs, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
 import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-projects.js';
 import { memberConfig } from '../core/pairs.js';
@@ -286,7 +286,8 @@ export function createStagesScreen(R: ReaderContext) {
 
   const questionsListed = (): boolean => guidedSetup() && hasProjectConfig() && !!MATRIX_STATE.MAT && hasQuestionnaire() && !R.introductionGuides() && !!projectSurfacePhase('builder.guide');
   function guideSections(): GuideSection[] {
-    return (buildParts() ?? [null]).map(part => {
+    const order = matrixTabs(MATRIX_STATE.MAT).map(({ id }) => id), parts = [...buildParts() ?? []].sort((a, b) => order.indexOf(a.project) - order.indexOf(b.project));
+    return (parts.length ? parts : [null]).map(part => {
       const project = part?.project ?? String(PROJECT_STATE.projKey || ''), beside = !!part && !part.guide, partner = beside ? partnerGuide(project) : null;
       const written = (beside ? currentBuild().projects.find(({ id }) => id === project)?.guide : GUIDE_STATE.GUIDE)?.pages.length;
       const withheld = beside ? !hasOwnGuide(project) : pathWithheld(), runs = beside ? partner?.runs ?? [] : stageRuns(), soon = beside ? !!partner?.comingSoon : currentStageReleaseView(project).comingSoon;

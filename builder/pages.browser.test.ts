@@ -11,7 +11,7 @@ import { builderShellHTML } from './shell.js';
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out, `bodies` say which other part a part is bought with. */
 interface Given {
   axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
-  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bodies?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>;
+  copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bodies?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>; tabs?: string[];
 }
 const BOOT = `
   const [surfaces, state, docs, conf, matrix, project, model, guides, sets, names, scene, resolve, store, player, builds, selector] = await Promise.all(['builder/reader-surfaces.js', 'core/state-surfaces.js', 'core/state-builder-docs.js', 'core/state-configuration.js', 'core/state-matrix.js',
@@ -19,7 +19,7 @@ const BOOT = `
   const CLASS = { builder: 'builder', guide: 'guide', config: 'config', deliverables: 'deliv', primer: 'primer', 'builder-preview': 'preview' }, settings = sets.SETTINGS_STATE.BUILDER_SETTINGS;
   Object.assign(window, { log: [], leave: state.supersedeRoute });
   window.openProject = given => {
-    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, folders = {}, units = {}, bodies = {}, bare, later, beside } = given;
+    const { axes = [], rows = [], guide = null, gone = [], configured = true, config = {}, bom, copy, primer, form = null, download = true, flags, waits, generated, names: table = null, categories = {}, folders = {}, units = {}, bodies = {}, bare, later, beside, tabs = [] } = given;
     const parts = rows.flatMap(row => row.occurrences ?? []).map(id => id.replace('occ|', '')), listed = Array.isArray(bom) ? bom : [];
     for (const key of ['builderOn', 'guideOn', 'configOn', 'delivOn', 'primerOn', 'builderPreview']) state.setSurfaces(key, false);
     document.body.className = 'm-ui-root';
@@ -28,7 +28,7 @@ const BOOT = `
     window.MONOLITH_DEPLOY_FLAGS = flags;
     project.setProject('projKey', 'demo');
     project.setProject('DS', { id: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', ...(!bare && { stepAdapter: 'station-files' }) });
-    const tree = { version: 1, sections: [], axes, rows };
+    const tree = { version: 1, sections: [], axes, rows, tabs: tabs.map(id => ({ id, label: id })) };
     matrix.setMatrix('MAT', waits ? null : tree);
     model.setModel('registry', new Map([...new Set([...(guide?.parts ?? []), ...parts.map(id => 'occ|' + id)])].map(key => [key, key.startsWith('tmpdup|') ? { meshes: [], narrationOnly: true } : { meshes: [], occId: key.slice(4) }])));
     model.setModel('MANIFEST', { main: { parts: parts.map(id => ({ occId: id, name: id, componentId: id })) } });
@@ -167,6 +167,10 @@ test('two projects in one build have one order: the page names the stage to play
   await play(0);
   const { lead, order } = await play(1);
   assert.deepEqual([lead, order], [NEXT + 'Other: 1 Shaft.', ['Demo', '1 Frame Replay', '2 Panel Replay', 'Other', '1 Shaft Play now', '2 Motor Locked']]);
+  const turned = await open({ ...CHOSEN, guide: two, rows: parts('a', 'b'), beside, tabs: ['other', 'demo'] });
+  assert.deepEqual([turned.lead, turned.order], [START + 'Other: 1 Shaft.', ['Other', '1 Shaft Play now', '2 Motor Locked', 'Demo', '1 Frame Play', '2 Panel Locked']], 'they stand as in Configure, and the first of them starts');
+  const played = await play(2);
+  assert.deepEqual([played.lead, played.order], [NEXT + 'Other: 1 Shaft.', ['Other', '1 Shaft Play now', '2 Motor Locked', 'Demo', '1 Frame Replay', '2 Panel Play']], 'what was played counts wherever its project stands');
 });
 test('a locked download opens nothing and says so', async () => {
   await open({ rows: ROWS, guide: ONE, ...CHOSEN, flags: { deliverables: false } });
