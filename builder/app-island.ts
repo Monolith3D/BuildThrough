@@ -9,7 +9,7 @@ import { manualJobsActive } from './app-playback.js';
 
 let _transportEndApplied: boolean | null = null, _transportStartApplied: boolean | null = null;
 let _stageEndApplied: boolean | null = null, _stageEndPending: boolean | null = null;
-let stageEndShown = '', nextCardPx = 0;
+let stageEndShown = '', tallCard = { wide: 0, high: 0 };
 let stageEndClearToken = 0;
 let islandScrollToken = 0;
 let islandFollowToken = 0;
@@ -69,10 +69,9 @@ function syncStageEndBlock(end: boolean): void {
   const kicker = document.createElement('div');
   kicker.className = 'island-kicker t-kicker';
   kicker.textContent = 'Next stage';
-  $('pvIsland')?.classList.remove('nextsmall');
   host.replaceChildren(kicker, next.tile);
-  nextCardPx = next.tile.getBoundingClientRect().bottom - kicker.getBoundingClientRect().top + NEXT_CARD_EDGE_PX;
   stageEndShown = next.name;
+  tallCard = { wide: 0, high: 0 };
   pickNextCard();
   setStageEndDrawer(host, true, stageEndDrawerAnimate());
   showStageEnd(stageEndDrawerAnimate(), false, true);
@@ -103,7 +102,7 @@ const oneScroll = (): boolean => !!$('pvIsland')?.classList.contains('onescroll'
 const islandSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
   const was = oneScroll();
   islandScroller();
-  const turned = was !== oneScroll(), drawer = $('pvDrawer'), next = $('pvNext');
+  const turned = was !== oneScroll() || entries.some(({ target }) => target.id === 'pvMiddle'), drawer = $('pvDrawer'), next = $('pvNext');
   if (!turned && entries.every(({ target }) => target === drawer || (target === next && next.style.height))) return;
   if (stageEndShown) showStageEnd(false, !turned); else if (drawer && playMoreOpen()) revealDrawerBlock(drawer, false);
 }) : null;
@@ -114,8 +113,16 @@ const roomUnderStep = (middle: HTMLElement, body: HTMLElement): number => {
   return top + height - middle.scrollTop - body.getBoundingClientRect().top;
 };
 function pickNextCard(): void {
-  const middle = $('pvMiddle'), body = $('pvBody');
-  if (middle && body) $('pvIsland')?.classList.toggle('nextsmall', nextCardPx > roomUnderStep(middle, body) + 1);
+  const island = $('pvIsland'), middle = $('pvMiddle'), body = $('pvBody'), kicker = $('pvNext')?.firstElementChild, card = kicker?.nextElementSibling;
+  if (!island || !middle || !body || !kicker || !card) return;
+  if (tallCard.wide !== body.clientWidth) {
+    const probe = card.cloneNode(true) as Element;
+    island.classList.remove('nextsmall');
+    kicker.after(probe);
+    tallCard = { wide: body.clientWidth, high: probe.getBoundingClientRect().bottom - kicker.getBoundingClientRect().top + NEXT_CARD_EDGE_PX };
+    probe.remove();
+  }
+  island.classList.toggle('nextsmall', tallCard.high > roomUnderStep(middle, body) + 1);
 }
 function islandScroller(): HTMLElement | null {
   const middle = $('pvMiddle'), body = $('pvBody'), drawer = $('pvDrawer');
