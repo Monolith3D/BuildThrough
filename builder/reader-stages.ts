@@ -485,9 +485,10 @@ export function createStagesScreen(R: ReaderContext) {
     if (download) appendDeliverablesTile();
     const thumbs = !pages().length || pathWithheld() ? {} : getThumbs((stage, cover) => { showCover(host, stage, cover); });
     persistReconcile();
-    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
     const sections = guideSections(), steps = journeySteps(phase, journeyPhases(), passed);
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
+    const played = new URLSearchParams(location.search).has('guide') ? String(PROJECT_STATE.projKey || '') : null, named = (id: string | null | undefined) => sections.find(({ part }) => !!part && part.project === id);
+    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), (named(played) ?? named(next?.project) ?? sections.find(({ state }) => state !== 'unwritten'))?.part?.label);
     for (const section of sections) {
       const { part, project, partner, runs, state, soon } = section, phases = phasesOf(section);
       const rows = part ? projectChoiceRows(part.project) : [];

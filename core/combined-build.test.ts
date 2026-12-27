@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor } = await import('./bom.js');
+const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, bomShopGroups, configuredBom, generatedPackageFiles, setBomDonor } = await import('./bom.js');
 const { arrangePages } = await import('./build-scene.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./project-plugins.js');
@@ -73,6 +73,29 @@ test('the parts list names the same kits, files, shops and reused parts whicheve
   assert.match(csv, /Top lid,1,bought,,,https:\/\/github.com\/example\/lid/);
   assert.match(csv, /Metal shop/);
   assert.deepEqual(reused, ['Beam']);
+});
+
+test('one list holds what the projects share, says how many each needs and buys nothing twice', () => {
+  const nut = { shop: 'metal', seller: 'Shop', url: 'https://shop.example/nut', option: 'M5', pack: 5 }, shops = [{ id: 'metal', name: 'Metal shop' }], boxes = (...ids: string[]) => Object.fromEntries(ids.map((id, i) => [id, [[i * 10, 0, 0], [i * 10 + 5, 5, 5]]])) as NonNullable<Side['boxes']>;
+  const kits = [{ id: 'kit', name: { '*': 'Bolt kit' }, contents: { '*': { Nut: 2 } } }], rules = { categories: { default: 'self-sourced', order: ['printed', 'self-sourced', 'kit'] } };
+  const side = (parts: Record<string, string>, partNames: NonNullable<Side['partNames']> | null, own: object = {}): Side => ({ matrix: tree({ opt: ['O'] }, Object.keys(parts)), boxes: boxes(...Object.keys(parts)), bom: { ...billOf(parts, own), data: Object.values(parts).map(name => ({ name, componentId: name, category: partNames ? 'self-sourced' : 'Parts' })) }, partNames });
+  const sides = {
+    a: side({ a1: 'Nut', a2: 'Nut', a3: 'Nut', a4: 'Screw' }, { version: 1, names: { Nut: 'Drop-in nut' }, shops, kits, ordering: { Nut: nut } }, rules),
+    b: side({ b1: 'Slot nut', b2: 'Slot nut', b3: 'Fan', b4: 'Bolt' }, { version: 1, names: { Bolt: 'Screw' }, shops: [...shops, { id: 'fans', name: 'Fans' }], ordering: { 'Slot nut': nut, Fan: { shop: 'fans' }, Bolt: { shop: 'metal', spec: 'Fine thread' } } }, rules),
+    c: side({ c1: 'Drop-in nut', c2: 'Screw' }, null),
+  };
+  const told = inEvery({ sides, pairs: ['b', 'c'].map(project => ({ projects: ['a', project], rows: [], align: [{ project, points: [{ at: [0, 0, 0] }] }] })) }, () => configuredBom().map(([category, rows]) => [category, rows.map(row => [row.quantity, row.uses?.map(({ label, quantity, from }) => [label, quantity, from].filter(Boolean).join(' '))])]));
+  assert.deepEqual(told, [
+    ['self-sourced', [[4, ['a 1', 'b 2', 'c 1', 'a 2 Bolt kit']], [1, ['b 1']], [2, ['a 1', 'c 1']], [1, ['b 1']]]],
+    ['kit', [[1, ['a 1']]]],
+  ], 'a nut of one shop under two names is one line, a screw said to be another is not');
+  const [, rows = []] = configuredBom()[0] ?? [];
+  assert.deepEqual(bomShopGroups(rows).map(([shop, items]) => [shop, items.length]), [['', 1], ['metal', 2], ['fans', 1]], 'every shop of every project');
+  assert.match(bomCsv(), /"1x a, 2x b, 1x c",Drop-in nut,4,/);
+  assert.match(bomCsv(), /Order 1 pack of 5/);
+  const pairs: PairMatrix[] = [{ projects: ['a', 'b'], rows: [], align: [{ project: 'b', points: [{ at: [0, 0, 0] }] }] }];
+  const nutIn = inEvery({ sides: { a: side({ a1: 'Drop-in nut' }, null), b: { ...sides.b, partNames: { version: 1, names: { 'Slot nut': 'Drop-in nut' }, shops, ordering: { 'Slot nut': nut } } } }, pairs }, () => configuredBom().flatMap(([, items]) => items).filter(row => (row.uses?.length ?? 0) > 1).map(row => row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)));
+  assert.deepEqual(nutIn, [['a 1', 'b 2']], 'the projects of a line stand as in Configure, also when only a later one names the shop');
 });
 
 test('a sizer gets the project it sizes, whichever guide is open', () => {

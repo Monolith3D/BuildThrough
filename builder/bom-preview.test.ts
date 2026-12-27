@@ -5,7 +5,6 @@ import type { CatalogueSnapshot } from '../core/catalogue.js';
 
 const THREE = await import('three');
 const { ST } = await import('../core/state.js');
-const { setModel } = await import('../core/state-model.js');
 const { bomPreviewOrientation, catalogueToPaint, mountBomPreview } = await import('./bom-preview.js');
 
 const turned = (ms: number) => bomPreviewOrientation(ms, new THREE.Quaternion());
@@ -43,9 +42,9 @@ test('a picture that cannot be drawn is hidden and gives back everything made fo
   const canvas = new Canvas(), { warn } = console;
   Object.assign(globalThis, { HTMLCanvasElement: Canvas, document: { addEventListener: () => undefined, removeEventListener: () => undefined } });
   Object.assign(ST, { renderer: {}, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
-  setModel('registry', new Map([['belt|a', { meshes: [], smartObject: { instance: { previewObject: () => ({ object: new THREE.Group().add(teeth), materials: [material], geometries: [geometry] }) } } }]]) as never);
+  const registry = new Map([['belt|a', { meshes: [], smartObject: { instance: { previewObject: () => ({ object: new THREE.Group().add(teeth), materials: [material], geometries: [geometry] }) } } }]]) as never;
   console.warn = () => undefined;
-  try { mountBomPreview({ querySelector: () => canvas } as unknown as ParentNode, ['belt|a']); } finally { console.warn = warn; }
+  try { mountBomPreview({ querySelector: () => canvas } as unknown as ParentNode, { ids: ['belt|a'], registry }); } finally { console.warn = warn; }
   assert.deepEqual([canvas.parentElement.hidden, given.sort()], [true, ['geometry', 'material', 'teeth']]);
 });
 

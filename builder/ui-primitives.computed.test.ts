@@ -1400,12 +1400,13 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
     let laid = '';
     const draw = (build: string): void => {
       host.replaceChildren();
-      collapse.scope(build);
+      collapse.scope(build, 'Frame');
       primitives.partSectionEl(host, 'Frame', collapse, strip => {
         primitives.renderBuildChoiceStripRows(strip, [html], row => row);
         laid = strip.style.getPropertyValue('--strip-cols');
       });
     };
+    const opened = () => [...host.querySelectorAll('.build-part-head')].map(head => head.getAttribute('aria-expanded') === 'true' && !(head.nextElementSibling as HTMLElement).hidden);
     const part = () => {
       const head = host.querySelector<HTMLButtonElement>('.build-part-head'), body = host.querySelector<HTMLElement>('.build-part-body');
       if (!head || !body) throw new Error('no part section');
@@ -1427,8 +1428,16 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
     const reopened = state();
     part().head.click();
     draw('fixed-base|B');
-    return { first, closed, redrawn, reopened, nextBuild: state() };
+    const nextBuild = state();
+    primitives.partSectionEl(host, 'Panel', collapse);
+    const two = [opened()];
+    for (const at of [1, 0, 0]) {
+      host.querySelectorAll<HTMLButtonElement>('.build-part-head')[at]?.click();
+      two.push(opened());
+    }
+    return { first, closed, redrawn, reopened, nextBuild, two };
   }, cell);
+  assert.deepEqual(seen.two, [[true, false], [false, true], [true, false], [false, false]], 'opening one part closes the one that was open');
   assert.equal(seen.first.markup, PART_HEAD_AND_STRIP + '</div>', 'the fixture the rows above measure is the markup partSectionEl builds');
   assert.equal(seen.first.laid, '1', 'the strip is in the page when it is filled, so it is laid out at once, not on a later resize');
   assert.deepEqual(seen.first.state, { expanded: 'true', hidden: false, display: 'contents' }, 'a part starts open');

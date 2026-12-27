@@ -290,6 +290,13 @@
   .bomdrawer-desc{ margin:0; }
   .bomdrawer-notes{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:4px; }
   .bomdrawer-sec > h4{ margin:0 0 6px; }
+  .bomdrawer-uses > h4{ margin:0 0 6px; }
+  .bomdrawer-uses > ul{ margin:0; padding:0; list-style:none; display:grid; grid-template-columns:max-content minmax(0,1fr); column-gap:12px; row-gap:5px; }
+  .bomdrawer-uses li{ display:contents; font-size:var(--bom-link-size); line-height:var(--bom-row-lh); }
+  .bomdrawer-uses li > span{ font-size:var(--bom-link-size); line-height:var(--bom-row-lh); overflow-wrap:anywhere; }
+  .bomdrawer-uses .qty{ font-family:var(--mono); font-variant-numeric:tabular-nums; color:var(--accent); text-align:right; }
+  .bomdrawer-uses .is-covered > span{ color:var(--low); }
+  .bomdrawer-uses .delivnote{ display:block; }
   .bomdrawer-links{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
   .bomdrawer-origin{ margin:0; }
   .bomdrawer-origin::first-letter{ text-transform:uppercase; }
@@ -381,7 +388,7 @@
   .bomdrawer-text{ min-width:0; display:flex; flex-direction:column; gap:6px; grid-column:2; grid-row:1; padding-right:28px; }
   .bomdrawer-src{ min-width:0; display:flex; flex-direction:column; gap:14px; grid-column:2; grid-row:2; padding-right:28px; }
   .bomdrawer-in:not(:has(.bomdrawer-text)) > .bomdrawer-src{ grid-row:1 / span 2; }
-  html:not(.pkgsheet) #bomTable td.filescell{ display:none; }
+  html:not(.pkgsheet) #bomTable :is(td.filescell,.bomuses){ display:none; }
   .bomdrawer-in:not(:has(> .bomdrawer-id > .bomdrawer-preview:not([hidden]))) :is(.bomdrawer-text,.bomdrawer-src){ grid-column:1; }
   .bomdrawer-preview{ position:relative; isolation:isolate; grid-column:1; grid-row:1 / span 2; width:100%; height:auto; aspect-ratio:4 / 3; box-sizing:border-box; border:1px solid var(--line-strong); border-radius:var(--r-inset); overflow:hidden; }
   .bomdrawer-preview[hidden]{ display:none; }
@@ -888,8 +895,6 @@ body.builder #buildTiles .build-phase{ grid-column:1/-1; margin:6px 0 0; display
 .build-phase .jstep{ font-size:var(--m-ui-type-section); font-weight:600; }
 .build-phase .jn{ width:22px; height:22px; }
 body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size:var(--ctl-label-size); color:var(--low); }
-.delivsec .bompart-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0; padding:14px var(--card-pad-x) 8px; border-top:1px solid var(--line); font:600 12px/1.2 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
-.delivsec .bompart-head .bccount{ font-family:inherit; text-transform:none; letter-spacing:0; font-weight:500; color:var(--low); }
 .build-choice-strip.parted{ display:block; border:0; border-radius:0; background:none; box-shadow:none; overflow:visible; }
 .build-choice-strip.parted > .build-choice-strip{ width:100%; margin:6px 0 14px; }
 .build-choice-strip.parted > .build-choice-strip:last-child{ margin-bottom:0; }

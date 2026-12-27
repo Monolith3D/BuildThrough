@@ -13,7 +13,7 @@ import { partial, registryEntries } from '../core/state-doubles.support.ts';
 import { setGuide } from '../core/state-guide.js';
 import { setMatrix } from '../core/state-matrix.js';
 import { setModel } from '../core/state-model.js';
-import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, rowSubject, safeHttpUrl } from './bom-details.js';
 
 // Two motors bought whole, each a body and a shaft. Three screws. A bracket made of two that are the same.
 const motor = { name: 'Motor', componentId: 'asm:motor' }, screw = { name: 'Screw', componentId: 'cmp_screw' }, bracket = { name: 'Bracket', componentId: 'cmp_bracket', mergedFrom: ['cmp_copy'] };
@@ -22,7 +22,7 @@ const LIST = { schemaVersion: 2, data: [motor, screw, bracket], occurrences: Obj
 const ALL = Object.keys(LIST.occurrences ?? {}), mesh = { meshes: [{}] };
 const build = (occurrences: string[], bom: unknown = LIST) => { setBuilderDocs('_deliv', { bom } as never); setMatrix('MAT', partial<MatrixDocument>({ axes: [], rows: [{ id: 'all', occurrences }] })); setConfiguration('treeCfg', {}); };
 /** The bodies each row turns when `loaded` is there to be drawn. */
-const turns = (loaded: string[], ...rows: BomItem[]) => { const index = bomPreviewIndex(new Map(registryEntries(loaded.map(id => ['occ|' + id, mesh])))); return rows.map(row => index.unitFor(row).join(' ')); };
+const turns = (loaded: string[], ...rows: BomItem[]) => { const index = bomPreviewIndex(new Map(registryEntries(loaded.map(id => ['occ|' + id, mesh])))); return rows.map(row => (index.unitFor(row)?.ids ?? []).join(' ')); };
 
 test('a picture turns one whole piece of the chosen build, and only what is loaded', () => {
   build(ALL);
@@ -43,8 +43,8 @@ test('what a generator draws, and a supply that names its picture, turn the firs
   registerGeneratorPlugin({ id: 'frame', previewKeys: (item, all) => String(item.componentId).startsWith('frame|') ? [...all].filter(([key, entry]) => key.startsWith('frame|') && 'frame|' + entry.name === item.componentId).slice(0, 1).map(([key]) => key) : null });
   const index = bomPreviewIndex(setModel('registry', new Map(registryEntries([['frame|member|left', { name: 'EX-500', ...mesh }], ...['belt|a', 'belt|b', 'belt|c'].map((key): [string, object] => [key, { ...mesh, smartObject: {} }]), ['belt|empty', { meshes: [], smartObject: {} }], ['belt|shown', { ...mesh, smartObject: {}, narrationOnly: true }]]))));
   setGuide('OPEN', { holds: (key: string) => key !== 'belt|a' } as never);
-  assert.deepEqual(['EX-500', 'Tape'].map(name => index.unitFor({ name, componentId: 'frame|' + name })), [['frame|member|left'], []]);
-  assert.deepEqual([['belt|a', 'belt|b', 'belt|c'], ['belt|nowhere', 'belt|empty', 'belt|shown', 'belt|c'], ['belt|nowhere'], []].map(preview => index.unitFor({ name: 'Belt', preview })), [['belt|b'], ['belt|c'], [], []]);
+  assert.deepEqual(['EX-500', 'Tape'].map(name => index.unitFor({ name, componentId: 'frame|' + name })?.ids ?? []), [['frame|member|left'], []]);
+  assert.deepEqual([['belt|a', 'belt|b', 'belt|c'], ['belt|nowhere', 'belt|empty', 'belt|shown', 'belt|c'], ['belt|nowhere'], []].map(preview => index.unitFor({ name: 'Belt', preview })?.ids ?? []), [['belt|b'], ['belt|c'], [], []]);
 });
 
 const record = (id: string, more: object = {}): CatalogueRecord => ({ id, kind: 'part', name: id, offers: [], githubSources: [], resources: [], ...more });
@@ -112,6 +112,9 @@ test('a row is known by what it is and by the kit it is in', () => {
   assert.notEqual(key('Supplies', { name: 'Foam' }), key('Supplies', { name: 'foam' }), 'name-only supplies follow the exact names the bill keeps apart');
   assert.equal(key('Hardware', screw, '', 'frame'), key('Hardware', { ...screw, project: 'frame' }, '', 'door'), 'switching guides keeps the same project on a line');
   assert.notEqual(key('Hardware', screw, '', 'frame'), key('Hardware', screw, '', 'door'));
+  const shared = { ...screw, name: 'Named by the door', componentId: 'cmp_door', sources: [{ ...screw, project: 'frame' }, { componentId: 'cmp_door' }] };
+  assert.equal(key('Hardware', shared, '', 'door'), key('Hardware', screw, '', 'frame'), 'a line several projects share is known by the part of the first of them');
+  assert.equal(rowSubject('k', shared, 'Screw', 'Hardware').about?.project, 'frame', 'and so is a flag on it');
   assert.equal(new Set([key('kit', screw, 'kit'), key('kit', screw), key('other', screw), key('kit', { ...screw, project: 'x' }), key('kit', kit('a')), key('kit', kit('b')), key('kit', { name: 'A' }), key('kit', { name: 'B' })]).size, 8);
 });
 test('a part met while building finds its row, first in the supply asked for, with the total of the whole build', () => {
