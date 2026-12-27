@@ -541,6 +541,7 @@ test('a model ships as an index and a file for each group of choices, and reads 
   const library = smallModel(['frame--0', 'motor--0', 'belt--0', 'spare--0']);
   write(`${base}shared.glb`, library);
   write(`${base}hardware.glb`, smallModel(['screw']));
+  write(`${base}size_shapes.glb`, smallModel(['long', 'longer']));
   write(jig, smallModel(['jig']));
   write(`${base}manifest.json`, JSON.stringify({ all: { parts: [{ occId: 'a', comp: 'frame' }, { occId: 'b', comp: 'motor' }, { occId: 'c', componentId: 'belt' }] } }));
   write(`${base}decision_matrix.json`, JSON.stringify({ axes: [{ id: 'drive', values: [{ code: 'A' }, { code: '2' }] }], rows: [{ occurrences: ['b', 'c'], cells: { drive: { A: 'need' } } }] }));
@@ -551,8 +552,9 @@ test('a model ships as an index and a file for each group of choices, and reads 
   const [index, ...files] = packager.libraryFiles(row);
   assert.equal(index, renamed.get(`${base}shared.glb`));
   assert.equal(files.length, 3, 'one file for every build, one for the drive, one for a mesh no part names');
-  assert.deepEqual(Object.keys(chunks).sort(), [jig, `${base}hardware.glb`].sort(), 'every other model is listed by the path the Builder asks for');
+  assert.deepEqual(Object.keys(chunks).sort(), [jig, `${base}hardware.glb`, `${base}size_shapes.glb`].sort(), 'every other model is listed by the path the Builder asks for');
   assert.equal(chunks[`${base}hardware.glb`]?.length, 1, 'a model that is drawn whole is one file');
+  assert.equal(chunks[`${base}size_shapes.glb`]?.length, 3, 'a shape for one size is a file of its own');
   assert.equal(chunks[jig]?.length, 2, 'a borrowed model has an index too');
   assert.ok(chunks[jig]?.every(file => file.startsWith('variants/library/jig/shared.')));
   assert.ok(!('sceneLibraries' in row));

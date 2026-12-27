@@ -77,6 +77,15 @@ test('a mark can name a group of faces that the project lists', () => {
   assert.deepEqual([0, 1].map(index => { mark(index); return marks(a); }), [[4], []]);
 });
 
+test('a mark lies on the faces of the part whose ends moved, while another shape is drawn in its place', () => {
+  const { a } = model({ a: [0, 0, 0] });
+  a.userData.ends = a.geometry.clone().scale(2, 1, 1);
+  open([marked()]);
+  mark(0);
+  const reach = (geometry: BufferGeometry | undefined): number | undefined => { geometry?.computeBoundingBox(); return geometry?.boundingBox?.max.x; };
+  assert.equal(reach((a.children[0] as Mesh | undefined)?.geometry), 2 * Number(reach(a.geometry)));
+});
+
 test('a finish on a part that arrives late wears the look, and replaces the one before it', () => {
   const { a } = model({ a: [0, 0, 0] }), finish = () => (a.children as Mesh[]).map(({ material }) => material as MeshStandardMaterial);
   setModel('FACE_GROUPS', groups({ logo: { geometry: 'geo_a', mesh: 0, faces: [0, 1], appearance: 'n:mirror' } }));

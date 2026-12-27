@@ -19,6 +19,7 @@ const { setMatrix } = await import('../../core/state-matrix.js');
 const { setModel } = await import('../../core/state-model.js');
 const { setProject } = await import('../../core/state-project.js');
 const { setConfiguration } = await import('../../core/state-configuration.js');
+const { recipeSizer } = await import('../../core/recipe-sizer.js');
 
 const parse = async (bytes: Uint8Array) => {
   const loader = new GLTFLoader();
@@ -174,4 +175,20 @@ test('a build asks for the files of the parts it draws, and the next choice only
   assert.ok(other.some(({ path }) => path === added[0]?.path));
   assert.deepEqual([...likelyShapes()].flat().map(({ path }) => path), added.map(({ path }) => path));
   assert.deepEqual(missingShapes('everything').map(({ path }) => path), added.map(({ path }) => path));
+});
+
+test('a build at another size also asks for the shape its part has there, and for no other', async () => {
+  const library = splitGeometry(model(names), 'sample', () => 'all'), shapes = splitGeometry(model(['plate_350', 'plate_400']), 'shapes', shape => shape), paths = (size: number): string[] => {
+    setConfiguration('cfgSize', { build_x: size });
+    return missingShapes('configure', { drive: 'A' }).map(({ path }) => path);
+  };
+  const loaderOf = ({ index, files }: typeof library, name: string) => ({ loadAsync: async (path: string) => ({ scene: await opens(path === name ? index : files[Number(path.slice(name.length))] as Buffer) }) });
+  await openModel(loaderOf(library, 'l'), 'sample', ['l', 'l0'], Promise.resolve([['c', 'plate']]));
+  await openModel(loaderOf(shapes, 's'), 'sample/size_shapes.glb', ['s', 's0', 's1'], Promise.resolve([]));
+  setMatrix('MAT', { axes: [{ id: 'drive', values: [{ code: 'A' }] }], rows: [], dimensions: [{ id: 'build_x', min: 300, max: 400, step: 50, default: 300 }] } as never);
+  setModel('MANIFEST', { all: { parts: [{ occId: 'c', comp: 'plate' }] } });
+  setMatrix('SIZES', { sizer: recipeSizer, doc: { format: 'monolith-size-recipe-v1', axis: 'drive', families: { A: { tree: 'T', size: { build_x: 300 } } },
+    stretch: { box: { A: { min: [-150, 0, 0], max: [150, 10, 10] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { x: { build_x: 1 } } },
+    parts: { A: { c: { x: ['min', 'max'], y: 'mid', z: 'min', shape: { dim: 'build_x', at: [350, 400], of: ['plate_350', 'plate_400'] } } } } } });
+  assert.deepEqual([300, 350, 400].map(paths), [['l0'], ['l0', 's0'], ['l0', 's1']]);
 });

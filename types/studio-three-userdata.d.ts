@@ -46,6 +46,9 @@ export interface BuilderMeshUserData {
   /** Index of this mesh inside its shared geometry, for face addressing. */
   geometryMeshIndex?: number | undefined;
 
+  /** The part's own shape with its ends moved to the chosen size, while it is drawn with the shape made for that size. Marked faces are found on it. */
+  ends?: THREE.BufferGeometry | undefined;
+
   /** Rest orientation captured by `initSpin`, restored when a spin unwinds. */
   baseQuat?: THREE.Quaternion | undefined;
   /** Parent-frame offset to the geometry centre, so a spin pivots in place. */

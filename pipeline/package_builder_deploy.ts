@@ -32,6 +32,8 @@ import { WINDOWS, copyWithTimes as copyFile2, isFile as isRegularFile, isInside,
 import { compareCodePoints, isFilled, isObject, jsonEquals, manifestParts, show } from '../server/json_value.ts';
 import { toFixedHalfEven } from '../server/rounding.ts';
 import { sani } from '../server/text.ts';
+import { SIZE_SHAPES_FILE } from '../core/size-recipe.ts';
+import { sizeShapeProblems } from './size_shapes.ts';
 import { siteGlobalLook } from '../server/global_look.ts';
 import { JsonFloat, deepCopy, dumps, objectFrom, objectKeys, parse, parseBytes, setKey } from '../server/storage_json.ts';
 import { lockedTargets } from '../server/studio_file_transaction.ts';
@@ -877,7 +879,7 @@ export function validateSourceProvenance(registry: Registry): SourceHashes {
   for (const id of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(id, registry);
     const artifacts = derivedMap(paths);
-    const issues = refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts });
+    const issues = [...refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts }), ...sizeShapeProblems(paths.root)];
     if (issues.length) throw new OperationError('invalid source provenance: ' + issues.join('; '));
     for (const [name, target] of artifacts) if (name !== 'provenance') hashes.set(target, refreshDerivedData.sha256(target));
     if (!paths.derived.provenance) continue;
@@ -1127,7 +1129,7 @@ export function addressGeometry(outDir: string, registry: Registry): Map<string,
       if (!ADDRESSED_GLB.test(path.basename(item)) && !isLink(item) && isRegularFile(item)) models.push(slashRelative(resolvePath(item), root));
     }
     const chunks = Object.fromEntries([
-      ...models.map(model => [model, write(model, data => [packModel(data, model)])] as const),
+      ...models.map(model => [model, path.basename(model) === SIZE_SHAPES_FILE ? split(model, shape => shape) : write(model, data => [packModel(data, model)])] as const),
       ...(row.sceneLibraries as string[] ?? []).map(model => [model, split(model, everyPart)] as const),
     ]);
     delete row.sceneLibraries;

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATASET_ID_RE, LIBRARY_PART_NAMES, SITE_REGISTRY, DERIVED_FILES, OPTIONAL_PATH_FIELDS, PROJECTS_FOLDER, PROJECT_BASE_FILES, REQUIRED_PATH_FIELDS, SCHEMA_VERSION, projectBase, validateDatasetRegistry, type DerivedKey } from '../core/dataset-schema.ts';
+import { SIZE_SHAPES_FILE } from '../core/size-recipe.ts';
 
 export const DATA_DIR = 'variants/';
 export const PROJECTS_DIR = `${DATA_DIR}${PROJECTS_FOLDER}`;
@@ -64,6 +65,7 @@ export const PROJECT_FILES = {
   stepSeats: { place: project('step_seats.json'), ships: ['builder.step-download'], publish: true },
   cadSources: { place: project('cad_sources.json'), ships: ['builder.step-download'], publish: true },
   sizeRecipe: { place: project('size_recipe.json'), ships: 'never', publish: true },
+  sizeShapes: { place: project(SIZE_SHAPES_FILE), ships: 'present', publish: true },
   frameHardware: { place: project('hardware.glb'), ships: 'generated', publish: true },
   frameCatalog: { place: project('frame_catalog.json'), ships: 'generated', publish: true },
   thumbnail: { place: project('thumbnail.jpg'), ships: 'built', publish: true, payload: true },
