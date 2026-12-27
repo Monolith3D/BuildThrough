@@ -74,8 +74,11 @@
   // A shop heading (tr.bomshop) groups the lines under it and is not a part, so it gets no box.
   var rowList = Array.prototype.filter.call(rows, function (row) { return !row.querySelector('td.bomtick') && !/(^|\s)bomshop(\s|$)/.test(row.className || ''); });
   var identities = rowList.map(rowIdentity);
-  var current = {};
-  identities.forEach(function (identity) { current[identity.id] = true; });
+  var current = Object.create(null);
+  identities.forEach(function (identity, index) {
+    var shared = rowList[index].getAttribute('data-shared-tick') === 'true';
+    current[identity.id] = shared || current[identity.id] ? 'shared' : 'unique';
+  });
 
   // A KIT'S OWN TICK. An earlier sheet saved a kit under its whole cell: the kit's name, then at once its count of
   // distinct items, then every part listed inside it. That text changes with any wording inside the kit, so a kit row
@@ -90,26 +93,34 @@
       if (saved === identity.id || current[saved]) return;
       if (saved.indexOf(head) !== 0 || saved.length < head.length + tail.length || saved.slice(-tail.length) !== tail) return;
       if (!/^\d+ distinct item/.test(saved.slice(head.length))) return;   // a longer kit or row name is not this kit
-      if (state[saved] === 1) state[identity.id] = 1;
+      if (current[identity.id] === 'unique' && state[saved] === 1) state[identity.id] = 1;
       delete state[saved];
       migrated = true;
     });
   });
-  if (migrated) save(state);
 
   rowList.forEach(function (row, index) {
-    var id = identities[index].id;
+    // Keep each line tied to its own project and part, even if a different line stops matching it.
+    // Carry a former check over only if it can belong to exactly one line. Retire the old key either
+    // way so it cannot check a different line when the builder changes which parts to reuse.
+    var id = identities[index].id, source = row.getAttribute('data-bom-key');
+    var saved = source ? JSON.stringify([id, source]) : id;
+    if (source && state[id] === 1) {
+      if (current[id] === 'unique') state[saved] = 1;
+      delete state[id];
+      migrated = true;
+    }
 
     // A native checkbox, hidden the way a choice row hides its radio, inside the label that is its target, and
     // the mark that draws it. The keyboard, a screen reader and a click on the label all reach the real box.
     var box = document.createElement('input');
     box.type = 'checkbox';
     box.className = 'chrome-choice-native';
-    box.checked = state[id] === 1;
+    box.checked = state[saved] === 1;
     box.setAttribute('aria-label', 'Picked: ' + identities[index].label);
     box.addEventListener('change', function () {
-      if (box.checked) state[id] = 1;
-      else delete state[id];
+      if (box.checked) state[saved] = 1;
+      else delete state[saved];
       save(state);
     });
     var mark = document.createElement('span');
@@ -125,6 +136,8 @@
     cell.appendChild(target);
     row.insertBefore(cell, row.firstChild);
   });
+
+  if (migrated) save(state);
 
   // ON PAPER EVERY GROUP IS OPEN. The sheet opens with its groups shut, as Download does, and a shut group
   // prints as its head alone, so a printed list would lose the parts inside it. Each group the reader left

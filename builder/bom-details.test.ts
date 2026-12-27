@@ -109,6 +109,9 @@ test('the sheet details keep the selected width and height beside the ordering s
 test('a row is known by what it is and by the kit it is in', () => {
   const key = (...of: Parameters<typeof bomRowKey>) => bomRowKey(...of), kit = (name: string) => ({ name: 'Kit', kit: { id: name, items: [] } });
   assert.equal(key('Hardware', { componentId: 'CMP_A' }), key('Hardware', { componentId: 'cmp_a' }));
+  assert.notEqual(key('Supplies', { name: 'Foam' }), key('Supplies', { name: 'foam' }), 'name-only supplies follow the exact names the bill keeps apart');
+  assert.equal(key('Hardware', screw, '', 'frame'), key('Hardware', { ...screw, project: 'frame' }, '', 'door'), 'switching guides keeps the same project on a line');
+  assert.notEqual(key('Hardware', screw, '', 'frame'), key('Hardware', screw, '', 'door'));
   assert.equal(new Set([key('kit', screw, 'kit'), key('kit', screw), key('other', screw), key('kit', { ...screw, project: 'x' }), key('kit', kit('a')), key('kit', kit('b')), key('kit', { name: 'A' }), key('kit', { name: 'B' })]).size, 8);
 });
 test('a part met while building finds its row, first in the supply asked for, with the total of the whole build', () => {
