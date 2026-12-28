@@ -20,10 +20,11 @@ const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configur
 const { setModel } = await import('./state-model.js');
 const { defCfg } = await import('./config-resolve.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
-const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
+const { forgetOpenGuide, guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree, unplaced } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
+import type { Guide } from './guide.js';
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
 
@@ -304,6 +305,21 @@ test('beside its partner a guide plays at the chosen size, and a tool goes along
   arrangePages();
   assert.deepEqual(['left', 'right', 'jig', 'ruler'].map(id => { const { seat, placedSeat } = partOf({ registry: openRegistry() }, id).userData; return placedSeat && placedSeat.x - must(seat, id).x; }), [-50, 50, -50, undefined]);
   assert.equal(pageContext(() => true, () => true).seated, true);
+});
+
+test('a guide steps with the size of the build it stands on, also when its own project has no sizes', () => {
+  const still = { dims: [], values: [0] }, guide = { ...guideOf([{ stage: 'All', id: 'one', shows: ['occ|left'] }]), sizes: { grid: { length: [100, 200] }, shifts: [[{ dims: ['length'], values: [0, 100] }, still, still]] } } as Guide;
+  const shiftIn = (id: string, world: World): unknown => {
+    openBuild(id, world);
+    setGuide('GUIDE', guide);
+    forgetOpenGuide();
+    openGuideOfBuild();
+    return GUIDE_STATE.OPEN?.shift(0);
+  };
+  const both = { sides: { rail, slider }, pairs: [beside] };
+  assert.deepEqual([100, 200].map(length => shiftIn('slider', { ...both, size: { length } })), [[0, 0, 0], [100, 0, 0]]);
+  assert.equal(shiftIn('slider', { sides: { slider }, pairs: [] }), null, 'alone no size is chosen');
+  setGuide('GUIDE', null);
 });
 
 test('on the pages only the project whose guide is open keeps its standard size', () => {

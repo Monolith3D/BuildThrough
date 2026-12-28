@@ -15,6 +15,9 @@ function openedFor(guide: Guide, { matrix, registry }: Pick<BuildProject, 'matri
   return new BuildGuide(guide, { config, guided: hasGuide(matrix, config), has: key => isCopy(key) || own(key), ...size });
 }
 
+// A project without sizes of its own can still stand on one that has them: its guide then steps with that build.
+const stepsWith = (guide: Guide | null, { sizes }: BuildProject, { size }: Build): boolean => !sizes?.doc && !!guide?.sizes && Object.keys(guide.sizes.grid).every(dim => Number.isFinite(size[dim]));
+
 let opened: readonly unknown[] = [];
 export const forgetOpenGuide = (): void => { opened = []; };
 export function openGuideOfBuild(): void {
@@ -22,7 +25,7 @@ export function openGuideOfBuild(): void {
   if (now.every((value, i) => value === opened[i])) return;
   opened = now;
   const at = currentPage()?.id ?? '', config = MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}, build = currentBuild(config), own = guideOf(build), sized = atSize(build, own, 'picture');
-  setGuide('OPEN', guide && openedFor(guide, own, config, key => buildHas(MODEL_STATE.BUILD, key), { size: sized?.key ? build.size : null, spot: spotAtSize(own, sized) }));
+  setGuide('OPEN', guide && openedFor(guide, own, config, key => buildHas(MODEL_STATE.BUILD, key), { size: sized?.key || stepsWith(guide, own, build) ? build.size : null, spot: spotAtSize(own, sized) }));
   setGuide('guideRev', (GUIDE_STATE.guideRev || 0) + 1);
   setCursor('cur', Math.max(0, GUIDE_STATE.OPEN?.find(at)?.index ?? 0));
 }
