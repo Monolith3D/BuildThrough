@@ -10,11 +10,11 @@ import { configureIso } from '../core/camera-fit.js';
 import { applyEnvironment, setPartHighlight } from '../core/appearance.js';
 import { occurrenceRegistryKey } from '../core/util.js';
 import { builderPixelRatio } from '../core/scene.js';
-import { bomItemLinks, bomRowNames, bomSections, itemDisplayName, type BomItem } from '../core/bom.js';
+import { bomItemLinks, bomRowNames, configuredBom, itemDisplayName, type BomItem } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
 import { dialogFrameHTML, dialogShell } from '../core/chrome.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, linkFlag, ownerProjectId, rowSubject, safeBomPreviews, type BomPreviewUnit, type BomRowFound } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, bomRowKey, bomRowRecord, guideSource, linkFlag, ownerProjectId, rowSubject, safeBomPreviews, type BomPreviewUnit, type BomRowFound } from './bom-details.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { Lease } from '../core/state-lease.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
@@ -360,7 +360,7 @@ function partQuantityText(found: BomRowFound): string {
 export function openPartDialog(request: { item: string; category: string; name: string; step?: string }): boolean {
   let found: BomRowFound | null = null;
   try {
-    found = bomRowForItem(bomSections().flatMap(section => section.categories), request.item, request.category);
+    found = bomRowForItem(configuredBom(), request.item, request.category);
   } catch (error) {
     console.warn('[part dialog]', error);
   }
@@ -368,10 +368,10 @@ export function openPartDialog(request: { item: string; category: string; name: 
   const row: BomItem = found.row, name = request.name || itemDisplayName(found.category, String(row.name || ''), bomRowNames(row));
   const unit = safeBomPreviews('[part dialog]').unitFor(row);
   const links = bomDetailLinks(bomItemLinks(row));
-  const origin = categoryDisplayName(found.category);
+  const origin = categoryDisplayName(found.category, bomRowNames(row));
   const { notes: rowNote, offer, order } = bomRowDetails(row);
   const { section = found.category, kitId } = found, key = bomRowKey(section, row, kitId, ownerProjectId()), flag = linkFlag(key, row, name, section, kitId);
-  const own = flagHTML({ surface: 'assemble_part', spot: 'part:' + JSON.stringify([request.step || '', request.item, request.category, name]), label: name, everyBuild: true, about: { ...rowSubject(key, row, name, section, kitId).about, stepId: request.step || '' } }, { room: '.flagline', worded: true });
+  const own = flagHTML({ surface: 'assemble_part', spot: 'part:' + JSON.stringify([request.step || '', request.item, request.category, name]), label: name, everyBuild: true, about: { ...rowSubject(key, guideSource(row, request.item) ?? row, name, section, kitId).about, stepId: request.step || '' } }, { room: '.flagline', worded: true });
   const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' + (own && '<div class="flagline">' + own + '</div>') }), 'partdlg');
   const host = sh.q('.partdlg-in');
   let open = true, painted = partCatalogue;
@@ -382,7 +382,7 @@ export function openPartDialog(request: { item: string; category: string; name: 
   });
   const paint = (snapshot: CatalogueSnapshot | null, first: boolean): void => {
     if (!host) return;
-    const html = bomDetailHtml({ name, detail: bomDetail(catalogueRecordFor(snapshot, ownerProjectId(), row), name), preview: !!unit, inKit: !!found.kitName, origin, kitName: found.kitName, links, rowNote, offers: bomDetailLinks(offer), order, flag });
+    const html = bomDetailHtml({ name, detail: bomDetail(bomRowRecord(snapshot, ownerProjectId(), row), name), preview: !!unit, inKit: !!found.kitName, origin, kitName: found.kitName, row, links, rowNote, offers: bomDetailLinks(offer), order, flag });
     if (first) {
       host.innerHTML = html;
       return;

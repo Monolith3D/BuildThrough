@@ -3,7 +3,7 @@ import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { categoryDisplayName, orderingWords, partDescription } from '../core/part-names.js';
-import { bomDonorId, bomDonorOptions, bomIdentity, bomItemInSource, bomOrdering, bomRowNames, bomSections, bomTickDescription, bundledDisplayName, configuredBom, currentBomRows, itemDisplayName, manifestParts, openBomMember, partnerBomMember, REUSED_CATEGORY, type BomItem, type BomMember, type BomUse } from '../core/bom.js';
+import { bomDonorId, bomDonorOptions, bomIdentity, bomItemInSource, bomOrdering, bomRowNames, bomSections, bomTickDescription, bundledDisplayName, configuredBom, currentBomRows, itemDisplayName, manifestParts, openBomMember, partnerBomMember, REUSED_CATEGORY, type BomItem, type BomMember } from '../core/bom.js';
 import { isLeftOut } from '../core/build-projects.js';
 import { guideOfPartner } from '../core/open-guide.js';
 import { resolveBomPreviewKeys } from '../core/project-plugins.js';
@@ -46,8 +46,7 @@ interface BomDetailOptions {
   order?: string;
   links?: readonly BomDetailLink[];
   rowNote?: string;
-  uses?: readonly BomUse[] | undefined;
-  unit?: string | undefined;
+  row?: Pick<BomItem, 'uses' | 'unit' | 'donor'>;
   flag?: LinkFlag
 }
 
@@ -271,11 +270,11 @@ const detailTextHtml = (detail: BomDetail | null, lead = '', after = ''): string
 };
 const detailLinksHtml = (detail: BomDetail | null, buyTitle: string, flag?: LinkFlag, offers: readonly BomDetailLink[] = [], order = ''): string => linkSectionHtml(buyTitle, [...detail?.offers ?? [], ...offers.filter(({ url }) => !detail?.offers.some(known => known.url === url))], flag, order) + linkSectionHtml('GitHub source', detail?.github ?? [], flag);
 
-const usesHtml = (uses: readonly BomUse[] = [], unit = '', kitName = ''): string => !uses.length ? '' : '<section class="bomdrawer-uses"><h4 class="t-section--sm">Used in</h4><ul>'
-  + uses.map(({ label, quantity, from, inKit }) => '<li' + (from && from !== kitName ? ' class="is-covered"' : '') + '><span class="qty">' + (quantity == null ? '' : escHTML(unit ? quantity + ' ' + unit : quantity + 'x')) + '</span><span>' + escHTML(label) + (from && from !== kitName ? '<span class="delivnote">' + escHTML((inKit ? 'Part of the ' : '') + from) + '</span>' : '') + '</span></li>').join('') + '</ul></section>';
+const usesHtml = ({ uses = [], unit = '', donor = '' }: Pick<BomItem, 'uses' | 'unit' | 'donor'> = {}, kitName = '', own = kitName || donor): string => !uses.length ? '' : '<section class="bomdrawer-uses"><h4 class="t-section--sm">Used in</h4><ul>'
+  + uses.map(({ label, quantity, from, inKit }) => '<li' + (from !== own ? ' class="is-covered"' : '') + '><span class="qty">' + (quantity == null ? '' : escHTML(unit ? quantity + ' ' + unit : quantity + 'x')) + '</span><span>' + escHTML(label) + (from !== own ? '<span class="delivnote">' + escHTML(from ? (inKit ? 'Part of the ' : '') + from : 'Bought separately') + '</span>' : '') + '</span></li>').join('') + '</ul></section>';
 
 export function bomDetailHtml(o: BomDetailOptions, surface: 'dialog' | 'drawer' = 'dialog'): string {
-  const text = detailTextHtml(o.detail, o.rowNote ? '<p class="bomdrawer-desc delivnote">' + escHTML(o.rowNote) + '</p>' : '', usesHtml(o.uses, o.unit, o.kitName));
+  const text = detailTextHtml(o.detail, o.rowNote ? '<p class="bomdrawer-desc delivnote">' + escHTML(o.rowNote) + '</p>' : '', usesHtml(o.row, o.kitName));
   const identify = (o.preview ? '<div class="bomdrawer-preview"><canvas class="bomdrawer-canvas" role="img" aria-label="' + escHTML('3D view of ' + o.name) + '"></canvas></div>' : '') + text;
   const from = o.kitName ? 'Part of the ' + o.kitName : o.origin || '';
   const origin = from ? '<section class="bomdrawer-sec"><h4 class="t-section--sm">Source</h4><p class="bomdrawer-origin delivnote">' + escHTML(from) + '</p></section>' : '';
@@ -288,17 +287,18 @@ export function bomDetailHtml(o: BomDetailOptions, surface: 'dialog' | 'drawer' 
 export const bomDrawerHtml = (o: BomDetailOptions & { id: string; labelId: string }): string =>
   '<tr class="bomdrawer" id="' + escHTML(o.id) + '"><td colspan="3"><div class="bomdrawer-in" role="region" aria-labelledby="' + escHTML(o.labelId) + '">' + bomDetailHtml(o, 'drawer') + '</div></td></tr>';
 
+export const guideSource = (row: BomItem, item: string): BomItem | undefined => (row.sources ?? [row]).find(source => !source.project && bomIdentity(source) === item);
 export function bomRowForItem(categories: ReadonlyArray<readonly [string, readonly BomItem[]]>, item: string, category = ''): BomRowFound | null {
   const found: BomRowFound[] = [];
   for (const [cat, rows] of categories) for (const row of rows) {
-    if (row.project) continue;
     if (row.kit) {
-      for (const member of row.kit.items) if (bomIdentity(member) === item) found.push({ row: member, category: 'kit', kitName: String(row.name || ''), kitId: row.kit.id, section: cat, total: 0 });
+      for (const member of row.kit.items) if (guideSource(member, item)) found.push({ row: member, category: 'kit', kitName: String(row.name || ''), kitId: row.kit.id, section: cat, total: 0 });
     }
-    else if (bomIdentity(row) === item) found.push({ row, category: cat, kitName: '', total: 0 });
+    else if (guideSource(row, item)) found.push({ row, category: cat, kitName: '', total: 0 });
   }
-  const hit = found.find(e => category && e.category === category) || found[0];
-  return hit ? { ...hit, total: found.reduce((sum, e) => sum + (Number(e.row.quantity) || 0), 0) } : null;
+  const hit = found.find(e => category && e.category === category) || found.find(e => category && !e.kitName && e.category !== REUSED_CATEGORY) || found[0];
+  const counts = [...new Set(found.map(({ row }) => row.uses ?? [row]))].flat();
+  return hit ? { ...hit, total: counts.reduce((sum, { quantity }) => sum + (Number(quantity) || 0), 0) } : null;
 }
 
 export function bomKitProductHtml(detail: BomDetail, flag?: LinkFlag): string {

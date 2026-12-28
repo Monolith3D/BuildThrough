@@ -803,14 +803,14 @@ export function bomSections(rows: BomItem[] = currentBomRows(), donorId?: string
 
 const PLAIN_CATEGORY = 'Parts';
 const isBought = (category: string): boolean => category === PLAIN_CATEGORY || category === 'self-sourced' || category === 'kit' || category === REUSED_CATEGORY;
-interface BomEntry { row: BomItem; category: string; owner: string; label: string; from: string; name: string; made: string; offer: string; says: string }
+interface BomEntry { row: BomItem; category: string; owner: string; label: string; from: string; name: string; made: string; offer: string; says: string; told: number }
 function bomEntry(row: BomItem, category: string, label: string, owner: string, from = ''): BomEntry {
   const names = bomRowNames(row), ordering = bomOrdering(row), name = itemDisplayName(category, String(row.name || ''), names).toLowerCase();
-  const { url = '', option = '', spec = '' } = ordering ?? {};
+  const { url = '', option = '', shop = '', spec = '' } = ordering ?? {};
   return {
     row, category, owner, label, from, name,
     made: JSON.stringify([isBought(category) ? '' : category, row.unit || '', row.description || '', row.note || '', row.cutOutline || '', bomItemLinks(row).map(link => link.url).sort()]),
-    offer: url ? JSON.stringify([url, option || name, spec]) : '', says: partDescription(String(row.name || ''), names) || spec,
+    offer: url ? JSON.stringify([url, option || name]) : '', says: partDescription(String(row.name || ''), names) || spec, told: Number(!!shop) + Number(!!spec),
   };
 }
 function sameItems(entries: readonly BomEntry[]): BomEntry[][] {
@@ -868,7 +868,7 @@ export function combinedBom(sections: readonly BomSection[]): Array<[string, Bom
     }
     for (const entries of rows.values()) {
       const named = (name: string) => entries.filter(entry => entry.name === name).length, offered = entries.filter(entry => entry.offer), top = offered.length ? offered : entries;
-      const best = top.reduce((most, entry) => named(entry.name) > named(most.name) ? entry : most), counted = entries.flatMap(({ row }) => row.quantity ?? []);
+      const best = top.reduce((most, entry) => (named(entry.name) - named(most.name) || entry.told - most.told) > 0 ? entry : most), counted = entries.flatMap(({ row }) => row.quantity ?? []);
       const { quantity: _q, section: _s, ...row } = best.row;
       add(place(entries.find(({ category }) => category !== PLAIN_CATEGORY)?.category ?? PLAIN_CATEGORY), { ...row, ...(counted.length ? { quantity: round3(counted.reduce((sum, n) => sum + n, 0)) } : {}), uses, sources: entries.map(entry => entry.row) });
     }

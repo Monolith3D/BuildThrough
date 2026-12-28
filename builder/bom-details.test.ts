@@ -146,3 +146,19 @@ test('a paired project with the same component and stock names cannot supply the
   assert.equal(bomRowForItem(list, 'cmp_screw'), null);
   assert.deepEqual(bomRowForItem(list, 'foam tape'), { row: stock, category: 'Parts', kitName: '', total: 0.3 });
 });
+test('a part met while building finds the line its project shares, with the total of every project', () => {
+  const uses = [{ project: 'frame', label: 'Frame', quantity: 3, from: '' }, { project: 'door', label: 'Door', quantity: 2, from: 'Hardware kit', inKit: true }, { project: 'door', label: 'Door', quantity: 1, from: '' }];
+  const held = { ...screw, quantity: 2, uses }, line = { ...screw, project: 'frame', quantity: 4, uses, sources: [{ name: 'Bolt', componentId: 'cmp_bolt', project: 'frame' }, { ...screw, quantity: 1 }] };
+  const list: [string, BomItem[]][] = [['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [held] } }]], ['self-sourced', [line]]];
+  assert.deepEqual([bomRowForItem(list, 'cmp_screw', 'kit'), bomRowForItem(list, 'cmp_screw', 'self-sourced')].map(found => [found?.row, found?.total]), [[held, 6], [line, 6]]);
+  assert.equal(bomRowForItem(list, 'cmp_screw', 'Parts')?.row, line, 'a project without a category of its own still finds the part it buys, not the one in the kit');
+  assert.equal(bomRowForItem([['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [held] } }]], ['self-sourced', [{ ...line, sources: [{ ...screw, project: 'frame' }] }]]], 'cmp_screw')?.total, 6, 'also when this guide has the part only in a kit');
+  assert.equal(bomRowForItem(list, 'cmp_bolt'), null, 'the part of another project is not one of this guide');
+});
+test('Used in greys and names every count the row does not hold', () => {
+  const uses = [{ project: 'a', label: 'A', quantity: 1, from: '' }, { project: 'a', label: 'A', quantity: 2, from: 'Bolt kit', inKit: true }, { project: 'b', label: 'B', quantity: 3, from: 'Old machine' }];
+  const seen = ({ kitName = '', donor = '' }) => [...bomDrawerHtml({ name: 'Screw', detail: null, preview: false, inKit: !!kitName, kitName, row: { uses, donor }, id: 'd', labelId: 't' }).matchAll(/<li( class="is-covered")?><span class="qty">(.*?)<\/span><span>(.*?)<\/span>(?:<\/span>)?<\/li>/g)].map(([, covered, count, words = '']) => [covered ? 'grey' : 'own', count, words.replace('<span class="delivnote">', ': ')].join(' '));
+  assert.deepEqual(seen({}), ['own 1x A', 'grey 2x A: Part of the Bolt kit', 'grey 3x B: Old machine']);
+  assert.deepEqual(seen({ kitName: 'Bolt kit' }), ['grey 1x A: Bought separately', 'own 2x A', 'grey 3x B: Old machine']);
+  assert.deepEqual(seen({ donor: 'Old machine' }), ['grey 1x A: Bought separately', 'grey 2x A: Part of the Bolt kit', 'own 3x B']);
+});
