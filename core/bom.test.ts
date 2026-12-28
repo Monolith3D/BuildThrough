@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, captureBomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -108,6 +108,17 @@ test('where a part comes from depends on the choice that decides it', () => {
 });
 
 const sheet = (...lines: string[]): string => lines.join('\r\n');
+test('one missing file leaves the other sources of that part in the packaged CSV', () => {
+  const local = '/files/print.stl', missing = 'files/spare.step';
+  build({ config: { size: 'small' }, about: { geo_a: { links: [local, missing, STL].map(url => ({ label: 'File', url })) } } });
+  const selected = captureBomCsv(), separate = bomCsv(), sources = [local, missing, STL].join(' | ');
+  assert.ok(separate.includes(sources), 'a separate CSV keeps all original URLs');
+  build({ config: { size: 'large' } });
+  const packed = bomCsv(selected, url => url === local ? '../STLs/2x_print.stl' : url === missing ? '' : url);
+  assert.doesNotMatch(bomCsv(), /Bracket/);
+  assert.equal(packed, separate.replace(sources, '../STLs/2x_print.stl | ' + STL));
+});
+
 test('the sheet has a column only for what a line of it says', () => {
   const belt = { name: 'GT2 belt, 9/10 mm', category: 'self-sourced', unit: 'm', quantityFrom: 'beltLength', note: '3 m for a 250 mm bed.', when: { size: ['large'] } }, { note: _note, ...silent } = belt;
   const open = (...supplies: object[]) => { build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies } } }); return bomCsv(); }, COLUMNS = 'Part Name,Quantity,Category,Kit,Per Kit,Source';
