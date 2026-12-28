@@ -6,6 +6,7 @@ import {join, resolve} from 'node:path'
 import {test} from 'node:test'
 import {chromium, type Page} from 'playwright'
 import {launchHeadlessBrowser, runThemeWalkthrough, stageWalkthroughProject, startPreviewServer} from './theme_walkthrough.support.ts'
+import {serveFolder} from '../../scripts/frames/bundle_page.ts'
 import {advanceAssemblyStep} from '../../scripts/builder-journey-navigation.ts'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -19,6 +20,27 @@ function softwareRenderingSkip(): string | false {
   return false
 }
 const softwareOnly = {skip: softwareRenderingSkip()}
+
+test('only path bundles serve the index for a direct guide visit and missing files still fail', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'builder-routes-'))
+  try {
+    for (const enabled of [false, true]) {
+      const index = enabled ? '<base href="/" data-project-paths>' : '<base href="/">'
+      writeFileSync(join(dir, 'index.html'), index)
+      const server = await serveFolder(dir)
+      try {
+        const visit = (path: string) => fetch(server.base + path, {headers: {accept: 'text/html'}})
+        const route = 'sample/A-B/frame/2'
+        const response = await visit(route)
+        assert.equal(response.status, enabled ? 200 : 404)
+        if (enabled) assert.equal(await response.text(), index)
+        assert.equal((await visit('builder')).status, enabled ? 200 : 404)
+        assert.equal((await visit('missing.js')).status, 404)
+        assert.equal((await fetch(server.base + route)).status, 404)
+      } finally { server.close() }
+    }
+  } finally { rmSync(dir, {recursive: true, force: true}) }
+})
 
 // Deliberately incomplete static bundles exercise the real browser and runner's
 // failure path without packaging a full project in the unit-test loop.

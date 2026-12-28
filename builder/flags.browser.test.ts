@@ -24,17 +24,29 @@ const BOOT = `
   soon.id = 'soon'; soon.style.width = '300px';
   soon.querySelector('.body').insertAdjacentHTML('beforeend', flag({ surface: 'stage', spot: 'soon' }, '.body'));
   document.body.append(soon);
-  await import('core/flag-panel.js');`;
+  await import('core/flag-panel.js');
+  const { shareLink } = await import('core/chrome.js');
+  window.sharePicker = () => shareLink(false, { view: 'projects' });`;
 const at = browserTests(() => ({ '/': moduleDocument('', '', BOOT) }));
 
-type Hooks = Window & { sent: { place: { guideProject: string; guideRev: number } }[]; added: object[]; forget: (quiet: boolean) => void };
+type Hooks = Window & { sharePicker: () => string; sent: { place: { address: string; guideProject: string; guideRev: number } }[]; added: object[]; forget: (quiet: boolean) => void };
 interface Box { left: number; top: number; right: number; bottom: number }
 const open = (run: (page: Page) => Promise<void>) => pagesOf(at)(async page => {
   await page.goto(at.base + '/#one/A-B');
-  await page.locator('#kit .flagbtn').waitFor();
+  await page.waitForFunction(() => typeof (window as unknown as Hooks).sharePicker === 'function');
   await run(page);
 });
 const on = (page: Page) => page.locator('.flagbtn.on').count(), panel = (page: Page) => page.locator('.flagpanel');
+
+test('picker flags and shared links keep the picker path and selection', () => open(async page => {
+  await page.evaluate(() => {
+    document.head.insertAdjacentHTML('afterbegin', '<base href="/" data-project-paths>');
+    history.replaceState(null, '', '/builder?pick=one');
+  });
+  await page.locator('#a .flagbtn').click();
+  assert.equal(await page.evaluate(() => (window as unknown as Hooks).sent[0]?.place.address), 'builder?pick=one');
+  assert.equal(await page.evaluate(() => (window as unknown as Hooks).sharePicker()), at.base + '/builder?pick=one');
+}));
 
 test('one option in two projects is two flags, and only a step names its guide', () => open(async page => {
   for (const room of ['#a', '#step']) await page.locator(room + ' .flagbtn').click();

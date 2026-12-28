@@ -11,7 +11,9 @@ export const BUNDLE_BROWSER_ARGS = process.platform === 'linux' ? ['--use-gl=ang
 const BOOT_SECONDS = 180;
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2' };
 
-export async function serveFolder(root: string, extras: ReadonlyMap<string, string> = new Map()): Promise<{ base: string; close: () => void }> {
+export async function serveFolder(root: string, extras: ReadonlyMap<string, string> = new Map()): Promise<{ base: string; projectPaths: boolean; close: () => void }> {
+  const index = path.resolve(root, 'index.html');
+  const projectPaths = fs.existsSync(index) && /<base\b[^>]*\bdata-project-paths\b/i.test(fs.readFileSync(index, 'utf8'));
   const server = createServer((req, res) => {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -20,8 +22,12 @@ export async function serveFolder(root: string, extras: ReadonlyMap<string, stri
       }
       const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       const extra = extras.get(pathname);
-      const file = extra ? path.resolve(extra) : path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
-      const info = (extra || file.startsWith(root + path.sep)) ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
+      let file = extra ? path.resolve(extra) : path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+      let info = (extra || file.startsWith(root + path.sep)) ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
+      if (!info?.isFile() && projectPaths && !extra && !pathname.includes('.') && req.headers.accept?.includes('text/html')) {
+        file = index;
+        info = fs.statSync(file);
+      }
       if (!info?.isFile()) {
         res.writeHead(404).end();
         return;
@@ -33,7 +39,7 @@ export async function serveFolder(root: string, extras: ReadonlyMap<string, stri
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return {
-    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => {
+    projectPaths, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => {
       server.closeAllConnections();
       server.close();
     }
