@@ -17,6 +17,18 @@ const BOOT = `
     names.setPartNames({ version: 1, names: {}, categories: { reused: 'Reused' }, donors: [{ id: 'old', label: 'Old machine', parts: [{ name: 'Screw', quantity: 2 }] }] });
     guides.setGuide('GUIDE', guide); guides.setGuide('OPEN', new scene.BuildGuide(guide, { config: {}, has: () => true }));
   };
+  const [{setSurfaces}, {setPlayer}, {setCursor}] = await Promise.all(['core/state-surfaces.js', 'core/state-player.js', 'core/state-cursor.js'].map(url => import(url)));
+  window.installed = guide => {
+    window.play(guide, ['s1', 's2', 's3', 's4', 's5']);
+    setSurfaces('builderPreview', true);
+    setPlayer('builderPlayGroup', 'Frame');
+    const counts = [1, 2, 3, 4, 3, 2, 1].map(index => {
+      setCursor('cur', index);
+      tracker.syncStageTracker();
+      return document.querySelector('#pvTrackList .pvtrack-n')?.textContent;
+    });
+    return { counts, introduced: tracker.trackerIntroducedRows(1).map(row => row.count) };
+  };
   window.row = donor => {
     bom.setBomDonor(donor);
     const el = Object.assign(document.createElement('li'), { className: 'pvtrack-row', innerHTML: '<span class="pvtrack-n">3x</span><span class="pvtrack-nm">M3 screw</span>' });
@@ -67,7 +79,7 @@ const guide = guideOf([{ stage: 'Frame', id: 'one', shows: ['occ|s1', 'occ|s2', 
 
 async function openTracker() {
   const page = await at.browser.newPage();
-  const rest = { app: 'export const $ = id => document.getElementById(id), readerSurfaces = { buildMembers: () => [0] };', 'app-island': 'export const revealTrackerRows = () => {}, stageEndReducedMotion = () => true;' };
+  const rest = { app: "import { pages } from 'core/state-guide.js'; export const $ = id => document.getElementById(id), readerSurfaces = { buildMembers: () => pages().map(p => p.index), stageMembersBefore: () => [] };", 'app-island': 'export const revealTrackerRows = () => {}, stageEndReducedMotion = () => true;' };
   for (const [name, body] of Object.entries(rest)) await page.route(`**/builder/${name}.js`, route => route.fulfill({ contentType: 'text/javascript', body }));
   await page.goto(at.base + '/builder.html');
   await page.locator('body[data-ready="1"]').waitFor({ state: 'attached' });
@@ -96,4 +108,20 @@ test('selected prints open their own files and grouped cuts from one roll open t
     same: [['Side member', 2]], together: ['Rail 200 mm', '2 in this build', 'Parts', 'https://example.org/short.stl'],
   });
   await page.close();
+});
+
+for (const width of [1440, 390]) test('installed parts follow each page of a step in both directions at width ' + width, async () => {
+  const page = await openTracker();
+  await page.setViewportSize({ width, height: 844 });
+  const shows = ['occ|s1', 'occ|s2', 'occ|s3', 'occ|s4', 'occ|s5'];
+  const chain = guideOf([
+    { stage: 'Frame', id: 'base', shows: ['occ|s1'] },
+    { stage: 'Frame', id: 'head', shows, moving: ['occ|s2'] },
+    { stage: 'Frame', id: 'second', follows: true, shows, moving: ['occ|s3'] },
+    { stage: 'Frame', id: 'third', follows: true, shows, moving: ['occ|s4'] },
+    { stage: 'Frame', id: 'next', shows, moving: ['occ|s5'] }
+  ]);
+  const seen = await page.evaluate(own => (window as unknown as { installed(guide: unknown): unknown }).installed(own), chain);
+  await page.close();
+  assert.deepEqual(seen, { counts: ['1x', '3x', '4x', '5x', '4x', '3x', '1x'], introduced: [3] });
 });
