@@ -77,8 +77,9 @@ export function openProject(): LoadedProject {
 }
 const loaded = (): LoadedProject[] => [openProject(), ...partners].sort((a, b) => a.id < b.id ? -1 : 1);
 
+const projectLabel = (id: string) => labelOf(id) || id;
 export function combinedMatrix(own: MatrixDocument): MatrixDocument {
-  const members = loaded().flatMap(({ id, role, matrix, fixed }) => fixed ? [] : [{ id, label: labelOf(id) || id, matrix: role === 'guide' ? own : matrix as MatrixDocument }]);
+  const members = loaded().flatMap(({ id, role, matrix, fixed }) => fixed ? [] : [{ id, label: projectLabel(id), matrix: role === 'guide' ? own : matrix as MatrixDocument }]);
   return members.length < 2 ? own : combineMatrices(members, pairs, currentProjectKey());
 }
 
@@ -88,7 +89,7 @@ function buildOf(list: readonly LoadedProject[], chosen: BuildConfig): Build {
   const of = [MAT, pairs, JSON.stringify([chosen, size]), ...list], known = builds.find(entry => unchanged(entry.of, of));
   if (known) return known.build;
   const config = { ...chosen }, active = activePairs(list.map(project => project.id), pairs), projects = list.map(project => ({ ...project, config: project.fixed?.config ?? (c ? memberConfig(c, project, config) : config) }));
-  const choices = Object.fromEntries(projects.flatMap(({ id, config: own }) => Object.entries(own).map(([axis, code]) => [id + '.' + axis, code]))), build = { projects, pairs: active, choices, size, hidden: pairEffects(active, choices) };
+  const choices = Object.fromEntries(projects.flatMap(({ id, config: own }) => Object.entries(own).map(([axis, code]) => [id + '.' + axis, code]))), build = { projects, pairs: active, choices, size, hidden: pairEffects(active, choices, projectLabel) };
   builds = [{ of, build }, ...builds.slice(0, 2)];
   return build;
 }

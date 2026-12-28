@@ -48,21 +48,44 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
   const ids = [...new Set(picked)];
   if (ids.length > MEMBER_LIMIT) return 'Too many projects selected.';
   if (ids.length < 2) return '';
-  const active = activePairs(ids, pairs);
-  const reached = new Set(ids.slice(0,1));
-  for (let n = 0; n < ids.length; n++) for (const { projects } of active)
-    if (projects.some(id => reached.has(id))) projects.forEach(id => reached.add(id));
-  const missing = ids.find(id => !reached.has(id));
-  if (missing) {
-    const met = new Set([missing]), ways = [[missing]];
-    for (const way of ways) for (const { projects } of pairs) {
-      const next = projects.includes(way.at(-1) ?? '') ? projects.find(id => !met.has(id)) : undefined;
-      if (next && !refusal(activePairs([...ids, ...way, next], pairs), label)) { met.add(next); ways.push([...way, next]); }
-    }
-    const via = ways.find(way => reached.has(way.at(-1) ?? ''))?.find(id => !ids.includes(id));
-    return via ? label(missing) + ' needs ' + label(via) + ' to connect.' : label(missing) + ' cannot connect to this selection.';
+  const neighbors = new Map<string, string[]>();
+  const link = (a: string, b: string) => {
+    const adjacent = neighbors.get(a) ?? [];
+    adjacent.push(b);
+    neighbors.set(a, adjacent);
+  };
+  for (const { projects: [a, b] } of pairs) {
+    link(a, b);
+    link(b, a);
   }
-  return refusal(active, label);
+  const selectedGroup = (start: string) => {
+    const group = new Set([start]);
+    for (const at of group) for (const next of neighbors.get(at) ?? []) if (ids.includes(next)) group.add(next);
+    return group;
+  };
+  const reached = selectedGroup(ids[0] ?? '');
+  const missing = ids.find(id => !reached.has(id));
+  if (!missing) return refusal(activePairs(ids, pairs), label);
+
+  const rules = pairs.filter(p => p.rows.length || p.sizes?.length);
+  const constrained = new Set(refusal(rules, id => id) ? rules.flatMap(p => p.projects) : []);
+  const prefixes = new Map<string, string[][]>();
+  const ways: string[][] = [[]];
+  for (const way of ways) {
+    if (ids.length + way.length >= MEMBER_LIMIT) break;
+    for (const at of selectedGroup(way.at(-1) ?? missing)) for (const next of neighbors.get(at) ?? []) {
+      if (ids.includes(next) || way.includes(next)) continue;
+      const earlier = prefixes.get(next) ?? [];
+      if (earlier.some(prefix => prefix.every(id => way.includes(id)))) continue;
+      earlier.push(way.filter(id => constrained.has(id)));
+      prefixes.set(next, earlier);
+      const path = [...way, next];
+      if (constrained.size && refusal(activePairs([...ids, ...path], rules), label)) continue;
+      if (neighbors.get(next)?.some(id => reached.has(id))) return label(missing) + ' needs ' + label(way[0] ?? next) + ' to connect.';
+      ways.push(path);
+    }
+  }
+  return label(missing) + ' cannot connect to this selection.';
 }
 function refusal(active: PairMatrix[], label: (id: string) => string): string {
   const limits = new Map<string, [number, number]>();
@@ -136,7 +159,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
   members = [...members].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const first = members.find(m => m.id === guide);
   if (!first) throw new Error('No matching project for this guide.');
-  const reason = evaluateSelection(members.map(m => m.id),pairs);
+  const reason = evaluateSelection(members.map(m => m.id), pairs, id => members.find(m => m.id === id)?.label || id);
   if (reason) throw new Error(reason);
   const fields = new Map<string,string>(), used = new Set<string>();
   for (const m of [first,...members.filter(m => m !== first)]) for (const axis of m.matrix.axes) {

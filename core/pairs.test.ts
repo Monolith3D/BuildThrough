@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { checkPair, MEMBER_LIMIT } from './member-ids.js';
 import { evaluateSelection, pairEffects, type PairMatrix } from './pairs.js';
 
 const links: PairMatrix[] = [{ projects: ['a','b'], rows: [] }, { projects: ['b','c'], rows: [] }];
@@ -18,13 +19,37 @@ test('what a project needs leads to what was picked, a project that nothing lead
   const refused: PairMatrix[] = [{ projects: ['a','b'], rows: [{ cells: { pair: { both: 'out' } }, reason: 'Pick one of the two.' }] }, { projects: ['b','c'], rows: [] }];
   assert.deepEqual([evaluateSelection(['a','c'], refused), evaluateSelection(['a','b'], refused)], ['c cannot connect to this selection.', 'Pick one of the two.'], 'two that never go together lead nowhere');
 });
+const kind = (id: string, code: string): PairMatrix => ({ projects: ['frame', id], rows: [{ cells: { 'frame.kind': { [code]: 'need' } }, reason: 'Pick the other frame.' }] });
 test('a way is offered only when everything then fits together, and a refusal says the names', () => {
   const on = (host: string): PairMatrix => ({ projects: ['head', host], rows: [{ target: { project: 'head', occurrences: ['block'] }, cells: { pair: { both: 'out' } }, replaces: true }] });
-  const kind = (id: string, code: string): PairMatrix => ({ projects: ['frame', id], rows: [{ cells: { 'frame.kind': { [code]: 'need' } }, reason: 'Pick the other frame.' }] });
   const pairs = [on('kit'), on('machine'), on('rig'), kind('kit', 'low'), kind('rig', 'tall'), kind('lift', 'tall')], says = (...ids: string[]) => evaluateSelection(ids, pairs, id => id.toUpperCase());
   assert.deepEqual([says('kit', 'machine'), says('kit', 'lift')], ['MACHINE cannot connect to this selection.', 'LIFT cannot connect to this selection.'], 'the only way between the two is refused');
   assert.deepEqual([says('lift', 'head'), says('lift', 'head', 'rig'), says('lift', 'head', 'rig', 'frame')], ['HEAD needs RIG to connect.', 'HEAD needs FRAME to connect.', ''], 'the way that fits, not the first one');
-  assert.equal(says('kit', 'head', 'machine'), 'KIT and MACHINE both replace the same part in HEAD.');
+  const members = ['kit', 'head', 'machine'].map(id => ({ id, label: id.toUpperCase(), matrix: { version: 1, sections: [], axes: [], rows: [] } }));
+  const message = 'KIT and MACHINE both replace the same part in HEAD.';
+  assert.equal(says('kit', 'head', 'machine'), message);
+  assert.throws(() => combineMatrices(members, pairs, 'head'), { message });
+});
+test('a later conflict leaves another way through the same frame open in either direction', () => {
+  const pairs: PairMatrix[] = [
+    { projects: ['head', 'kit'], rows: [] }, { projects: ['head', 'rig'], rows: [] },
+    kind('kit', 'low'), kind('rig', 'tall'), kind('mount', 'tall'), { projects: ['lift', 'mount'], rows: [] },
+  ];
+  for (const order of [pairs, [...pairs].reverse()]) {
+    assert.equal(evaluateSelection(['lift', 'head'], order), 'head needs rig to connect.');
+    assert.equal(evaluateSelection(['head', 'lift'], order), 'lift needs mount to connect.');
+    assert.equal(evaluateSelection(['lift', 'head', 'rig', 'frame', 'mount'], order), '');
+  }
+});
+test('a connection must fit in the remaining project slots', () => {
+  const group = Array.from({ length: MEMBER_LIMIT - 2 }, (_, i) => 'p' + i);
+  const pairs: PairMatrix[] = [...links, ...group.map((id): PairMatrix => ({ projects: ['a', id], rows: [] }))];
+  const full = ['a', ...group, 'c'], room = ['a', ...group.slice(1), 'c'];
+  assert.equal(evaluateSelection(full, pairs), 'c cannot connect to this selection.');
+  assert.equal(evaluateSelection([...full, 'b'], pairs), 'Too many projects selected.');
+  assert.equal(evaluateSelection(room, pairs), 'c needs b to connect.');
+  assert.equal(evaluateSelection([...room, 'b'], pairs), '');
+  assert.equal(evaluateSelection([...room.slice(0, -1), 'd'], [...pairs, { projects: ['c', 'd'], rows: [] }]), 'd cannot connect to this selection.');
 });
 test('a veto wins across pairs and competing replacements refuse in either order', () => {
   const target = {project:'b', occurrences:['part']};
@@ -38,7 +63,6 @@ test('a veto wins across pairs and competing replacements refuse in either order
   }
 });
 
-import { checkPair } from './member-ids.js';
 test('a guide context names both projects of its pair', () => {
   const of = (row: Partial<NonNullable<PairMatrix['assemble']>[number]>) => () => checkPair({ projects: ['a', 'b'], rows: [], assemble: [{ project: 'b', partner: 'a', ...row }] }, 'a+b');
   assert.doesNotThrow(of({}));
