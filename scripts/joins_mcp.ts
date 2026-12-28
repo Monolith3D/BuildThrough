@@ -7,7 +7,8 @@ import { handle } from '../server/joins/api.ts';
 import { closeSession, killSession } from '../server/joins/geometry.ts';
 import { closeReads, killReads } from '../server/joins/reads.ts';
 import { enableBackgroundProof } from '../server/joins/proof.ts';
-import { readGraph } from '../server/joins/store.ts';
+import { readGraph, readGraphState } from '../server/joins/store.ts';
+import { isInside } from '../server/files.ts';
 import { stateLayout } from '../server/studio_local_state.ts';
 import { takePluginsOption } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
@@ -213,16 +214,104 @@ const instructions = (): string => {
   const text = fs.readFileSync(GUIDE, 'utf8');
   return `${text.slice(0, text.search(/^## /m)).replace(/^# .*\n/, '').trim()}\n\nCall joins_guide for the full guide, and pass dataset for project preferences.`;
 };
+const VALID_DATASET_ID = /^[A-Za-z0-9_-]+$/;
+const realOrSelf = (file: string): string => { try { return fs.realpathSync(file); } catch { return file; } };
+const nonEmpty = (v: unknown): string | undefined => typeof v === 'string' && v.trim() ? v.trim() : undefined;
+function lookupKey(map: unknown, key: string): unknown {
+  if (!isObject(map)) return undefined;
+  if (Object.hasOwn(map, key)) return map[key];
+  const lower = key.toLowerCase();
+  const hit = Object.keys(map).find(k => k.toLowerCase() === lower);
+  return hit !== undefined ? map[hit] : undefined;
+}
+function collectKnowledgeFiles(folder: string): { entries: Array<{ name: string; path: string }>; warnings: string[] } {
+  const entries: Array<{ name: string; path: string }> = [], warnings: string[] = [], visited = new Set<string>();
+  const walk = (dir: string, prefix: string): void => {
+    let realDir: string, dirents: fs.Dirent[];
+    try { realDir = fs.realpathSync(dir); } catch { warnings.push(`Knowledge folder could not be read: ${dir}`); return; }
+    if (visited.has(realDir)) return;
+    visited.add(realDir);
+    try { dirents = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); }
+    catch { warnings.push(`Knowledge folder could not be listed: ${dir}`); return; }
+    for (const d of dirents) {
+      if (d.name.startsWith('.')) continue;
+      const rel = prefix ? `${prefix}/${d.name}` : d.name, full = path.join(dir, d.name);
+      let stat: fs.Stats;
+      try { stat = fs.statSync(full); } catch { warnings.push(`Broken or unreadable knowledge link: ${rel}`); continue; }
+      if (stat.isDirectory()) walk(full, rel);
+      else if (stat.isFile()) entries.push({ name: rel, path: realOrSelf(full) });
+    }
+  };
+  if (fs.existsSync(folder)) walk(folder, '');
+  return { entries, warnings };
+}
+function resolveKnowledge(requestedName: string, stateRoot: string): { graphDataset: string | null; knowledge: Json } {
+  const root = path.join(stateRoot, 'knowledge'), indexPath = path.join(root, 'index.json'), warnings: string[] = [];
+  let index: Json | null = null;
+  if (fs.existsSync(indexPath)) {
+    try {
+      const raw: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      if (isObject(raw)) index = raw;
+      else warnings.push(`Knowledge index ${indexPath} is not a JSON object.`);
+    } catch (error) { warnings.push(`Knowledge index ${indexPath} could not be parsed: ${(error as Error).message}`); }
+  }
+  const resolvedKey = nonEmpty(lookupKey(index?.['aliases'], requestedName)) ?? requestedName;
+  const rawEntry = lookupKey(index?.['projects'], resolvedKey) ?? lookupKey(index?.['projects'], requestedName);
+  const entry = isObject(rawEntry) ? rawEntry : null;
+  const candidate = nonEmpty(entry?.['dataset']) ?? resolvedKey;
+  let graphDataset: string | null = VALID_DATASET_ID.test(requestedName) && !readGraphState(requestedName).missingStore ? requestedName : null;
+  if (graphDataset === null) graphDataset = VALID_DATASET_ID.test(candidate) ? candidate : VALID_DATASET_ID.test(requestedName) ? requestedName : null;
+  const configured = nonEmpty(entry?.['folder']);
+  let folder = path.join(root, VALID_DATASET_ID.test(resolvedKey) ? resolvedKey : (graphDataset ?? 'unknown'));
+  if (configured) {
+    const target = path.resolve(root, configured);
+    if (isInside(target, root)) folder = target;
+    else warnings.push(`Ignored knowledge folder outside the session knowledge root: ${configured}`);
+  } else if (!isInside(folder, root)) folder = path.join(root, graphDataset ?? 'unknown');
+  if (Array.isArray(entry?.['warnings'])) for (const w of entry['warnings']) { const text = nonEmpty(w); if (text) warnings.push(text); }
+  const discovered = collectKnowledgeFiles(folder);
+  warnings.push(...discovered.warnings);
+  const links: Json[] = [], seen = new Set<string>();
+  let validLinks = 0;
+  if (Array.isArray(entry?.['links'])) {
+    for (const raw of entry['links']) {
+      if (!isObject(raw)) continue;
+      const target = nonEmpty(raw['path']);
+      if (!target) continue;
+      const role = nonEmpty(raw['role']), name = nonEmpty(raw['name']);
+      if (fs.existsSync(target)) { validLinks++; seen.add(realOrSelf(target)); }
+      else warnings.push(`Knowledge link target does not exist: ${target}`);
+      links.push({ ...(role ? { role } : {}), ...(name ? { name } : {}), path: target });
+    }
+  }
+  for (const file of discovered.entries) {
+    if (seen.has(file.path)) continue;
+    seen.add(file.path);
+    validLinks++;
+    links.push({ name: file.name, path: file.path });
+  }
+  if (discovered.entries.length === 0 && validLinks === 0 && warnings.length === 0) {
+    warnings.push(`No project knowledge files found for ${requestedName} in ${folder}.`);
+  }
+  return {
+    graphDataset,
+    knowledge: { folder, files: discovered.entries.length, ...(resolvedKey !== requestedName ? { resolved: resolvedKey } : {}), links, warnings: [...new Set(warnings)] },
+  };
+}
 function preferences(name: string): Json {
-  const graph = readGraph(name);
-  const folder = path.join(stateLayout(path.resolve(import.meta.dirname, '..')).root, 'knowledge', name);
-  const files = fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).length : 0;
+  const stateRoot = stateLayout(path.resolve(import.meta.dirname, '..')).root;
+  const { graphDataset, knowledge } = resolveKnowledge(name, stateRoot);
+  if (graphDataset === null) {
+    if (!Array.isArray(knowledge['warnings']) || knowledge['warnings'].length === 0) throw new Error(`dataset ${name} is not a dataset id`);
+    return { dataset: name, rev: 0, knowledge, acceptances: [], sharedValues: {}, protectedCameras: [] };
+  }
+  const graph = readGraph(graphDataset);
   const protectedCameras = [
     ...Object.entries(graph.presentation.chapters ?? {}).map(([chapter, c]) => ({ chapter, camera: c.camera })),
     ...Object.entries(graph.presentation.steps ?? {}).map(([step, c]) => ({ step, camera: c.camera })),
   ].filter(c => c.camera?.protected !== undefined).map(({ camera, ...at }) => ({ ...at, ...camera }));
   return {
-    dataset: name, rev: graph.rev, knowledge: { folder, files }, acceptances: graph.acceptances ?? [],
+    dataset: graphDataset, ...(name !== graphDataset ? { requestedDataset: name } : {}), rev: graph.rev, knowledge, acceptances: graph.acceptances ?? [],
     sharedValues: Object.fromEntries(Object.entries(graph.vars ?? {}).map(([key, v]) => [key, { value: v.value, why: v.why }])), protectedCameras,
   };
 }
