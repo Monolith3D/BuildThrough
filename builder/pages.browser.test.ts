@@ -10,7 +10,7 @@ import { builderShellHTML } from './shell.js';
 
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out, `bodies` say which other part a part is bought with. */
 interface Given {
-  axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
+  axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed' | 'pending'; generated?: boolean;
   copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bodies?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>; tabs?: string[];
 }
 const BOOT = `
@@ -27,7 +27,7 @@ const BOOT = `
     window.log.length = 0; state.setSurfaces('_navTok', 0);
     window.MONOLITH_DEPLOY_FLAGS = flags;
     project.setProject('projKey', 'demo');
-    project.setProject('DS', { id: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', ...(!bare && { stepAdapter: 'station-files' }) });
+    project.setProject('DS', { id: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'pending' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' || bom === 'pending' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', ...(!bare && { stepAdapter: 'station-files' }) });
     const tree = { version: 1, sections: [], axes, rows, tabs: tabs.map(id => ({ id, label: id })) };
     matrix.setMatrix('MAT', waits ? null : tree);
     model.setModel('registry', new Map([...new Set([...(guide?.parts ?? []), ...parts.map(id => 'occ|' + id)])].map(key => [key, key.startsWith('tmpdup|') ? { meshes: [], narrationOnly: true } : { meshes: [], occId: key.slice(4) }])));
@@ -37,7 +37,7 @@ const BOOT = `
     model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
     const said = { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' };
     docs.setBuilderDocs('_delivFailures', bom === 'failed' ? { bom: said } : {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' || bom === 'pending' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
     builds.setPartners(beside ? [{ id: 'other', ds: { id: 'other', label: 'Other', base: '' }, registry: new Map(beside.parts.map(key => [key, { meshes: [], occId: key.slice(4) }])), manifest: null, materialBindings: {}, smartObjects: null, matrix: { version: 1, sections: [], axes: [], rows: [] }, guide: beside, bom: null, partNames: null, sizes: null, partDetails: {} }] : []);
     selector.installProjectSelectorHooks(beside ? { projectsAddress: () => '', leaveForProjects() {}, crumbs: (id, label) => [{ label }], buildParts: () => [{ project: 'demo', label: 'Demo', guide: true }, { project: 'other', label: 'Other', guide: false }] } : null);
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
@@ -51,6 +51,11 @@ const BOOT = `
       enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { const on = { builder: 'builderOn', deliverables: 'delivOn', primer: 'primerOn' }[id]; if (on) state.setSurfaces(on, false); document.body.classList.remove(CLASS[id]); },
       enterConfig: () => { state.setSurfaces('builderOn', false); state.setSurfaces('configOn', true); document.body.classList.remove('builder'); document.body.classList.add('config'); window.api.setJourney('Configure'); }, exitConfig: () => { state.setSurfaces('configOn', false); document.body.classList.remove('config'); },
     });
+  };
+  window.nextCard = () => {
+    state.setSurfaces('builderPreview', true);
+    player.setPlayer('builderPlayGroup', 'Bench');
+    document.getElementById('pvNext').replaceChildren(window.api.nextStageTile().tile);
   };
   document.getElementById('loadOverlay')?.remove();
   document.body.dataset.ready = '1';`;
@@ -243,6 +248,30 @@ test('a stage counts the parts it adds: not those from before, also one set asid
     { stage: 'Screws', id: 's4', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|desk', 'occ|n1', 'occ|n2', 'occ|n3', 'tmpdup|copy'] },
   ]);
   assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '2 parts', '1 part'], 'a part set aside counts where it came first, and a bought part counts once, however many bodies it has');
+});
+test('opening the last step directly counts the next stage by bought units when its list arrives late', async () => {
+  const own = await page(), keys = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const guide = guideOf([{ stage: 'Bench', id: 's1', shows: ['occ|base'] }, { stage: 'Frame', id: 's2', shows: keys.map(id => 'occ|' + id) }]);
+  const list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', category: 'Parts', quantity: 4 }],
+    occurrences: Object.fromEntries(keys.map((id, i) => [id, { item: 'bracket', unit: keys[i % 4] }])) };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await own.route('**/projects/demo/bom.json', async route => { await pending; await route.fulfill({ json: list }); });
+  const tile = own.locator('#pvNext .stagetile'), facts = tile.locator('.facts');
+  const next = async (bom: 'pending' | 'failed') => {
+    await does({ guide, bom, ...CHOSEN });
+    await own.evaluate(() => (window as unknown as { nextCard(): void }).nextCard());
+    assert.equal(await tile.count(), 1);
+  };
+  try {
+    await next('pending');
+    assert.equal(await facts.count(), 0, 'six bodies cannot yet say how many parts to get');
+  } finally { release(); }
+  assert.equal(await facts.textContent({ timeout: 5000 }), '4 parts');
+  await own.unroute('**/projects/demo/bom.json');
+  await next('failed');
+  assert.equal(await facts.count(), 0);
+  await own.evaluate(() => document.getElementById('pvNext')?.replaceChildren());
 });
 test('a repeat counts the parts of the second unit in preparation, only when it represents that unit', async () => {
   const guide = guideOf([
