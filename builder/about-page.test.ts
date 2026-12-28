@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { threePackageFile } from '../pipeline/three_package.ts';
-import { aboutGroups, builderVersionText, fetchBuilderVersion, LICENCE_GROUPS, licenceCount, licenceGroupsHTML, licenceRowHTML, versionRowsHTML, VERSION_UNAVAILABLE } from './about-surface.js';
+import { aboutGroups, builderVersionText, fetchBuilderVersion, LICENCE_GROUPS, licenceCount, licenceGroupsHTML, licenceRowHTML, packageNoticeText, versionRowsHTML, VERSION_UNAVAILABLE } from './about-surface.js';
 
 const file = (path: string) => new URL('../' + path, import.meta.url);
 
@@ -41,4 +41,36 @@ test('the version card says which Builder this is, and never takes a failed read
   assert.deepEqual(await Promise.all([read(200, stamp), read(200, { ...stamp, local: true }), read(404), read(503), read(200, { commit: 'x' }), fetchBuilderVersion(() => Promise.reject(new Error('offline')))]),
     [{ ...stamp, local: false }, { ...stamp, local: true }, null, VERSION_UNAVAILABLE, VERSION_UNAVAILABLE, VERSION_UNAVAILABLE]);
   assert.deepEqual([VERSION_UNAVAILABLE, null, { ...stamp, local: true }, { version: '1' }].map(builderVersionText as (of: unknown) => string), ['Unavailable', 'Local build, unstamped', '2026.09.26 · 46d9db6 (local)', '1']);
+});
+test('a combined build credits every member repository in About and NOTICE.txt, local files included', () => {
+  const first = { label: 'Alpha', repo: 'org/alpha', repoLicense: 'CC BY-NC-SA 4.0' };
+  const second = { label: 'Beta', repo: 'org/beta', repoLicense: 'CC BY-NC-SA 4.0' };
+  const third = { label: 'Gamma', repo: 'org/gamma', repoLicense: 'GPL-3.0' };
+  const combined = aboutGroups(first, [], [second, third]).slice(LICENCE_GROUPS.length);
+  assert.deepEqual(combined[0]?.items.map(item => [item.name, item.licence, item.source, item.text]), [
+    ['Alpha', 'CC BY-NC-SA 4.0', 'https://github.com/org/alpha', 'https://github.com/org/alpha/blob/main/LICENSE'],
+    ['Beta', 'CC BY-NC-SA 4.0', 'https://github.com/org/beta', 'https://github.com/org/beta/blob/main/LICENSE'],
+    ['Gamma', 'GPL-3.0', 'https://github.com/org/gamma', 'https://github.com/org/gamma/blob/main/LICENSE'],
+  ]);
+  const notice = packageNoticeText(
+    { label: 'Alpha and Beta', repo: first.repo, repoLicense: first.repoLicense },
+    ['https://github.com/org/alpha/blob/main/STLs/a.stl', '/files/beta/b.stl', 'https://github.com/org/kit/blob/main/STLs/c.stl'],
+    [second],
+  );
+  assert.match(notice, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/alpha\n  Licence text: https:\/\/github\.com\/org\/alpha\/blob\/main\/LICENSE$/m);
+  assert.match(notice, /^org\/beta\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/main\/LICENSE$/m);
+  assert.match(notice, /^org\/kit\n  Source: https:\/\/github\.com\/org\/kit\n  Licence text: https:\/\/github\.com\/org\/kit\/blob\/main\/LICENSE$/m);
+  const reversed = packageNoticeText(
+    { label: 'Alpha and Beta', repo: second.repo, repoLicense: second.repoLicense },
+    ['https://github.com/org/alpha/blob/main/STLs/a.stl', '/files/beta/b.stl'],
+    [first],
+  );
+  assert.match(reversed, /^org\/beta\n  Licence: CC BY-NC-SA 4\.0/m);
+  assert.match(reversed, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0/m);
+  const sharedRepo = packageNoticeText(
+    { label: 'Alpha and Delta', repo: first.repo, repoLicense: first.repoLicense },
+    ['/files/alpha/a.stl', '/files/delta/d.stl'],
+    [{ label: 'Delta', repo: first.repo, repoLicense: first.repoLicense }],
+  );
+  assert.equal(sharedRepo.match(/^org\/alpha$/gm)?.length, 1, 'projects sharing one repository are listed once');
 });

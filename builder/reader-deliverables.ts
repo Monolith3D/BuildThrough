@@ -5,7 +5,8 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, captureBomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomShopGroups, bomUsesText, configuredBom, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, captureBomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomShopGroups, bomUsesText, configuredBom, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, listedProjects, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { allPartners, currentBuild } from '../core/build-projects.js';
 import { categoryDisplayName, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -386,6 +387,12 @@ async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, r
     + (checklist ? '<script src="checklist.js"><\/script>' : '') + '</body></html>\n';
 }
 
+export const combinedNoticeProjects = (activeId: string): { label: string; repo?: string | undefined; repoLicense?: string | undefined }[] =>
+  allPartners().length ? listedProjects(currentBuild()).filter(({ id }) => id !== activeId).map(({ id, ds }) => {
+    const row = DATASETS[id] ?? ds;
+    return { label: row?.label || id, repo: row?.repo, repoLicense: row?.repoLicense };
+  }) : [];
+
 export function createDeliverablesScreen(R: ReaderContext) {
   const { options, $, enterSurface, escapeKey, exitToBuilder, captureBuildThumb, setDocTitle, buildName, projectLabel,
     onFilesSection, onDeliverablesEscape, packageWithheld, offeredFileParts, offeredWholeBuild, deliverables,
@@ -684,7 +691,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     return Object.freeze({
       dataset, datasetKey, projectLabel: label, buildId, stem,
       rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), csv: captureBomCsv(),
-      noticeText: packageNoticeText({ label, repo: source?.repo, repoLicense: source?.repoLicense }, rows.map(r => r.url)),
+      noticeText: packageNoticeText({ label, repo: source?.repo, repoLicense: source?.repoLicense }, rows.map(r => r.url), combinedNoticeProjects(datasetKey)),
       publicLink: publicBuildLink(), stepFileName, stepContext: wholeBuild ? captureStepAssemblyContext({ fileName: stepFileName }) : null,
       zipFileName: stem + '-files.zip', sheet: captureSheetSnapshot($, captureBuildThumb, names, buildId),
     });

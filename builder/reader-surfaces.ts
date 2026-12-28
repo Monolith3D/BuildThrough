@@ -38,7 +38,7 @@ import type { FormAnswer, FormDocument, FormQuestion } from '../core/form.js';
 import { fetchBuilderVersion, renderAbout, type BuilderVersionAnswer } from './about-surface.js';
 import type { IntroductionSurface, IntroductionSurfaceOptions } from './introduction-surface.js';
 import { runsOf, createStagesScreen } from './reader-stages.js';
-import { createDeliverablesScreen } from './reader-deliverables.js';
+import { combinedNoticeProjects, createDeliverablesScreen } from './reader-deliverables.js';
 
 export type RoutedView = 'builder' | 'guide' | 'intro' | 'config' | 'deliv' | 'about' | 'primer' | 'preview';
 export type ModeKeyResult = true | 'handled';
@@ -659,8 +659,10 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   };
   function aboutFacts() {
     const row = DATASETS[PROJECT_STATE.projKey];
+    const extraProjects = combinedNoticeProjects(PROJECT_STATE.projKey);
     return {
-      projectLabel: projectLabel(), project: { label: projectLabel(), repo: row?.repo, repoLicense: row?.repoLicense },
+      projectLabel: projectLabel(), project: { label: extraProjects.length ? row?.label || projectLabel() : projectLabel(), repo: row?.repo, repoLicense: row?.repoLicense },
+      extraProjects,
       geometryCredits: sceneAssetCredits().map(c => ({ name: c.name, source: c.source, licence: c.licence, text: c.licenseUrl, what: 'Reference geometry used to explain assembly.' })),
       sequenceRevision: GUIDE_STATE.GUIDE?.rev || null, builderVersion,
     };
