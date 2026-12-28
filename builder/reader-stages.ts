@@ -127,10 +127,14 @@ export function projectChoiceRows(project = '', told: Set<string> | null = null)
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
   const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg };
   const own = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
-  const isNew = (key: string): boolean => !told || (!told.has(key) && !!told.add(key));
-  const inherited = (id: string) => !!c && !!member && MATRIX_STATE.MAT?.axes.some(axis => axis.inherited && axis.id === c.field(project + '.' + id));
-  const dims = own.filter(({ id }) => isNew('\n' + id));
-  const chosen = configChoiceRows(matrix, cfg).filter(({ id, label }) => isNew(label.toLowerCase() + '|' + cfg[id]) || !inherited(id));
+  const dims = own.filter(({ id }) => !told || (!told.has('\n' + id) && !!told.add('\n' + id)));
+  const settledBy = (id: string) => c && member ? MATRIX_STATE.MAT?.axes.find(axis => axis.id === c.field(project + '.' + id))?.inherited : undefined;
+  const chosen = configChoiceRows(matrix, cfg).filter(({ id, label, value }) => {
+    const answer = (label + '|' + value).toLowerCase(), codeIn = (by: string) => [by, label.toLowerCase(), cfg[id]].join('\n');
+    const by = settledBy(id), repeated = !!by && [answer, ...by.map(codeIn)].some(key => told?.has(key));
+    told?.add(answer).add(codeIn(project));
+    return !repeated;
+  });
   const rows = buildChoiceRows(chosen, cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
   const [a, b] = own.length === 2 && (own[0]?.unit || '') === (own[1]?.unit || '') ? own.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {

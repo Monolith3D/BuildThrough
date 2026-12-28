@@ -102,6 +102,16 @@ test('a choice the project above has answered is inherited, one it only limits i
   assert.equal(buildCode(doc,cfg,{}),'HIGH-BLUE-200+HIGH-BLUE-LEFT-200','what is inherited follows, and the code names it as before');
   assert.deepEqual(readBuildCode(doc,'LOW-RED-200+LOW-RED-RIGHT-200')?.config,{platform:'low',colour:'red','door.platform':'low','door.colour':'red',hinge:'right'});
 });
+test('an inherited choice names the projects that each settle it alone', () => {
+  const by = (doc: MatrixDocument, name: string) => doc.axes.find(({id}) => id === doc.combination?.field(name))?.inherited;
+  assert.deepEqual(by(combined('box door'),'door.platform'),['box']);
+  const three = ['one','two','low'].map(id => ({...project(id,{fit:'a b c'},id === 'low' ? 1 : 2),id}));
+  const rule = (above: string, fit: Record<string,'need' | 'out'>): PairMatrix => ({projects:['low',above],rows:[{cells:{'low.fit':fit}}],align:[{project:'low'}]});
+  const settledBy = (one: PairMatrix, two: PairMatrix) => by(combineMatrices(three,[one,two],'low'),'low.fit');
+  assert.deepEqual(settledBy(rule('one',{a:'need'}),rule('two',{b:'out'})),['one'],'not one that only limits it');
+  assert.deepEqual(settledBy(rule('one',{a:'out'}),rule('two',{b:'out'})),[],'two that settle it only together are no single answer');
+  assert.equal(settledBy(rule('one',{a:'out'}),rule('two',{a:'out'})),undefined,'and a choice that stays open is not inherited');
+});
 test('repeated placement subtracts the chosen origin at each attachment point', () => {
   const poses = placements({project:'a',origins:[{at:[0,0,10]}],points:[
     {at:[{size:'width',times:-0.5},0,0]}, {at:[{size:'width',times:0.5},0,0]}

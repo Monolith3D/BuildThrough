@@ -171,6 +171,46 @@ test('the choices of a combined build stand once, in the order of Configure, on 
   assert.deepEqual(alone, ['colour', 'kind', 'hinge', 'length', 'depth', 'hood', 'vent'], 'the stages of a project still tell all of its own');
 });
 
+const asks = (label: string, values: Record<string, string>, more: object = {}) => ({ label, values: Object.entries(values).map(([code, shown]) => ({ code, label: shown })), ...more });
+const asking = (axes: Record<string, ReturnType<typeof asks>>, choices: Record<string, string>): Side => ({ ...slide, matrix: { ...slide.matrix, axes: Object.entries(axes).map(([id, axis]) => ({ id, ...axis })) }, choices });
+const under = (above: string, below: string, rows: PairMatrix['rows']): PairMatrix => ({ projects: [above, below], rows, align: [{ project: below, points: [{ at: [0, 0, 0] }] }] });
+const toldIn = (sides: World['sides'], pairs: PairMatrix[]) => inEvery({ sides, pairs }, () => Object.fromEntries(choiceBlocks().map(({ label, rows }) => [label, rows.map(row => row.label + ': ' + row.value)])));
+
+test('a decided choice that reads the same as one above it stands once, whatever code each project gives it', () => {
+  const sides = {
+    door: asking({ finish: asks('finish', { N: 'Dark', C: 'Clear' }, { labelsWhen: { hinge: { L: { N: 'black' } } } }), hinge: asks('Hinge', { L: 'Left', R: 'Right' }) }, { finish: 'N', hinge: 'L' }),
+    frame: asking({ finish: asks('Finish', { BK: 'Black', CL: 'Clear' }) }, { finish: 'BK' }),
+  };
+  const pairs = [under('frame', 'door', [['BK', 'N'], ['CL', 'C']].map(([on = '', to = '']) => ({ when: { 'frame.finish': [on] }, cells: { 'door.finish': { [to]: 'need' } } })))];
+  assert.deepEqual(toldIn(sides, pairs), { frame: ['Finish: Black'], door: ['Hinge: Left'] });
+  assert.deepEqual(toldIn({ ...sides, door: { ...sides.door, choices: { finish: 'N', hinge: 'R' } } }, pairs), { frame: ['Finish: Black'], door: ['finish: Dark', 'Hinge: Right'] }, 'another name for it in this build is another answer');
+});
+
+test('a decided choice stays when a project that did not decide it has the same name and code for another answer', () => {
+  const sides = {
+    foot: asking({ size: asks('Size', { 2: '20 mm', 4: '40 mm', 5: '50 mm' }) }, { size: '5' }),
+    frame: asking({ profile: asks('Profile', { 20: '2020', 40: '4040' }) }, { profile: '40' }),
+    heater: asking({ size: asks('Size', { 1: '100W', 5: '500W' }) }, { size: '5' }),
+  };
+  const decided = under('frame', 'foot', [['20', '4'], ['40', '5']].map(([on = '', to = '']) => ({ when: { 'frame.profile': [on] }, cells: { 'foot.size': { [to]: 'need' } } })));
+  const whole = { frame: ['Profile: 4040'], heater: ['Size: 500W'], foot: ['Size: 50 mm'] };
+  assert.deepEqual(toldIn(sides, [decided, under('frame', 'heater', []), under('heater', 'foot', [])]), whole);
+  assert.deepEqual(toldIn(sides, [decided, under('frame', 'heater', []), under('heater', 'foot', [{ cells: { 'foot.size': { 2: 'out' } } }])]), whole, 'also when that project only limits it');
+});
+
+test('a choice decided by the same choice above it stands once under any wording, down the whole chain', () => {
+  const sides = {
+    door: asking({ family: asks('Platform', { FI: 'Fixed', FL: 'Flying' }) }, { family: 'FL' }),
+    frame: asking({ drive: asks('Drive', { W: 'Separate worm', B: 'Shared belt' }), family: asks('Platform', { FI: 'Fixed gantry', FL: 'Flying gantry' }), printer: asks('Printer', { FL: 'Tall', FI: 'Low' }) }, { drive: 'W', family: 'FL', printer: 'FL' }),
+    gantry: asking({ drive: asks('Drive', { A: 'AWD' }), type: asks('Platform', { FL: 'V2' }) }, { drive: 'A', type: 'FL' }),
+  };
+  const pairs = [
+    under('gantry', 'frame', [{ cells: { 'frame.drive': { W: 'need' }, 'frame.family': { FL: 'need' }, 'frame.printer': { FL: 'need' } } }]),
+    under('frame', 'door', ['FI', 'FL'].map(code => ({ when: { 'frame.family': [code] }, cells: { 'door.family': { [code]: 'need' } } }))),
+  ];
+  assert.deepEqual(toldIn(sides, pairs), { gantry: ['Drive: AWD', 'Platform: V2'], frame: ['Drive: Separate worm', 'Printer: Tall'] }, 'another answer or another name stays');
+});
+
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
   registerGeneratorPlugin({ id: 'strip-maker', bomLines: () => [{ name: 'Strip', quantity: 1, include: '', componentId: 'strip' }], cutFiles: () => [{ name: 'strip.dxf', text: '', quantity: 1, include: '' }] });
   const bar: Side = { matrix: tree({ opt: ['O'] }, ['bar']), boxes: { bar: [[-90, 0, 0], [90, 20, 20]] }, bom: billOf({ bar: 'Bar' }), ds: { generated: 'strip-maker', derived: { bom: true } } };
