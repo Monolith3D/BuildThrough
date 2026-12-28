@@ -115,33 +115,100 @@ test('the site says where an old build is today, whichever name or form its addr
   } finally { installProjectLinks([]); }
 });
 
-test('a path-enabled package upgrades every old address and reopens it without storage', () => {
-  const page = 'https://example.org';
+const page = 'https://example.org';
+const withPaths = (run: () => void) => () => {
   const original = globalThis.document;
-  assert.equal(readBuilderRoute(new URL(page + '/alpha')).project, '', 'static folders keep hash links');
   globalThis.document = { querySelector: (selector: string) => selector === 'base[data-project-paths]' ? {} : null } as unknown as Document;
-  try {
-    for (const [hash, route] of Object.entries(ADDRESSES)) {
-      const expected = page + '/' + hash.slice(1) + '?lang=en';
-      assert.equal(currentAddress(new URL(page + '/builder?builder=1&lang=en' + hash)), expected);
-      assert.deepEqual(readBuilderRoute(new URL(expected)), route);
-      assert.equal(currentAddress(new URL(expected)), null);
-    }
-    assert.equal(currentAddress(new URL(page + '/builder.html?project=alpha&build=A-B&view=config')), page + '/alpha/A-B/configure');
-    assert.equal(currentAddress(new URL(page + '/builder?pick=alpha,beta')), null);
-    installProjectLinks([{ project: 'p001', slug: 'sheets', previousSlugs: ['panels'] }]);
-    const old = new URL(page + '/builder?guide=p001#stand+panels/A-B+F2_250/rails/3');
-    const address = page + '/sheets+stand/F2_250+A-B/sheets/rails/3';
-    assert.equal(currentAddress(old), address);
-    const route = readBuilderRoute(new URL(address));
-    assert.deepEqual(route, place('p001+stand', { code: 'F2_250+A-B', view: 'preview', stage: 'rails', step: 3 }));
-    assert.equal(guideProject(new URL(address)), 'p001');
-    assert.equal(builderRouteUrl(route, { href: address, guide: 'stand' }), address.replace('/sheets/', '/stand/'));
-    assert.equal(builderRouteUrl({ ...route, view: 'deliv' }, { href: address }), page + '/sheets+stand/F2_250+A-B/deliverables');
-    assert.equal(currentAddress(new URL(page + '/builder.html#p001')), page + '/sheets');
-  } finally {
+  try { run(); } finally {
     installProjectLinks([]);
     if (original) globalThis.document = original;
     else Reflect.deleteProperty(globalThis, 'document');
   }
+};
+
+test('a static folder ignores project paths and keeps the selected guide in the query', () => {
+  const href = page + '/folder/builder.html?guide=stand#sheets+stand/F2_250+A-B';
+  assert.deepEqual(readBuilderRoute(new URL(page + '/alpha')), PROJECTS);
+  assert.equal(builderRouteUrl({ ...readBuilderRoute(new URL(href)), view: 'config' }, { href }), href + '/configure');
 });
+
+test('a path-enabled package upgrades every old address and reopens it without storage', withPaths(() => {
+  for (const [hash, route] of Object.entries(ADDRESSES)) {
+    const expected = page + '/' + hash.slice(1) + '?lang=en';
+    assert.equal(currentAddress(new URL(page + '/builder?builder=1&lang=en' + hash)), expected);
+    assert.deepEqual(readBuilderRoute(new URL(expected)), route);
+    assert.equal(currentAddress(new URL(expected)), null);
+  }
+  assert.equal(currentAddress(new URL(page + '/builder.html?project=alpha&build=A-B&view=config')), page + '/alpha/A-B/configure');
+  assert.equal(currentAddress(new URL(page + '/builder?pick=alpha,beta')), null);
+  installProjectLinks([{ project: 'p001', slug: 'sheets', previousSlugs: ['panels'] }]);
+  const old = new URL(page + '/builder?guide=p001#stand+panels/A-B+F2_250/rails/3');
+  const address = page + '/sheets+stand/F2_250+A-B/sheets/rails/3';
+  assert.equal(currentAddress(old), address);
+  const route = readBuilderRoute(new URL(address));
+  assert.deepEqual(route, place('p001+stand', { code: 'F2_250+A-B', view: 'preview', stage: 'rails', step: 3 }));
+  assert.equal(guideProject(new URL(address)), 'p001');
+  assert.equal(builderRouteUrl(route, { href: address, guide: 'stand' }), address.replace('/sheets/', '/stand/'));
+  assert.equal(builderRouteUrl({ ...route, view: 'deliv' }, { href: address }), page + '/sheets+stand/F2_250+A-B/sheets/deliverables');
+  assert.equal(currentAddress(new URL(page + '/builder.html#p001')), page + '/sheets');
+}));
+
+test('empty routes and the project picker share the builder path', withPaths(() => {
+  for (const query of ['', '?pick=one%2Ctwo']) {
+    const href = page + '/builder' + query;
+    assert.deepEqual(readBuilderRoute(new URL(href)), PROJECTS);
+    for (const route of [{}, PROJECTS, { ...PROJECTS, project: 'one+two', code: 'A+B' }]) {
+      assert.equal(builderRouteUrl(route, { href: page + '/one+two/A+B/one/rails/2' + query }), href);
+    }
+  }
+}));
+
+test('a combined guide survives every view and travel back and forward through those addresses', withPaths(() => {
+  installProjectLinks([{ project: 'p001', slug: 'sheets', previousSlugs: ['panels'] }]);
+  const build = { project: 'p001+stand', code: 'F2_250+A-B' }, root = page + '/sheets+stand/F2_250+A-B/';
+  let href = root + 'panels/rails/3';
+  const visits = [
+    [{ view: 'config' }, 'sheets/configure'], [{}, '@sheets'], [{ view: 'deliv' }, 'sheets/deliverables'],
+    [{ view: 'primer' }, 'sheets/primer'], [{ view: 'about' }, 'sheets/about'], [{ view: 'guide' }, 'sheets/guide'],
+    [{ view: 'builder' }, '@sheets'], [{ view: 'preview', stage: 'rails', step: 3 }, 'sheets/rails/3'],
+  ] as const;
+  const history = visits.map(([view, suffix]) => {
+    href = builderRouteUrl({ ...build, ...view }, { href });
+    assert.equal(href, root + suffix);
+    return { url: new URL(href), route: place(build.project, { ...build, ...view }) };
+  });
+  for (const { url, route } of [...history.slice().reverse(), ...history]) {
+    assert.equal(guideProject(url), 'p001');
+    assert.deepEqual(readBuilderRoute(url), route);
+    assert.equal(currentAddress(url), null);
+    assert.equal(builderRouteUrl(build, { href: url.href }), root + '@sheets');
+  }
+  for (const route of [place(build.project, { view: 'config' }), place(build.project, { ...build, view: 'intro', page: 2 })]) {
+    const url = new URL(builderRouteUrl(route, { href }));
+    assert.deepEqual(readBuilderRoute(url), route);
+    assert.equal(guideProject(url), 'p001');
+  }
+}));
+
+test('a stage named after a member is distinct from switching guides', withPaths(() => {
+  installProjectLinks([{ project: 'a', slug: 'frame' }, { project: 'b', slug: 'doors', previousSlugs: ['panels'] }]);
+  const root = page + '/frame+doors/A-B+C-D', build = place('a+b', { code: 'A-B+C-D' });
+  for (const stage of ['doors', 'panels', 'b', 'frame']) for (const step of [0, 3]) {
+    const href = root + '/' + stage + (step ? '/3' : ''), url = new URL(href);
+    const route = { ...build, view: 'preview', stage, step } as const;
+    assert.deepEqual(readBuilderRoute(url), route);
+    assert.equal(guideProject(url), '');
+    assert.equal(builderRouteUrl(route, { href: root }), href);
+    const switched = new URL(builderRouteUrl(route, { href, guide: 'b' }));
+    assert.equal(switched.href, root + '/doors/' + stage + (step ? '/3' : ''));
+    assert.equal(guideProject(switched), 'b');
+    assert.deepEqual(readBuilderRoute(switched), route);
+  }
+  for (const [route, suffix] of [[build, '/@doors'], [{ ...build, view: 'config' }, '/doors/configure'],
+    [{ ...build, view: 'preview', stage: '3' }, '/@doors/3']] as const) {
+    const url = new URL(builderRouteUrl(route, { href: root, guide: 'b' }));
+    assert.equal(url.href, root + suffix);
+    assert.equal(guideProject(url), 'b');
+    assert.deepEqual(readBuilderRoute(url), route);
+  }
+}));

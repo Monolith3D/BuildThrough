@@ -72,7 +72,7 @@ function pickerAddress(pick: string[] = []): string {
   const url = new URL(location.href);
   ['project', 'c', 'build', 'view', 'stage', 'p', 'base', 'parts', 'pick', 'guide'].forEach(k => url.searchParams.delete(k));
   if (pick.length) url.searchParams.set('pick', pick.map(projectSlug).join(','));
-  if (projectPaths()) { url.pathname = '/builder'; url.searchParams.delete('builder'); }
+  if (projectPaths()) return builderRouteUrl({ view: 'projects' }, { href: url.href });
   url.hash = '';
   return url.toString();
 }

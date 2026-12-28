@@ -121,12 +121,21 @@ type Address = Partial<Pick<Location, 'hash' | 'search' | 'pathname'>>;
 
 export const projectPaths = () => typeof document !== 'undefined' && !!document.querySelector?.('base[data-project-paths]');
 
-function pathRoute(path: string): { hash: string; guide: string } {
-  if (!projectPaths() || /^\/(?:builder(?:\.html)?|index\.html)?\/?$/.test(path)) return { hash: '', guide: '' };
-  const parts = path.slice(1).split('/'), members = plain(parts[0] || '').split(MEMBER_JOIN);
-  const owner = projectId(plain(parts[2] || ''));
-  const guide = members.length > 1 && isConfigCode(plain(parts[1] || '')) && members.some(m => projectId(m) === owner) ? owner : '';
-  if (guide) parts.splice(2, 1);
+const guideIndex = (parts: string[]) => isConfigCode(plain(parts[1] || '')) ? 2 : 1;
+const guideMember = (parts: string[], owner: string) => {
+  const members = plain(parts[0] || '').split(MEMBER_JOIN);
+  return members.length > 1 && members.some(m => projectId(m) === owner);
+};
+const needsGuideMarker = (index: number, tail: string[]) =>
+  index === 1 || !tail.length || (tail.length === 1 && /^\d+$/.test(plain(at(tail, 0))));
+
+function pathRoute(path: string, enabled = projectPaths()): { hash: string; guide: string } {
+  if (!enabled || /^\/(?:builder(?:\.html)?|index\.html)?\/?$/.test(path)) return { hash: '', guide: '' };
+  const parts = path.split('/').filter(Boolean), index = guideIndex(parts);
+  const segment = plain(parts[index] || ''), owner = projectId(segment.replace(/^@/, ''));
+  const explicit = segment.startsWith('@') || !needsGuideMarker(index, parts.slice(index + 1));
+  const guide = explicit && guideMember(parts, owner) ? owner : '';
+  if (guide) parts.splice(index, 1);
   return { hash: parts.join('/'), guide };
 }
 
@@ -135,8 +144,8 @@ export function guideProject(loc: Address = location): string {
   return guide ? projectId(guide) : loc.hash ? '' : pathRoute(loc.pathname || '').guide;
 }
 
-export function readBuilderRoute(loc: Address = typeof location !== 'undefined' ? location : {}): BuilderRoute {
-  const route = parseBuilderHash(loc.hash || pathRoute(loc.pathname || '').hash) || parseLegacyQuery(loc.search || '') || projectsRoute(), codes = route.code.split(MEMBER_JOIN), members = route.project.split(MEMBER_JOIN).map((name, i) => ({ id: projectId(name), code: codes[i] })).sort((a, b) => a.id < b.id ? -1 : 1);
+export function readBuilderRoute(loc: Address = typeof location !== 'undefined' ? location : {}, paths?: boolean): BuilderRoute {
+  const route = parseBuilderHash(loc.hash || pathRoute(loc.pathname || '', paths).hash) || parseLegacyQuery(loc.search || '') || projectsRoute(), codes = route.code.split(MEMBER_JOIN), members = route.project.split(MEMBER_JOIN).map((name, i) => ({ id: projectId(name), code: codes[i] })).sort((a, b) => a.id < b.id ? -1 : 1);
   route.project = members.map(({ id }) => id).join(MEMBER_JOIN);
   if (codes.length === members.length) route.code = members.map(({ code }) => code).join(MEMBER_JOIN);
   return route;
@@ -216,11 +225,11 @@ export function builderRouteUrl(
   const url = new URL(href);
   LEGACY_QUERY_PARAMS.forEach(k => url.searchParams.delete(k));
   if (projectPaths()) {
-    const parts = formatBuilderHash(route).slice(1).split('/');
-    const owner = guide ?? guideProject(url);
-    if (owner && route.code && (route.view === 'preview' || route.view === 'builder')) {
-      const members = (route.project || '').split(MEMBER_JOIN).map(projectId);
-      if (members.length > 1 && members.includes(owner)) parts.splice(2, 0, projectSlug(owner));
+    const hash = formatBuilderHash(route), parts = hash ? hash.slice(1).split('/') : ['builder'];
+    const owner = projectId(guide ?? guideProject(url));
+    if (owner && guideMember(parts, owner)) {
+      const index = guideIndex(parts);
+      parts.splice(index, 0, (needsGuideMarker(index, parts.slice(index)) ? '@' : '') + projectSlug(owner));
     }
     url.searchParams.delete('guide');
     url.searchParams.delete('builder');

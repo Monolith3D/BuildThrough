@@ -89,7 +89,7 @@ const localPage = () => {
     return false;
   }
 };
-const pageUrl = () => { try { return typeof location !== 'undefined' ? location.href : ''; } catch { return ''; } };
+const pageUrl = () => { try { return globalThis.document?.baseURI || location.href; } catch { return ''; } };
 
 export function githubFile(url: string): { owner: string; repo: string; ref: string; path: string } | null {
   const text = String(url || '');
