@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,17 +17,27 @@ function assertOutsideRepo(target: string, app: string): void {
   }
 }
 
-function checkoutName(root: string): string {
+const warned = new Set<string>();
+
+function checkoutState(root: string): string {
   const parent = path.dirname(root);
   const nested = !fs.existsSync(path.join(root, '.git')) && fs.existsSync(path.join(parent, '.git'));
-  return path.basename(nested ? parent : root);
+  const checkout = nested ? parent : root;
+  const base = (process.env.LOCALAPPDATA ?? '').trim();
+  const home = base ? expandUser(base) : path.join(os.homedir(), '.local', 'state');
+  const legacy = path.join(home, 'Monolith', 'Studio', path.basename(checkout));
+  const target = legacy + '-' + createHash('sha256').update(checkout).digest('hex').slice(0, 16);
+  if (!warned.has(target) && fs.existsSync(legacy)) {
+    warned.add(target);
+    console.warn(`Earlier Builder state remains at ${legacy}. Other checkouts may share it. Set ${STATE_ROOT_ENV} to that folder to use it, or move this checkout's state to ${target}.`);
+  }
+  return target;
 }
 
 export function defaultStateRoot(appRoot: string): string {
   const root = resolvePath(appRoot);
   const configured = (process.env[STATE_ROOT_ENV] ?? '').trim();
-  const base = (process.env.LOCALAPPDATA ?? '').trim();
-  const target = resolvePath(configured ? expandUser(configured) : path.join(base ? expandUser(base) : path.join(os.homedir(), '.local', 'state'), 'Monolith', 'Studio', checkoutName(root)));
+  const target = resolvePath(configured ? expandUser(configured) : checkoutState(root));
   assertOutsideRepo(target, root);
   return target;
 }
