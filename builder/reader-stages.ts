@@ -29,7 +29,7 @@ import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-proj
 import { memberConfig } from '../core/pairs.js';
 import { guideOfPartner } from '../core/open-guide.js';
 import { narrates } from '../core/smart-descriptor.js';
-import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
+import { builderRouteUrl, guideProject, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
 import type { BuildGuide, BuildPage } from '../core/guide.js';
 import type { BomCategory, ReaderContext, StageRun } from './reader-surfaces.js';
 
@@ -64,7 +64,8 @@ interface StageTileContext {
 }
 interface StageAhead { project: string; g: string; name: string; phase: string }
 
-export function openAtStart(sections: readonly Pick<GuideSection, 'part' | 'state'>[], ...asked: (string | null | undefined)[]): string | undefined {
+export function openAtStart(sections: readonly Pick<GuideSection, 'part' | 'state'>[], address: URL | Location, next?: string): string | undefined {
+  const asked = [guideProject(address), next];
   const written = sections.filter(({ part, state }) => part && state !== 'unwritten');
   return (asked.map(project => written.find(({ part }) => part?.project === project)).find(Boolean) ?? written[0])?.part?.label;
 }
@@ -511,8 +512,7 @@ export function createStagesScreen(R: ReaderContext) {
     persistReconcile();
     const sections = guideSections(), steps = journeySteps(phase, journeyPhases(), passed);
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
-    const played = new URLSearchParams(location.search).has('guide') ? String(PROJECT_STATE.projKey || '') : null;
-    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), openAtStart(sections, played, next?.project));
+    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), openAtStart(sections, location, next?.project));
     for (const section of sections) {
       const { part, project, partner, runs, state, soon } = section, phases = phasesOf(section);
       const rows = part ? projectChoiceRows(part.project) : [];
