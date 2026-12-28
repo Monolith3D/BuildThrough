@@ -13,6 +13,7 @@ import { bomItemInSource, bomNativeIssue, configuredBom, generatedPackageFiles, 
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
+import { copiesStandFor } from '../core/copies.js';
 import { confirmDialog } from '../core/chrome.js';
 import { actionDetailsEl, clearEl, ENTRY_MARKS_HTML, type EntryMark, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
@@ -255,7 +256,7 @@ export function createStagesScreen(R: ReaderContext) {
     let keys = runs.get(start);
     if (!keys) {
       runs.set(start, keys = new Set<string>());
-      for (const page of shown.slice(start, end + 1)) for (const key of page.shows) keys.add(key);
+      for (const page of shown.slice(start, end + 1)) for (const key of [...page.shows, ...copiesStandFor(page)]) keys.add(key);
     }
     return keys;
   }

@@ -371,7 +371,7 @@
   .pkgway .qrcard{ width:266px; height:266px; margin:0; }
   .pkgway .qrlink{ margin-top:0; width:100%; max-width:100%; }
   .pkgway .pkgcopy{ margin-top:0; }
-  @media(max-width:820px){
+  @media screen and (max-width:820px){
     .pkgtop{ grid-template-columns:minmax(0,1fr); }
     .pkgway{ border-left:0; border-top:1px solid var(--line); }
   }
@@ -379,6 +379,7 @@
     html.pkgsheet{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     .pkgsheet #delivBody{ padding-bottom:0; }
     .pkgsheet :is(.pkgtop, table.bom tr, .bomcat > summary, .bomshop > summary, .build-choice-strip){ break-inside:avoid; }
+    .pkgway .qrcard{ max-width:100%; height:auto; aspect-ratio:1; }
   }
   .delivsec table.bom tr.bomdrawer{ display:block; padding:2px var(--card-pad-x) 16px; }
   .delivsec table.bom tr.bomdrawer > td{ display:block; }

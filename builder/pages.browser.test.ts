@@ -244,6 +244,21 @@ test('a stage counts the parts it adds: not those from before, also one set asid
   ]);
   assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '2 parts', '1 part'], 'a part set aside counts where it came first, and a bought part counts once, however many bodies it has');
 });
+test('a repeat counts the parts of the second unit in preparation, only when it represents that unit', async () => {
+  const guide = guideOf([
+    { stage: 'Prepare', id: 'first', shows: ['occ|arm1', 'occ|motor1', 'occ|motor2'] },
+    { stage: 'Prepare', id: 'repeat', shows: ['tmpdup|second', 'tmpdup|example'] },
+    { stage: 'Fit', id: 'second', shows: ['occ|arm2', 'occ|motor3', 'occ|motor4', 'occ|extra'] },
+    { stage: 'Fit', id: 'secure', shows: ['occ|screw'] },
+  ]);
+  const [first, , second] = guide.pages;
+  assert.ok(first && second);
+  guide.copies.push({ id: 'second', of: first.shows, standsFor: second.shows, page: 1, copies: 1, offset: [20, 0, 0] },
+    { id: 'example', of: first.shows, page: 1, copies: 1, offset: [40, 0, 0] });
+  const build = { guide, bom: ['arm', 'motor', 'extra', 'screw'], bodies: { motor2: 'motor1', motor4: 'motor3' }, download: false };
+  assert.deepEqual((await open({ ...build, gone: ['occ|extra'] })).facts, ['4 parts', '1 part']);
+  assert.deepEqual((await open({ ...build, gone: ['occ|extra', 'tmpdup|second'] })).facts, ['2 parts', '3 parts']);
+});
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };
   const cases: [string, Given, string, string[]][] = [
