@@ -13,7 +13,7 @@ import { fitAll, fitSamples, fitStagePreview, fitTo } from './consumer-fit.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { projectPictureDir, useCam } from './camera-fit.js';
 import { PROJECT_CARD_H, PROJECT_CARD_W, PROJECT_TILE_COVER } from './constants.js';
-import { showOverlayLayers } from './project-plugins.js';
+import { showOverlayLayers, syncCameraLayers } from './project-plugins.js';
 import { routeConfigCode } from './builder-route.js';
 import { applyLight } from './appearance.js';
 import { buildLabel, currentBuildId } from './config-resolve.js';
@@ -124,8 +124,9 @@ function beginCapture(): ThumbnailSession {
 
 function borrowView(aspect: number): () => void {
   const { renderer, fitAspect } = ST, { cur, t } = CURSOR_STATE, cam = ST.cameraP instanceof THREE.PerspectiveCamera ? ST.cameraP : null;
-  const lens = cam && { aspect: cam.aspect, fov: cam.fov, view: cam.view ? { ...cam.view } : null }, clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha();
+  const lens = cam && { aspect: cam.aspect, fov: cam.fov, view: cam.view ? { ...cam.view } : null }, clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha(), { layers } = ST.camera, { mask } = layers;
   setCursor('t', 1);
+  syncCameraLayers(ST.camera);
   ST.fitAspect = aspect;
   if (cam) {
     cam.clearViewOffset();
@@ -138,6 +139,7 @@ function borrowView(aspect: number): () => void {
     ST.fitAspect = fitAspect;
     setCursor('cur', cur);
     setCursor('t', t);
+    layers.mask = mask;
     if (lens) restorePerspective(cam, lens.aspect, lens.fov, lens.view);
     renderer.setClearColor(clearColor, clearAlpha);
   };
