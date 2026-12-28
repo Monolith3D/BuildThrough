@@ -21,7 +21,7 @@ import * as dataAssets from '../../pipeline/builder_data_assets.ts';
 import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
-import { readGlbBytes } from '../../pipeline/quantize_glb.ts';
+import { glbBytes, readGlbBytes } from '../../pipeline/quantize_glb.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
 import { BUILDER_FILES, PROJECTS_ENV, builderFile, configureProjects } from '../../server/project_files.ts';
@@ -1049,3 +1049,16 @@ test('a path-enabled site cannot hide a project or a former name behind a site f
   }
   packager.checkProjectPaths(['sample', 'home-frame', 'assets-stand']);
 });
+
+test('packaging refuses a part that lost a source finish even when its material is still listed', temporary(directory => {
+  const part = (material: number) => glbBytes({
+    asset: { version: '2.0' }, meshes: [{ name: 'Motor', primitives: [{ indices: 0, material: 0 }, { indices: 1, material }] }],
+    materials: [{ name: 'Steel' }, { name: 'Copper' }], accessors: [{ count: 15 }, { count: 3 }]
+  }, Buffer.alloc(0));
+  const source = path.join(directory, 'original.glb'), bundled = path.join(directory, 'shipped.glb');
+  fs.writeFileSync(source, part(1));
+  fs.writeFileSync(bundled, part(1));
+  packager.checkPartAppearances(directory, source, bundled);
+  fs.writeFileSync(bundled, part(0));
+  assert.throws(() => packager.checkPartAppearances(directory, source, bundled), /Motor.*faces 1-1.*Copper.*Steel/);
+}));

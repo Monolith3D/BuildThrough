@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import * as dsreg from './dataset_registry.ts';
 import type { ReleasedGuide } from './builder_stage_release.ts';
+import { displayMaterialName } from '../core/material-identity.ts';
+import { requireSameAppearances } from './mesh_rules.ts';
+import { changedAppearances, componentKey, glbLibrary } from './source_meshes.ts';
 import * as quantizeGlb from './quantize_glb.ts';
 import { geometryGroups, isPacked, joinGeometry, packModel, splitGeometry } from './geometry_files.ts';
 import * as deployPolicy from './builder_deploy_policy.ts';
@@ -43,7 +46,7 @@ import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption, loadTheme, siteThemeLe
 import { CORE_IMPORT_PREFIX, PLUGINS_DIR, PLUGINS_ENV, configurePlugins, loadPlugins, pluginEntryPaths, pluginManifestFromHtml, pluginsPage, pluginsRoots, stagePluginBrowserFiles } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
-import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
+import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readCatalogue, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
   BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFileRel,
   projectFolders, settingsWithProjects, shippedAreas, sourceFile, spec,
@@ -513,6 +516,32 @@ interface CopyOptions {
   everyStage?: boolean
 }
 
+export function checkPartAppearances(root: string, source: string, bundled: string): void {
+  const record = (file: string, key: string): Dict => {
+    const target = path.join(root, file);
+    const doc = fs.existsSync(target) ? readJsonText(target) : null;
+    return isObject(doc) && isObject(doc[key]) ? doc[key] : {};
+  };
+  const components = record(folderName('sourceContract'), 'components'), products = record(folderName('importMeta'), 'product_materials');
+  let library: ReturnType<typeof glbLibrary> | undefined, catalogue: ReturnType<typeof readCatalogue> | undefined;
+  for (const part of new Set([...Object.keys(components), ...Object.keys(products)])) {
+    const sourcePart = components[part], product = products[part];
+    const expected = isObject(sourcePart) ? sourcePart.appearances : null;
+    const id = isObject(product) && typeof product.library === 'string' ? product.library : null;
+    const names = id ? (catalogue ??= readCatalogue(packagerConfig.ROOT))[id]?.appearances : isObject(product) ? product.materials : null;
+    if (id && !(Array.isArray(names) && names.length)) throw new OperationError(`${part}: no source appearances for library part ${id}`);
+    if (!id && !Array.isArray(expected) && !(Array.isArray(names) && names.length > 1)) continue;
+    const meshes = (library ??= glbLibrary(source)).get(componentKey(part)) ?? [];
+    const issues = changedAppearances(part, expected, meshes);
+    if (Array.isArray(names) && (id || !Array.isArray(expected))) {
+      const used = new Set(meshes.map(mesh => mesh.appearance));
+      for (const name of names.map(displayMaterialName)) if (!used.has(name)) issues.push(`${part}: no faces with source appearance ${name}`);
+    }
+    if (issues.length) throw new OperationError(issues.join('\n'));
+  }
+  requireSameAppearances(source, bundled);
+}
+
 export async function copyProjectData(outDir: string, registry: Registry, options: CopyOptions = {}): Promise<string[]> {
   const { applyToBundleSettings, stageReleased } = await import('./builder_stage_release.ts');
   const copied: string[] = [];
@@ -594,6 +623,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     }
     const bundledGlb = path.join(outDir, rel(paths.glb));
     const quantization = quantizeGlb.isGlb(bundledGlb) ? quantizeGlb.quantizeFile(bundledGlb) : { changed: false } as Dict;
+    if (quantizeGlb.isGlb(paths.glb)) checkPartAppearances(paths.root, paths.glb, bundledGlb);
     if (quantization.changed) say(`  quantized ${rel(paths.glb)}: ${String(quantization.before)} -> ${String(quantization.after)} bytes, max vertex displacement ${toFixedHalfEven(quantization.maxDisplacementMm as number, 6)} mm`);
     copied.push(sequenceRelative);
     for (const [relative, fallback] of [[projectFileRel(datasetId, 'look'), lookSkeleton()], [projectFileRel(datasetId, 'builderCopy'), copySkeleton()]] as [string, Dict][]) copyOrFallback(sourceFile(packagerConfig.ROOT, relative), relative, fallback);

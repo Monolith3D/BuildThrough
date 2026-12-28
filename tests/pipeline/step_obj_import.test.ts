@@ -187,10 +187,18 @@ function body(faceMaterials: string[], transform: number[][] | null = null): Bod
   };
 }
 
+test('a part with an unbound face stops intake before the OBJ is written', () => withTemp('builder-step-materials-', root => {
+  const out = path.join(root, 'Hybrid.obj');
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Steel']), body(['_unmapped'])], out, new Map(), null, null), /Hybrid body 1 face 1: unbound appearance/);
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body([''])], out, new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Material_1'])], out, new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Steel', 'Copper'])], out, new Map(), null, null), /1 faces but 2 appearance assignments/);
+  assert.equal(fs.existsSync(out), false);
+}));
+
 test('a component without a colour in the STEP takes the material most of its bodies have', { skip }, () => withTemp('builder-step-materials-', root => {
   const out = path.join(root, 'Hybrid.obj');
   const [, record, , fallback] = stepImport.writeObjComponent('Hybrid', [
-    body(['_unmapped']),
     body(['Stainless_Steel_-_Satin']),
     body(['Stainless_Steel_-_Satin']),
     body(['Resin_86FR']),
@@ -200,7 +208,7 @@ test('a component without a colour in the STEP takes the material most of its bo
   assert.equal(fallback, 'Stainless Steel - Satin');
   assert.equal(record.fallback_appearance, 'Stainless Steel - Satin');
   assert.equal(record.fallback_source, 'obj_material');
-  assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin', '_unmapped']);
+  assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin']);
 }));
 
 // Component keys. The runtime library is keyed by source_fidelity.componentKey of each component name, so two
@@ -699,7 +707,5 @@ test('a part its source names by library id or Fusion lineage is the library par
   assert.equal(named.source, 'step', 'a name alone places no library part');
   assert.equal(named.library_kind, 'fastener', 'the library says what kind of part it is');
   assert.ok(((named.library_candidate as Dict).ids as string[]).includes('m5-2020-drop-in-t-nut'));
-  const uncleared = must((await meta({ library: 'm5x40-shcs' }))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
-  assert.equal(uncleared.source, 'step', 'an entry without cleared terms is never placed');
-  assert.match(String((uncleared.library_candidate as Dict).reason), /cleared terms/);
+  await assert.rejects(meta({ library: 'm5x40-shcs' }), /library appearances unavailable.*cleared terms/);
 }));

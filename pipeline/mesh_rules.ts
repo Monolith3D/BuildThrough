@@ -1,4 +1,7 @@
-import { isObject } from '../server/json_value.ts';
+import { createHash } from 'node:crypto';
+import { OperationError } from '../server/errors.ts';
+import { accessorData, accessorValues, readGlb } from './quantize_glb.ts';
+import { isObject, numberValueOf } from '../server/json_value.ts';
 import { roundHalfEven } from '../server/rounding.ts';
 
 type Dict = Record<string, unknown>;
@@ -43,4 +46,44 @@ export function bundleProblems(doc: Dict): string[] {
   const unnamed = list(doc.materials).map(m => isObject(m) ? String(m.name ?? '') : '').filter(n => !isAppearanceName(n));
   if (unnamed.length) out.push(`materials without an appearance name: ${[...new Set(unnamed)].slice(0, 6).join(', ')}`);
   return out;
+}
+
+export function faceAppearanceProblems(source: Dict, bundled: Dict, raw?: Buffer, packed?: Buffer): string[] {
+  const groups = (doc: Dict, bin?: Buffer) => {
+    const positions = new Set<number>();
+    for (const mesh of list(doc.meshes)) if (isObject(mesh)) for (const p of list(mesh.primitives)) {
+      if (isObject(p) && isObject(p.attributes)) positions.add(numberValueOf(p.attributes.POSITION));
+    }
+    const ids = new Map([...positions].sort((a, b) => a - b).map((id, rank) => [id, rank]));
+    return list(doc.meshes).flatMap((mesh, index) => {
+      if (!isObject(mesh)) return [];
+      const part = String(extrasOf(mesh).part ?? mesh.name ?? index);
+      return list(mesh.primitives).map((primitive, group) => {
+        const row = isObject(primitive) ? primitive : {};
+        const material = row.material === undefined ? null : list(doc.materials)[numberValueOf(row.material)];
+        const position = isObject(row.attributes) ? row.attributes.POSITION : undefined, binding = row.indices ?? position;
+        const accessor = binding === undefined ? null : list(doc.accessors)[numberValueOf(binding)];
+        const indices = bin && row.indices !== undefined && isObject(accessor) && accessor.bufferView !== undefined
+          ? createHash('sha256').update(accessorValues(accessorData(doc, bin, numberValueOf(row.indices)))).digest('hex') : '';
+        return { part, index, group, indices, positions: position === undefined ? null : ids.get(numberValueOf(position)), name: isObject(material) ? String(material.name ?? '') : '', faces: isObject(accessor) ? numberValueOf(accessor.count) / 3 : 0 };
+      });
+    });
+  };
+  const before = groups(source, raw), after = groups(bundled, packed), problems: string[] = [];
+  for (const [i, expected] of before.entries()) {
+    const actual = after[i];
+    if (expected.name !== actual?.name || expected.part !== actual.part || expected.index !== actual.index || expected.group !== actual.group || expected.faces !== actual.faces) {
+      problems.push(`${expected.part} mesh ${expected.index} group ${expected.group} faces 1-${expected.faces}: expected ${expected.name || 'no appearance'}, got ${actual?.name || 'no appearance'} on ${actual?.faces ?? 0} faces`);
+    } else if (expected.indices !== actual.indices || expected.positions !== actual.positions) {
+      problems.push(`${expected.part} mesh ${expected.index} group ${expected.group} faces 1-${expected.faces}: different faces carry ${expected.name}`);
+    }
+  }
+  if (after.length > before.length) problems.push('unexpected face groups in the bundle');
+  return problems;
+}
+
+export function requireSameAppearances(source: string, bundled: string): void {
+  const [before, raw] = readGlb(source), [after, packed] = readGlb(bundled);
+  const issues = faceAppearanceProblems(before, after, raw, packed);
+  if (issues.length) throw new OperationError(issues.join('\n'));
 }

@@ -71,6 +71,24 @@ function withTemp<T>(prefix: string, action: (root: string) => Promise<T> | T): 
   return Promise.resolve(action(root)).finally(() => fs.rmSync(root, { recursive: true, force: true }));
 }
 
+test('a part keeps both finishes on the source faces through promotion', () => {
+  const [contract, rows, library] = fixture('Bracket');
+  const front = { ...mesh(BOX_VERTICES, BOX_FACES.slice(0, 6)), appearance: 'Brass' };
+  const back = { ...mesh(BOX_VERTICES, BOX_FACES.slice(6)), appearance: 'Steel' };
+  const groups = [front, back];
+  Object.assign(must(contract.components['Bracket'], 'source'), { appearances: fidelity.faceAppearances(groups) });
+  library.set('Bracket', groups);
+  assert.equal(fidelity.validate(contract, rows, library).ok, true);
+  back.appearance = 'Brass';
+  assert.match(JSON.stringify(fidelity.validate(contract, rows, library).failures), /Bracket mesh 1 faces 1-6: expected Steel/);
+  front.appearance = 'Steel';
+  assert.equal(fidelity.validate(contract, rows, library).ok, false, 'swapping the two appearances is also a loss');
+  front.appearance = 'Brass';
+  back.appearance = 'Steel';
+  [front.faces, back.faces] = [back.faces, front.faces];
+  assert.equal(fidelity.validate(contract, rows, library).ok, false, 'keeping the names and exchanging the faces');
+});
+
 test('a mesh frame needs source authorization and unchanged geometry', { skip }, () => {
   const [contract, rows, library] = fixture();
   library.set('Fastener', [shifted(at(got(library, 'Fastener'), 0), [0.12, -0.03, 0.08])]);
@@ -341,6 +359,13 @@ test('a STEP and OBJ round trip keeps material and frame', { skip }, () => withT
   assert.deepEqual(at(records, 0).materials, ['Test Metal']);
   const trace = readJson(path.join(root, 'out', 'obj_assignment.json')) as AssignmentTrace;
   assert.equal(at(trace.assignments, 0).disposition, 'unique');
+  const saved = readJson(path.join(root, 'out', fidelity.CONTRACT_FILE)) as Dict;
+  const component = at(Object.values(saved.components as Dict), 0) as Dict;
+  assert.deepEqual(component.appearances, [{ name: 'Test Metal', faces: 12 }]);
+  fs.writeFileSync(path.join(root, 'source.obj'), obj.replace('usemtl Test_Metal', ''));
+  await assert.rejects(importer.importStep(path.join(root, 'source.step'), path.join(root, 'bad'), {
+    objPath: path.join(root, 'source.obj')
+  }), /body 0 face 1: unbound appearance/);
 }));
 
 test('repeated product bounds keep each translation', { skip }, () => withTemp('builder-fidelity-repeat-', async root => {
@@ -384,3 +409,29 @@ test('a component meshed from its STEP shape is allowed its tessellation deflect
   assert.equal(fidelity.tessellationOf({ tessellationMm: { Fastener: -1 } }, 'Fastener'), 0);
   assert.equal(fidelity.tessellationOf({}, 'Fastener'), 0);
 });
+
+test('a promoted two-tone part can be packed after quantization but both face assignments still matter', () => withTemp('builder-fidelity-two-tone-', async root => {
+  const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
+  const { quantizeFile, readGlb, writeGlb } = await import('../../pipeline/quantize_glb.ts');
+  const { checkPartAppearances } = await import('../../pipeline/package_builder_deploy.ts');
+  const dir = path.join(root, 'components'), map = { Motor: 'Motor.obj' };
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'Motor.mtl'), 'newmtl Brass\nKd 0.9 0.6 0.4\nnewmtl Steel\nKd 0.6 0.6 0.6\n');
+  fs.writeFileSync(path.join(dir, map.Motor), [
+    'mtllib Motor.mtl', 'o Motor', 'v 0 0 0', 'v 0.135 1 0', 'v 1 0 0', 'v 1 0.44 1',
+    'usemtl Brass', 'f 1 2 3', 'usemtl Steel', 'f 2 3 4', ''
+  ].join('\n'));
+  const appearances = fidelity.faceAppearances(got(fidelity.objLibrary(root, map), 'Motor'));
+  fs.writeFileSync(path.join(root, fidelity.CONTRACT_FILE), JSON.stringify({ components: { Motor: { appearances } } }));
+  buildGeometry(map, null, { root, log: () => undefined });
+  const original = path.join(root, 'shared.glb'), live = path.join(root, 'live.glb');
+  fs.copyFileSync(original, live);
+  assert.ok(quantizeFile(live).maxDisplacementMm > 0);
+  checkPartAppearances(root, original, live);
+  checkPartAppearances(root, live, live);
+  const [doc, bin] = readGlb(live);
+  const groups = (doc.meshes as { primitives: { material: number }[] }[]).map(mesh => at(mesh.primitives, 0));
+  at(groups, 1).material = at(groups, 0).material;
+  writeGlb(live, doc, bin);
+  assert.throws(() => checkPartAppearances(root, live, live), /Motor mesh 1 faces 1-1: expected (Brass|Steel)/);
+}));
