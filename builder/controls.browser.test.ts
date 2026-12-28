@@ -44,6 +44,32 @@ async function type(page: Page, text: string, leave: 'Tab' | 'Enter' | 'Done' = 
 /** The size in effect, what the field shows, and the note under it. */
 const state = async (page: Page) => [await size(page), await field(page).inputValue(), await note(page).isVisible() ? await note(page).innerText() : ''];
 
+test('the size field follows the visible viewport when the keyboard opens', () => sizeField(async page => {
+  const viewport = await page.evaluate(async () => {
+    const response = await fetch('/builder/builder.html');
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    return doc.querySelector<HTMLMetaElement>('meta[name=viewport]')?.content;
+  });
+  assert.ok(viewport);
+  assert.doesNotMatch(viewport, /interactive-widget/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(async content => {
+    document.querySelector('meta[name=viewport]')?.setAttribute('content', content);
+    const { installAppHeight } = await import('../core/viewport.js');
+    installAppHeight();
+  }, viewport);
+  await field(page).focus();
+  await page.evaluate(() => {
+    const view = window.visualViewport;
+    if (!view) throw new Error('No visual viewport');
+    Object.defineProperty(view, 'height', { value: 380 });
+    view.dispatchEvent(new Event('resize'));
+  });
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--app-h') === '380px');
+  const box = must(await field(page).boundingBox(), 'size field');
+  assert.ok(box.y >= 0 && box.y + box.height <= 380);
+}));
+
 test('a size typed with its unit or a decimal comma is the size that was meant, and an empty field keeps the one in effect', () => sizeField(async page => {
   assert.deepEqual(await type(page, '', 'Done'), [325, '325', '']);
   assert.deepEqual(await type(page, '300 mm', 'Done'), [300, '300', '']);
