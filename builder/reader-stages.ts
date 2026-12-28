@@ -185,9 +185,8 @@ function partnerGuide(project: string): PartnerGuide | null {
   return { project, own, open, hidden, comingSoon, runs: runsOf(open.pages, hidden) };
 }
 function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string {
-  const route = readBuilderRoute(location), url = new URL(builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true }));
-  url.searchParams.set('guide', project);
-  return url.toString();
+  const route = readBuilderRoute(location);
+  return builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true, guide: project });
 }
 
 export function createStagesScreen(R: ReaderContext) {

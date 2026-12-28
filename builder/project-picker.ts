@@ -2,7 +2,7 @@ import { flagHTML } from '../core/flags.js';
 import { fetchSitePlugins } from '../core/project-plugins.js';
 import { projectKeys, projectSlug, projectId } from '../core/project-links.js';
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
-import { builderRouteUrl, readBuilderRoute, type BuilderRouteView } from '../core/builder-route.js';
+import { builderRouteUrl, projectPaths, readBuilderRoute, type BuilderRouteView } from '../core/builder-route.js';
 import { installProjectSelectorHooks, setPairs, pairs, projectSelectorOffered } from '../core/project-selector.js';
 import { evaluateSelection, type PairMatrix } from '../core/pairs.js';
 import { routeProjects } from '../core/builder-route.js';
@@ -72,6 +72,7 @@ function pickerAddress(pick: string[] = []): string {
   const url = new URL(location.href);
   ['project', 'c', 'build', 'view', 'stage', 'p', 'base', 'parts', 'pick', 'guide'].forEach(k => url.searchParams.delete(k));
   if (pick.length) url.searchParams.set('pick', pick.map(projectSlug).join(','));
+  if (projectPaths()) { url.pathname = '/builder'; url.searchParams.delete('builder'); }
   url.hash = '';
   return url.toString();
 }

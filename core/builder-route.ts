@@ -117,8 +117,26 @@ export function parseLegacyQuery(search: string): BuilderRoute | null {
   return route;
 }
 
-export function readBuilderRoute(loc: { hash?: string; search?: string } = typeof location !== 'undefined' ? location : {}): BuilderRoute {
-  const route = parseBuilderHash(loc.hash || '') || parseLegacyQuery(loc.search || '') || projectsRoute(), codes = route.code.split(MEMBER_JOIN), members = route.project.split(MEMBER_JOIN).map((name, i) => ({ id: projectId(name), code: codes[i] })).sort((a, b) => a.id < b.id ? -1 : 1);
+type Address = Partial<Pick<Location, 'hash' | 'search' | 'pathname'>>;
+
+export const projectPaths = () => typeof document !== 'undefined' && !!document.querySelector?.('base[data-project-paths]');
+
+function pathRoute(path: string): { hash: string; guide: string } {
+  if (!projectPaths() || /^\/(?:builder(?:\.html)?|index\.html)?\/?$/.test(path)) return { hash: '', guide: '' };
+  const parts = path.slice(1).split('/'), members = plain(parts[0] || '').split(MEMBER_JOIN);
+  const owner = projectId(plain(parts[2] || ''));
+  const guide = members.length > 1 && isConfigCode(plain(parts[1] || '')) && members.some(m => projectId(m) === owner) ? owner : '';
+  if (guide) parts.splice(2, 1);
+  return { hash: parts.join('/'), guide };
+}
+
+export function guideProject(loc: Address = location): string {
+  const guide = new URLSearchParams(loc.search).get('guide');
+  return guide ? projectId(guide) : loc.hash ? '' : pathRoute(loc.pathname || '').guide;
+}
+
+export function readBuilderRoute(loc: Address = typeof location !== 'undefined' ? location : {}): BuilderRoute {
+  const route = parseBuilderHash(loc.hash || pathRoute(loc.pathname || '').hash) || parseLegacyQuery(loc.search || '') || projectsRoute(), codes = route.code.split(MEMBER_JOIN), members = route.project.split(MEMBER_JOIN).map((name, i) => ({ id: projectId(name), code: codes[i] })).sort((a, b) => a.id < b.id ? -1 : 1);
   route.project = members.map(({ id }) => id).join(MEMBER_JOIN);
   if (codes.length === members.length) route.code = members.map(({ code }) => code).join(MEMBER_JOIN);
   return route;
@@ -130,22 +148,23 @@ export type SavedRoute = Pick<BuilderRoute, 'project' | 'code'>;
 
 export function currentAddress(loc: URL | Location, moved: (route: SavedRoute) => SavedRoute | null = () => null): string | null {
   const written = parseBuilderHash(loc.hash), route = readBuilderRoute(loc), saved = route.project ? moved(route) : null, next = { ...route, ...saved };
-  if (!formatBuilderHash(next) || (written && !saved && linkSegment(route.project) === written.project)) return null;
-  return builderRouteUrl(next, { href: loc.href, preserveBuilder: true });
+  if (!formatBuilderHash(next) || (!projectPaths() && written && !saved && linkSegment(route.project) === written.project)) return null;
+  const address = builderRouteUrl(next, { href: loc.href, preserveBuilder: true });
+  return address === loc.href ? null : address;
 }
 
 const PLACE_KEY = 'monolith_builder_place|';
 
-export function keepPlace(loc: Pick<Location, 'hash' | 'search'> = location): void {
-  const { project, code, view } = readBuilderRoute(loc), guide = new URLSearchParams(loc.search).get('guide');
-  if (project && code && view !== 'about') try { localStorage.setItem(PLACE_KEY + project, (guide ? '?guide=' + guide : '') + loc.hash); } catch (_) {}
+export function keepPlace(loc: Address = location): void {
+  const route = readBuilderRoute(loc), { project, code, view } = route, guide = guideProject(loc);
+  if (project && code && view !== 'about') try { localStorage.setItem(PLACE_KEY + project, (guide ? '?guide=' + guide : '') + formatBuilderHash(route)); } catch (_) {}
 }
 export function writeAddress(url: string, state: unknown = history.state, push = false): void {
   if (push) history.pushState(state, '', url); else history.replaceState(state, '', url);
   keepPlace();
 }
 
-export function lastPlace(loc: Pick<Location, 'hash' | 'search' | 'href'> = location): string | null {
+export function lastPlace(loc: Address & { href: string } = location): string | null {
   const route = readBuilderRoute(loc);
   if (!route.project || route.code || (route.view !== 'builder' && route.view !== 'config')) return null;
   try {
@@ -192,10 +211,24 @@ const LEGACY_QUERY_PARAMS = ['project', 'c', 'build', 'view', 'stage', 'p'];
 
 export function builderRouteUrl(
   route: Partial<BuilderRoute>,
-  { href = typeof location !== 'undefined' ? location.href : '', preserveBuilder = false }: { href?: string; preserveBuilder?: boolean } = {}
+  { href = typeof location !== 'undefined' ? location.href : '', preserveBuilder = false, guide }: { href?: string; preserveBuilder?: boolean; guide?: string } = {}
 ): string {
   const url = new URL(href);
   LEGACY_QUERY_PARAMS.forEach(k => url.searchParams.delete(k));
+  if (projectPaths()) {
+    const parts = formatBuilderHash(route).slice(1).split('/');
+    const owner = guide ?? guideProject(url);
+    if (owner && route.code && (route.view === 'preview' || route.view === 'builder')) {
+      const members = (route.project || '').split(MEMBER_JOIN).map(projectId);
+      if (members.length > 1 && members.includes(owner)) parts.splice(2, 0, projectSlug(owner));
+    }
+    url.searchParams.delete('guide');
+    url.searchParams.delete('builder');
+    url.pathname = '/' + parts.join('/');
+    url.hash = '';
+    return url.href;
+  }
+  if (guide) url.searchParams.set('guide', guide);
   if (!preserveBuilder) {
     if (/(^|\/)builder\.html$/i.test(url.pathname)) url.searchParams.delete('builder');
     else url.searchParams.set('builder', '1');
