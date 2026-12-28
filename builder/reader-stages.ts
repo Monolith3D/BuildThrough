@@ -23,7 +23,7 @@ import { LOCKED_LABEL, NO_GUIDE_NOTE, WITHHELD_PATH_INTRO, WITHHELD_PATH_BOM_INT
 import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { cfgCode, esc } from '../core/util.js';
 import { dimensionApplies, effectiveDimensionValues, matrixDimensions } from '../core/dimensions.js';
-import { fieldTab, matrixTabs, type MatrixDimension } from '../core/build-lanes.js';
+import { matrixTabs, type MatrixDimension } from '../core/build-lanes.js';
 import { projectCrumbs, selectorBuildParts, type BuildPart } from '../core/project-selector.js';
 import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-projects.js';
 import { memberConfig } from '../core/pairs.js';
@@ -126,11 +126,11 @@ const soonTileEl = (withNote = true, project = String(PROJECT_STATE.projKey || '
 export function projectChoiceRows(project = '', told: Set<string> | null = null): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
   const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg };
-  const applied = appliedDimensions(), own = applied.filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
-  const once = told && c && member, above = new Set(once ? MATRIX_STATE.MAT?.axes.flatMap(axis => axis.inherited ? axis.id : []) : []);
-  const dims = once ? applied.filter(dim => fieldTab(MATRIX_STATE.MAT, dim) === project) : own;
-  const chosen = configChoiceRows(matrix, cfg).filter(({ id, label }) => !once || !above.has(c.field(project + '.' + id)) || !told.has(label));
-  chosen.forEach(({ label }) => told?.add(label));
+  const own = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
+  const isNew = (key: string): boolean => !told || (!told.has(key) && !!told.add(key));
+  const inherited = (id: string) => !!c && !!member && MATRIX_STATE.MAT?.axes.some(axis => axis.inherited && axis.id === c.field(project + '.' + id));
+  const dims = own.filter(({ id }) => isNew('\n' + id));
+  const chosen = configChoiceRows(matrix, cfg).filter(({ id, label }) => isNew(label.toLowerCase() + '|' + cfg[id]) || !inherited(id));
   const rows = buildChoiceRows(chosen, cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
   const [a, b] = own.length === 2 && (own[0]?.unit || '') === (own[1]?.unit || '') ? own.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {
@@ -144,9 +144,13 @@ export function projectChoiceRows(project = '', told: Set<string> | null = null)
   return selectOverviewChoiceRows(rows, ['size'], rows.length);
 }
 
+export function choiceBlocks(): { label: string; rows: BuildChoiceRow[] }[] {
+  const told = new Set<string>();
+  return (orderedParts() ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, told) })).filter(({ rows }) => rows.length);
+}
+
 function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boolean): void {
-  const parts = orderedParts(), told = new Set<string>();
-  const groups = !ready || (parts && sectioned) ? [] : (parts ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, told) })).filter(({ rows }) => rows.length);
+  const parts = buildParts(), groups = !ready || (parts && sectioned) ? [] : choiceBlocks();
   host.classList.toggle('parted', !!parts && groups.length > 0);
   host.hidden = !groups.length;
   host.onclick = null;

@@ -11,9 +11,9 @@ const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./proj
 const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { beamLength, beamSizer, billOf, configure, openBuild, tree, unplaced } = await import('./build-scene.support.ts');
 const { ambiguousSheetRows } = await import('../builder/bom-details.js');
-const { projectChoiceRows } = await import('../builder/reader-stages.js');
+const { choiceBlocks, projectChoiceRows } = await import('../builder/reader-stages.js');
 const { setConfiguration } = await import('./state-configuration.js');
-const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
+const { setMatrix } = await import('./state-matrix.js');
 const { setProject } = await import('./state-project.js');
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
@@ -151,17 +151,15 @@ test('each project lists its own options and sizes as when it stands alone, whic
 });
 
 test('the choices of a combined build stand once, in the order of Configure, on the project that asks for them', () => {
-  const length = (id: string) => ({ ...beamLength, id, label: id });
+  const length = (id: string, more: object = {}) => ({ ...beamLength, id, label: id, ...more }), sizes = ['length', 'depth'].map(id => length(id));
   const sides = {
-    door: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], seat: ['LOW', 'HIGH'], hinge: ['LEFT'] }, ['left'], { dimensions: ['length', 'depth', 'hood'].map(length) }), choices: { colour: 'BLUE', seat: 'HIGH', hinge: 'LEFT' } },
-    frame: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'] }, ['left', 'right', 'stop'], { dimensions: ['length', 'depth'].map(length) }), choices: { colour: 'BLUE' } },
+    door: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], kind: ['LOW', 'HIGH'], hinge: ['LEFT'] }, ['left'], { dimensions: [...sizes, length('hood'), length('vent')] }), choices: { colour: 'BLUE', kind: 'HIGH', hinge: 'LEFT' } },
+    frame: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], kind: ['THICK'] }, ['left', 'right', 'stop'], { dimensions: [...sizes, length('hood', { when: { colour: ['RED'] } })] }), choices: { colour: 'BLUE', kind: 'THICK' } },
   };
-  const pairs: PairMatrix[] = [{ projects: ['door', 'frame'], align: [{ project: 'door', points: [{ at: [0, 0, 0] }] }], rows: ['RED', 'BLUE'].map(colour => ({ when: { 'frame.colour': [colour] }, cells: { 'door.colour': { [colour]: 'need' }, 'door.seat': { HIGH: 'need' } }, reason: 'The frame decides it.' })) }];
-  const said = (project: string, told?: Set<string>) => projectChoiceRows(project, told).map(({ label }) => label), both = () => { const told = new Set<string>(); return [said('frame', told), said('door', told)]; };
-  const [order, once, all] = inEvery({ sides, pairs, size: { length: 200, depth: 100, hood: 0 } }, () => [MATRIX_STATE.MAT?.tabs?.map(({ id }) => id), both(), said('door')]);
-  assert.deepEqual(order, ['frame', 'door']);
-  assert.deepEqual(once, [['Build size', 'colour'], ['seat', 'hinge', 'hood']], 'the colour and the shared sizes stand on the frame alone, a seat the frame decides is told nowhere else');
-  assert.deepEqual(all, ['colour', 'seat', 'hinge', 'length', 'depth', 'hood'], 'the stages of a project still tell all of its own');
+  const pairs: PairMatrix[] = [{ projects: ['door', 'frame'], align: [{ project: 'door', points: [{ at: [0, 0, 0] }] }], rows: ['RED', 'BLUE'].map(colour => ({ when: { 'frame.colour': [colour] }, cells: { 'door.colour': { [colour]: 'need' }, 'door.kind': { HIGH: 'need' } }, reason: 'The frame decides it.' })) }];
+  const [blocks, alone] = inEvery({ sides, pairs, size: { length: 200, depth: 100, hood: 5, vent: 5 } }, () => [choiceBlocks().map(({ label, rows }) => [label, rows.map(row => row.label)]), projectChoiceRows('door').map(({ label }) => label)]);
+  assert.deepEqual(blocks, [['frame', ['Build size', 'colour', 'kind']], ['door', ['kind', 'hinge', 'hood', 'vent']]], 'the colour and the shared sizes stand on the frame, another kind and one the frame does not use now stay on the door');
+  assert.deepEqual(alone, ['colour', 'kind', 'hinge', 'length', 'depth', 'hood', 'vent'], 'the stages of a project still tell all of its own');
 });
 
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
