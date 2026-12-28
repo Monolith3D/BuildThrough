@@ -11,7 +11,7 @@ const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./proj
 const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { beamLength, beamSizer, billOf, configure, openBuild, tree, unplaced } = await import('./build-scene.support.ts');
 const { ambiguousSheetRows } = await import('../builder/bom-details.js');
-const { projectChoiceRows } = await import('../builder/reader-stages.js');
+const { choiceBlocks, projectChoiceRows } = await import('../builder/reader-stages.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { setProject } = await import('./state-project.js');
@@ -157,6 +157,58 @@ test('each project lists its own options and sizes as when it stands alone, whic
     setProject('projKey', id);
     assert.deepEqual(said(), both[id as keyof typeof both], `${id} alone`);
   }
+});
+
+test('the choices of a combined build stand once, in the order of Configure, on the project that asks for them', () => {
+  const length = (id: string, more: object = {}) => ({ ...beamLength, id, label: id, ...more }), sizes = ['length', 'depth'].map(id => length(id));
+  const sides = {
+    door: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], kind: ['LOW', 'HIGH'], hinge: ['LEFT'] }, ['left'], { dimensions: [...sizes, length('hood'), length('vent')] }), choices: { colour: 'BLUE', kind: 'HIGH', hinge: 'LEFT' } },
+    frame: { ...slide, matrix: tree({ colour: ['RED', 'BLUE'], kind: ['THICK'] }, ['left', 'right', 'stop'], { dimensions: [...sizes, length('hood', { when: { colour: ['RED'] } })] }), choices: { colour: 'BLUE', kind: 'THICK' } },
+  };
+  const pairs: PairMatrix[] = [{ projects: ['door', 'frame'], align: [{ project: 'door', points: [{ at: [0, 0, 0] }] }], rows: ['RED', 'BLUE'].map(colour => ({ when: { 'frame.colour': [colour] }, cells: { 'door.colour': { [colour]: 'need' }, 'door.kind': { HIGH: 'need' } }, reason: 'The frame decides it.' })) }];
+  const [blocks, alone] = inEvery({ sides, pairs, size: { length: 200, depth: 100, hood: 5, vent: 5 } }, () => [choiceBlocks().map(({ label, rows }) => [label, rows.map(row => row.label)]), projectChoiceRows('door').map(({ label }) => label)]);
+  assert.deepEqual(blocks, [['frame', ['Build size', 'colour', 'kind']], ['door', ['kind', 'hinge', 'hood', 'vent']]], 'the colour and the shared sizes stand on the frame, another kind and one the frame does not use now stay on the door');
+  assert.deepEqual(alone, ['colour', 'kind', 'hinge', 'length', 'depth', 'hood', 'vent'], 'the stages of a project still tell all of its own');
+});
+
+const asks = (label: string, values: Record<string, string>, more: object = {}) => ({ label, values: Object.entries(values).map(([code, shown]) => ({ code, label: shown })), ...more });
+const asking = (axes: Record<string, ReturnType<typeof asks>>, choices: Record<string, string>): Side => ({ ...slide, matrix: { ...slide.matrix, axes: Object.entries(axes).map(([id, axis]) => ({ id, ...axis })) }, choices });
+const under = (above: string, below: string, rows: PairMatrix['rows']): PairMatrix => ({ projects: [above, below], rows, align: [{ project: below, points: [{ at: [0, 0, 0] }] }] });
+const toldIn = (sides: World['sides'], pairs: PairMatrix[]) => inEvery({ sides, pairs }, () => Object.fromEntries(choiceBlocks().map(({ label, rows }) => [label, rows.map(row => row.label + ': ' + row.value)])));
+
+test('a decided choice that reads the same as one above it stands once, whatever code each project gives it', () => {
+  const sides = {
+    door: asking({ finish: asks('finish', { N: 'Dark', C: 'Clear' }, { labelsWhen: { hinge: { L: { N: 'black' } } } }), hinge: asks('Hinge', { L: 'Left', R: 'Right' }) }, { finish: 'N', hinge: 'L' }),
+    frame: asking({ finish: asks('Finish', { BK: 'Black', CL: 'Clear' }) }, { finish: 'BK' }),
+  };
+  const pairs = [under('frame', 'door', [['BK', 'N'], ['CL', 'C']].map(([on = '', to = '']) => ({ when: { 'frame.finish': [on] }, cells: { 'door.finish': { [to]: 'need' } } })))];
+  assert.deepEqual(toldIn(sides, pairs), { frame: ['Finish: Black'], door: ['Hinge: Left'] });
+  assert.deepEqual(toldIn({ ...sides, door: { ...sides.door, choices: { finish: 'N', hinge: 'R' } } }, pairs), { frame: ['Finish: Black'], door: ['finish: Dark', 'Hinge: Right'] }, 'another name for it in this build is another answer');
+});
+
+test('a decided choice stays when a project that did not decide it has the same name and code for another answer', () => {
+  const sides = {
+    foot: asking({ size: asks('Size', { 2: '20 mm', 4: '40 mm', 5: '50 mm' }) }, { size: '5' }),
+    frame: asking({ profile: asks('Profile', { 20: '2020', 40: '4040' }) }, { profile: '40' }),
+    heater: asking({ size: asks('Size', { 1: '100W', 5: '500W' }) }, { size: '5' }),
+  };
+  const decided = under('frame', 'foot', [['20', '4'], ['40', '5']].map(([on = '', to = '']) => ({ when: { 'frame.profile': [on] }, cells: { 'foot.size': { [to]: 'need' } } })));
+  const whole = { frame: ['Profile: 4040'], heater: ['Size: 500W'], foot: ['Size: 50 mm'] };
+  assert.deepEqual(toldIn(sides, [decided, under('frame', 'heater', []), under('heater', 'foot', [])]), whole);
+  assert.deepEqual(toldIn(sides, [decided, under('frame', 'heater', []), under('heater', 'foot', [{ cells: { 'foot.size': { 2: 'out' } } }])]), whole, 'also when that project only limits it');
+});
+
+test('a choice decided by the same choice above it stands once under any wording, down the whole chain', () => {
+  const sides = {
+    door: asking({ family: asks('Platform', { FI: 'Fixed', FL: 'Flying' }) }, { family: 'FL' }),
+    frame: asking({ drive: asks('Drive', { W: 'Separate worm', B: 'Shared belt' }), family: asks('Platform', { FI: 'Fixed gantry', FL: 'Flying gantry' }), printer: asks('Printer', { FL: 'Tall', FI: 'Low' }) }, { drive: 'W', family: 'FL', printer: 'FL' }),
+    gantry: asking({ drive: asks('Drive', { A: 'AWD' }), type: asks('Platform', { FL: 'V2' }) }, { drive: 'A', type: 'FL' }),
+  };
+  const pairs = [
+    under('gantry', 'frame', [{ cells: { 'frame.drive': { W: 'need' }, 'frame.family': { FL: 'need' }, 'frame.printer': { FL: 'need' } } }]),
+    under('frame', 'door', ['FI', 'FL'].map(code => ({ when: { 'frame.family': [code] }, cells: { 'door.family': { [code]: 'need' } } }))),
+  ];
+  assert.deepEqual(toldIn(sides, pairs), { gantry: ['Drive: AWD', 'Platform: V2'], frame: ['Drive: Separate worm', 'Printer: Tall'] }, 'another answer or another name stays');
 });
 
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {
