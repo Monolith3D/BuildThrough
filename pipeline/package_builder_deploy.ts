@@ -572,7 +572,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
       const cadFile = dsreg.datasetFile(paths, 'cadSources');
       if (partLibrary && (!cadFile || !fs.existsSync(cadFile))) throw new OperationError(`${datasetId}: part-library STEP download requires cad_sources.json`);
       try {
-        projectPartSteps.push(...partLibraryStepEntries(paths.root, partLibrary));
+        projectPartSteps.push(...partLibraryStepEntries(paths.root, datasetId, partLibrary));
       } catch (error) {
         throw new OperationError(errorText(error));
       }
@@ -2100,7 +2100,7 @@ function bundledPartLibrarySteps(outDir: string, violations: string[]): Map<stri
         continue;
       }
       try {
-        for (const step of partLibraryStepEntries(projectDir, partLibrary)) {
+        for (const step of partLibraryStepEntries(projectDir, id, partLibrary)) {
           const prev = expected.get(step.relative);
           if (prev && prev !== step.sha256) violations.push(`conflicting part-library STEPs for ${step.relative}`);
           else expected.set(step.relative, step.sha256);
