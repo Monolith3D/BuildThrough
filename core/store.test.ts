@@ -17,7 +17,7 @@ const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setMatrix } = await import('./state-matrix.js');
 const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
 const { setProject } = await import('./state-project.js');
-const { liveGroups, progForBuild, progressForCode, progressSwitchImpact, readStore, recordReach, resumeFrom, switchProgressToCurrentBuild } = await import('./store.js');
+const { liveGroups, persistReconcile, progForBuild, progressForCode, progressSwitchImpact, readStore, recordReach, resumeFrom, switchProgressToCurrentBuild } = await import('./store.js');
 const { cfgCode } = await import('./util.js');
 
 type Stages = Record<string, [pages: number, parts: string]>;
@@ -190,4 +190,125 @@ test('a place follows a project to its new name', () => {
     save({ a1: newer, table: old, 'A-B': old }, { v: 3 });
     assert.deepEqual(readStore().builds, { a1: newer, 'A-B': old });
   } finally { installProjectLinks([]); }
+});
+
+test('reordering parts in a group or changing another build keeps saved progress while active changes restart the stage', () => {
+  const buildGuide = (opts: {
+    group?: string[];
+    otherMove?: { name?: string; owner?: string; to?: [number, number, number] };
+    ownMove?: { name?: string; owner?: string; to?: [number, number, number]; turn?: [Quat, Quat] };
+    swapMoves?: boolean;
+    swapSteps?: boolean;
+    swapOrder?: boolean;
+    title?: string;
+    otherPart?: string;
+  } = {}) => {
+    const groupParts = opts.group ?? ['occ|b', 'occ|a'], otherPart = opts.otherPart ?? 'occ|other_1';
+    const guide = guideOf([
+      { stage: 'Assembly', id: 's1', title: opts.title ?? 'Fit clamps', opens: ['occ|frame'], shows: ['occ|frame', ...groupParts, 'occ|c', otherPart], moving: [...groupParts, otherPart] },
+      { stage: 'Assembly', id: 's2', title: 'Tighten screws', opens: ['occ|frame', ...groupParts], shows: ['occ|frame', ...groupParts, 'occ|c'], moving: ['occ|c'] },
+    ]);
+    const p1 = guide.pages[0] as GuidePage, idx = (key: string) => guide.parts.indexOf(key);
+    const listOf = (keys: string[]) => guide.lists.push(keys.map(idx)) - 1;
+    const ownA = listOf(groupParts), ownC = listOf(['occ|c']), other = listOf([otherPart]);
+    const moveA = { of: ownA, start: 0, ms: 500, from: [0, 0, 20] as [number, number, number], to: opts.ownMove?.to ?? [0, 0, 0], ...(opts.ownMove?.turn ? { turn: opts.ownMove.turn } : {}), ...(opts.ownMove?.name ? { name: opts.ownMove.name } : {}), ...(opts.ownMove?.owner ? { owner: opts.ownMove.owner } : {}) };
+    const moveC = { of: ownC, start: 500, ms: 500, from: [0, 10, 0] as [number, number, number], to: [0, 0, 0] as [number, number, number] };
+    const moveOther = { of: other, start: 0, ms: 500, from: [0, 0, 10] as [number, number, number], to: opts.otherMove?.to ?? [0, 0, 0], ...(opts.otherMove?.name ? { name: opts.otherMove.name } : {}), ...(opts.otherMove?.owner ? { owner: opts.otherMove.owner } : {}) };
+    p1.moves = opts.swapMoves ? [moveC, moveA, moveOther] : [moveA, moveC, moveOther];
+    p1.lay = [{ of: ownA, at: [0, 0, 20] }, { of: other, at: [0, 0, 10] }];
+    p1.order = opts.swapOrder ? [ownC, ownA, other] : [ownA, ownC, other];
+    if (opts.swapSteps) guide.pages.reverse();
+    return guide;
+  };
+  const openFor = (guide: Guide, has: (key: string) => boolean) => {
+    setGuide('GUIDE', guide);
+    setGuide('OPEN', new BuildGuide(guide, { config: {}, has }));
+  };
+  const activeOnly = (key: string) => !key.startsWith('occ|other_');
+  const otherOnly = (key: string) => key === 'occ|frame' || key === 'occ|c' || key.startsWith('occ|other_');
+  open({});
+  const base = buildGuide();
+  openFor(base, activeOnly);
+  const baseFp = must(liveGroups()['Assembly'], 'Assembly').fp;
+  play([0, 1], 0);
+  assert.equal(progForBuild().groups['Assembly']?.r, 0);
+
+  for (const [why, next] of [
+    ['part IDs reordered within a group', buildGuide({ group: ['occ|a', 'occ|b'] })],
+    ['unused move name and owner changed for another build', buildGuide({ otherMove: { name: 'Prepared joint', owner: 'i0', to: [0, 0, 5] } })],
+    ['unused part renamed for another build', buildGuide({ otherPart: 'occ|other_2', otherMove: { name: 'Alt', owner: 'i1' } })],
+  ] as const) {
+    openFor(next, activeOnly);
+    assert.equal(must(liveGroups()['Assembly'], why).fp, baseFp, why);
+    assert.equal(progForBuild().groups['Assembly']?.r, 0, why + ' keeps saved progress');
+  }
+
+  openFor(base, otherOnly);
+  const otherBaseFp = must(liveGroups()['Assembly'], 'other build').fp;
+  openFor(buildGuide({ otherMove: { name: 'Prepared joint', owner: 'i0' } }), otherOnly);
+  assert.notEqual(must(liveGroups()['Assembly'], 'other build').fp, otherBaseFp, 'the build that actually uses that move still restarts');
+
+  for (const [why, next] of [
+    ['active move endpoint changed', buildGuide({ ownMove: { to: [0, 0, 4] } })],
+    ['active move orientation changed', buildGuide({ ownMove: { turn: [[0, 0, 0, 1], [0, 0, 1, 0]] } })],
+    ['active move name changed', buildGuide({ ownMove: { name: 'Subassembly' } })],
+    ['active movement order swapped', buildGuide({ swapMoves: true })],
+    ['step order swapped', buildGuide({ swapSteps: true })],
+    ['active order groups swapped', buildGuide({ swapOrder: true })],
+    ['step title changed', buildGuide({ title: 'Clamp belt' })],
+  ] as const) {
+    openFor(next, activeOnly);
+    assert.notEqual(must(liveGroups()['Assembly'], why).fp, baseFp, why);
+    assert.deepEqual(progForBuild().groups, {}, why + ' restarts the stage');
+  }
+});
+
+test('existing saved positions written before the stable fingerprint stay intact and upgrade cleanly', () => {
+  const mix = (h: number, n: number) => Math.imul(h ^ n, 16777619), hash = (raw: string) => {
+    let h = 2166136261;
+    for (let i = 0; i < raw.length; i++) h = mix(h, raw.charCodeAt(i));
+    return h >>> 0;
+  };
+  const oldGuide = guideOf([
+    { stage: 'Assembly', id: 'a1', title: 'Mount', opens: ['occ|base'], shows: ['occ|base', 'occ|b', 'occ|a'], moving: ['occ|b', 'occ|a'] },
+    { stage: 'Assembly', id: 'a2', title: 'Check', opens: ['occ|base', 'occ|b', 'occ|a'], shows: ['occ|base', 'occ|b', 'occ|a', 'occ|c'], moving: ['occ|c'] },
+  ]);
+  const parts = oldGuide.parts.map(part => hash(JSON.stringify([part, undefined])));
+  const lists = oldGuide.lists.map(list => {
+    const ids: number[] = [];
+    for (const n of list) if (n >= 0) ids.push(n); else for (let m = -n, at = ids[ids.length - 1] as number; m > 0; m--) ids.push(++at);
+    return ids.reduce((h, at) => mix(h, parts[at] ?? 0), 2166136261);
+  });
+  const skip = new Set(['stage', 'page', 'opens', 'shows', 'lead', 'start', 'ms', 'ease', 'view', 'focus', 'keyed', 'rests', 'tile', 'cover', 'approved']);
+  const sigs = oldGuide.pages.map(page => JSON.stringify({ drawn: [], ...page, copies: [] }, (k, v: unknown) => skip.has(k) ? undefined : k === 'moving' ? lists[v as number] : v));
+  const legacyFp = sigs.length + ':' + hash(sigs.join('~')).toString(36);
+
+  open({});
+  setGuide('GUIDE', oldGuide);
+  setGuide('OPEN', new BuildGuide(oldGuide, { config: {}, has: () => true }));
+  const newFp = must(liveGroups()['Assembly'], 'Assembly').fp;
+  assert.notEqual(legacyFp, newFp, 'unsorted part list changes the fingerprint format');
+
+  save({ 'ALPHA-FAST': build({ Assembly: group(2, 1, legacyFp) }) });
+  assert.equal(progForBuild().groups['Assembly']?.r, 1, 'pre-fix saved position is preserved');
+  assert.equal(progForBuild().groups['Assembly']?.fp, newFp, 'reconcile upgrades the stored fingerprint');
+  persistReconcile();
+  assert.equal(readStore().builds['ALPHA-FAST']?.groups['Assembly']?.fp, newFp);
+
+  const reordered = guideOf([
+    { stage: 'Assembly', id: 'a1', title: 'Mount', opens: ['occ|base'], shows: ['occ|base', 'occ|a', 'occ|b'], moving: ['occ|a', 'occ|b'] },
+    { stage: 'Assembly', id: 'a2', title: 'Check', opens: ['occ|base', 'occ|a', 'occ|b'], shows: ['occ|base', 'occ|a', 'occ|b', 'occ|c'], moving: ['occ|c'] },
+  ]);
+  setGuide('GUIDE', reordered);
+  setGuide('OPEN', new BuildGuide(reordered, { config: {}, has: () => true }));
+  assert.equal(progForBuild().groups['Assembly']?.r, 1, 'upgraded position survives part-order change');
+
+  const changed = guideOf([
+    { stage: 'Assembly', id: 'a1', title: 'Mount differently', opens: ['occ|base'], shows: ['occ|base', 'occ|b', 'occ|a'], moving: ['occ|b', 'occ|a'] },
+    { stage: 'Assembly', id: 'a2', title: 'Check', opens: ['occ|base', 'occ|b', 'occ|a'], shows: ['occ|base', 'occ|b', 'occ|a', 'occ|c'], moving: ['occ|c'] },
+  ]);
+  save({ 'ALPHA-FAST': build({ Assembly: group(2, 1, legacyFp) }) });
+  setGuide('GUIDE', changed);
+  setGuide('OPEN', new BuildGuide(changed, { config: {}, has: () => true }));
+  assert.deepEqual(progForBuild().groups, {}, 'pre-fix saved position still restarts when the stage actually changed');
 });
