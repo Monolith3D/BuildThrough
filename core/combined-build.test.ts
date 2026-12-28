@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, generatedPackageFiles, setBomDonor } = await import('./bom.js');
+const { bomCsv, bomDonorOptions, bomNativeIssue, bomOrdering, bomSections, bomShopGroups, configuredBom, generatedPackageFiles, setBomDonor } = await import('./bom.js');
 const { arrangePages } = await import('./build-scene.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./project-plugins.js');
 const { installProjectSelectorHooks } = await import('./project-selector.js');
 const { beamLength, beamSizer, billOf, configure, openBuild, tree, unplaced } = await import('./build-scene.support.ts');
+const { ambiguousSheetRows } = await import('../builder/bom-details.js');
 const { projectChoiceRows } = await import('../builder/reader-stages.js');
 const { setConfiguration } = await import('./state-configuration.js');
 const { setMatrix } = await import('./state-matrix.js');
@@ -73,6 +74,58 @@ test('the parts list names the same kits, files, shops and reused parts whicheve
   assert.match(csv, /Top lid,1,bought,,,https:\/\/github.com\/example\/lid/);
   assert.match(csv, /Metal shop/);
   assert.deepEqual(reused, ['Beam']);
+});
+
+test('one list holds what the projects share, says how many each needs and buys nothing twice', () => {
+  const nut = { shop: 'metal', seller: 'Shop', url: 'https://shop.example/nut', option: 'M5', pack: 5 }, shops = [{ id: 'metal', name: 'Metal shop' }], boxes = (...ids: string[]) => Object.fromEntries(ids.map((id, i) => [id, [[i * 10, 0, 0], [i * 10 + 5, 5, 5]]])) as NonNullable<Side['boxes']>;
+  const kits = [{ id: 'kit', name: { '*': 'Bolt kit' }, contents: { '*': { Nut: 2 } } }], rules = { categories: { default: 'self-sourced', order: ['printed', 'self-sourced', 'kit'] } };
+  const side = (parts: Record<string, string>, partNames: NonNullable<Side['partNames']> | null, own: object = {}): Side => ({ matrix: tree({ opt: ['O'] }, Object.keys(parts)), boxes: boxes(...Object.keys(parts)), bom: { ...billOf(parts, own), data: Object.values(parts).map(name => ({ name, componentId: name, category: partNames ? 'self-sourced' : 'Parts' })) }, partNames });
+  const sides = {
+    a: side({ a1: 'Nut', a2: 'Nut', a3: 'Nut', a4: 'Screw' }, { version: 1, names: { Nut: 'Drop-in nut' }, shops, kits, ordering: { Nut: nut } }, rules),
+    b: side({ b1: 'Slot nut', b2: 'Slot nut', b3: 'Fan', b4: 'Bolt' }, { version: 1, names: { Bolt: 'Screw' }, shops: [...shops, { id: 'fans', name: 'Fans' }], ordering: { 'Slot nut': nut, Fan: { shop: 'fans' }, Bolt: { shop: 'metal', spec: 'Fine thread' } } }, rules),
+    c: side({ c1: 'Drop-in nut', c2: 'Screw' }, null),
+  };
+  const told = inEvery({ sides, pairs: ['b', 'c'].map(project => ({ projects: ['a', project], rows: [], align: [{ project, points: [{ at: [0, 0, 0] }] }] })) }, () => configuredBom().map(([category, rows]) => [category, rows.map(row => [row.quantity, row.uses?.map(({ label, quantity, from }) => [label, quantity, from].filter(Boolean).join(' '))])]));
+  assert.deepEqual(told, [
+    ['self-sourced', [[4, ['a 1', 'b 2', 'c 1', 'a 2 Bolt kit']], [1, ['b 1']], [2, ['a 1', 'c 1']], [1, ['b 1']]]],
+    ['kit', [[1, ['a 1']]]],
+  ], 'a nut of one shop under two names is one line, a screw said to be another is not');
+  const [, rows = []] = configuredBom()[0] ?? [];
+  assert.deepEqual(bomShopGroups(rows).map(([shop, items]) => [shop, items.length]), [['', 1], ['metal', 2], ['fans', 1]], 'every shop of every project');
+  assert.match(bomCsv(), /"1x a, 2x b, 1x c",Drop-in nut,4,/);
+  assert.match(bomCsv(), /Order 1 pack of 5/);
+  const pairs: PairMatrix[] = [{ projects: ['a', 'b'], rows: [], align: [{ project: 'b', points: [{ at: [0, 0, 0] }] }] }];
+  const nutIn = inEvery({ sides: { a: side({ a1: 'Drop-in nut' }, null), b: { ...sides.b, partNames: { version: 1, names: { 'Slot nut': 'Drop-in nut' }, shops, ordering: { 'Slot nut': nut } } } }, pairs }, () => configuredBom().flatMap(([, items]) => items).filter(row => (row.uses?.length ?? 0) > 1).map(row => row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)));
+  assert.deepEqual(nutIn, [['a 1', 'b 2']], 'the projects of a line stand as in Configure, also when only a later one names the shop');
+  const sheet = { ...nut, url: 'https://shop.example/sheet' }, cut = (parts: Record<string, string>, ...names: string[]) => side(parts, { version: 1, names: {}, shops, ordering: Object.fromEntries(names.map(name => [name, sheet])) });
+  const sheets = inEvery({ sides: { a: cut({ a1: 'Lower sheet', a2: 'Upper sheet', a3: 'Upper sheet' }, 'Lower sheet', 'Upper sheet'), b: cut({ b1: 'Upper sheet' }, 'Upper sheet') }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.name, row.quantity, row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)]));
+  assert.deepEqual(sheets, [['Lower sheet', 1, ['a 1']], ['Upper sheet', 3, ['a 2', 'b 1']]], 'what one project keeps apart stays apart, also from one shop page');
+  const unlinked = inEvery({ sides: { a: cut({ a1: 'Lower sheet', a2: 'Upper sheet', a3: 'Upper sheet' }, 'Upper sheet'), b: cut({ b1: 'Lower sheet' }, 'Lower sheet') }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.name, row.quantity]));
+  assert.deepEqual(unlinked, [['Lower sheet', 2], ['Upper sheet', 2]], 'also when a project links only one of them');
+  const own = cut({ a1: 'Lower sheet', a2: 'Upper sheet', a3: 'Upper sheet' }, 'Lower sheet', 'Upper sheet'), reusing = { ...own, partNames: { ...own.partNames, version: 1 as const, names: {}, donors: [{ id: 'old', label: 'old printer', parts: [{ name: 'Lower sheet', quantity: 1 }] }] } };
+  const reused = inEvery({ sides: { a: reusing, b: cut({ b1: 'Lower sheet' }, 'Lower sheet') }, pairs }, () => configuredBom(undefined, 'old').map(([category, items]) => [category, items.map(row => [row.name, row.quantity])]));
+  assert.deepEqual(reused, [['reused', [['Lower sheet', 1]]], ['self-sourced', [['Lower sheet', 1], ['Upper sheet', 2]]]], 'and when one of them is reused');
+  const twin = { ...side({ a1: 'one', a2: 'two' }, null), partNames: { version: 1 as const, names: { one: 'Clip', two: 'Clip' } } };
+  assert.deepEqual(inEvery({ sides: { a: twin, b: side({ b1: 'Clip' }, null) }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.quantity, row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)])), [[3, ['a 2', 'b 1']]], 'a project is named once on a line');
+});
+
+test('one shop offer is one line, whatever each project says about ordering it', () => {
+  const shops = [{ id: 'metal', name: 'Metal shop' }], bought = (id: string, count: number, name: string, ordering?: object): Side => { const ids = Array.from({ length: count }, (_, i) => id + i); return { matrix: tree({ opt: ['O'] }, ids), boxes: Object.fromEntries(ids.map((part, i) => [part, [[i * 10, 0, 0], [i * 10 + 5, 5, 5]]])), bom: billOf(Object.fromEntries(ids.map(part => [part, name]))), partNames: { version: 1, names: {}, shops, ...(ordering && { ordering: { [name]: ordering } }) } }; };
+  const offer = { seller: 'Shop', url: 'https://shop.example/rail', option: 'R-300' };
+  const list = (sides: Record<string, Side>) => inEvery({ sides, pairs: Object.keys(sides).slice(1).map(project => ({ projects: ['a', project], rows: [], align: [{ project, points: [{ at: [0, 0, 0] }] }] })) }, () => configuredBom().flatMap(([, rows]) => bomShopGroups(rows).flatMap(([shop, items]) => items.map(row => [shop, row.quantity, bomOrdering(row)?.spec]))));
+  const plain = bought('a', 1, 'Rail', offer), told = bought('b', 2, 'Rail', { ...offer, shop: 'metal', spec: 'Hardened' }), other = bought('c', 4, 'Rail', { ...offer, shop: 'metal', spec: 'Hardened steel' }), silent = bought('d', 8, 'Rail');
+  assert.deepEqual(list({ a: plain, b: told, c: other, d: silent }), [['metal', 15, 'Hardened steel']], 'and the line keeps the group and the first specification a project gives');
+  assert.deepEqual(list({ a: plain, b: bought('b', 2, 'Rail', { ...offer, option: 'R-400' }) }).map(([, count]) => count), [1, 2], 'another option is another part');
+});
+
+test('a tick of an older parts list never lands on another part', () => {
+  const shops = [{ id: 'metal', name: 'Metal shop' }], bolt = (project: string, spec: string, count = 1): Side => ({ matrix: tree({ opt: ['O'] }, Array.from({ length: count }, (_, i) => project + i)), boxes: { [project + 0]: [[0, 0, 0], [5, 5, 5]] }, bom: billOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [project + i, project + ' bolt']))), partNames: { version: 1, names: { [project + ' bolt']: 'Bolt' }, shops, ordering: { [project + ' bolt']: { shop: 'metal', seller: 'Shop', url: 'https://shop.example/' + spec, option: 'M5' } } } });
+  const shared = (...counts: number[]) => {
+    const [a = 1, b = 1, c = 1] = counts, sides = { a: bolt('a', 'steel', a), b: bolt('b', 'steel', b), c: bolt('c', 'titanium', c) };
+    return inEvery({ sides, pairs: ['b', 'c'].map(project => ({ projects: ['a', project], rows: [], align: [{ project, points: [{ at: [0, 0, 0] }] }] })) }, () => [...ambiguousSheetRows()].map(key => (JSON.parse(key) as string[])[2]));
+  };
+  assert.deepEqual(shared(1, 1, 1), ['c'], 'one steel bolt of a former line reads like the one titanium bolt');
+  assert.deepEqual(shared(1, 1, 3), [], 'no line reads like another');
 });
 
 test('a sizer gets the project it sizes, whichever guide is open', () => {

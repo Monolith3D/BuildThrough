@@ -4,11 +4,20 @@ import {
   buildChoiceCellHTML,
   buildChoiceRows,
   deliverablesMeta,
+  openAtStart,
   selectOverviewChoiceRows,
   showCover
 } from './reader-stages.js';
 import { at } from '../core/checked.js';
 
+test('the project open at the start has stages, first the guide asked for, then the one that is next', () => {
+  const section = (project: string, state: 'unwritten' | 'withheld' | 'open') => ({ part: { label: project.toUpperCase(), project, guide: false }, state });
+  const sections = [section('frame', 'unwritten'), section('gantry', 'open'), section('skirts', 'open')];
+  assert.equal(openAtStart(sections, 'skirts', 'gantry'), 'SKIRTS');
+  assert.equal(openAtStart(sections, 'frame', 'skirts'), 'SKIRTS', 'a guide without stages is passed over');
+  assert.equal(openAtStart(sections, 'frame', null), 'GANTRY');
+  assert.equal(openAtStart([{ part: null, state: 'open' }], 'gantry', 'gantry'), undefined, 'one project alone has no part to open');
+});
 test('build choice rows', () => {
   const rows=buildChoiceRows([
     {id:'finish', label:'Finish', value:'Matte'},

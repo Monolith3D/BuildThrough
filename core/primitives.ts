@@ -81,22 +81,21 @@ export function renderBuildChoiceStripRows<T>(host: HTMLElement | null | undefin
 }
 
 export interface PartCollapse {
-  scope(key: string): void;
+  scope(key: string, first?: string): void;
   open(label: string): boolean;
   set(label: string, open: boolean): void
 }
 export function partCollapse(): PartCollapse {
-  let scope = '';
-  const shut = new Set<string>();
+  let scope = '', shown = '';
   return {
-    scope: key => {
+    scope: (key, first = '') => {
       if (key !== scope) {
         scope = key;
-        shut.clear();
+        shown = first;
       }
     },
-    open: label => !shut.has(label),
-    set: (label, open) => { if (open) shut.delete(label); else shut.add(label); }
+    open: label => shown === label,
+    set: (label, open) => { if (open) shown = label; else if (shown === label) shown = ''; }
   };
 }
 
@@ -119,10 +118,15 @@ export function partSectionEl(host: HTMLElement, label: string, collapse: PartCo
   head.setAttribute('aria-controls', body.id);
   head.appendChild(makeEl('span', 'build-part-name', label, doc));
   head.addEventListener('click', () => {
-    const opening = body.hidden;
+    const opening = body.hidden, scroller = host.closest<HTMLElement>('.builder-page'), before = head.getBoundingClientRect().top;
+    if (opening) for (const other of host.querySelectorAll<HTMLElement>('.build-part-head[aria-expanded="true"]')) {
+      other.setAttribute('aria-expanded', 'false');
+      if (other.nextElementSibling instanceof HTMLElement) other.nextElementSibling.hidden = true;
+    }
     body.hidden = !opening;
     head.setAttribute('aria-expanded', String(opening));
     collapse.set(label, opening);
+    if (scroller) scroller.scrollTop += head.getBoundingClientRect().top - before;
   });
   host.append(head, body);
   if (fillStrip) {

@@ -290,6 +290,13 @@
   .bomdrawer-desc{ margin:0; }
   .bomdrawer-notes{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:4px; }
   .bomdrawer-sec > h4{ margin:0 0 6px; }
+  .bomdrawer-uses > h4{ margin:0 0 6px; }
+  .bomdrawer-uses > ul{ margin:0; padding:0; list-style:none; display:grid; grid-template-columns:max-content minmax(0,1fr); column-gap:12px; row-gap:5px; }
+  .bomdrawer-uses li{ display:contents; font-size:var(--bom-link-size); line-height:var(--bom-row-lh); }
+  .bomdrawer-uses li > span{ font-size:var(--bom-link-size); line-height:var(--bom-row-lh); overflow-wrap:anywhere; }
+  .bomdrawer-uses .qty{ font-family:var(--mono); font-variant-numeric:tabular-nums; color:var(--accent); text-align:right; }
+  .bomdrawer-uses .is-covered > span{ color:var(--low); }
+  .bomdrawer-uses .delivnote{ display:block; }
   .bomdrawer-links{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
   .bomdrawer-origin{ margin:0; }
   .bomdrawer-origin::first-letter{ text-transform:uppercase; }
@@ -382,7 +389,7 @@
   .bomdrawer-text{ min-width:0; display:flex; flex-direction:column; gap:6px; grid-column:2; grid-row:1; padding-right:28px; }
   .bomdrawer-src{ min-width:0; display:flex; flex-direction:column; gap:14px; grid-column:2; grid-row:2; padding-right:28px; }
   .bomdrawer-in:not(:has(.bomdrawer-text)) > .bomdrawer-src{ grid-row:1 / span 2; }
-  html:not(.pkgsheet) #bomTable td.filescell{ display:none; }
+  html:not(.pkgsheet) #bomTable :is(td.filescell,.bomuses){ display:none; }
   .bomdrawer-in:not(:has(> .bomdrawer-id > .bomdrawer-preview:not([hidden]))) :is(.bomdrawer-text,.bomdrawer-src){ grid-column:1; }
   .bomdrawer-preview{ position:relative; isolation:isolate; grid-column:1; grid-row:1 / span 2; width:100%; height:auto; aspect-ratio:4 / 3; box-sizing:border-box; border:1px solid var(--line-strong); border-radius:var(--r-inset); overflow:hidden; }
   .bomdrawer-preview[hidden]{ display:none; }
@@ -470,14 +477,14 @@
   .stagetile:is(.ready,.projtile:not(.locked)){ border-color:var(--line); --tile-elev:0 2px 10px rgba(0,0,0,.34); --tile-tint:0 12px 30px -12px rgba(var(--primary-rgb),.4); }
   .stagetile:is(.ready,.projtile:not(.locked)):hover{ --tile-tint:0 18px 40px -14px rgba(var(--primary-rgb),.5); }
   .stagetile:is(.ready,.projtile:not(.locked))::before{ content:''; position:absolute; inset:0; z-index:6; border-radius:var(--r-surface); padding:1px; background:linear-gradient(180deg,rgba(var(--accent-rgb),.62),rgba(var(--accent-rgb),.14) 34%,rgba(255,255,255,.05)); -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; pointer-events:none; }
-  #buildTiles:has(.drawing) .stagetile, #buildPanel:has(.drawing) .lead{ visibility:hidden; pointer-events:none; }
-  #buildTiles:has(.drawing) .stagetile :is(.cover,.ix,.gname,.facts,.pv){ position:relative; filter:none; }
-  #buildTiles:has(.drawing) .stagetile::after{ content:''; position:absolute; inset:0; z-index:-1; visibility:visible; border-radius:inherit; background:var(--panel); box-shadow:inset 0 0 0 1px var(--line); }
-  #buildTiles:has(.drawing) .stagetile :is(.cover,.ix,.gname,.facts,.pv)::after{ content:''; visibility:visible; position:absolute; inset:0; background:rgba(var(--ink-rgb),.07); }
-  #buildTiles:has(.drawing) .stagetile :is(.ix,.gname,.facts)::after{ inset:2px auto 2px 0; width:24px; border-radius:var(--r-nested); background:rgba(var(--ink-rgb),.1); }
-  #buildTiles:has(.drawing) .stagetile .gname::after{ width:58%; }
-  #buildTiles:has(.drawing) .stagetile .facts::after{ inset-block:0; width:26%; }
-  #buildTiles:has(.drawing) .stagetile::before{ content:''; position:absolute; inset:0 auto 0 -300%; z-index:6; width:400%; padding:0; border-radius:0; -webkit-mask:none; mask:none; visibility:visible; background:linear-gradient(90deg,rgba(var(--ink-rgb),.04),rgba(var(--ink-rgb),.08),rgba(var(--ink-rgb),.04)) 0 0/50% 100%; animation:stage-wave 1.2s ease-in-out infinite; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile, #buildPanel:has(.drawing:not([hidden] *)) .lead{ visibility:hidden; pointer-events:none; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile :is(.cover,.ix,.gname,.facts,.pv){ position:relative; filter:none; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile::after{ content:''; position:absolute; inset:0; z-index:-1; visibility:visible; border-radius:inherit; background:var(--panel); box-shadow:inset 0 0 0 1px var(--line); }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile :is(.cover,.ix,.gname,.facts,.pv)::after{ content:''; visibility:visible; position:absolute; inset:0; background:rgba(var(--ink-rgb),.07); }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile :is(.ix,.gname,.facts)::after{ inset:2px auto 2px 0; width:24px; border-radius:var(--r-nested); background:rgba(var(--ink-rgb),.1); }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile .gname::after{ width:58%; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile .facts::after{ inset-block:0; width:26%; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile::before{ content:''; position:absolute; inset:0 auto 0 -300%; z-index:6; width:400%; padding:0; border-radius:0; -webkit-mask:none; mask:none; visibility:visible; background:linear-gradient(90deg,rgba(var(--ink-rgb),.04),rgba(var(--ink-rgb),.08),rgba(var(--ink-rgb),.04)) 0 0/50% 100%; animation:stage-wave 1.2s ease-in-out infinite; }
   @keyframes stage-wave{ to{ transform:translateX(50%); } }
   .stagetile:focus-visible{ --tile-ring:0 0 0 2px var(--accent); outline:none; }
   .stagetile:not(.seqlocked):hover{ top:-2px; transform:none; }
@@ -898,8 +905,6 @@ body.builder #buildTiles .build-phase{ grid-column:1/-1; margin:6px 0 0; display
 .build-phase .jstep{ font-size:var(--m-ui-type-section); font-weight:600; }
 .build-phase .jn{ width:22px; height:22px; }
 body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size:var(--ctl-label-size); color:var(--low); }
-.delivsec .bompart-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0; padding:14px var(--card-pad-x) 8px; border-top:1px solid var(--line); font:600 12px/1.2 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
-.delivsec .bompart-head .bccount{ font-family:inherit; text-transform:none; letter-spacing:0; font-weight:500; color:var(--low); }
 .build-choice-strip.parted{ display:block; border:0; border-radius:0; background:none; box-shadow:none; overflow:visible; }
 .build-choice-strip.parted > .build-choice-strip{ width:100%; margin:6px 0 14px; }
 .build-choice-strip.parted > .build-choice-strip:last-child{ margin-bottom:0; }
