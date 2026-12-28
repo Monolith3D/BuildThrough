@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
-const { bomCsv, bomDonorOptions, bomNativeIssue, bomSections, bomShopGroups, configuredBom, generatedPackageFiles, setBomDonor } = await import('./bom.js');
+const { bomCsv, bomDonorOptions, bomNativeIssue, bomOrdering, bomSections, bomShopGroups, configuredBom, generatedPackageFiles, setBomDonor } = await import('./bom.js');
 const { arrangePages } = await import('./build-scene.js');
 const { applyCanonicalConfigureState } = await import('./configure-state.js');
 const { registerGeneratorPlugin, registerSupplyQuantity } = await import('./project-plugins.js');
@@ -107,6 +107,15 @@ test('one list holds what the projects share, says how many each needs and buys 
   assert.deepEqual(reused, [['reused', [['Lower sheet', 1]]], ['self-sourced', [['Lower sheet', 1], ['Upper sheet', 2]]]], 'and when one of them is reused');
   const twin = { ...side({ a1: 'one', a2: 'two' }, null), partNames: { version: 1 as const, names: { one: 'Clip', two: 'Clip' } } };
   assert.deepEqual(inEvery({ sides: { a: twin, b: side({ b1: 'Clip' }, null) }, pairs }, () => configuredBom().flatMap(([, items]) => items).map(row => [row.quantity, row.uses?.map(({ label, quantity }) => `${label} ${quantity}`)])), [[3, ['a 2', 'b 1']]], 'a project is named once on a line');
+});
+
+test('one shop offer is one line, whatever each project says about ordering it', () => {
+  const shops = [{ id: 'metal', name: 'Metal shop' }], bought = (id: string, count: number, name: string, ordering?: object): Side => { const ids = Array.from({ length: count }, (_, i) => id + i); return { matrix: tree({ opt: ['O'] }, ids), boxes: Object.fromEntries(ids.map((part, i) => [part, [[i * 10, 0, 0], [i * 10 + 5, 5, 5]]])), bom: billOf(Object.fromEntries(ids.map(part => [part, name]))), partNames: { version: 1, names: {}, shops, ...(ordering && { ordering: { [name]: ordering } }) } }; };
+  const offer = { seller: 'Shop', url: 'https://shop.example/rail', option: 'R-300' };
+  const list = (sides: Record<string, Side>) => inEvery({ sides, pairs: Object.keys(sides).slice(1).map(project => ({ projects: ['a', project], rows: [], align: [{ project, points: [{ at: [0, 0, 0] }] }] })) }, () => configuredBom().flatMap(([, rows]) => bomShopGroups(rows).flatMap(([shop, items]) => items.map(row => [shop, row.quantity, bomOrdering(row)?.spec]))));
+  const plain = bought('a', 1, 'Rail', offer), told = bought('b', 2, 'Rail', { ...offer, shop: 'metal', spec: 'Hardened' }), other = bought('c', 4, 'Rail', { ...offer, shop: 'metal', spec: 'Hardened steel' }), silent = bought('d', 8, 'Rail');
+  assert.deepEqual(list({ a: plain, b: told, c: other, d: silent }), [['metal', 15, 'Hardened steel']], 'and the line keeps the group and the first specification a project gives');
+  assert.deepEqual(list({ a: plain, b: bought('b', 2, 'Rail', { ...offer, option: 'R-400' }) }).map(([, count]) => count), [1, 2], 'another option is another part');
 });
 
 test('a tick of an older parts list never lands on another part', () => {

@@ -440,7 +440,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
         if (!kit.contains(row)) kit.open = false;
       });
       const drawerId = 'bomdrawer-' + entry.index;
-      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: !!entry.unit, uses: entry.row.uses, unit: entry.row.unit, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links, flag: entry.flag }));
+      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: !!entry.unit, row: entry.row, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links, flag: entry.flag }));
       const drawerRow = row.nextElementSibling, report = currentPackageReport();
       if (drawerRow && report) markMissingFileRows(drawerRow, new Set(report.failures.map(f => String(f.url || ''))));
       row.classList.add('is-open');
