@@ -157,6 +157,49 @@ test('the keyboard walks the tabs from one stop, and the row follows', () => tab
   }
 }));
 
+test('a tab chosen while the row is still sliding stays whole in view', () => tabPage(340, async page => {
+  const settled = (name: string) => page.waitForFunction(wanted => {
+    const row = document.querySelector<HTMLElement>('.m-ui-tabs'), tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !tab || tab.textContent !== wanted) return false;
+    const seen = (row as HTMLElement & { _last?: [number, number] })._last, now = Math.round(row.scrollLeft);
+    const same = seen && seen[0] === now ? seen[1] + 1 : 0;
+    (row as HTMLElement & { _last?: [number, number] })._last = [now, same];
+    return same >= 4;
+  }, name);
+  const checkWhole = async (name: string) => {
+    await settled(name);
+    const box = await page.evaluate(() => {
+      const row = document.querySelector('.m-ui-tabs')?.getBoundingClientRect(), tab = document.querySelector('.m-ui-tab[aria-selected="true"]');
+      const rect = tab?.getBoundingClientRect();
+      return row && rect ? { name: tab?.textContent, left: Math.round(rect.left - row.left), right: Math.round(rect.right - row.left), width: Math.round(row.width) } : null;
+    });
+    assert(box && box.name === name && box.left >= 0 && box.right <= box.width, `${name} ended cut off: ${JSON.stringify(box)}`);
+  };
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('[data-direction="forward"]')?.click();
+    await new Promise<void>(done => { requestAnimationFrame(() => { done(); }); });
+    document.querySelectorAll<HTMLElement>('.m-ui-tab')[1]?.click();
+  });
+  await checkWhole('Long project name');
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('.m-ui-tabs')?.scrollTo({ left: 0, behavior: 'instant' });
+    document.querySelector<HTMLElement>('[data-direction="forward"]')?.click();
+    await new Promise<void>(done => { requestAnimationFrame(() => { done(); }); });
+    document.querySelectorAll<HTMLElement>('.m-ui-tab')[0]?.click();
+  });
+  await checkWhole('Frame');
+  await page.evaluate(() => { document.querySelector<HTMLElement>('.m-ui-tabs')?.scrollTo({ left: 120, behavior: 'instant' }); });
+  await frames(page);
+  assert.equal(Math.round((await tabState(page)).left), 120, 'a stopped slide never snaps a later scroll back');
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('.m-ui-tabs')?.scrollTo({ left: 0, behavior: 'instant' });
+    document.querySelector<HTMLElement>('[data-direction="forward"]')?.click();
+    await new Promise<void>(done => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); });
+    (window as unknown as { MonolithUI: { select: (tab: HTMLElement) => void } }).MonolithUI.select(document.querySelectorAll<HTMLElement>('.m-ui-tab')[1] as HTMLElement);
+  });
+  await checkWhole('Long project name');
+}, {}, ['Frame', 'Long project name', 'Another long project', 'Panels', 'Belt tensioner', 'Doors', 'Brackets', 'Mounts']));
+
 test('a finger gets no arrows, and one tap chooses', () => tabPage(300, async page => {
   assert.deepEqual([(await tabState(page)).more, (await tabState(page)).arrows], ['end', '']);
   await page.locator('.m-ui-tab').nth(1).tap();

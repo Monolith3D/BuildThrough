@@ -31,29 +31,52 @@ interface Window {
     }
   }
 
+  interface RowSlide { target: number; at: number; rearm?: boolean }
+  const rowSlides = new WeakMap<HTMLElement, RowSlide>();
+
   function scrollRow(row: HTMLElement, left: number, smooth: boolean): void {
-    const still = global.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row.scrollTo({ left: Math.max(0, Math.min(row.scrollWidth - row.clientWidth, left)), behavior: smooth && !still ? 'smooth' : 'instant' });
+    const max = Math.max(0, row.scrollWidth - row.clientWidth);
+    const target = Math.max(0, Math.min(max, left));
+    const prev = rowSlides.get(row);
+    const animated = (smooth || !!prev) && !global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const near = Math.abs(target - row.scrollLeft) < 1;
+    const rearm = !!prev && animated && near;
+    if (animated && (!near || rearm)) {
+      const slide: RowSlide = { target, at: performance.now(), ...(rearm ? { rearm: true } : {}) };
+      rowSlides.set(row, slide);
+      if (rearm) {
+        global.requestAnimationFrame(() => global.requestAnimationFrame(() => {
+          if (rowSlides.get(row) === slide && slide.rearm) {
+            slide.rearm = false;
+            if (Math.abs(row.scrollLeft - slide.target) < 1) rowSlides.delete(row);
+          }
+        }));
+      }
+    } else rowSlides.delete(row);
+    row.scrollTo({ left: target, behavior: animated ? 'smooth' : 'instant' });
   }
 
   function reveal(item: Element, smooth: boolean): void {
     const row = item.closest<HTMLElement>('[data-m-ui-row]');
     if (!row) return;
-    const at = row.scrollLeft, width = row.clientWidth, box = item.getBoundingClientRect();
+    const at = row.scrollLeft, slide = rowSlides.get(row), aim = smooth && slide ? slide.target : at;
+    const width = row.clientWidth, box = item.getBoundingClientRect();
     const start = box.left - row.getBoundingClientRect().left + at - ROW_CLEARANCE_PX;
     const end = start + box.width + 2 * ROW_CLEARANCE_PX;
-    if (width && (start < at || end > at + width)) scrollRow(row, start < at ? start : Math.min(start, end - width), smooth);
+    if (width && (start < aim || end > aim + width)) scrollRow(row, start < aim ? start : Math.min(start, end - width), smooth);
+    else if (!smooth && slide) scrollRow(row, at, false);
     markRow(row);
   }
 
   function turnRow(row: HTMLElement, forward: boolean): void {
-    const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX, right = view.right - ROW_CLEARANCE_PX;
+    const at = row.scrollLeft, aim = rowSlides.get(row)?.target ?? at, shift = aim - at;
+    const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX + shift, right = view.right - ROW_CLEARANCE_PX + shift;
     const boxes = Array.from(row.children, child => child.getBoundingClientRect()).filter(box => box.width);
     const next = forward ? boxes.find(box => box.right > right + 1) : boxes.reverse().find(box => box.left < left - 1);
     if (!next) return;
     const whole = forward ? next.left - left : right - next.right, rest = forward ? next.right - right : left - next.left;
     const step = whole > 1 ? whole : Math.min(rest, right - left);
-    scrollRow(row, row.scrollLeft + (forward ? step : -step), true);
+    scrollRow(row, aim + (forward ? step : -step), true);
   }
 
   function rowArrow(row: HTMLElement, direction: 'back' | 'forward'): HTMLButtonElement {
@@ -68,7 +91,9 @@ interface Window {
     return button;
   }
 
-  const rowSizes = new ResizeObserver(entries => { for (const entry of entries) if (entry.target instanceof HTMLElement) markRow(entry.target); });
+  const rowSizes = new ResizeObserver(entries => {
+    for (const entry of entries) if (entry.target instanceof HTMLElement) { rowSlides.delete(entry.target); markRow(entry.target); }
+  });
 
   function enhanceRows(root: ParentNode): void {
     root.querySelectorAll<HTMLElement>('[data-m-ui-row]:not([data-m-ui-row="ready"])').forEach(row => {
@@ -80,11 +105,33 @@ interface Window {
         wrap.append(row, rowArrow(row, 'back'), rowArrow(row, 'forward'));
       }
       const child = (event: Event) => Array.from(row.children).find(item => event.target instanceof Node && item.contains(event.target));
-      row.addEventListener('scroll', () => { markRow(row); }, { passive: true });
+      let settleTimer = 0;
+      const clearSlide = () => {
+        if (settleTimer) { global.clearTimeout(settleTimer); settleTimer = 0; }
+        rowSlides.delete(row);
+      };
+      row.addEventListener('scroll', () => {
+        const slide = rowSlides.get(row);
+        if (slide?.rearm && Math.abs(row.scrollLeft - slide.target) >= 1) {
+          slide.rearm = false;
+          row.scrollTo({ left: slide.target, behavior: 'smooth' });
+        } else if (slide && !('onscrollend' in row)) {
+          if (settleTimer) global.clearTimeout(settleTimer);
+          settleTimer = global.setTimeout(() => { settleTimer = 0; rowSlides.delete(row); }, 150);
+        }
+        markRow(row);
+      }, { passive: true });
+      row.addEventListener('scrollend', () => {
+        const slide = rowSlides.get(row);
+        if (!slide || Math.abs(row.scrollLeft - slide.target) <= 2 || performance.now() - slide.at > 150) clearSlide();
+      }, { passive: true });
+      row.addEventListener('touchmove', clearSlide, { passive: true });
       row.addEventListener('click', event => { const item = child(event); if (item) reveal(item, true); });
       row.addEventListener('focusin', event => { const item = child(event); if (item?.matches(':focus-visible')) reveal(item, true); });
       row.addEventListener('wheel', event => {
-        if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+        if (event.ctrlKey) return;
+        clearSlide();
+        if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
         const at = row.scrollLeft;
         scrollRow(row, at + event.deltaY, false);
         if (row.scrollLeft !== at) event.preventDefault();
