@@ -214,8 +214,12 @@ test('the MCP serves AUTHORING.md as a tool and resource, its opening as instruc
   assert.match(instructions, /CAD seats a part is the design.*joins_guide/s);
   const text = (guide?.result['content'] as { text: string }[])[0]?.text ?? '';
   assert.ok(text.startsWith(authoring), 'joins_guide serves AUTHORING.md as it is on disk');
-  const served = JSON.parse(text.slice(text.indexOf('{', text.indexOf('## Preferences of demo')))) as { acceptances: unknown; protectedCameras: unknown; knowledge: unknown };
-  assert.deepEqual(served.knowledge, { folder: path.join(state, 'knowledge', 'demo'), files: 0 }, 'the project\'s knowledge folder is in the state root');
+  const served = JSON.parse(text.slice(text.indexOf('{', text.indexOf('## Preferences of demo')))) as { acceptances: unknown; protectedCameras: unknown; knowledge: { folder: string; files: number; links: unknown[]; warnings: string[] } };
+  assert.equal(served.knowledge.folder, path.join(state, 'knowledge', 'demo'), 'the project\'s knowledge folder is in the state root');
+  assert.equal(served.knowledge.files, 0);
+  assert.deepEqual(served.knowledge.links, []);
+  assert.equal(served.knowledge.warnings.length, 1, 'missing knowledge folder produces a warning');
+  assert.match(served.knowledge.warnings[0] ?? '', /No project knowledge files found/);
   assert.deepEqual(served.acceptances, [soft]);
   assert.deepEqual(served.protectedCameras, [{ step: 'lid', protected: 'Approved in review.', view: 'FRONT' }]);
 
@@ -466,4 +470,192 @@ test('joins_mcp prints usage on --help and flushes responses larger than 8 KB on
   const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8').trim()) as { result?: { content?: { text?: string }[] } };
   const body = JSON.parse(parsed.result?.content?.[0]?.text ?? '{}') as { payload?: string };
   assert.equal(body.payload?.length, big.length, 'full 128 KB JSON-RPC payload must arrive intact over a pipe');
+});
+
+test('joins_guide counts symlinked notes, resolves aliases and linked views via knowledge index, warns on missing or ambiguous entries, and keeps external notes isolated', t => {
+  const repo = path.resolve(import.meta.dirname, '../..');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-mcp-knowledge-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = path.join(root, 'store');
+  const state = path.join(root, 'state');
+  const external = path.join(root, 'external-notes');
+  fs.mkdirSync(path.join(store, 'demo'), { recursive: true });
+  fs.mkdirSync(external, { recursive: true });
+  const memoryNote = path.join(external, 'memory.md');
+  const checksNote = path.join(external, 'checks.md');
+  fs.writeFileSync(memoryNote, '# Memory\n');
+  fs.writeFileSync(checksNote, '# Checks\n');
+  storePlan(path.join(store, 'demo', 'graph.json'), {
+    ...emptyGraph('demo'),
+    rev: 9,
+    vars: { lift: { value: 25, type: 'distance', why: 'Clears frame.' } },
+  });
+
+  // Private session wires symlinked notes and an index mapping aliases and linked views.
+  const kDemo = path.join(state, 'knowledge', 'demo');
+  fs.mkdirSync(kDemo, { recursive: true });
+  fs.symlinkSync(memoryNote, path.join(kDemo, 'memory.md'));
+  fs.symlinkSync(checksNote, path.join(kDemo, 'checks.md'));
+  fs.symlinkSync(path.join(external, 'missing.md'), path.join(kDemo, 'broken.md'));
+  fs.writeFileSync(path.join(state, 'knowledge', 'index.json'), JSON.stringify({
+    aliases: {
+      'demo-view': 'demo',
+      'Demo Project': 'demo',
+      'ambig-alias': 'ambig-alias',
+    },
+    projects: {
+      demo: {
+        dataset: 'demo',
+        folder: 'demo',
+        links: [
+          { role: 'memory', path: memoryNote },
+          { role: 'checks', path: checksNote },
+        ],
+      },
+      'ambig-alias': {
+        warnings: ['Ambiguous project match for ambig-alias: alpha.md, beta.md.'],
+      },
+      'Ambiguous Display Name': {
+        warnings: ['Ambiguous project match for Ambiguous Display Name: alpha.md, beta.md.'],
+      },
+    },
+  }));
+
+  const callGuideRaw = (dataset: string, stateDir: string) => {
+    const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_guide', arguments: { dataset } } }) + '\n';
+    const run = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], {
+      cwd: repo, input, encoding: 'utf8', timeout: 30000,
+      env: { ...process.env, JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: stateDir },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout.trim()) as { result: { isError?: boolean; content: { text: string }[] } };
+  };
+  const callGuide = (dataset: string, stateDir: string) => {
+    const reply = callGuideRaw(dataset, stateDir);
+    assert.equal(reply.result.isError ?? false, false, reply.result.content[0]?.text);
+    const text = reply.result.content[0]?.text ?? '';
+    return JSON.parse(text.slice(text.indexOf('{', text.indexOf('## Preferences of')))) as {
+      dataset: string;
+      requestedDataset?: string;
+      rev: number;
+      sharedValues: Record<string, unknown>;
+      knowledge: { folder?: string; files: number; omittedLinks?: number; resolved?: string; links: Array<{ role?: string; name?: string; path: string }>; warnings: string[] };
+    };
+  };
+
+  // Canonical dataset sees both symlinked notes, returns links, and warns about the broken symlink.
+  const canonical = callGuide('demo', state);
+  assert.equal(canonical.dataset, 'demo');
+  assert.equal(canonical.rev, 9);
+  assert.equal(canonical.knowledge.files, 2);
+  assert.deepEqual(canonical.knowledge.links, [
+    { role: 'memory', path: memoryNote },
+    { role: 'checks', path: checksNote },
+  ]);
+  assert.ok(canonical.knowledge.warnings.some(w => /Broken or unreadable knowledge link: broken\.md/.test(w)));
+
+  // Linked view and display-name alias resolve to the same memory, checks, and graph preferences.
+  for (const alias of ['demo-view', 'Demo Project']) {
+    const resolved = callGuide(alias, state);
+    assert.equal(resolved.dataset, 'demo');
+    assert.equal(resolved.requestedDataset, alias);
+    assert.equal(resolved.rev, 9);
+    assert.deepEqual(resolved.sharedValues, { lift: { value: 25, why: 'Clears frame.' } });
+    assert.equal(resolved.knowledge.resolved, 'demo');
+    assert.equal(resolved.knowledge.files, 2);
+    assert.deepEqual(resolved.knowledge.links, canonical.knowledge.links);
+  }
+
+  // Ambiguous entries surface their warning cleanly and never fabricate an unknown folder.
+  const ambiguous = callGuide('ambig-alias', state);
+  assert.equal(ambiguous.knowledge.files, 0);
+  assert.ok(ambiguous.knowledge.warnings.some(w => /Ambiguous project match/.test(w)));
+  const ambiguousDisplay = callGuide('Ambiguous Display Name', state);
+  assert.equal(ambiguousDisplay.rev, 0);
+  assert.equal(ambiguousDisplay.knowledge.folder, undefined);
+  assert.ok(ambiguousDisplay.knowledge.warnings.some(w => /Ambiguous project match/.test(w)));
+
+  // Unresolvable non-dataset names are refused both with and without an index.
+  const collabState = path.join(root, 'collab-state');
+  for (const stateDir of [collabState, state]) {
+    for (const bad of ['My Printer', '../../etc']) {
+      const refused = callGuideRaw(bad, stateDir);
+      assert.equal(refused.result.isError, true, `${bad} must be refused`);
+      assert.match(refused.result.content[0]?.text ?? '', /is not a dataset id/);
+      assert.doesNotMatch(refused.result.content[0]?.text ?? '', /knowledge\/unknown/);
+    }
+  }
+
+  // Collaborator session with a clean state root never receives private notes or external links.
+  const collab = callGuide('demo', collabState);
+  assert.equal(collab.knowledge.files, 0);
+  assert.deepEqual(collab.knowledge.links, []);
+  assert.ok(collab.knowledge.warnings.some(w => /No project knowledge files found/.test(w)));
+  assert.equal(JSON.stringify(collab).includes(external), false);
+
+  // A linked folder with many notes keeps the full file count but caps listed links so the guide is not buried.
+  const largeNotes = path.join(root, 'large-notes');
+  fs.mkdirSync(largeNotes, { recursive: true });
+  for (let i = 0; i < 600; i++) fs.writeFileSync(path.join(largeNotes, `note-${String(i).padStart(4, '0')}.md`), `# Note ${String(i)}\n`);
+  const largeState = path.join(root, 'large-state');
+  fs.mkdirSync(path.join(largeState, 'knowledge'), { recursive: true });
+  fs.symlinkSync(largeNotes, path.join(largeState, 'knowledge', 'demo'));
+  const largeRaw = callGuideRaw('demo', largeState);
+  assert.equal(largeRaw.result.isError ?? false, false);
+  const largeText = largeRaw.result.content[0]?.text ?? '';
+  assert.ok(largeText.length < 25000, `joins_guide output must stay bounded, got ${String(largeText.length)} chars`);
+  const largeBody = JSON.parse(largeText.slice(largeText.indexOf('{', largeText.indexOf('## Preferences of')))) as {
+    knowledge: { files: number; omittedLinks?: number; links: Array<{ name?: string; path: string }>; warnings: string[] };
+  };
+  assert.equal(largeBody.knowledge.files, 600);
+  assert.equal(largeBody.knowledge.links.length, 20);
+  assert.equal(largeBody.knowledge.omittedLinks, 580);
+  assert.ok(largeBody.knowledge.warnings.some(w => /Showing 20 of 600 discovered knowledge files \(580 omitted\)/.test(w)));
+
+  // Many broken links in a knowledge folder cap individual discovery warnings and keep joins_guide bounded.
+  const brokenState = path.join(root, 'broken-state');
+  const brokenDemo = path.join(brokenState, 'knowledge', 'demo');
+  fs.mkdirSync(brokenDemo, { recursive: true });
+  for (let i = 0; i < 600; i++) fs.symlinkSync(path.join(external, `missing-${String(i).padStart(4, '0')}.md`), path.join(brokenDemo, `note-${String(i).padStart(4, '0')}.md`));
+  const brokenRaw = callGuideRaw('demo', brokenState);
+  assert.equal(brokenRaw.result.isError ?? false, false);
+  const brokenText = brokenRaw.result.content[0]?.text ?? '';
+  assert.ok(brokenText.length < 25000, `joins_guide output with broken links must stay bounded, got ${String(brokenText.length)} chars`);
+  const brokenBody = JSON.parse(brokenText.slice(brokenText.indexOf('{', brokenText.indexOf('## Preferences of')))) as {
+    knowledge: { files: number; links: Array<{ name?: string; path: string }>; warnings: string[] };
+  };
+  assert.equal(brokenBody.knowledge.files, 0);
+  assert.equal(brokenBody.knowledge.warnings.filter(w => w.startsWith('Broken or unreadable knowledge link:')).length, 20);
+  assert.ok(brokenBody.knowledge.warnings.some(w => /580 more knowledge discovery warnings omitted/.test(w)));
+  assert.equal(brokenBody.knowledge.warnings.length, 21);
+
+  // Relative links in index.json resolve against the knowledge root rather than process.cwd(), while absolute links may point outside.
+  const relState = path.join(root, 'rel-state');
+  const relKnowledge = path.join(relState, 'knowledge');
+  fs.mkdirSync(path.join(relKnowledge, 'demo'), { recursive: true });
+  const sharedNote = path.join(relKnowledge, 'shared.md');
+  const localNote = path.join(relKnowledge, 'demo', 'local.md');
+  fs.writeFileSync(sharedNote, '# Shared\n');
+  fs.writeFileSync(localNote, '# Local\n');
+  fs.writeFileSync(path.join(relKnowledge, 'index.json'), JSON.stringify({
+    projects: {
+      demo: {
+        dataset: 'demo',
+        folder: 'demo',
+        links: [
+          { role: 'shared', path: 'shared.md' },
+          { role: 'local', path: 'demo/local.md' },
+          { role: 'external', path: memoryNote },
+        ],
+      },
+    },
+  }));
+  const relResolved = callGuide('demo', relState);
+  assert.equal(relResolved.knowledge.files, 1);
+  assert.deepEqual(relResolved.knowledge.links, [
+    { role: 'shared', path: sharedNote },
+    { role: 'local', path: localNote },
+    { role: 'external', path: memoryNote },
+  ]);
+  assert.deepEqual(relResolved.knowledge.warnings, []);
 });
