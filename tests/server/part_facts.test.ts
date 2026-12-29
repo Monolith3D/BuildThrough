@@ -273,6 +273,10 @@ test('what an author said outlives a shape that shows no axis', () => {
   }
 });
 
+function tilt(mesh: Float64Array, c: number, s: number): Float64Array {
+  return mesh.map((value, i) => i % 3 === 0 ? value : i % 3 === 1 ? value * c - at(mesh, i + 1) * s : at(mesh, i - 1) * s + value * c);
+}
+
 test('a hex bolt gets its axis once it is said to be a fastener', () => {
   // Real meshes have more points on one side than on the other, so the middle of the points is not the axis.
   const ring = (radius: number, sides: number, z: number): number[] => Array.from({ length: sides }, (_, k) => [radius * Math.cos(2 * Math.PI * k / sides), radius * Math.sin(2 * Math.PI * k / sides), z]).flat();
@@ -282,21 +286,31 @@ test('a hex bolt gets its axis once it is said to be a fastener', () => {
     assert.deepEqual([fact?.axis, fact?.head], [[0, 0, 1], [0, 0, 1]], `M${size} x ${shank}`);
     for (const mesh of [bolt.slice(0, -600), bolt]) for (const degrees of [15, 30, 45, 70]) {
       const [c, s] = [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180)];
-      const tilted = Float64Array.from(mesh, (value, i) => i % 3 === 0 ? value : i % 3 === 1 ? value * c - at(mesh, i + 1) * s : at(mesh, i - 1) * s + value * c), found = fastenerFact(tilted)?.axis;
+      const found = fastenerFact(tilt(mesh, c, s))?.axis;
       if (mesh !== bolt || found) assert.ok(Math.abs(at(must(found, 'the axis'), 1) * -s + at(must(found, 'the axis'), 2) * c) > 0.995, `M${size} x ${shank} drawn at ${degrees} degrees`);
     }
   }
 });
 
-test('a thin washer and nut turn around their own holes even when the outline looks round from above', () => {
-  for (const sides of [64, 6]) {
-    const mesh = turned([[0, 5], [1, 5], [0, 2], [1, 2]], [sides, sides, 32, 32]);
+test('a bearing ball keeps its best round projection without flat ends', () => {
+  const ball = turned(Array.from({ length: 9 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]), 12);
+  assert.deepEqual(fastenerFact(ball)?.axis, [1, 0, 0]);
+});
+
+test('washers, spacers and nuts turn around their holes even when the tilted outline looks round', () => {
+  const parts = {
+    washer: turned([[0, 5], [1, 5], [0, 2], [1, 2]], [64, 64, 32, 32]),
+    spacer: turned([[0, 4], [5, 4], [0, 2], [5, 2]], 32),
+    nut: turned([[0, 4], [3.2, 4], [0, 2], [3.2, 2]], [6, 6, 32, 32]),
+    flatNut: turned([[0, 5], [1, 5], [0, 2], [1, 2]], [6, 6, 32, 32]),
+    thinNut: turned([[0, 2], [0.2, 2.3], [1, 2.3], [1.2, 2], [0, 1], [1.2, 1]], [24, 6, 6, 24, 24, 24]),
+  };
+  for (const [name, mesh] of Object.entries(parts)) {
     assert.deepEqual(fastenerFact(mesh)?.axis, [0, 0, 1]);
-    for (const degrees of [1, 5, 20, 30, 70, 89]) {
+    for (const degrees of [0.2, 1, 3, 5, 20, 30, 40, 45, 50, 60, 70, 87, 89, 89.8]) {
       const c = Math.cos(degrees * Math.PI / 180), s = Math.sin(degrees * Math.PI / 180);
-      const tilted = mesh.map((value, i) => i % 3 === 0 ? value : i % 3 === 1 ? value * c - at(mesh, i + 1) * s : at(mesh, i - 1) * s + value * c);
-      const found = must(fastenerFact(tilted)?.axis, 'tilted axis');
-      assert.ok(Math.abs(at(found, 1) * -s + at(found, 2) * c) > 0.99999, sides + ' sides at ' + degrees + ' degrees');
+      const found = must(fastenerFact(tilt(mesh, c, s))?.axis, 'tilted axis');
+      assert.ok(Math.hypot(at(found, 0), at(found, 1) * c + at(found, 2) * s) < 1e-6, name + ' at ' + degrees + ' degrees');
     }
   }
 });
@@ -304,7 +318,10 @@ test('a thin washer and nut turn around their own holes even when the outline lo
 test('a T-bolt says that its axis is not found, a T-nut has one', () => {
   const slab = (a: number, b: number, z: number): number[] => [a, b, z, -a, b, z, -a, -b, z, a, -b, z], hole = (r: number, z: number): number[] => Array.from({ length: 24 }, (_, k) => [r * Math.cos(Math.PI * k / 12), r * Math.sin(Math.PI * k / 12), z]).flat();
   assert.equal(fastenerFact(Float64Array.from([...hole(2.5, 0), ...hole(2.5, 16), ...slab(5, 2.9, 16), ...slab(5, 2.9, 21)])), null);
-  assert.deepEqual(fastenerFact(Float64Array.from([...slab(6.5, 3.85, 0), ...slab(6.5, 3.85, 4.3), ...hole(2.5, 0), ...hole(2.5, 4.3)]))?.axis, [0, 0, 1]);
+  const nut = Float64Array.from([...slab(6.5, 3.85, 0), ...slab(6.5, 3.85, 4.3), ...hole(2.5, 0), ...hole(2.5, 4.3)]);
+  assert.deepEqual(fastenerFact(nut)?.axis, [0, 0, 1]);
+  const angle = 0.1 * Math.PI / 180;
+  assert.equal(fastenerFact(tilt(nut, Math.cos(angle), Math.sin(angle))), null, 'a tilted T-nut has no supported main axis');
 });
 
 test('parts that share a short name are shown and answered by their full names', () => {

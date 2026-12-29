@@ -104,7 +104,6 @@ export function indexedSourceName(file: string, root: string = BUILDER_ROOT): st
 
 export const SCREW_AXIS_MIN_SCORE = 0.9;
 const HEXAGON_MIN_SCORE = 0.8;
-const FLAT_END_MM = 0.02;
 const FLAT_END_SHARE = 0.02;
 const T_NUT_THICKNESS_RATIO = 0.8;
 export const DIRECTIONAL_RADIUS_RATIO = 1.05;
@@ -282,9 +281,8 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
   direction[axis] = 1;
   let along = rows.map(row => numAt(row, axis));
   let plane = centered(projectPlane(rows, at(others, axis)));
-  const extents = extentsOf(boundsOf(vertices));
-  const thin = at(others, axis).every(i => numAt(extents, axis) < numAt(extents, i));
-  if (thin && !facesAcross(rows, axis, EPS)) score = 0;
+  const roundFromEverySide = scores.every(value => value >= SCREW_AXIS_MIN_SCORE);
+  if (!roundFromEverySide && !facesAcross(rows, axis)) score = 0;
   if (roundHalfEven(score, 6) < SCREW_AXIS_MIN_SCORE) {
     const unique = [...new Map(rows.map(row => [row.join('|'), row] as const)).values()].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
     const shifted = centered(unique);
@@ -327,9 +325,9 @@ export function screwAxisCandidate(vertices: Float64Array): Dict | null {
 
 const CARDINAL_PLANES: [number, number][] = [[1, 2], [0, 2], [0, 1]];
 const cardinal = (axis: number): Vec => [0, 1, 2].map(k => k === axis ? 1 : 0);
-function facesAcross(rows: readonly Vec[], axis: number, tolerance = FLAT_END_MM): boolean {
+function facesAcross(rows: readonly Vec[], axis: number): boolean {
   const plane = projectPlane(rows, at(CARDINAL_PLANES, axis)), along = rows.map(row => numAt(row, axis)), least = FLAT_END_SHARE * hullArea(plane);
-  return rangeOf(along).every(end => hullArea(plane.filter((_, i) => Math.abs(numAt(along, i) - end) <= tolerance)) > least);
+  return rangeOf(along).every(end => hullArea(plane.filter((_, i) => Math.abs(numAt(along, i) - end) <= EPS)) > least);
 }
 
 function ownDirections(rows: readonly Vec[], axis: number): [Vec, Vec] {
