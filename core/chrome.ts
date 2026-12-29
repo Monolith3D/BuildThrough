@@ -1,6 +1,6 @@
 import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
-import { formatBuilderHash, readBuilderRoute, type BuilderRouteView } from './builder-route.js';
+import { builderRouteUrl, readBuilderRoute, type BuilderRouteView } from './builder-route.js';
 import { cfgCode, esc } from './util.js';
 import { bindCommand, enterDialogMode, exitDialogMode, refreshDialogOpen, registerCommand, unregisterCommand } from './app-control.js';
 import { CLOSE_MARK_HTML } from './primitives.js';
@@ -35,7 +35,6 @@ export interface DialogShell {
 }
 
 const SHARE_ROUTE_VIEWS = new Set(['projects', 'builder', 'guide', 'config', 'deliv', 'preview']);
-const BUILDER_HTML_RE = /(^|\/)builder\.html$/i;
 let dlgSeq = 0;
 const openDialogs = new Set<() => void>();
 export const dismissDialogs = (): void => { [...openDialogs].forEach(dismiss => { dismiss(); }); };
@@ -46,12 +45,8 @@ const ROLE_CLASS: Record<string, string> = { cancel: 'dcancel', neutral: 'dneutr
 export function shareLink(_withProgress: boolean, routeOpts: ShareRouteOptions = {}) {
   const code = (typeof cfgCode === 'function' && cfgCode()) || '';
   const current = readBuilderRoute(location);
-  const u = new URL(location.href);
-  if (BUILDER_HTML_RE.test(u.pathname)) u.searchParams.delete('builder'); else u.searchParams.set('builder', '1');
-  ['project', 'c', 'build', 'view', 'stage', 'p'].forEach(k => u.searchParams.delete(k));
   const view = (typeof routeOpts.view === 'string' && SHARE_ROUTE_VIEWS.has(routeOpts.view) ? routeOpts.view : 'builder') as BuilderRouteView;
-  u.hash = formatBuilderHash({ project: current.project || PROJECT_STATE.projKey || '', code: code || current.code, view, stage: view === 'preview' ? (routeOpts.stageSlug || current.stage) : '', step: view === 'preview' ? (routeOpts.step || 0) : 0 });
-  return u.toString();
+  return builderRouteUrl({ project: current.project || PROJECT_STATE.projKey || '', code: code || current.code, view, stage: view === 'preview' ? (routeOpts.stageSlug || current.stage) : '', step: view === 'preview' ? (routeOpts.step || 0) : 0 });
 }
 
 export function dialogButtonClass(action: DialogAction = {}) {

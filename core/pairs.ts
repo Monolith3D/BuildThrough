@@ -49,20 +49,46 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
   const ids = [...new Set(picked)];
   if (ids.length > MEMBER_LIMIT) return 'Too many projects selected.';
   if (ids.length < 2) return '';
-  const active = activePairs(ids, pairs);
-  const reached = new Set(ids.slice(0,1));
-  for (let n = 0; n < ids.length; n++) for (const { projects } of active)
-    if (projects.some(id => reached.has(id))) projects.forEach(id => reached.add(id));
-  const missing = ids.find(id => !reached.has(id));
-  if (missing) {
-    const met = new Set([missing]), ways = [[missing]], joins = pairs.filter(p => !p.rows.some(row => !row.target && !row.when && row.cells.pair?.both === 'out'));
-    for (const way of ways) for (const { projects } of joins) {
-      const next = projects.includes(way.at(-1) ?? '') ? projects.find(id => !met.has(id)) : undefined;
-      if (next) { met.add(next); ways.push([...way, next]); }
-    }
-    const via = ways.find(way => reached.has(way.at(-1) ?? ''))?.find(id => !ids.includes(id));
-    return via ? label(missing) + ' needs ' + label(via) + ' to connect.' : label(missing) + ' cannot connect to this selection.';
+  const neighbors = new Map<string, string[]>();
+  const link = (a: string, b: string) => {
+    const adjacent = neighbors.get(a) ?? [];
+    adjacent.push(b);
+    neighbors.set(a, adjacent);
+  };
+  for (const { projects: [a, b] } of pairs) {
+    link(a, b);
+    link(b, a);
   }
+  const selectedGroup = (start: string) => {
+    const group = new Set([start]);
+    for (const at of group) for (const next of neighbors.get(at) ?? []) if (ids.includes(next)) group.add(next);
+    return group;
+  };
+  const reached = selectedGroup(ids[0] ?? '');
+  const missing = ids.find(id => !reached.has(id));
+  if (!missing) return refusal(activePairs(ids, pairs), label);
+
+  const rules = pairs.filter(p => p.rows.length || p.sizes?.length);
+  const constrained = new Set(refusal(rules, id => id) ? rules.flatMap(p => p.projects) : []);
+  const prefixes = new Map<string, string[][]>();
+  const ways: string[][] = [[]];
+  for (const way of ways) {
+    if (ids.length + way.length >= MEMBER_LIMIT) break;
+    for (const at of selectedGroup(way.at(-1) ?? missing)) for (const next of neighbors.get(at) ?? []) {
+      if (ids.includes(next) || way.includes(next)) continue;
+      const earlier = prefixes.get(next) ?? [];
+      if (earlier.some(prefix => prefix.every(id => way.includes(id)))) continue;
+      earlier.push(way.filter(id => constrained.has(id)));
+      prefixes.set(next, earlier);
+      const path = [...way, next];
+      if (constrained.size && refusal(activePairs([...ids, ...path], rules), label)) continue;
+      if (neighbors.get(next)?.some(id => reached.has(id))) return label(missing) + ' needs ' + label(way[0] ?? next) + ' to connect.';
+      ways.push(path);
+    }
+  }
+  return label(missing) + ' cannot connect to this selection.';
+}
+function refusal(active: PairMatrix[], label: (id: string) => string): string {
   const limits = new Map<string, [number, number]>();
   const rules = active.flatMap(p => p.rows).filter(row => !row.target && !row.when);
   for (const p of active) for (const s of p.sizes ?? []) if (!s.when) {
@@ -75,12 +101,12 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
     if ((axis === 'pair' && marks.both === 'out') || (need.length && !need.some(code => rules.every(r => cellSelected(r.cells[axis], code)))))
       return row.reason || 'These projects have no common option.';
   }
-  try { pairEffects(active.map(p => ({...p, rows:p.rows.filter(r => !r.when && r.cells.pair?.both === 'out')})), {}); }
+  try { pairEffects(active.map(p => ({...p, rows:p.rows.filter(r => !r.when && r.cells.pair?.both === 'out')})), {}, label); }
   catch (error) { return (error as Error).message; }
   return '';
 }
 
-export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig) {
+export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig, label: (id: string) => string = id => id) {
   const hidden = new Map<string,Set<string>>(), replaced = new Map<string,string>();
   for (const {projects,rows} of pairs) for (const {target, cells, replaces, when} of rows) {
     if (!target || !matches(when,cfg) || cellsSelected(cells,{ ...cfg, pair:'both' })) continue;
@@ -89,7 +115,7 @@ export function pairEffects(pairs: PairMatrix[], cfg: BuildConfig) {
       ids.add(id);
       if (!replaces) continue;
       const key = target.project + '/' + id, by = projects.find(p => p !== target.project) ?? '';
-      if (replaced.has(key) && replaced.get(key) !== by) throw new Error(replaced.get(key) + ' and ' + by + ' both replace the same part in ' + target.project + '.');
+      if (replaced.has(key) && replaced.get(key) !== by) throw new Error(label(replaced.get(key) ?? '') + ' and ' + label(by) + ' both replace the same part in ' + label(target.project) + '.');
       replaced.set(key,by);
     }
     hidden.set(target.project,ids);
@@ -134,7 +160,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
   members = [...members].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const first = members.find(m => m.id === guide);
   if (!first) throw new Error('No matching project for this guide.');
-  const reason = evaluateSelection(members.map(m => m.id),pairs);
+  const reason = evaluateSelection(members.map(m => m.id), pairs, id => members.find(m => m.id === id)?.label || id);
   if (reason) throw new Error(reason);
   const fields = new Map<string,string>(), used = new Set<string>();
   for (const m of [first,...members.filter(m => m !== first)]) for (const axis of m.matrix.axes) {
@@ -147,7 +173,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     if (!key) throw new Error('Unknown pair field ' + name);
     return key;
   };
-  const order = rankMembers(members,pairs), tabs = order.map(({id,label}) => ({id,label,guide:id === guide})), constraints: Constraints = [], above = new Map<string,Constraints>();
+  const order = rankMembers(members,pairs), tabs = order.map(({id,label}) => ({id,label,guide:id === guide})), constraints: Constraints = [], above: {by: string; follower: string; rules: Constraints}[] = [];
   const doc: MatrixDocument = {...first.matrix, axes:[], rows:[], tabs, dimensions:[], codeOrder:[], combination:{members,field}, constraints};
   const dims = new Map<string,MatrixDimension>();
   for (const {id,matrix} of members) {
@@ -173,7 +199,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     }
   }
   for (const pair of activePairs(members.map(m => m.id),pairs)) {
-    const follower = followerOf(pair) ?? '';
+    const follower = followerOf(pair), rules: Constraints = [];
     for (const row of pair.rows) {
       if (row.target) continue;
       const cells: NonNullable<MatrixRow['cells']> = {};
@@ -183,10 +209,10 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
         if (!axis || Object.keys(marks).some(c => !axis.values.some(v => v.code === c))) throw new Error('Unknown option in ' + name);
         cells[axis.id] = Object.fromEntries(axis.values.filter(v => !cellSelected(marks,v.code)).map(v => [v.code,'out']));
       }
-      const rule = {cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'};
-      constraints.push(rule);
-      above.set(follower,[...above.get(follower) ?? [],rule]);
+      rules.push({cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'});
     }
+    constraints.push(...rules);
+    if (follower) above.push({by:pair.projects.find(id => id !== follower) ?? '',follower,rules});
     for (const s of pair.sizes ?? []) {
       const d = dims.get(s.dim);
       if (!d) throw new Error('Unknown shared dimension ' + s.dim);
@@ -200,8 +226,8 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     }
   }
   for (const axis of doc.axes) {
-    const rules = above.get(axis.tab ?? '')?.filter(rule => rule.cells[axis.id]);
-    if (rules?.length && settled(doc,axis,rules)) axis.inherited = true;
+    const asked = above.filter(({follower}) => follower === axis.tab).map(({by,rules}) => ({by,rules:rules.filter(rule => rule.cells[axis.id])})).filter(({rules}) => rules.length);
+    if (asked.length && settled(doc,axis,asked.flatMap(({rules}) => rules))) axis.inherited = asked.filter(({rules}) => settled(doc,axis,rules)).map(({by}) => by);
   }
   doc.dimensions = [...dims.values()].map(d => ({...d,tabs:order.flatMap(({id}) => d.tabs?.includes(id) ? [id] : [])}));
   if (doc.dimensions.some(d => d.min > d.max)) throw new Error('These projects have no common size.');

@@ -159,7 +159,7 @@ test('a STEP file is of the build it was asked for, whatever is opened before it
   const { name, size } = await made();
   assert.deepEqual([name, size], ['Frame of 300', { x: 300, y: 300 }]);
   openProject('library', STATIONS, { stepAdapter: 'part-library' });
-  assert.deepEqual((await made()).sources, ['STEP-parts/a.step'], 'also when another project opens while its list of files is read');
+  assert.deepEqual((await made()).sources, ['library/a.step'], 'also when another project opens while its list of files is read');
 });
 
 test('a STEP job that takes too long or is cancelled ends, and the next one starts afresh', { timeout: 5000 }, async () => {

@@ -1,11 +1,12 @@
 import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
+import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 import { PROJECT_STATE } from './state-project.js';
 import { at } from './checked.js';
 import { occurrenceRegistryKey } from './util.js';
-import type { BuildConfig } from './build-lanes.js';
+import { matrixTabs, type BuildConfig } from './build-lanes.js';
 import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireNumberTuple, requireRecord, requireString, requireStringArray, requireStringMap } from './doc-check.js';
 import { selectorBuildParts, type BuildPart } from './project-selector.js';
 import { alignmentOf, chosenParts, currentBuild, guideOf, leftOut, partnerOf, type Build, type BuildProject } from './build-projects.js';
@@ -14,7 +15,7 @@ import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import type { PartDetails } from './part-details.js';
-import { bundledPartName, categoryDisplayName, orderHint, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js';
+import { bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js';
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
@@ -25,6 +26,7 @@ export const MANIFEST_DOCUMENT_LABEL = 'Project manifest', BOM_DOCUMENT_LABEL = 
 
 export interface ExternalLink { title: string; url: string; label?: string }
 export interface ExternalLinkInput { title?: string; url?: string; label?: string }
+export interface BomUse { project: string; label: string; quantity: number | undefined; from: string; inKit?: boolean }
 export type BomRowKind = 'part' | 'assembly';
 const selectedSize = Symbol('selected size');
 export interface BomItem {
@@ -55,6 +57,8 @@ export interface BomItem {
   fileFolder?: string;
   cutOutline?: PlateOutline;
   preview?: readonly string[];
+  uses?: BomUse[];
+  sources?: BomItem[];
 }
 export interface ManifestPart extends BomItem {
   occId?: string;
@@ -530,6 +534,10 @@ function memberOf(build: Build, project: BuildProject): BomMember {
   };
 }
 export const openBomMember = (build: Build = currentBuild()): BomMember => memberOf(build, guideOf(build));
+export function partnerBomMember(id: string): { member: BomMember; build: Build; project: BuildProject } | null {
+  const build = currentBuild(), project = build.projects.find(own => own.id === id && own.role !== 'guide');
+  return project ? { member: memberOf(build, project), build, project } : null;
+}
 
 export function memberBomRows(member: BomMember, links?: SizedLinks): BomItem[] {
   const nothingListed = member.optional && ![...member.occurrences].length;
@@ -792,7 +800,94 @@ export function bomSections(rows: BomItem[] = currentBomRows(), donorId?: string
     return { label, categories: bomWithKits(aggregateBom(rows.filter(row => (row.section || '') === label), bomCategoryOrder(naming.source)), naming.cfg, naming, donor) };
   });
 }
-export const configuredBom = (): Array<[string, BomItem[]]> => bomSections().flatMap(section => section.categories);
+
+const PLAIN_CATEGORY = 'Parts';
+const isBought = (category: string): boolean => category === PLAIN_CATEGORY || category === 'self-sourced' || category === 'kit' || category === REUSED_CATEGORY;
+interface BomEntry { row: BomItem; category: string; owner: string; label: string; from: string; name: string; made: string; offer: string; says: string; told: number }
+function bomEntry(row: BomItem, category: string, label: string, owner: string, from = ''): BomEntry {
+  const names = bomRowNames(row), ordering = bomOrdering(row), name = itemDisplayName(category, String(row.name || ''), names).toLowerCase();
+  const { url = '', option = '', shop = '', spec = '' } = ordering ?? {};
+  return {
+    row, category, owner, label, from, name,
+    made: JSON.stringify([isBought(category) ? '' : category, row.unit || '', row.description || '', row.note || '', row.cutOutline || '', bomItemLinks(row).map(link => link.url).sort()]),
+    offer: url ? JSON.stringify([url, option || name]) : '', says: partDescription(String(row.name || ''), names) || spec, told: Number(!!shop) + Number(!!spec),
+  };
+}
+function sameItems(entries: readonly BomEntry[]): BomEntry[][] {
+  const groups = new Map<string, BomEntry[]>(), offered = new Map<string, Set<string>>();
+  const put = (key: string, entry: BomEntry) => { groups.set(key, [...groups.get(key) ?? [], entry]); };
+  for (const entry of entries) if (entry.offer) {
+    const key = entry.made + '|' + entry.offer;
+    put(key, entry);
+    addToSetMap(offered, entry.made + '|' + entry.name, key);
+  }
+  for (const entry of entries) if (!entry.offer) {
+    const named = entry.made + '|' + entry.name, keys = [...offered.get(named) ?? []].filter(key => !entry.says || groups.get(key)?.some(({ says }) => says === entry.says)), [only = ''] = keys;
+    put(keys.length === 1 ? only : named + '|' + entry.says, entry);
+  }
+  const place = new Map(entries.map((entry, i) => [entry, i])), at = (entry: BomEntry) => place.get(entry) ?? 0;
+  return [...groups.values()].flatMap(group => {
+    group.sort((a, b) => at(a) - at(b));
+    const names = [...new Set(group.map(({ name }) => name))], apart = group.some(one => group.some(other => other.owner === one.owner && other.name !== one.name));
+    return apart ? names.map(name => group.filter(entry => entry.name === name)) : [group];
+  });
+}
+function sharedOrder(orders: readonly string[][]): string[] {
+  const out: string[] = [];
+  for (const order of orders) order.forEach((category, i) => {
+    if (out.includes(category)) return;
+    const next = order.slice(i + 1).map(later => out.indexOf(later)).find(place => place >= 0);
+    out.splice(next ?? out.length, 0, category);
+  });
+  return out;
+}
+export function combinedBom(sections: readonly BomSection[]): Array<[string, BomItem[]]> {
+  const { projects } = currentBuild(), parts = buildParts(), tabs = matrixTabs(MATRIX_STATE.MAT).map(({ id }) => id);
+  const owned = sections.map(section => ({ ...section, owner: parts?.find(part => part.label === section.label)?.project ?? '' })).sort((a, b) => tabs.indexOf(a.owner) - tabs.indexOf(b.owner));
+  const rules = owned.flatMap(({ owner }) => bomRulesOf(projects.find(({ id }) => id === owner)?.bom)?.categories ?? []), usual = rules.map(rule => rule.default).find(Boolean) ?? PLAIN_CATEGORY;
+  const place = (category: string) => category === PLAIN_CATEGORY ? usual : category;
+  const listed: BomEntry[] = [], held: BomEntry[] = [], categories = new Map<string, BomItem[]>();
+  const add = (category: string, row: BomItem) => { categories.set(category, [...categories.get(category) ?? [], row]); };
+  for (const { owner, label, categories: own } of owned) for (const [category, rows] of own) for (const row of rows) {
+    if (!row.kit) { listed.push(bomEntry(row, category, label, owner, row.donor || '')); continue; }
+    const items = row.kit.items.map(item => ({ ...item }));
+    held.push(...items.map(item => bomEntry(item, 'kit', label, owner, String(row.name || ''))));
+    add('kit', { ...row, kit: { ...row.kit, items }, uses: [{ project: owner, label, quantity: row.quantity, from: '' }] });
+  }
+  for (const group of sameItems([...listed, ...held])) {
+    const uses: BomUse[] = [];
+    for (const { owner, label, from, row } of [...group.filter(entry => !entry.from), ...group.filter(entry => entry.from)]) {
+      const same = uses.find(use => use.project === owner && use.from === from);
+      if (same && row.quantity != null) same.quantity = round3((same.quantity ?? 0) + row.quantity);
+      if (!same) uses.push({ project: owner, label, quantity: row.quantity, from, ...(from && !row.donor ? { inKit: true } : {}) });
+    }
+    const rows = new Map<string, BomEntry[]>();
+    for (const entry of group) {
+      if (held.includes(entry)) entry.row.uses = uses;
+      else rows.set(entry.row.donor || '', [...rows.get(entry.row.donor || '') ?? [], entry]);
+    }
+    for (const entries of rows.values()) {
+      const named = (name: string) => entries.filter(entry => entry.name === name).length, offered = entries.filter(entry => entry.offer), top = offered.length ? offered : entries;
+      const best = top.reduce((most, entry) => (named(entry.name) - named(most.name) || entry.told - most.told) > 0 ? entry : most), counted = entries.flatMap(({ row }) => row.quantity ?? []);
+      const { quantity: _q, section: _s, ...row } = best.row;
+      add(place(entries.find(({ category }) => category !== PLAIN_CATEGORY)?.category ?? PLAIN_CATEGORY), { ...row, ...(counted.length ? { quantity: round3(counted.reduce((sum, n) => sum + n, 0)) } : {}), uses, sources: entries.map(entry => entry.row) });
+    }
+  }
+  const order = sharedOrder([...rules.flatMap(rule => rule.order?.length ? [rule.order.map(String)] : []), BOM_CAT_ORDER, [REUSED_CATEGORY]]);
+  const shown = (row: BomItem) => itemDisplayName('', String(row.name || ''), bomRowNames(row));
+  return [...new Set([...order, ...categories.keys()])].flatMap(category => {
+    const rows = categories.get(category);
+    return rows ? [[category, rows.sort((a, b) => Number(!!b.kit) - Number(!!a.kit) || shown(a).localeCompare(shown(b), undefined, { numeric: true }))] as [string, BomItem[]]] : [];
+  });
+}
+export function bomUsesText(row: BomItem, kit = ''): string {
+  const own = (row.uses ?? []).filter(({ from }) => from === (kit || row.donor || ''));
+  return own.length < 2 ? own[0]?.label ?? '' : own.map(({ label, quantity }) => (quantity == null ? '' : quantity + (row.unit ? ' ' + row.unit : 'x') + ' ') + label).join(', ');
+}
+export function configuredBom(...given: Parameters<typeof bomSections>): Array<[string, BomItem[]]> {
+  const sections = bomSections(...given);
+  return sections.some(({ label }) => label) ? combinedBom(sections) : sections.flatMap(section => section.categories);
+}
 
 export function allFileParts() {
   const seen = new Set<string>(), files: Array<BomItem & { url: string; fileLabel: string }> = [];
@@ -823,9 +918,9 @@ export const bundledDisplayName = (name: string, source?: PartNamesDocument | nu
 export const itemDisplayName = (_category: string, name: string, source?: PartNamesDocument | null) => tablePartName(name, source) || prettyBomName(name);
 
 export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]]> {
-  const names = bomRowNames(items[0]), shopOf = (item: T): string => String(bomOrdering(item)?.shop || '');
+  const shopOf = (item: T): string => String(bomOrdering(item)?.shop || '');
   if (!items.some(shopOf)) return [['', items]];
-  const groups = new Map<string, T[]>([['', []], ...partShops(names).map(s => [s.id, [] as T[]] as [string, T[]])]);
+  const groups = new Map<string, T[]>([['', []], ...[...new Set(items.map(bomRowNames))].flatMap(names => partShops(names)).map(s => [s.id, [] as T[]] as [string, T[]])]);
   for (const item of items) groups.get(shopOf(item))?.push(item);
   const shown = (item: T) => itemDisplayName('', String(item.name || ''), bomRowNames(item));
   return [...groups.entries()].filter(([, list]) => list.length > 0).map(([shop, list]) => [shop, [...list].sort((a, b) => shown(a).localeCompare(shown(b), undefined, { numeric: true }))]);
@@ -833,12 +928,7 @@ export function bomShopGroups<T extends BomItem>(items: T[]): Array<[string, T[]
 
 export const bomTickDescription = (row: BomItem): string | undefined => row[selectedSize]?.tick ?? row.description;
 
-export function bomCsv() {
-  const quote = (value: unknown) => {
-    const raw = String(value == null ? '' : value);
-    const text = typeof value === 'string' && (/^[\t\r ]*[=+\-@]|^[\t\r]/.test(raw)) ? '\'' + raw : raw;
-    return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-  };
+export function captureBomCsv() {
   const groups = configuredBom();
   const unquantified = (row: BomItem) => row.quantity == null && !!row.note;
   const everyRow = groups.flatMap(([, items]) => items.flatMap(item => [item, ...(item.kit?.items || [])]));
@@ -846,29 +936,40 @@ export function bomCsv() {
   const withUnit = everyRow.some(r => !!r.unit);
   const withOrdering = everyRow.some(r => !!partOrdering(String(r.name || ''), bomRowNames(r)));
   const withOffer = everyRow.some(r => !r.donor && !!partOrdering(String(r.name || ''), bomRowNames(r))?.url);
-  const withProject = everyRow.some(r => !!r.section);
+  const withProject = everyRow.some(r => !!r.uses);
   const withDonor = everyRow.some(r => !!r.donor), withText = everyRow.some(r => !!r.description);
   const header = [...(withProject ? ['Project'] : []), 'Part Name', 'Quantity', 'Category', 'Kit', 'Per Kit', 'Source', ...(withOrdering ? ['Where to buy', ...(withOffer ? ['Seller', 'Offer link', 'Option'] : []), 'Order', 'Specification'] : []), ...(withUnit ? ['Unit'] : []), ...(withNote ? ['Note'] : []), ...(withDonor ? ['Donor'] : []), ...(withText ? ['Description'] : [])];
-  const lines = [header.map(quote).join(',')];
+  const lines: (string | number | undefined | string[])[][] = [header];
   const orderingCells = (row: BomItem) => {
     const names = bomRowNames(row), ordering = row.donor ? null : partOrdering(String(row.name || ''), names);
     const offer = withOffer ? [ordering?.seller || '', ordering?.url || '', ordering?.option || ''] : [];
     return [ordering?.shop ? shopDisplayName(ordering.shop, names) : '', ...offer, orderHint(ordering, row.quantity), ordering?.spec || ''];
   };
   const line = (row: BomItem, category: string, kit: string) => lines.push([
-    ...(withProject ? [row.section || ''] : []),
-    itemDisplayName(category, String(row.name || ''), bomRowNames(row)), row.quantity, categoryDisplayName(category, bomRowNames(row)), kit, row.perKit ?? '', bomItemLinks(row).map(l => l.url).join(' | '),
+    ...(withProject ? [bomUsesText(row, kit)] : []),
+    itemDisplayName(category, String(row.name || ''), bomRowNames(row)), row.quantity, categoryDisplayName(category, bomRowNames(row)), kit, row.perKit ?? '', bomItemLinks(row).map(l => l.url),
     ...(withOrdering ? orderingCells(row) : []),
     ...(withUnit ? [row.unit ?? ''] : []),
     ...(withNote ? [unquantified(row) ? row.note : ''] : []),
     ...(withDonor ? [row.donor ?? ''] : []),
     ...(withText ? [row.description ?? ''] : [])
-  ].map(quote).join(','));
+  ]);
   for (const [category, items] of groups) for (const [, list] of bomShopGroups(items)) for (const item of list) {
     line(item, category, '');
     (item.kit?.items || []).forEach(member => line(member, category, String(item.name || '')));
   }
-  return lines.join('\r\n');
+  return lines;
+}
+
+export function bomCsv(lines = captureBomCsv(), source: (url: string) => string = url => url) {
+  const quote = (value: unknown) => {
+    const raw = String(value == null ? '' : value);
+    const text = typeof value === 'string' && (/^[\t\r ]*[=+\-@]|^[\t\r]/.test(raw)) ? '\'' + raw : raw;
+    return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  };
+  return lines.map(fields => fields.map(field =>
+    quote(Array.isArray(field) ? field.map(source).filter(Boolean).join(' | ') : field)
+  ).join(',')).join('\r\n');
 }
 
 function fileKindFolder(row: BomItem | null | undefined): string {

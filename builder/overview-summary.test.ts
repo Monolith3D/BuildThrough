@@ -4,11 +4,31 @@ import {
   buildChoiceCellHTML,
   buildChoiceRows,
   deliverablesMeta,
+  openAtStart,
   selectOverviewChoiceRows,
   showCover
 } from './reader-stages.js';
 import { at } from '../core/checked.js';
 
+test('the project open at the start has stages, first the guide asked for, then the one that is next', () => {
+  const section = (project: string, state: 'unwritten' | 'withheld' | 'open') => ({ part: { label: project.toUpperCase(), project, guide: false }, state });
+  const sections = [section('frame', 'unwritten'), section('gantry', 'open'), section('skirts', 'open')];
+  const address = (path: string) => new URL(path, 'https://example.org');
+  assert.equal(openAtStart(sections, address('/builder?guide=skirts#gantry+skirts/A+B'), 'gantry'), 'SKIRTS');
+  assert.equal(openAtStart(sections, address('/builder?guide=frame'), 'skirts'), 'SKIRTS', 'a guide without stages is passed over');
+  assert.equal(openAtStart(sections, address('/builder?guide=frame')), 'GANTRY');
+  assert.equal(openAtStart([{ part: null, state: 'open' }], address('/gantry'), 'gantry'), undefined, 'one project alone has no part to open');
+  const original = globalThis.document;
+  try {
+    globalThis.document = { querySelector: (selector: string) => selector === 'base[data-project-paths]' ? {} : null } as unknown as Document;
+    assert.equal(openAtStart(sections, address('/gantry+skirts/A+B/@skirts'), 'gantry'), 'SKIRTS');
+    assert.equal(openAtStart(sections, address('/gantry+skirts/A+B/skirts/mesh/1'), 'gantry'), 'SKIRTS');
+    assert.equal(openAtStart(sections, address('/gantry+skirts/A+B'), 'skirts'), 'SKIRTS');
+  } finally {
+    if (original) globalThis.document = original;
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
 test('build choice rows', () => {
   const rows=buildChoiceRows([
     {id:'finish', label:'Finish', value:'Matte'},

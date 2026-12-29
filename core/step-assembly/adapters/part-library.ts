@@ -1,3 +1,4 @@
+import { PART_STEP_DIR, projectStepDir } from '../../dataset-schema.js';
 import type { MatrixConfig } from '../../matrix-selection.js';
 import { effectiveMatrixMm } from '../../placement.js';
 import { treeName } from '../assembler.js';
@@ -6,7 +7,6 @@ import { settledBuild } from '../adapter.js';
 import type { ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export const CAD_SOURCES_FILE = 'cad_sources.json';
-export const PART_STEP_FOLDER = 'files/STEP-parts/';
 
 export interface CadSources {
   files: Readonly<Record<string, { name: string; sha256?: string }>>;
@@ -19,8 +19,8 @@ export function cadSourcesDocument(value: unknown): CadSources {
   return doc as CadSources;
 }
 
-export function partStepLink(fileName: string): string {
-  return PART_STEP_FOLDER + encodeURIComponent(fileName);
+export function partStepLink(fileName: string, project?: string): string {
+  return (project === undefined ? PART_STEP_DIR : projectStepDir(project)) + encodeURIComponent(fileName);
 }
 
 export function assemblyPaths(parts: readonly ManifestPart[]): Map<string, string[]> {
@@ -48,6 +48,7 @@ export function assemblyPaths(parts: readonly ManifestPart[]): Map<string, strin
 }
 
 export interface PartLibraryOptions extends StepAdapterOptionsBase {
+  project: string;
   sources: CadSources;
   name: string;
 }
@@ -66,7 +67,7 @@ export function partLibraryStepManifest(o: PartLibraryOptions): StepManifest {
     const what = name(part.comp, part.occId);
     const fileKey = o.sources.occurrences[part.occId]?.file;
     const fileName = fileKey ? o.sources.files[fileKey]?.name : undefined;
-    const url = fileName ? o.sourceUrl(partStepLink(fileName)) : null;
+    const url = fileName ? o.sourceUrl(partStepLink(fileName, o.project)) : null;
     if (!fileName || !url || !part.m) {
       if (!o.unlisted?.has(part.occId)) uncarried.set(what, (uncarried.get(what) || 0) + 1);
       return;
@@ -107,7 +108,7 @@ export const partLibraryAdapter: StepAdapter = {
     const sources = cadSourcesDocument(await context.fetchJson(context.base + CAD_SOURCES_FILE));
     return partLibraryStepManifest({
 config: context.config, build: context.build, hidden: context.hidden, unlisted: context.unlisted, matrix: context.matrix, parts: context.parts, guide: context.guide,
-      sources, sourceUrl: context.sourceUrl, nameOf: context.nameOf, name: context.label
+      project: context.project, sources, sourceUrl: context.sourceUrl, nameOf: context.nameOf, name: context.label
 });
   }
 };
