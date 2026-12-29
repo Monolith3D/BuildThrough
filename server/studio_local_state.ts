@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,24 +11,33 @@ function expandUser(value: string): string {
   return value === '~' || value.startsWith('~/') || value.startsWith('~\\') ? path.join(os.homedir(), value.slice(2)) : value;
 }
 
-function assertOutsideRepo(target: string, app: string): void {
+function checkedStateRoot(value: string, app: string): string {
+  const target = resolvePath(value);
   if (samePath(target, app) || isInside(target, app)) {
     throw new InputError('Builder local state root must be outside the application repository');
   }
+  return target;
 }
 
-function checkoutName(root: string): string {
-  const parent = path.dirname(root);
-  const nested = !fs.existsSync(path.join(root, '.git')) && fs.existsSync(path.join(parent, '.git'));
-  return path.basename(nested ? parent : root);
-}
+const warned = new Set<string>();
 
 export function defaultStateRoot(appRoot: string): string {
   const root = resolvePath(appRoot);
   const configured = (process.env[STATE_ROOT_ENV] ?? '').trim();
+  if (configured) return checkedStateRoot(expandUser(configured), root);
+
+  const parent = path.dirname(root);
+  const nested = !fs.existsSync(path.join(root, '.git')) && fs.existsSync(path.join(parent, '.git'));
+  const checkout = nested ? parent : root;
   const base = (process.env.LOCALAPPDATA ?? '').trim();
-  const target = resolvePath(configured ? expandUser(configured) : path.join(base ? expandUser(base) : path.join(os.homedir(), '.local', 'state'), 'Monolith', 'Studio', checkoutName(root)));
-  assertOutsideRepo(target, root);
+  const home = base ? expandUser(base) : path.join(os.homedir(), '.local', 'state');
+  const stem = path.join(home, 'Monolith', 'Studio', path.basename(checkout));
+  const target = checkedStateRoot(stem + '-' + createHash('sha256').update(checkout).digest('hex').slice(0, 16), root);
+  const legacy = resolvePath(stem);
+  if (!warned.has(target) && fs.existsSync(legacy)) {
+    warned.add(target);
+    console.warn(`Earlier Builder state remains at ${legacy}. Other checkouts may share it. Set ${STATE_ROOT_ENV} to that folder to use it, or move this checkout's state to ${target}.`);
+  }
   return target;
 }
 
@@ -41,8 +51,7 @@ export interface StateLayout {
 
 export function stateLayout(appRoot: string, stateRoot: string | null = null): StateLayout {
   const trimmed = stateRoot?.trim() ?? '';
-  const root = trimmed ? resolvePath(expandUser(trimmed)) : defaultStateRoot(appRoot);
-  assertOutsideRepo(root, resolvePath(appRoot));
+  const root = trimmed ? checkedStateRoot(expandUser(trimmed), resolvePath(appRoot)) : defaultStateRoot(appRoot);
   const at = (name: string): string => path.join(root, name);
   return { root, intake: at('intake'), transactions: at('transactions'), history: at('history'), guides: at('guides') };
 }

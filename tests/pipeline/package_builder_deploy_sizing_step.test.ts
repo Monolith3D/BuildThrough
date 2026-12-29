@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
+import { newRowPaths } from '../../server/project_files.ts';
 import { encodeGlb } from '../../scripts/generated_members_cache.ts';
 import { restoreAfterEach, temporary } from './package_builder_deploy.support.ts';
 
@@ -91,22 +93,22 @@ test('part-library STEPs declared by cad_sources.json are copied, sha256-verifie
     schema: CAD_SOURCES_SCHEMA, files: { [key]: { name: 'bracket.step', sha256: sha } },
     occurrences: { occ_1: { file: key, path: 'Asm:1+Bracket:1' } },
   }));
-  assert.deepEqual(partLibraryStepEntries(projectDir, false), []);
-  // Part-library cad_sources.json (part: true) resolves and copies the STEP into files/STEP-parts/.
+  assert.deepEqual(partLibraryStepEntries(projectDir, 'demo', false), []);
+  // Part-library cad_sources.json (part: true) resolves and copies the STEP into its project folder.
   fs.writeFileSync(path.join(projectDir, 'cad_sources.json'), JSON.stringify({
     schema: CAD_SOURCES_SCHEMA, files: { [key]: { name: 'bracket.step', sha256: sha } },
     occurrences: { occ_1: { file: key, path: '', part: true } },
   }));
-  const entries = partLibraryStepEntries(projectDir, true);
-  assert.deepEqual(entries, [{ relative: PART_STEP_DIR + 'bracket.step', key, sha256: sha }]);
+  const entries = partLibraryStepEntries(projectDir, 'demo', true);
+  assert.deepEqual(entries, [{ relative: PART_STEP_DIR + 'demo/bracket.step', key, sha256: sha }]);
   const first = entries[0];
   assert.ok(first);
   assert.deepEqual(readPartLibraryStep(first, cadRoot), stepBytes);
   // Missing CAD source root or missing file fails closed instead of silently dropping the STEP.
   assert.throws(() => readPartLibraryStep(first, null), /JOINS_CAD_SOURCE_ROOT/);
   assert.throws(() => packager.copyPartSteps(out, { includeFrame: false, partLibrarySteps: entries, cadSourceRoot: path.join(directory, 'empty') }), /part-library STEP missing/);
-  assert.deepEqual(packager.copyPartSteps(out, { includeFrame: false, partLibrarySteps: entries, cadSourceRoot: cadRoot }), [PART_STEP_DIR + 'bracket.step']);
-  assert.deepEqual(fs.readFileSync(path.join(out, PART_STEP_DIR, 'bracket.step')), stepBytes);
+  assert.deepEqual(packager.copyPartSteps(out, { includeFrame: false, partLibrarySteps: entries, cadSourceRoot: cadRoot }), [PART_STEP_DIR + 'demo/bracket.step']);
+  assert.deepEqual(fs.readFileSync(path.join(out, PART_STEP_DIR, 'demo', 'bracket.step')), stepBytes);
   // verifyLogicalBundle accepts the verified part-library STEP, rejects tampering, and rejects a missing STEP.
   const bundleProj = path.join(out, 'variants', 'projects', 'demo');
   fs.mkdirSync(bundleProj, { recursive: true });
@@ -114,22 +116,62 @@ test('part-library STEPs declared by cad_sources.json are copied, sha256-verifie
   fs.copyFileSync(path.join(projectDir, 'cad_sources.json'), path.join(bundleProj, 'cad_sources.json'));
   fs.writeFileSync(path.join(out, 'variants', '_registry', 'datasets.json'), JSON.stringify({
     schemaVersion: 3, datasets: {
-      demo: {
-        base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
-        lib: 'variants/projects/demo/shared.glb', appearances: 'variants/projects/demo/appearances.json',
-        derivedDir: 'variants/projects/demo/derived/', derived: {}, stepAdapter: 'part-library',
-      },
+      demo: { ...newRowPaths('demo'), derived: {}, stepAdapter: 'part-library' },
     },
   }));
   const okCheck = await packager.verifyLogicalBundle(out);
   const stepViolations = (okCheck.violations as string[]).filter(v => v.includes('part STEP') || v.includes('part-library STEP'));
   assert.deepEqual(stepViolations, []);
-  fs.writeFileSync(path.join(out, PART_STEP_DIR, 'bracket.step'), 'tampered');
+  fs.writeFileSync(path.join(out, PART_STEP_DIR, 'demo', 'bracket.step'), 'tampered');
   const tamperedCheck = await packager.verifyLogicalBundle(out);
-  assert.ok((tamperedCheck.violations as string[]).some(v => v.includes('part STEP not cleared to ship: files/STEP-parts/bracket.step')));
-  fs.rmSync(path.join(out, PART_STEP_DIR, 'bracket.step'));
+  assert.ok((tamperedCheck.violations as string[]).some(v => v.includes('part STEP not cleared to ship: files/STEP-parts/demo/bracket.step')));
+  fs.rmSync(path.join(out, PART_STEP_DIR, 'demo', 'bracket.step'));
   const missingCheck = await packager.verifyLogicalBundle(out);
-  assert.ok((missingCheck.violations as string[]).some(v => v.includes('part-library STEP missing: files/STEP-parts/bracket.step')));
+  assert.ok((missingCheck.violations as string[]).some(v => v.includes('part-library STEP missing: files/STEP-parts/demo/bracket.step')));
+}));
+
+test('two projects can serve different parts with the same file name', temporary(async directory => {
+  const { partLibraryStepEntries } = await import('../../pipeline/standard_components.ts');
+  const { CAD_SOURCES_SCHEMA } = await import('../../server/cad_sources.ts');
+  const { partStepLink } = await import('../../core/step-assembly/adapters/part-library.js');
+  const out = path.join(directory, 'bundle'), name = 'Bracket #1.step', ids = ['left', 'right'];
+  const registry = path.join(out, 'variants/_registry'), datasets: Record<string, unknown> = {};
+  const entries = ids.flatMap(id => {
+    const key = id + '.step', bytes = Buffer.from('ISO-10303-21;\n/*' + id + '*/\nEND-ISO-10303-21;\n');
+    const paths = newRowPaths(id), project = path.join(out, paths.base);
+    datasets[id] = { ...paths, derived: {}, stepAdapter: 'part-library' };
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(directory, key), bytes);
+    fs.writeFileSync(path.join(project, 'cad_sources.json'), JSON.stringify({ schema: CAD_SOURCES_SCHEMA,
+      files: { [key]: { name, sha256: crypto.createHash('sha256').update(bytes).digest('hex') } },
+      occurrences: { bracket: { file: key, part: true } } }));
+    return partLibraryStepEntries(project, id, true);
+  });
+  fs.mkdirSync(registry, { recursive: true });
+  fs.writeFileSync(path.join(registry, 'datasets.json'), JSON.stringify({ schemaVersion: 3, datasets }));
+  const copy = (partLibrarySteps: typeof entries) => packager.copyPartSteps(out, { includeFrame: false, partLibrarySteps, cadSourceRoot: directory });
+  assert.equal(copy(entries).length, 2);
+  const check = await packager.verifyLogicalBundle(out);
+  assert.deepEqual((check.violations as string[]).filter(v => v.includes('part STEP') || v.includes('part-library STEP')), []);
+  const server = http.createServer((request, response) => {
+    const step = entries.find(entry => '/' + entry.relative === decodeURIComponent(request.url ?? ''));
+    if (step) response.end(fs.readFileSync(path.join(out, step.relative)));
+    else response.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    for (const id of ids) {
+      const file: Response = await fetch('http://127.0.0.1:' + address.port + '/' + partStepLink(name, id));
+      assert.equal(file.status, 200);
+      assert.deepEqual(Buffer.from(await file.arrayBuffer()), fs.readFileSync(path.join(directory, id + '.step')));
+    }
+  } finally { server.close(); }
+  const [a, b] = entries;
+  assert.ok(a && b);
+  assert.throws(() => copy([a, { ...b, relative: a.relative }]), /conflicting part STEPs/);
+  assert.throws(() => partStepLink(name, '../'), /invalid dataset id/);
 }));
 
 test('part-library cad_sources.json rejects invalid schema and covers mixed flagged plus legacy occurrences', temporary(async directory => {
@@ -155,18 +197,14 @@ test('part-library cad_sources.json rejects invalid schema and covers mixed flag
     '{not-json',
   ]) {
     fs.writeFileSync(path.join(projectDir, 'cad_sources.json'), invalid);
-    assert.throws(() => partLibraryStepEntries(projectDir, true), /invalid cad_sources\.json/);
+    assert.throws(() => partLibraryStepEntries(projectDir, 'demo', true), /invalid cad_sources\.json/);
   }
   const bundleProj = path.join(out, 'variants', 'projects', 'demo');
   fs.mkdirSync(bundleProj, { recursive: true });
   fs.mkdirSync(path.join(out, 'variants', '_registry'), { recursive: true });
   fs.writeFileSync(path.join(out, 'variants', '_registry', 'datasets.json'), JSON.stringify({
     schemaVersion: 3, datasets: {
-      demo: {
-        base: 'variants/projects/demo/', manifest: 'variants/projects/demo/manifest.json',
-        lib: 'variants/projects/demo/shared.glb', appearances: 'variants/projects/demo/appearances.json',
-        derivedDir: 'variants/projects/demo/derived/', derived: {}, stepAdapter: 'part-library',
-      },
+      demo: { ...newRowPaths('demo'), derived: {}, stepAdapter: 'part-library' },
     },
   }));
   fs.writeFileSync(path.join(bundleProj, 'cad_sources.json'), JSON.stringify({ schema: 'wrong-v0', files: {}, occurrences: {} }));
@@ -179,7 +217,7 @@ test('part-library cad_sources.json rejects invalid schema and covers mixed flag
     { schema: CAD_SOURCES_SCHEMA, files: { [flaggedKey]: { name: 'flagged.step', sha256: flaggedSha } }, occurrences: {} },
   ]) {
     fs.writeFileSync(path.join(projectDir, 'cad_sources.json'), JSON.stringify(emptyDoc));
-    assert.throws(() => partLibraryStepEntries(projectDir, true), /declares no part-library STEPs/);
+    assert.throws(() => partLibraryStepEntries(projectDir, 'demo', true), /declares no part-library STEPs/);
   }
   fs.writeFileSync(path.join(bundleProj, 'cad_sources.json'), JSON.stringify({ schema: CAD_SOURCES_SCHEMA, files: {}, occurrences: {} }));
   const emptyCheck = await packager.verifyLogicalBundle(out);
@@ -199,16 +237,16 @@ test('part-library cad_sources.json rejects invalid schema and covers mixed flag
   };
   fs.writeFileSync(path.join(projectDir, 'cad_sources.json'), JSON.stringify(mixedDoc));
   fs.copyFileSync(path.join(projectDir, 'cad_sources.json'), path.join(bundleProj, 'cad_sources.json'));
-  const entries = partLibraryStepEntries(projectDir, true);
-  assert.deepEqual(entries.map(e => e.relative).sort(), [PART_STEP_DIR + 'flagged.step', PART_STEP_DIR + 'legacy.step']);
-  assert.deepEqual(partLibraryStepEntries(projectDir, false).map(e => e.relative).sort(), [PART_STEP_DIR + 'flagged.step', PART_STEP_DIR + 'legacy.step']);
+  const entries = partLibraryStepEntries(projectDir, 'demo', true);
+  assert.deepEqual(entries.map(e => e.relative).sort(), [PART_STEP_DIR + 'demo/flagged.step', PART_STEP_DIR + 'demo/legacy.step']);
+  assert.deepEqual(partLibraryStepEntries(projectDir, 'demo', false).map(e => e.relative).sort(), [PART_STEP_DIR + 'demo/flagged.step', PART_STEP_DIR + 'demo/legacy.step']);
   assert.deepEqual(
     packager.copyPartSteps(out, { includeFrame: false, partLibrarySteps: entries, cadSourceRoot: cadRoot }).sort(),
-    [PART_STEP_DIR + 'flagged.step', PART_STEP_DIR + 'legacy.step'],
+    [PART_STEP_DIR + 'demo/flagged.step', PART_STEP_DIR + 'demo/legacy.step'],
   );
   const bothOk = await packager.verifyLogicalBundle(out);
   assert.deepEqual((bothOk.violations as string[]).filter(v => v.includes('part STEP') || v.includes('part-library STEP')), []);
-  fs.rmSync(path.join(out, PART_STEP_DIR, 'legacy.step'));
+  fs.rmSync(path.join(out, PART_STEP_DIR, 'demo', 'legacy.step'));
   const missingLegacy = await packager.verifyLogicalBundle(out);
-  assert.ok((missingLegacy.violations as string[]).some(v => v.includes('part-library STEP missing: files/STEP-parts/legacy.step')));
+  assert.ok((missingLegacy.violations as string[]).some(v => v.includes('part-library STEP missing: files/STEP-parts/demo/legacy.step')));
 }));

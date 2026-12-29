@@ -759,7 +759,7 @@ export function createReaderSurfaces(options: ReaderSurfaceOptions) {
   }
 
   function initialRouteView(sp: URLSearchParams, fallback: RoutedView, requestedRoute?: BuilderRoute): RoutedView {
-    const route = requestedRoute || readBuilderRoute({ hash: (typeof location !== 'undefined' && location.hash) || '', search: '?' + sp.toString() });
+    const route = requestedRoute || readBuilderRoute({ hash: (typeof location !== 'undefined' && location.hash) || '', pathname: typeof location === 'undefined' ? '' : location.pathname, search: '?' + sp.toString() });
     const view = routeView(route.view);
     if ((view === 'intro' && !introductionAvailable()) || (view === 'guide' && !guidedSetup()) || (view === 'primer' && !primerAvailable())) return 'builder';
     if (view === 'deliv' && (!deliverables() || !CONFIGURATION_STATE.configured)) return 'builder';

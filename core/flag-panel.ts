@@ -1,4 +1,4 @@
-import { builderRouteUrl, readBuilderRoute, routeProjects } from './builder-route.js';
+import { builderRouteUrl, projectPaths, readBuilderRoute, routeProjects } from './builder-route.js';
 import { staticBundleId } from './data-transport.js';
 import { CLOSE_MARK_HTML, escHTML } from './primitives.js';
 import { buildNow, currentFlagKey, flagArrival, flagSubject, openFlagArrival, showFlagged, type FlagPlace, type FlagReceiver, type FlagRecord, type FlagSubject } from './flags.js';
@@ -82,7 +82,7 @@ function flagPlace(subject: FlagSubject): FlagPlace {
   }
   const query = kept.toString();
   return {
-    address: (url.pathname.split('/').pop() || '') + (query ? '?' + query : '') + url.hash,
+    address: (projectPaths() ? url.pathname.slice(1) : url.pathname.split('/').pop() || '') + (query ? '?' + query : '') + url.hash,
     projects: routeProjects(route), build,
     guideProject: guide ? String(PROJECT_STATE.projKey || '') : '',
     guideRev: Number(guide?.rev || 0) || 0,
