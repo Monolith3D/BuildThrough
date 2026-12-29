@@ -26,6 +26,36 @@ test('a project with no options keys its saved state by project, while its addre
   }
 });
 
+test('build IDs follow the route during loading and the selected size after loading', () => {
+  const matrix = MATRIX_STATE.MAT, project = PROJECT_STATE.projKey, hash = location.hash;
+  const { treeCfg, cfgSize } = CONFIGURATION_STATE;
+  const height = { id: 'build_z', min: 250, max: 350, step: 50, default: 300 };
+  const base = { version: 1, axes: [], sections: [], rows: [] };
+  try {
+    setProject('projKey', 'adjustable');
+    location.hash = '#adjustable/ALL-350';
+    setMatrix('MAT', null);
+    assert.equal(currentBuildId(), 'ALL-350');
+    setMatrix('MAT', { ...base, dimensions: [height] });
+    setConfiguration('treeCfg', {});
+    for (const size of [250, 300, 350]) {
+      setConfiguration('cfgSize', { build_z: size });
+      assert.equal(currentBuildId(), 'ALL-' + size);
+    }
+    setMatrix('MAT', { ...base, dimensions: [{ ...height, min: 300, max: 300 }] });
+    assert.equal(currentBuildId(), 'adjustable');
+    setMatrix('MAT', { ...base, axes: [{ id: 'mode', values: [{ code: 'A' }] }] });
+    setConfiguration('treeCfg', { mode: 'A' });
+    assert.equal(currentBuildId(), 'A');
+  } finally {
+    location.hash = hash;
+    setMatrix('MAT', matrix);
+    setProject('projKey', project);
+    setConfiguration('treeCfg', treeCfg);
+    setConfiguration('cfgSize', cfgSize);
+  }
+});
+
 test('normalizeCfg and pickCfgValue recompute size keys after exclusions and intent restoration change active bounds', () => {
   const original = MATRIX_STATE.MAT;
   const originalConfig = { ...CONFIGURATION_STATE.treeCfg };
