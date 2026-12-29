@@ -13,6 +13,7 @@ import { sceneOccurrences } from '../../core/placement.js';
 import type { Body } from '../../core/arrivals.ts';
 import { outlineBy, type Outline } from '../../core/outlines.ts';
 import { sceneTarget } from '../../core/scene-assets.ts';
+import { recipeFamily } from '../../core/size-recipe.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, readDeclarations } from './declarations.ts';
@@ -442,11 +443,12 @@ function configurationOf(matrix: unknown, recipe: unknown, lib: CoreModules): { 
   const numbers = (raw: Json): Record<'min' | 'max' | 'step' | 'default', number> => ({ min: Number(raw['min']), max: Number(raw['max']), step: Number(raw['step']), default: Number(raw['default']) });
   const dimensions = arr(matrix, 'dimensions').filter(isRecord).flatMap((raw): Dimension[] => typeof raw['id'] === 'string' && Object.values(numbers(raw)).every(Number.isFinite) ? [{ id: raw['id'], ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : {}), ...numbers(raw) }] : []);
   const axes = arr(matrix, 'axes').filter(isRecord).filter(axis => !lib.sizeKeyed(axis)).map(a => ({ id: str(a['id']), values: arr(a, 'values').filter(isRecord).map(v => str(v['code'])) })).filter(a => a.id);
-  const drawnAt = (config: Record<string, string>): Json => rec(rec(rec(recipe, 'families'), config[str(rec(recipe)['axis'])] ?? ''), 'size');
+  const sizes = { axis: str(rec(recipe)['axis']), families: rec(recipe, 'families') };
   const samples = new Map<string, { params: Params; config: Record<string, string> }>();
   const builds = lib.matrixBuildConfigs(matrix);
   for (const build of builds.length ? builds : [{}]) {
-    const config: Record<string, string> = { ...build }, drawn = drawnAt(config), size = Object.fromEntries(dimensions.map(d => [d.id, Number(drawn[d.id] ?? d.default)]));
+    const config: Record<string, string> = { ...build }, family = recipeFamily(sizes, config);
+    const drawn = family ? rec(sizes.families[family], 'size') : {}, size = Object.fromEntries(dimensions.map(d => [d.id, Number(drawn[d.id] ?? d.default)]));
     lib.applySizeKeys(matrix, config, size);
     const params = { ...Object.fromEntries(axes.map(({ id }) => [id, config[id] ?? ''])), ...size };
     into(samples, paramsKey(params), () => ({ params, config }));
