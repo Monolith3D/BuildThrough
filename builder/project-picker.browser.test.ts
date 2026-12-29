@@ -13,7 +13,7 @@ const PROJECTS = ['a', 'b', 'c', 'd', 'e'], PAIRS = [['a', 'b'], ['b', 'c'], ['b
 const BOOT = `
   const [{ DATASETS }, { setSettings }, { readBuilderRoute }, picker] = await Promise.all(['core/datasets.js', 'core/state-settings.js', 'core/builder-route.js', 'builder/project-picker.js'].map(url => import(url)));
   for (const id of ${JSON.stringify(PROJECTS)}) DATASETS[id] = { label: id.toUpperCase(), base: '/cards/' + id };
-  setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true } }, cardFilms: { a: {}, b: { round: 1 }, d: {}, e: {} } });
+  setSettings('BUILDER_SETTINGS', { version: 1, _rev: 0, projectAvailability: {}, cfgCameraDir: null, projectsHome: { main: 'https://example.org/#projects' }, phaseSurfaces: { a: { 'builder.project-selector': true }, r: { 'builder.downloads-only': true } }, cardFilms: { a: {}, b: { round: 1 }, d: {}, e: {} } });
   const items = await picker.installProjectPicker(), { project } = readBuilderRoute(location);
   if (project) document.body.dataset.opened = project;
   else {
@@ -52,7 +52,7 @@ async function tabs(run: (open: (query?: string) => Promise<Page>, context: Brow
 }
 const film = (kind: string) => readFileSync(new URL('../tests/fixtures/card-film.' + kind, import.meta.url)), FILM = film('mp4'), FULL_COLOUR = film('webm');
 const tile = (page: Page | Frame, id: string) => page.locator(`#buildTiles [data-item="${id}"]`), button = (page: Page, id: string) => tile(page, id).locator('.pv-open'), pill = (page: Page, says: string) => page.locator('#buildTiles .pick-pill', { hasText: says });
-const picked = (page: Page) => page.locator('#buildTiles .projtile.picked').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.item).sort().join(''));
+const picked = (page: Page | Frame) => page.locator('#buildTiles .projtile.picked').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.item).sort().join(''));
 const why = async (page: Page, id: string) => (await tile(page, id).locator('.facts').innerText()).trim();
 async function pick(page: Page, ...ids: string[]): Promise<boolean> {
   for (const id of ids) { if (await button(page, id).isDisabled()) return false; await button(page, id).click(); }
@@ -158,6 +158,39 @@ test('a page of files only leads back to the list it was opened from, not to ano
   const page = await context.newPage();
   await page.goto(at.base + '/start?lang=en#f');
   assert.equal(await page.locator('a', { hasText: 'All projects' }).first().getAttribute('href'), at.base + '/start?lang=en');
+}));
+test('All projects returns from a direct project or guide path with only the combined selection', () => tabs(async (open, context) => {
+  const page = await context.newPage(), link = page.getByRole('link', { name: 'All projects' });
+  const doc = moduleDocument('', `<base data-project-paths href="/"><script id="builder-brand" type="application/json">{"publicOrigin":"${at.base}"}</script><div class="crumbs"></div>`, BOOT + `
+    const { projectsHomeAddress, leaveForProjects } = await import('core/projects-home.js');
+    const { installProjectLinks } = await import('core/project-links.js');
+    installProjectLinks([{ project: 'b', previousSlugs: ['former'] }]);
+    const { setCrumbs } = await import('core/primitives.js');
+    setCrumbs(document.body, [{ label: 'All projects', href: projectsHomeAddress(), onClick: leaveForProjects }]);`);
+  await page.route('https://example.org/**', route => route.fulfill({ contentType: 'text/html', body: '<div id="projects"></div>' }));
+  for (const [path, query] of [['/b', ''], ['/c+former/C-D+A-B/former/rails/2', '?pick=b%2Cc']] as const) {
+    const direct = at.base + path + '?pick=old&lang=en', home = 'https://example.org/' + query + '#projects';
+    await page.route(direct, route => route.fulfill({ contentType: 'text/html', body: doc }));
+    await page.goto(direct);
+    assert.equal(await link.getAttribute('href'), home);
+    await link.click();
+    await page.waitForURL(home);
+    await page.reload();
+    assert.equal(page.url(), home);
+    assert.equal(await picked(await open(new URL(page.url()).search)), query ? 'bc' : '');
+    await page.goBack();
+    assert.equal(page.url(), direct);
+    assert.equal(await link.getAttribute('href'), home);
+  }
+  const direct = page.url();
+  await page.route(url => url.pathname === '/builder', route => route.fulfill({ contentType: 'text/html', body: moduleDocument('', '', BOOT) }));
+  await page.goto(at.base + '/framed');
+  const frame = must(page.frames()[1], 'embedded picker');
+  await frame.goto(direct);
+  await frame.getByRole('link', { name: 'All projects' }).click();
+  await tile(frame, 'b').waitFor();
+  assert.equal(await picked(frame), 'bc');
+  assert.equal(frame.url(), at.base + '/builder?lang=en&pick=b%2Cc');
 }));
 test('a project opens again in the build its last one became, and Configure opens its choices', () => tabs(async (open, context) => {
   await context.route('**/plugins/moved/index.js', route => route.fulfill({ contentType: 'text/javascript', body: "export const resolveSavedRoute = ({ project, code }) => code === 'A-B' ? { project, code: 'A-C' } : null;" }));

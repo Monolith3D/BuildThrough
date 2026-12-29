@@ -1,5 +1,6 @@
 import { flagHTML } from '../core/flags.js';
 import { fetchSitePlugins } from '../core/project-plugins.js';
+import { pickerReturnAddress, visitProjectsPage } from '../core/projects-home.js';
 import { projectKeys, projectSlug, projectId } from '../core/project-links.js';
 import { bundleLacksData, fetchData, runtimeResourceURL } from '../core/data-transport.js';
 import { builderRouteUrl, projectPaths, readBuilderRoute, type BuilderRouteView } from '../core/builder-route.js';
@@ -96,10 +97,17 @@ export async function installProjectPicker(): Promise<PickItem[]> {
   }
   const allItems = orderedItems(pickItems(Object.keys(DATASETS).filter(isProjectEnabled), await pages), (SETTINGS_STATE.BUILDER_SETTINGS as {projectOrder?:unknown} | null)?.projectOrder);
   const selected = () => routeProjects(readBuilderRoute(location));
-  const address = () => pickerAddress(selected().length > 1 ? selected().sort() : []);
+  const address = () => {
+    const ids = selected(), picker = pickerAddress(ids.length > 1 ? ids : []);
+    return window.top && window.top !== window ? picker : pickerReturnAddress(picker, THEME.publicOrigin, SETTINGS_STATE.BUILDER_SETTINGS);
+  };
   installProjectSelectorHooks({
     projectsAddress: address,
-    leaveForProjects: replace => boot(address(), { replace }),
+    leaveForProjects: replace => {
+      const target = address();
+      if (new URL(target).origin === location.origin) boot(target, { replace });
+      else visitProjectsPage(target, replace);
+    },
     crumbs: (_project, label) => {
       const labels = selected().map(labelOf);
       return labels.length > 1 ? [{label:labels.length + ' combined projects', fileLabel:listPhrase(labels)}] : [{label}];
