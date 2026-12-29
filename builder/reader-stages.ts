@@ -293,14 +293,15 @@ export function createStagesScreen(R: ReaderContext) {
     const { g, start: i, end, steps } = run;
     const n = steps.length;
     const th = ctx.thumbs[g];
-    const { partner } = ctx, pending = !partner && PROJECT_STATE.DS?.derivedPaths?.bom && !BUILDER_DOCS_STATE._deliv;
+    const { partner } = ctx, open = GUIDE_STATE.OPEN;
+    const pending = !partner && PROJECT_STATE.DS?.derivedPaths?.bom && !BUILDER_DOCS_STATE._deliv;
     const node = ctx.progress.groups[g], r = node ? Math.min(node.r, n - 1) : -1;
     const isDone = !!(node && n > 0 && r >= n - 1);
     const isPartial = !!(node && !isDone && r >= 0);
     const seqLocked = !ctx.reachable && !node;
     const isReady = !isDone && !isPartial && !seqLocked && !ctx.waits;
     const pct = n > 0 ? Math.round(100 * (isDone ? n : Math.max(0, r + 1)) / n) : 0;
-    const { config } = (partner?.open ?? GUIDE_STATE.OPEN)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
+    const { config } = (partner?.open ?? open)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
     const pv = seqLocked ? 'Locked' : isDone ? labels.replay : isPartial ? labels.resume + ' <span class="pvcount">' + (r + 1) + ' / ' + n + '</span>' : labels.play;
     const tile = tileEl({
       cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked', ctx.drawing && !th && 'drawing'].filter(Boolean).join(' '),
@@ -310,7 +311,7 @@ export function createStagesScreen(R: ReaderContext) {
       facts: stageFacts(run, partner), pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
     if (pending) void R.loadDeliverables().then(loaded => {
-      if (!loaded || !tile.isConnected) return;
+      if (!loaded || !tile.isConnected || GUIDE_STATE.OPEN !== open) return;
       const facts = stageFacts(run);
       if (facts) tile.querySelector('.pv')?.before(textBlockEl('facts', facts));
     });

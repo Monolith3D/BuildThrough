@@ -32,9 +32,13 @@ const BOOT = `
     matrix.setMatrix('MAT', waits ? null : tree);
     model.setModel('registry', new Map([...new Set([...(guide?.parts ?? []), ...parts.map(id => 'occ|' + id)])].map(key => [key, key.startsWith('tmpdup|') ? { meshes: [], narrationOnly: true } : { meshes: [], occId: key.slice(4) }])));
     model.setModel('MANIFEST', { main: { parts: parts.map(id => ({ occId: id, name: id, componentId: id })) } });
-    guides.setGuide('GUIDE', guide); guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: {}, has: key => !gone.includes(key) }));
-    conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
-    model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
+    guides.setGuide('GUIDE', guide); conf.setConfiguration('configured', configured);
+    window.chooseBuild = (selection, out = []) => {
+      conf.setConfiguration('treeCfg', selection);
+      model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(selection) ?? { rows: [], config: {} }, out: new Set(out) } : null);
+      guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: selection, has: key => !out.includes(key) }));
+    };
+    window.chooseBuild(config, gone);
     const said = { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' };
     docs.setBuilderDocs('_delivFailures', bom === 'failed' ? { bom: said } : {});
     docs.setBuilderDocs('_deliv', !bom || bom === 'loading' || bom === 'pending' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
@@ -76,7 +80,7 @@ async function page(): Promise<Page> {
   }
   return shared;
 }
-type InPage = { openProject(given: Given): void; api: Record<string, (...args: unknown[]) => unknown>; log: string[]; seen: typeof seen; leave(): void; matrixArrives(): void };
+type InPage = { openProject(given: Given): void; chooseBuild(config: Record<string, string>): void; nextCard(): void; api: Record<string, (...args: unknown[]) => unknown>; log: string[]; seen: typeof seen; leave(): void; matrixArrives(): void };
 const seen = (w: InPage) => {
   const KINDS = ['cfgtile', 'delivtile', 'stagetile', 'soontile', 'primertile'], text = (el: ParentNode | null | undefined, inside: string) => el?.querySelector(inside)?.textContent ?? '';
   const tiles = [...document.querySelectorAll<HTMLElement>('#buildTiles .btile')];
@@ -260,7 +264,7 @@ test('opening the last step directly counts the next stage by bought units when 
   const tile = own.locator('#pvNext .stagetile'), facts = tile.locator('.facts');
   const next = async (bom: 'pending' | 'failed') => {
     await does({ guide, bom, ...CHOSEN });
-    await own.evaluate(() => (window as unknown as { nextCard(): void }).nextCard());
+    await own.evaluate(() => (window as unknown as InPage).nextCard());
     assert.equal(await tile.count(), 1);
   };
   try {
@@ -272,6 +276,29 @@ test('opening the last step directly counts the next stage by bought units when 
   await next('failed');
   assert.equal(await facts.count(), 0);
   await own.evaluate(() => document.getElementById('pvNext')?.replaceChildren());
+});
+test('changing builds while the list loads counts every page of the new stage on both cards', async () => {
+  const own = await page(), guide = guideOf([
+    { stage: 'Bench', id: 's1', shows: ['occ|a'] },
+    { stage: 'Frame', id: 's2', shows: ['occ|b'] },
+    { stage: 'Frame', id: 's3', shows: ['occ|c'] },
+  ]);
+  const list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', category: 'Parts', quantity: 3 }],
+    occurrences: Object.fromEntries(['a', 'b', 'c'].map(unit => [unit, { item: 'bracket', unit }])) };
+  await own.route('**/projects/demo/bom.json', route => route.fulfill({ json: list }));
+  await own.evaluate(async given => {
+    const w = window as unknown as InPage;
+    w.openProject(given);
+    w.api.enterBuilder?.();
+    w.api.applyView?.('config');
+    w.chooseBuild({ size: 'L' });
+    await w.api.loadDeliverables?.();
+    w.api.applyView?.('builder');
+    w.nextCard();
+  }, { ...CHOSEN, guide, rows: parts('a', 'b', 'c'), gone: ['occ|c'], bom: 'pending' } satisfies Given);
+  const stages = await own.locator('#buildTiles .stagetile .facts').allTextContents(), next = await own.locator('#pvNext .facts').allTextContents();
+  await own.evaluate(() => document.getElementById('pvNext')?.replaceChildren());
+  assert.deepEqual({ stages, next }, { stages: ['1 part', '2 parts'], next: ['2 parts'] });
 });
 test('a repeat counts the parts of the second unit in preparation, only when it represents that unit', async () => {
   const guide = guideOf([
