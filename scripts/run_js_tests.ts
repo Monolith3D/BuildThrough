@@ -44,12 +44,6 @@ const FILE_LIMIT_SECONDS = 60;
 const IDLE_FLOOR = 0.4;
 const FULL_ONLY_REASON = 'full only';
 const KERNEL = 'core/step-assembly-kernel.test.ts';
-const LONGER: Record<string, { seconds: number; why: string }> = {
-  'tests/server/joins_lean_history.test.ts': { seconds: 120, why: 'one case writes 80 revisions of a 45 MB graph, each synced to disk' },
-  'tests/server/joins.test.ts': { seconds: 120, why: 'it compiles a design of 1,026 builds three times, and the gate plays every page of each' },
-  'tests/server/studio_import_promotion_geometry.test.ts': { seconds: 120, why: 'every case runs a real fixture import and promotion end to end' },
-  'tests/pipeline/builder_progress_switch.test.ts': { seconds: 120, why: 'three walks through the served Builder, each building guide progress first' },
-};
 const ALONE: Record<string, string> = {
   'tests/pipeline/builder_journey.test.ts': 'it holds a real browser to waits of a few seconds',
   'tests/pipeline/theme_parity.test.ts': 'it runs three Playwright theme walkthroughs in a real browser',
@@ -208,7 +202,7 @@ async function main(): Promise<void> {
   const siteStandard = parsed.site ? siteStandardComponentsDir(parsed.site) : null;
   if (siteStandard && !process.env[STANDARD_COMPONENTS_ENV]) process.env[STANDARD_COMPONENTS_ENV] = siteStandard;
 
-  const longer: Record<string, { seconds: number; why: string }> = { ...LONGER };
+  const longer: Record<string, { seconds: number; why: string }> = {};
   const aloneMap: Record<string, string> = { ...ALONE };
   for (const dir of external.dirs) {
     const cfgPath = join(dir, 'runner.json');

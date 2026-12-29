@@ -285,7 +285,6 @@ test('review fixes: refusals that used to be accepted, a stale write-sequence, a
   const turn = await write({ op: 'add', join: { id: 'turn', verb: 'actuate', base: { result: 'rear_install' }, moves: { result: 'back_sheet' }, motion: { kind: 'hinge', axis: '+z', through: '@rear sheet', angle: 30 }, returns: true } });
   assert.ok(codes(turn).includes('BAD_SHAPE'), String(JSON.stringify(turn['problems'])).slice(0, 300));
   // Write the Builder sequence compiles the graph as it is now: an edit after the last compile is shipped, and the revision stamped.
-  await handle({ op: 'compile', dataset: 'enclosure' } as never);
   const titled = await write({ op: 'set-text', id: 'rear_install', title: 'Clip the rear panel on' });
   assert.equal(titled['ok'], true);
   // The guide teaches the first corner and the first vertical, and shows the other copies done: derived.
@@ -297,8 +296,9 @@ test('review fixes: refusals that used to be accepted, a stale write-sequence, a
     assert.ok(codes(redirected).includes('RENAMED_OP'), `${retired}: ${JSON.stringify(redirected).slice(0, 300)}`);
   }
   assert.ok(codes(await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev - 1 } as never) as Json).includes('STALE_REVISION'), 'build names the revision it ships');
-  const preview = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
+  const preview = await handle({ op: 'compile', dataset: 'enclosure', arrivals: false } as never) as Json;
   assert.equal(preview.ok, true);
+  assert.equal(preview.rev, rev);
   const shipped = await compiledGuide();
   assert.ok(shipped.pages.some(page => page.title === 'Clip the rear panel on'));
   assert.equal(shipped.rev, rev);

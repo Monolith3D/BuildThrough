@@ -99,6 +99,7 @@ export interface BomPrints {
 }
 export interface BomSizedRules {
   at: Record<string, number>;
+  bought?: Record<string, BomSizeLaw & { name: string }>;
   lengths?: Record<string, BomSizeLaw & { supply: string }>;
   sheets?: Record<string, { thicknessMm: number; cut: [BomSizeLaw, BomSizeLaw]; outline?: { cornerRadiusMm: number } }>;
   cuts?: Record<string, BomSizeLaw>;
@@ -469,6 +470,25 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       out.push(withPrintCount(row, { ...row, url, fileLabel: 'STL' }));
       continue;
     }
+    const bought = sized.bought?.[name];
+    if (bought) {
+      const mm = sizeLawMm(bought, sized.at, size), refMm = sizeLawMm(bought, sized.at, sized.at);
+      if (!validCut(mm)) {
+        out.push({ ...row, note: NO_CUT_SIZE });
+        continue;
+      }
+      const length = String(round3(mm));
+      const { cadNames: _c, ...rest } = row;
+      const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
+      rest.name = bought.name.replace(/\{mm\}/g, length);
+      if (changed) {
+        delete rest.mergedFrom;
+        if (row.componentId) rest.componentId = rest.geomId = `${row.componentId}@${length}`;
+      }
+      links?.supplies.set(bomIdentity(row), bomIdentity(rest));
+      out.push(rest);
+      continue;
+    }
     const strip = sized.lengths?.[name];
     if (strip) {
       links?.supplies.set(bomIdentity(row), bomIdentity({ name: strip.supply }));
@@ -524,7 +544,7 @@ export function supplyRows(source: BomDocument | null | undefined, leftOut: Read
   });
 }
 
-const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
+export const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
 function memberOf(build: Build, project: BuildProject): BomMember {
   const { id, role, partNames, config } = project, stand = alignmentOf(build, id);
   const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
@@ -1051,6 +1071,10 @@ function validateSizedRules(sized: unknown, path: string): string[] {
     const axes = isRecord(rec.at) ? Object.keys(rec.at) : [];
     return [
       ...checkRecordEntries(rec.at, childPath(p, 'at'), requireFiniteNumber),
+      ...checkOpt(rec, p, 'bought', (v, bp) => checkRecordItems(v, bp, (e, ep) => [
+        ...validateSizeLaw(e, ep, axes),
+        ...(typeof e.name === 'string' && e.name.includes('{mm}') ? [] : [problemAt(childPath(ep, 'name'), 'must be a string containing {mm}')])
+      ])),
       ...checkOpt(rec, p, 'lengths', (v, lp) => checkRecordItems(v, lp, (e, ep) => [...validateSizeLaw(e, ep, axes), ...reqNonEmptyStr(e.supply, childPath(ep, 'supply'))])),
       ...checkOpt(rec, p, 'sheets', (v, sp) => checkRecordItems(v, sp, (e, ep) => {
         const out = [...requireFiniteNumber(e.thicknessMm, childPath(ep, 'thicknessMm')), ...checkOpt(e, ep, 'outline', (o, op) => isRecord(o) && typeof o.cornerRadiusMm === 'number' && o.cornerRadiusMm >= 0 ? [] : [problemAt(op, 'must give cornerRadiusMm, zero or more')])];

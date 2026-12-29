@@ -7,7 +7,7 @@ import { PROG_KEY, PROG_V, isBuilderDeploy } from './progress-constants.js';
 import { routeConfigCode } from './builder-route.js';
 import { isPhaseName } from './primitives.js';
 import { cfgCode } from './util.js';
-import { singleBuildMatrix } from './build-lanes.js';
+import { configurableMatrix, usesProjectBuildKey } from './dimensions.js';
 import type { BuildGuide, BuildPage, Guide, GuidePage } from './guide.js';
 import { readList } from './guide-lists.js';
 
@@ -25,14 +25,15 @@ const storeKey = (project: string): string => [PROG_KEY, ...(members().length ? 
 const cfgCodeForProgress = () => { try { return cfgCode() || ''; } catch (_) { return ''; } };
 const buildKey = () => {
   try {
-    return (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCodeForProgress() || routeConfigCode()) || PROJECT_STATE.projKey || 'build';
+    return (usesProjectBuildKey(MATRIX_STATE.MAT) ? '' : cfgCodeForProgress() || routeConfigCode()) || PROJECT_STATE.projKey || 'build';
   } catch (_) {
     return 'build';
   }
 };
 const progressKeyReady = () => {
   try {
-    return !(MATRIX_STATE.MAT && Array.isArray(MATRIX_STATE.MAT.axes) && MATRIX_STATE.MAT.axes.length) || !!cfgCodeForProgress();
+    const mat = MATRIX_STATE.MAT;
+    return !(mat && (mat.axes?.length || configurableMatrix(mat))) || !!cfgCodeForProgress();
   } catch (_) {
     return true;
   }

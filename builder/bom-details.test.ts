@@ -32,6 +32,12 @@ test('a picture turns one whole piece of the chosen build, and only what is load
   build(['m2_body', 'm2_shaft', 's3']);
   assert.deepEqual(turns(ALL, motor, screw, bracket), ['m2_body m2_shaft', 's3', ''], 'the pieces this build has');
 });
+test('a sized part separated by container only previews bodies from that container', () => {
+  const separated = { ...screw, componentId: 'cmp_screw@cover' }, longer = { ...screw, componentId: 'cmp_screw@cover@350' };
+  build(['s1', 'c1'], { ...LIST, data: [screw, separated], occurrences: { s1: { item: screw.componentId }, c1: { item: separated.componentId } } });
+  assert.deepEqual(turns(['s1', 'c1'], longer, { ...screw, componentId: 'cmp_screw@cover@350.5' }), ['c1', 'c1']);
+  assert.deepEqual(turns(['s1'], separated, longer), ['', '']);
+});
 test('a list that names no pieces is matched by the parts of the model', () => {
   setModel('MANIFEST', { assembly: { parts: [{ occId: 'p1', componentId: 'cmp_copy' }, { occId: 'p2', componentId: 'cmp_bracket' }] } });
   build(['p1'], [bracket]);
@@ -51,6 +57,23 @@ const record = (id: string, more: object = {}): CatalogueRecord => ({ id, kind: 
 const SCREW = record('m3x8', { name: 'M3 x 8 mm button head screw', specification: 'ISO 7380', description: 'Fixes the <b>belt</b> clamps.', notes: ['Black fits too.'], githubSources: [{ label: 'Project', url: 'https://github.com/org/project' }],
   resources: [{ label: 'Datasheet', url: 'https://example.org/iso.pdf', kind: 'reference-file' }], offers: Array.from({ length: 9 }, (_, i) => String(i)).map(n => ({ label: 'Seller ' + n, url: `https://seller${n}.example/`, region: 'EU', packSize: '100 pcs' })) });
 const KIT = record('kit', { kind: 'product', name: 'Hardware Kit', offers: [...Array(23).keys()].map(n => ({ label: 'Supplier ' + String(n), url: `https://example.org/${String(n)}` })) });
+
+test('a different motor length uses the whole CAD preview and leaves the original offers behind', () => {
+  build(ALL);
+  const catalogue = parseCatalogue({ schema: 1, revision: 'test', publishedAt: '2026-10-11T00:00:00Z', records: [record('motor-300')],
+    bindings: [{ projectId: 'demo', componentId: motor.componentId, catalogueId: 'motor-300' }] });
+  const sized = { at: { length: 300 }, bought: { Motor: { mm: 'length', name: 'Motor {mm} mm' } } };
+  const row = (length: number) => must(sizedBomRows([motor], sized, { length }).rows[0], 'the motor');
+  const longer = row(350);
+  assert.equal(longer.componentId, 'asm:motor@350');
+  assert.deepEqual(turns(ALL, longer), ['m1_body m1_shaft']);
+  assert.equal(catalogueRecordFor(catalogue, 'demo', row(300))?.id, 'motor-300');
+  assert.equal(catalogueRecordFor(catalogue, 'demo', longer), null);
+  const merged = { ...motor, componentId: 'another', mergedFrom: [motor.componentId] };
+  const fromMerge = (length: number) => catalogueRecordFor(catalogue, 'demo', must(sizedBomRows([merged], sized, { length }).rows[0], 'merged motor'));
+  assert.equal(fromMerge(300)?.id, 'motor-300');
+  assert.equal(fromMerge(350), null);
+});
 
 test('a row finds its record by exactly what it is', () => {
   const bind = (projectId: string, by: object, catalogueId: string) => ({ projectId, ...by, catalogueId });

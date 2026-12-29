@@ -20,7 +20,7 @@ const SIZE_FIELD = moduleDocument('config', '<div class="cfg-selector" id="cfgSe
   window.size = () => CONFIGURATION_STATE.cfgSize.bx;
   window.holdForUnreadSize = ui.holdForUnreadSize;
   document.body.dataset.ready = '1';`);
-const at = browserTests(() => ({ '/size': SIZE_FIELD, '/builder.html': moduleDocument('', '') }));
+const at = browserTests(() => ({ '/size': SIZE_FIELD, '/builder.html': moduleDocument('', ''), '/phone': moduleDocument('config', builderShellHTML()) }));
 
 const pageWith = pagesOf(at);
 
@@ -43,6 +43,91 @@ async function type(page: Page, text: string, leave: 'Tab' | 'Enter' | 'Done' = 
 }
 /** The size in effect, what the field shows, and the note under it. */
 const state = async (page: Page) => [await size(page), await field(page).inputValue(), await note(page).isVisible() ? await note(page).innerText() : ''];
+
+const phone = (run: (page: Page) => Promise<void>) => pageWith(async page => {
+  await page.goto(at.base + '/phone');
+  const viewport = await page.evaluate(async () => {
+    const response = await fetch('/builder/builder.html');
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const content = doc.querySelector<HTMLMetaElement>('meta[name=viewport]')?.content;
+    if (!content) throw new Error('No viewport tag');
+    document.querySelector('meta[name=viewport]')?.setAttribute('content', content);
+    document.getElementById('loadOverlay')?.remove();
+    document.documentElement.classList.add('dev-touch');
+    const { installAppHeight } = await import('../core/viewport.js');
+    installAppHeight();
+    return content;
+  });
+  assert.doesNotMatch(viewport, /interactive-widget/);
+  await run(page);
+}, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+async function visibleArea(page: Page, height: number, offsetTop: number) {
+  await page.evaluate(([h, top]) => {
+    const view = window.visualViewport;
+    if (!view) throw new Error('No visual viewport');
+    const event = view.height === h ? 'scroll' : 'resize';
+    Object.defineProperties(view, { height: { value: h, configurable: true }, offsetTop: { value: top, configurable: true } });
+    view.dispatchEvent(new Event(event));
+  }, [height, offsetTop] as const);
+  await frames(page);
+}
+
+const bounds = (page: Page, selector: string) => page.locator(selector).evaluate(el => {
+  const { top, bottom } = el.getBoundingClientRect();
+  return { top, bottom };
+});
+
+test('the focused size stays above Done as the keyboard resizes and pans Configure', () => phone(async page => {
+  await page.evaluate(async () => {
+    const { setMatrix } = await import('../core/state-matrix.js');
+    const { setConfiguration } = await import('../core/state-configuration.js');
+    const { buildConfigPanel } = await import('../core/config-ui.js');
+    const axes = ['Frame', 'Panel', 'Mount'].map(id => ({ id, label: id, values: [{ code: 'A', label: 'A' }, { code: 'B', label: 'B' }] }));
+    const dimensions = ['X', 'Y', 'Z'].map(id => ({ id, label: 'Build ' + id, unit: 'mm', min: 150, max: 500, step: 1, default: 250 }));
+    setMatrix('MAT', { version: 1, axes, sections: [], rows: [], dimensions });
+    setConfiguration('treeCfg', Object.fromEntries(axes.map(({ id }) => [id, 'A'])));
+    buildConfigPanel();
+  });
+  const z = '#cfgSel [data-dim-id="Z"] input';
+  await page.locator(z).focus();
+  assert.ok((await bounds(page, z)).top > 380);
+  for (const [height, top] of [[380, 0], [380, 280], [844, 0]] as const) {
+    await visibleArea(page, height, top);
+    const list = await bounds(page, '#cfgSel'), input = await bounds(page, z);
+    assert.deepEqual(await bounds(page, '.app'), { top, bottom: top + height });
+    assert.ok(input.top >= list.top && input.bottom <= list.bottom && input.top >= top && input.bottom <= top + height, JSON.stringify({ list, input }));
+    assert.ok(await page.locator(z).evaluate(el => el === document.activeElement));
+  }
+}));
+
+test('a part dialog keeps the focused note inside its scrolling body above the keyboard', () => phone(async page => {
+  await page.evaluate(async () => {
+    const { dialogShell, dialogFrameHTML } = await import('../core/chrome.js');
+    const bodyHTML = '<div class="partdlg-in" style="height:460px"></div><div class="flagline"><div class="flagpanel"><div class="flagwrite"><input class="flagnote"></div></div></div>';
+    dialogShell(dialogFrameHTML({ title: 'Bracket', bodyHTML }), 'partdlg');
+  });
+  await page.locator('.flagnote').focus();
+  await visibleArea(page, 380, 200);
+  assert.deepEqual(await bounds(page, '.dlgback'), { top: 200, bottom: 580 });
+  const dialog = await bounds(page, '.partdlg'), body = await bounds(page, '.dialog-body'), input = await bounds(page, '.flagnote');
+  assert.ok(dialog.top >= 212 && dialog.bottom <= 568);
+  assert.ok(input.top >= body.top && input.bottom <= body.bottom);
+}));
+
+test('a native dialog stays centered in the visible area when the keyboard opens', () => phone(async page => {
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'm-ui-dialog';
+    dialog.innerHTML = '<div style="height:460px"></div><input>';
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  });
+  await visibleArea(page, 380, 120);
+  const dialog = await bounds(page, '.m-ui-dialog'), input = await bounds(page, '.m-ui-dialog input');
+  assert.deepEqual(dialog, { top: 136, bottom: 484 });
+  assert.ok(input.top >= dialog.top && input.bottom <= dialog.bottom);
+}));
 
 test('a size typed with its unit or a decimal comma is the size that was meant, and an empty field keeps the one in effect', () => sizeField(async page => {
   assert.deepEqual(await type(page, '', 'Done'), [325, '325', '']);

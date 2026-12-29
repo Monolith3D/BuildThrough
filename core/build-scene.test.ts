@@ -24,6 +24,7 @@ const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
 const { beamLength, beamSizer, beamSizes, boxPart, configure, drawnFrom, everyAlignment, middleOf, only, openBuild, openRegistry, partOf, parts, tree, unplaced } = await import('./build-scene.support.ts');
 const { must } = await import('./checked.js');
+import type { Guide } from './guide.js';
 import type { PairMatrix } from './pairs.js';
 import type { Side, World } from './build-scene.support.ts';
 
@@ -304,6 +305,41 @@ test('beside its partner a guide plays at the chosen size, and a tool goes along
   arrangePages();
   assert.deepEqual(['left', 'right', 'jig', 'ruler'].map(id => { const { seat, placedSeat } = partOf({ registry: openRegistry() }, id).userData; return placedSeat && placedSeat.x - must(seat, id).x; }), [-50, 50, -50, undefined]);
   assert.equal(pageContext(() => true, () => true).seated, true);
+});
+
+const still = { dims: [], values: [0] };
+const slidingGuide = guideOf([{ stage: 'All', id: 'one', shows: ['occ|left'] }], {
+  sizes: { grid: { length: [100, 200] }, shifts: [[{ dims: ['length'], values: [0, 100] }, still, still]] },
+});
+function shiftIn(world: World, guide: Guide = slidingGuide) {
+  openBuild('slider', world);
+  setGuide('GUIDE', guide);
+  openGuideOfBuild();
+  return GUIDE_STATE.OPEN?.shift(0);
+}
+
+test('a guide steps with the size of the build it stands on, also when its own project has no sizes', () => {
+  const both = { sides: { rail, slider }, pairs: [beside] };
+  assert.deepEqual([100, 200].map(length => shiftIn({ ...both, size: { length } })), [[0, 0, 0], [100, 0, 0]]);
+  assert.equal(shiftIn({ sides: { slider }, pairs: [] }), null, 'alone no size is chosen');
+  assert.equal(shiftIn({ sides: { slider }, pairs: [], size: { length: 200 } }), null, 'a previous choice alone supplies no partner');
+});
+
+test('a guide without size dimensions keeps its steps beside a sized partner', () => {
+  const guide = { ...slidingGuide, sizes: { grid: {}, shifts: [[still, still, still]] } } satisfies Guide;
+  assert.equal(shiftIn({ sides: { rail, slider }, pairs: [beside], size: { length: 200 } }, guide), null);
+});
+
+test('a project missing its own sizing document keeps its steps at standard size beside a partner', () => {
+  for (const own of [{ ds: { sizes: beamSizer.file } }, { sizes: { sizer: beamSizer, doc: null } }, { matrix: { ...slider.matrix, dimensions: [beamLength] } }]) {
+    assert.equal(shiftIn({ sides: { rail, slider: { ...slider, ...own } }, pairs: [beside], size: { length: 200 } }), null);
+  }
+});
+
+test('a cached partner guide follows a change of size with the same parts', () => {
+  const own = openBuild('rail', { sides: { rail, slider: { ...slider, guide: slidingGuide } }, pairs: [beside] })('slider');
+  const at = (length: number) => guideOfPartner({ ...currentBuild(), size: { length } }, own)?.shift(0);
+  assert.deepEqual([at(100), at(200)], [[0, 0, 0], [100, 0, 0]]);
 });
 
 test('on the pages only the project whose guide is open keeps its standard size', () => {

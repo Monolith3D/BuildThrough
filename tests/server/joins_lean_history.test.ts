@@ -137,27 +137,23 @@ test('an interrupted last line and malformed lines are kept as they are', () => 
   assert.equal(fs.readFileSync(paths.history, 'utf8'), `${good}${lean}\nnot json\n!\n${torn}`);
 });
 
-test('80 revisions of a 45 MB graph keep a history under 100 MB, and the store grows under 1 MB a write besides its graph', () => {
-  const dataset = 'large';
+// Keep every 100 kB edit and its 15,000 findings in the long history. Check the effect of 370
+// more untouched positions separately, without writing those same 37 MB another 80 times.
+function historyGrowth(dataset: string, count: number, revisions: number): void {
   const paths = storePaths(dataset);
-  // A store whose graph is already 45 MB (450 positions of 100 kB), then 80 writes that each change one of them, each
-  // with its physical report standing at 15 000 findings (about 30 MB in full, as a large project write was), and each
-  // compiled: the head report and its receipt as compile writes them.
   fs.mkdirSync(paths.dir, { recursive: true });
-  const positions = Object.fromEntries(Array.from({ length: 450 }, (_v, k) => [`big${k}`, { name: `part_${k}_${'x'.repeat(100_000)}` }]));
+  const positions = Object.fromEntries(Array.from({ length: count }, (_v, k) => [`big${k}`, { name: `part_${k}_${'x'.repeat(100_000)}` }]));
   const empty = readGraph(dataset);
   storePlan(paths.graph, { ...empty, positions });
-  assert.ok(fs.statSync(paths.graph).size > 45_000_000);
+  assert.ok(fs.statSync(paths.graph).size > count * 100_000);
   const standing = Array.from({ length: 15_000 }, (_v, k) => finding(k));
   const meta = (graphRev: number): Json => ({ format: 'monolith-join-compile-report-v1', dataset, graphRev, stats: { steps: 300, stages: 14, tracks: 3000, groups: 600, carts: 40 },
     steps: Array.from({ length: 300 }, (_v, k) => ({ key: `js_${k}`, join: `j${k}`, kind: 'install', stage: 's', title: `Step ${k}`, beats: 2, families: ['A'], samples: ['a'] })),
     warnings: standing.slice(0, 2000), standing, physical: { status: 'incomplete', findings: standing.slice(0, 6000), accepted: [] } });
   const besidesGraph = (): number => [paths.dir, path.dirname(paths.history)].flatMap(dir => fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(dir, e.name)))
     .filter(file => file !== paths.graph && file !== paths.notes).reduce((total, file) => total + fs.statSync(file).size, 0);
-  // Each write names the revision the write before it returned: reading the 45 MB graph back only for that number cost
-  // a seventh of the case.
-  let before = besidesGraph(), largest = 0, rev = readGraph(dataset).rev;
-  for (let i = 0; i < 80; i++) {
+  let before = besidesGraph(), largest = 0, rev = empty.rev;
+  for (let i = 0; i < revisions; i++) {
     const next = commitGraph(dataset, rev, g => ({ ...g, positions: { ...g.positions, [`big${i}`]: { name: `part_${i}_${'y'.repeat(100_000)}` } } }), record(standing));
     const summary = compileSummary(meta(next.rev));
     writeOutput(paths.report, summary);
@@ -171,8 +167,11 @@ test('80 revisions of a 45 MB graph keep a history under 100 MB, and the store g
   assert.ok(fs.statSync(paths.report).size < 64 * 1024, 'the head report is its summary');
   const size = fs.statSync(paths.history).size;
   assert.ok(size < 100 * 1024 * 1024, `history ${size} bytes`);
-  assert.equal(readReceipts(paths.history).filter(l => l.receipt).length, 80);
+  assert.equal(readReceipts(paths.history).filter(l => l.receipt).length, revisions);
   const graph = readGraph(dataset), first = readReceipts(paths.history)[0]?.receipt;
   const oldest = graphAt(dataset, graph, first?.previousRev ?? 0);
-  assert.equal((oldest?.graph.positions['big79'] as { name: string }).name.slice(0, 9), 'part_79_x', 'the oldest revision reads back');
-});
+  assert.deepEqual(oldest?.graph.positions, positions, 'every original position reads back');
+}
+
+test('80 revisions keep history under 100 MB, growing under 1 MB per write besides the graph', () => historyGrowth('long', 80, 80));
+test('a 45 MB graph still grows the store by less than 1 MB per write besides the graph', () => historyGrowth('large', 450, 3));
