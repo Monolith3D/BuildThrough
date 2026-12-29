@@ -10,8 +10,8 @@ import { roundHalfEven } from './rounding.ts';
 import { FileSystemError, InputError } from './errors.ts';
 import { commitLock, createTempFile, fileSystemError, makeFolders, pathText, readText, removeFile, replaceFile, resolvePath, writeBytes } from './files.ts';
 import { JsonFloat, dumps, parse, parseBytes, toFloat } from './storage_json.ts';
-import { add, cross, orthoBasis, scale, sub as minus } from './joins/vec.ts';
-import { dot, eigh3, mean1d, meanRows, norm, npRound, rowIds, transformPoints, type Mat } from './numeric.ts';
+import { add, cross, scale, sub as minus } from './joins/vec.ts';
+import { dot, eigh3, fma, mean1d, meanRows, norm, npRound, rowIds, transformPoints, type Mat } from './numeric.ts';
 import { at, f64At, got, i32At, must, numAt } from './checked.ts';
 
 type Dict = Record<string, unknown>;
@@ -292,8 +292,8 @@ function moments(points: Point3[], faces?: Int32Array) {
   const mean = scale(centre, 1 / weight);
   const { values, vectors } = eigh3(sums.map((row, i) => row.map((v, j) => v / weight - numAt(mean, i) * numAt(mean, j))));
   const [a, b, c] = values as Point3, lower = b - a, upper = c - b;
-  const normal = vectors.map(row => numAt(row, lower > upper ? 0 : 2)) as Point3;
-  return { normal, mean, spread: c - a, gap: Math.max(lower, upper), noise: Math.min(lower, upper) };
+  const axis = lower > upper ? 0 : 2;
+  return { axis, vectors, mean, spread: c - a, gap: Math.max(lower, upper), noise: Math.min(lower, upper) };
 }
 
 export function screwAxisCandidate(vertices: Float64Array, faces?: Int32Array): Dict | null {
@@ -303,22 +303,38 @@ export function screwAxisCandidate(vertices: Float64Array, faces?: Int32Array): 
   const axis = scores.indexOf(score);
   let direction = cardinal(axis), along = rows.map(row => numAt(row, axis)), plane = centered(projectPlane(rows, at(CARDINAL_PLANES, axis)));
   const weak = roundHalfEven(score, 6) < SCREW_AXIS_MIN_SCORE;
-  const unique = weak || !faces?.length ? [...new Map(rows.map(row => [row.join('|'), row])).values()] : rows;
+  const unique = weak || !faces?.length ? [...new Map(rows.map(row => [row.join('|'), row] as const)).values()].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2])) : rows;
   const surface = faces?.length ? moments(rows, faces) : moments(unique);
-  const alignment = Math.max(...surface.normal.map(Math.abs)), extent = Math.max(...extentsOf(boundsOf(vertices)));
+  const normal = surface.vectors.map(row => numAt(row, surface.axis)) as Point3;
+  const alignment = Math.max(...normal.map(Math.abs)), extent = Math.max(...extentsOf(boundsOf(vertices)));
   const tilted = surface.spread > extent ** 2 * POSITION_STEP && surface.gap * (1 - alignment ** 2) > surface.noise;
-  if (tilted || weak) {
-    const cloud = weak && faces?.length ? moments(unique) : surface;
-    const useSurface = tilted && (!weak || norm(cross(cloud.normal, surface.normal)) > POSITION_STEP);
-    const { normal, mean } = useSurface ? surface : cloud, basis = orthoBasis(normal);
-    const shifted = (useSurface ? rows : unique).map(row => minus(row, mean));
-    const projected = shifted.map(row => basis.map(col => dot(row, col))), measured = roundnessScore(projected);
-    if (tilted ? measured >= HEXAGON_MIN_SCORE : measured > score) {
+  const measure = (shifted: Vec[], basis: Mat, candidate: number, prefer = false): void => {
+    const columns = at(CARDINAL_PLANES, candidate).map(col => basis.map(row => numAt(row, col)));
+    const projected = shifted.map(row => {
+      const r0 = numAt(row, 0);
+      const r1 = numAt(row, 1);
+      const r2 = numAt(row, 2);
+      return columns.map(col => fma(r2, numAt(col, 2), fma(r1, numAt(col, 1), r0 * numAt(col, 0))));
+    });
+    const measured = roundnessScore(projected);
+    if (prefer ? measured >= HEXAGON_MIN_SCORE : measured > score) {
       score = measured;
-      direction = normal;
-      along = shifted.map(row => dot(row, normal));
+      direction = basis.map(row => numAt(row, candidate));
+      along = shifted.map(row => 0 + fma(numAt(row, 2), numAt(direction, 2), fma(numAt(row, 0), numAt(direction, 0), numAt(row, 1) * numAt(direction, 1))));
       plane = projected;
     }
+  };
+  if (weak) {
+    const shifted = centered(unique);
+    const spread = [0, 1, 2].map(col => shifted.map(row => numAt(row, col))), covariance = spread.map(a => spread.map(b => a.reduce((sum, v, i) => i ? fma(v, numAt(b, i), sum) : v * numAt(b, i), 0)));
+    if (covariance.every(row => row.every(Number.isFinite))) {
+      const basis = eigh3(covariance).vectors;
+      for (let i = 0; i < 3; i++) measure(shifted, basis, i);
+    }
+    if (!tilted && faces?.length) for (let i = 0; i < 3; i++) measure(shifted, surface.vectors, i);
+  }
+  if (tilted && (!weak || norm(cross(direction as Point3, normal)) > POSITION_STEP)) {
+    measure(rows.map(row => minus(row, surface.mean)), surface.vectors, surface.axis, true);
   }
   const [low, high] = rangeOf(along);
   if (score <= 0 || high - low <= EPS) return null;

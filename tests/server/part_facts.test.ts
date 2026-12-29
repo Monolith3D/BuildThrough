@@ -320,6 +320,18 @@ function checkTurnedAxis(mesh: Float64Array, angle: number, azimuth = 0): void {
   assert.ok(Math.abs(alignment) > 0.999999, `axis ${String(found)} at tilt ${angle} and azimuth ${azimuth}`);
 }
 
+test('a slotted set screw turns about its shank despite the flats in the slot', () => {
+  const rim = turnedMesh([[0, 2.5], [4, 2.5]]).vertices.filter(p => at(p, 2) === 0 || Math.abs(at(p, 1)) >= 0.4);
+  for (const x of [-2.4, 0, 2.4]) for (const y of [-0.4, 0.4]) rim.push([x, y, 4], [x, y, 2.72]);
+  checkTurnedAxis(Float64Array.from(rim.flat()), Math.PI / 4);
+});
+
+test('a twist lock turns about its bore despite its two opposing tabs', () => {
+  const lock = [...turned([[-5, 9], [-3.5, 9], [5, 7.5], [5, 6], [-5, 3], [1, 3]])];
+  for (const y of [-7, 7]) for (const x of [-2, 2]) for (let z = -3; z <= 3; z++) lock.push(x, y, z);
+  checkTurnedAxis(Float64Array.from(lock), Math.PI / 9);
+});
+
 test('a tilted hex bore and an unevenly triangulated washer survive quantization', () => {
   const nut = turnedMesh([[0, 4.6], [3.3, 4.6], [3.3, 2.5], [0, 2.5], [0, 4.6]], 6);
   const washer = turnedMesh([[0, 5], [1, 5], [1, 2], [0, 2], [0, 5]], 32);
