@@ -6,8 +6,9 @@ import { posixRelative, walk } from '../pipeline/builder_bundle_files.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { BUILDER_FILES, DATA_DIR, projectCheckFile, projectFolders, projectsRoots } from '../server/project_files.ts';
 import { LEGACY_BRAND_OPTION_ERROR, THEME_DOCUMENT, THEMES_ROOT, hasLegacyBrandOption, isThemeName } from '../server/theme.ts';
-import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
-import { profilePluginFolders, releasedProjectFolders } from './site.ts';
+import { PLUGINS_ENV, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
+import { releasedProjectFolders } from './site.ts';
+import { profileProjectFolders, withSiteProfileEnv } from './site_profile_env.ts';
 import { TRUNK_REF, gitText, runText, withProjects } from './script_utils.ts';
 import { playedPages, upTurn, type Camera, type Page, type PlayedPages, type Pose } from './played_cameras.ts';
 
@@ -325,14 +326,10 @@ export function main(argv: string[]): number {
   const savedPlugins = process.env[PLUGINS_ENV];
   try {
     const args = parser.parse(takePluginsOption(argv)), cliProjects = args.projects as string[] | null;
-    return withProjects(cliProjects?.length ? cliProjects : null, () => {
+    const site = args.site ? path.resolve(String(args.site)) : null;
+    return withSiteProfileEnv(site, () => withProjects(cliProjects?.length ? cliProjects : site ? profileProjectFolders(site) : null, () => {
       const command = String(args.command);
       const only = args.only as string | null;
-      const site = args.site ? path.resolve(String(args.site)) : null;
-      if (site && !pluginsRoots().length) {
-        const sitePlugins = profilePluginFolders(site);
-        if (sitePlugins.length) configurePlugins(sitePlugins);
-      }
     const rawTheme = args.theme ? String(args.theme) : null;
     const theme = rawTheme ? (isThemeName(rawTheme) ? rawTheme : path.resolve(rawTheme)) : null;
     const folders = projectFoldersAt(site);
@@ -385,7 +382,7 @@ export function main(argv: string[]): number {
     }
     console.log(`${command} ${failed ? 'FAILED' : 'passed'}`);
     return failed ? 1 : 0;
-    });
+    }));
   } finally {
     if (savedPlugins === undefined) delete process.env[PLUGINS_ENV];
     else process.env[PLUGINS_ENV] = savedPlugins;
