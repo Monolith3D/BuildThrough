@@ -22,12 +22,14 @@ const BOOT = `
     window.play(guide, ['s1', 's2', 's3', 's4', 's5']);
     setSurfaces('builderPreview', true);
     setPlayer('builderPlayGroup', 'Frame');
-    const counts = [1, 2, 3, 4, 3, 2, 1].map(index => {
+    const landed = [];
+    const counts = [1, 2, 3, 4, 5, 4, 3, 2, 1].map(index => {
       setCursor('cur', index);
       tracker.syncStageTracker();
+      if (document.querySelector('#pvTrackList .pvtrack-landed')) landed.push(index);
       return document.querySelector('#pvTrackList .pvtrack-n')?.textContent;
     });
-    return { counts, introduced: tracker.trackerIntroducedRows(1).map(row => row.count) };
+    return { counts, landed, introduced: tracker.trackerIntroducedRows(1).map(row => row.count) };
   };
   window.row = donor => {
     bom.setBomDonor(donor);
@@ -118,10 +120,11 @@ for (const width of [1440, 390]) test('installed parts follow each page of a ste
     { stage: 'Frame', id: 'base', shows: ['occ|s1'] },
     { stage: 'Frame', id: 'head', shows, moving: ['occ|s2'] },
     { stage: 'Frame', id: 'second', follows: true, shows, moving: ['occ|s3'] },
-    { stage: 'Frame', id: 'third', follows: true, shows, moving: ['occ|s4'] },
+    { stage: 'Frame', id: 'finish-second', follows: true, shows, moving: ['occ|s3'] },
+    { stage: 'Frame', id: 'third', follows: true, shows, moving: ['occ|s4', 'occ|s1'] },
     { stage: 'Frame', id: 'next', shows, moving: ['occ|s5'] }
   ]);
   const seen = await page.evaluate(own => (window as unknown as { installed(guide: unknown): unknown }).installed(own), chain);
   await page.close();
-  assert.deepEqual(seen, { counts: ['1x', '3x', '4x', '5x', '4x', '3x', '1x'], introduced: [3] });
+  assert.deepEqual(seen, { counts: ['1x', '3x', '3x', '4x', '5x', '4x', '3x', '3x', '1x'], landed: [2, 4, 5], introduced: [3] });
 });
