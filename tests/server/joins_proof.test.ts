@@ -26,6 +26,7 @@ const { testing, proofOf, operationIdentity } = await import('../../server/joins
 const { writeAnswer } = await import('../../server/joins/geometry.ts');
 const { must } = await import('../../server/checked.ts');
 
+type Operation = import('../../server/joins/operations.ts').Operation;
 type Json = Record<string, any>;
 let rev = 0;
 async function write(op: Json): Promise<Json> {
@@ -84,6 +85,47 @@ test('a kept collision reads as the blocker and where, a clear one resting on it
   writeAnswer('enclosure', k.key, { status: 'clear', probes: 1, findings: [], seat: [], deflection: [], thread: [], contact: [{ m: 0, p: member }], excusedNames: [] });
   const proven = proofOf(project, model, new Map(), catalogs as never).find(f => f.checkedAt === sm.sample.label)?.joins.find(j => j.join === 'install');
   assert.equal(proven?.status, 'proven', JSON.stringify(proven));
+});
+
+test('a read of one join answers its full row and never opens the CAD of the others', async () => {
+  const project = await loadProject('enclosure');
+  const parts = (id: string, name: string): Json => ({ id, verb: 'given', parts: [{ name }] });
+  const place = (id: string, base: string, input: string, dir: string): Json => ({ id, verb: 'join', base: { result: base }, inputs: [{ result: input, how: { kind: 'place', dir, distance: 100 } }] });
+  const joins = [{ id: 'frame', verb: 'reference', parts: [{ name: 'HFSB5-2020-*', in: ['*_Frame'] }] }, parts('back', '*_back_sheet'), place('fit-back', 'frame', 'back', '-y')];
+  const others = ([['left', 'back', '*_wall_sheet_L', 'x'], ['right', 'left', '*_wall_sheet_R', '-x'], ['lid', 'right', '*_lid_sheet', '-z']] as const).flatMap(([id, before, name, dir]) => [parts(id, name), place(`fit-${id}`, `fit-${before}`, id, dir)]);
+  // One family with its solids at rest, every read of a solid noted. A fresh model each time: nothing is kept from the read before.
+  const reading = (graphJoins: Json[]) => {
+    const model = buildModel({ ...project }, { format: 'monolith-join-graph-v2', dataset: 'enclosure', rev: 1, positions: {}, presentation: {}, joins: graphJoins } as never);
+    const sm = model.samples.find(m => m.sample === project.checkSamples.get(m.sample.family) && m.sample.label.startsWith('FL')) as Json;
+    const catalog = seatCatalog(sm, project), read = new Set<string>(), get = catalog.solids.get.bind(catalog.solids);
+    let reads = 0, catalogs = 0;
+    catalog.solids.get = id => { reads++; read.add(id); return get(id); };
+    const proof = (only?: string) => proofOf(project, model, new Map(), ((m: unknown) => {
+      catalogs++;
+      return m === sm ? catalog : null;
+    }) as never, only).map(f => ({ ...f, joins: f.joins.map(j => ({ ...j })) }));
+    return { sm, catalog, proof, read, count: () => reads, catalogs: () => catalogs };
+  };
+  const everything = reading([...joins, ...others]), scoped = reading([...joins, ...others]), alone = reading(joins);
+  // One kept answer, so that the row carries a finding with its blocker and not only a state.
+  const op = (scoped.sm.operations as Map<string, Operation[]>).get('fit-back')?.[0] as Operation, piece = testing.piecesOf(op)[0] as { movers: string[] };
+  const key = must(testing.keyOf(project, scoped.sm as never, scoped.catalog as never, op, piece.movers), 'the situation');
+  writeAnswer('enclosure', key.key, { status: 'collision', probes: 1, findings: [{ m: 0, p: 0, phase: 0, at: 42.5 }], seat: [], deflection: [], thread: [], contact: [], excusedNames: [], order: key.order });
+  scoped.read.clear();
+  const spent = scoped.count(), full = everything.proof(), row = scoped.proof('fit-back');
+  assert.deepEqual([...new Set(full.flatMap(f => f.joins.map(j => j.join)))].sort(), ['fit-back', 'fit-left', 'fit-lid', 'fit-right']);
+  assert.deepEqual(row, full.map(f => ({ ...f, joins: f.joins.filter(j => j.join === 'fit-back') })), 'the same status, reasons, motions and identity as in the full read');
+  assert.deepEqual(row.flatMap(f => f.joins.map(j => j.status)).sort(), ['collision', 'pending'], 'the family with its CAD has the finding, the one without waits');
+  const operations = scoped.sm.operations as Map<string, { movers: string[] }[]>, placed = (id: string): string[] => (operations.get(id) ?? []).flatMap(op => op.movers);
+  assert.ok(['fit-left', 'fit-right', 'fit-lid'].every(id => placed(id).length));
+  for (const id of ['fit-left', 'fit-right', 'fit-lid']) for (const part of placed(id)) assert.ok(!scoped.read.has(part), `${id} is not read for fit-back`);
+  assert.ok(placed('fit-back').every(part => scoped.read.has(part)));
+  alone.proof('fit-back');
+  const one = scoped.count() - spent;
+  assert.equal(one, alone.count(), 'three more joins in the guide cost nothing');
+  assert.ok(everything.count() > 3 * one, `one join read ${one} solids, all four ${everything.count()}`);
+  const opened = scoped.catalogs();
+  assert.deepEqual([scoped.proof('back').flatMap(f => f.joins), scoped.catalogs()], [[], opened], 'a part that is only given has nothing to prove and opens no CAD');
 });
 
 test('a check waits for the proofs before it', { timeout: 5000 }, async t => {
