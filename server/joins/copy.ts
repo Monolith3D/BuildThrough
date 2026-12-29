@@ -47,8 +47,14 @@ function partTypeMismatch(label: string, parts: string[], action: string): boole
   return !!named && !normalized(action).includes(named) && structural.includes(named) && structural.some(n => type(n) !== type(named));
 }
 
+function isLowerPartLetter(text: string, letter: string, offset: number): boolean {
+  if (letter === 'x' && /\d\s+$/.test(text.slice(0, offset)) && /^\s+\d/.test(text.slice(offset + 1))) return false;
+  if (letter === 'a' && offset > 0 && /\s$/.test(text.slice(0, offset)) && /^\s+[A-Za-z]/.test(text.slice(offset + 1))) return false;
+  return true;
+}
+
 export function displayCase(name: string): string {
-  const text = name.replace(/\b([a-z])\b/g, (m: string) => m.toUpperCase());
+  const text = name.replace(/\b([a-z])\b/g, (m: string, _g: string, offset: number, whole: string) => (isLowerPartLetter(whole, m, offset) ? m.toUpperCase() : m));
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 export const singularName = (name: string): string => name.replace(/([A-Za-z]{3,})s$/, (whole, stem: string) => /(?:s|u|i)$/i.test(stem) || whole === whole.toUpperCase() ? whole : stem);
@@ -100,7 +106,7 @@ export function validateCopyString(value: string, where: CopyOffence['where'], c
     out.push(offence(rule, value, where, suggestion));
   };
   const trimmed = value.trim();
-  if (kind !== 'text' && trimmed && (/^[a-z]/.test(trimmed) || /\b[a-z]\b/.test(value))) add('DISPLAY_CASE', `Write it ${JSON.stringify(displayCase(trimmed))}: a display name starts upper case, and a letter that tells like parts apart is upper case.`);
+  if (kind !== 'text' && trimmed && displayCase(trimmed) !== trimmed) add('DISPLAY_CASE', `Write it ${JSON.stringify(displayCase(trimmed))}: a display name starts upper case, and a letter that tells like parts apart is upper case.`);
   if (kind === 'text' && /(?:^|\s)[b-wyz](?=$|[\s,.)])/.test(value)) add('DISPLAY_CASE', 'A letter that tells like parts apart is upper case ("hinge C"), as its part name is.');
   if (kind === 'callout') {
     const named = trimmed.replace(/^\d+x\s+/, '');
@@ -174,7 +180,15 @@ export function validateCopy(guide: Guide, context: CopyContext = {}, builds: re
       out.push(offence('UNIT_LABEL', label, at, suggestion, `${at.path}: ${JSON.stringify(label)} names one part of a mixed unit. ${suggestion}`));
     }
   });
-  const movesOf = (page: GuidePage): { names: string; parts: string[] } => ({ names: [...new Set((page.moves ?? []).flatMap(({ name }) => name ? [/^M\d.*\b(?:SHCS|BHCS|FHCS)\b/i.test(name) ? 'fastener' : name] : []))].sort().join('|'), parts: (page.moves ?? []).flatMap(move => keysOf(move.of)) });
+  const moveLabel = (name: string): string => /^M\d.*\b(?:SHCS|BHCS|FHCS)\b/i.test(name) ? 'fastener' : name;
+  const movesOf = (page: GuidePage): { names: string; parts: string[] } => {
+    const parts = (page.moves ?? []).flatMap(move => keysOf(move.of));
+    const labels = (page.moves ?? []).flatMap(move => move.name ? [moveLabel(move.name)] : keysOf(move.of).flatMap(part => {
+      const own = names.get(part);
+      return own ? [moveLabel(own)] : [];
+    }));
+    return { names: [...new Set(labels)].sort().join('|'), parts };
+  };
   const repeated = new Set<number>(), seen = new Set<string>();
   for (const { pages } of builds) pages.forEach((at, i) => {
     const page = guide.pages[at], before = guide.pages[pages[i - 1] ?? -1], pair = `${pages[i - 1]} ${at}`;

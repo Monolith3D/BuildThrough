@@ -282,3 +282,21 @@ test('imported part identities keep their physical specification, authored copy 
   const found = validateCopy(own, { ...ctx, partNames: { 'MGN7H Carriage': 'MGN7H Carriage', '100x100mm_silicone_bed_heater': '100x100mm silicone bed heater' }, occurrenceNames: { c: 'MGN7H Carriage' } });
   assert.deepEqual(found.map(o => `${o.rule} ${o.where.path}`), ['CONFIGURATION_CODE pages[0].title']);
 });
+
+test('DISPLAY_CASE allows dimension separators and English articles while still catching part letters', () => {
+  for (const ok of ['M5 shim, 8 x 1 mm', '5 x 3 mm latex (3050)', 'O-ring 29.6 x 3.55 mm (36.7 mm OD)', '100W PTC heater core (98 x 32 mm)', 'Daylight on a Matchstick']) {
+    assert.deepEqual(validateCopyString(ok, { path: 'partNames' }, {}, true, 'callout', true), [], ok);
+  }
+  for (const bad of ['flap rail a', 'Knuckle c', 'Printed 6mm AWD XY joint right a', 'Bracket a (left)', 'Housing x', 'a bolt']) {
+    assert.ok(rules(validateCopyString(bad, { path: 'partNames' }, {}, true, 'callout', true)).includes('DISPLAY_CASE'), bad);
+  }
+});
+
+test('REPEATED_TITLE allows consecutive steps moving disjoint parts of the same type without explicit move labels', () => {
+  const sameParts = guideOf([
+    { id: 'r_nuts', title: 'Insert the homing switch T-nuts', stage: 'Switches', shows: ['occ|n1'], moves: [{ of: 1, start: 0, ms: 500, from: [0, 0, 10], to: [0, 0, 0], cart: 'm0' }] },
+    { id: 'l_nuts', title: 'Insert the homing switch T-nuts', stage: 'Switches', shows: ['occ|n2'], moves: [{ of: 4, start: 0, ms: 500, from: [0, 0, 10], to: [0, 0, 0], cart: 'm0' }] },
+  ]);
+  assert.deepEqual(validateCopy(sameParts, { occurrenceNames: { n1: 'M3 drop-in T-nut', n2: 'M3 drop-in T-nut' } }), []);
+  assert.ok(rules(validateCopy(sameParts, { occurrenceNames: { n1: 'Left bracket', n2: 'Right bracket' } })).includes('REPEATED_TITLE'));
+});
