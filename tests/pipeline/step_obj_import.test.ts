@@ -662,6 +662,8 @@ test('every body and face keeps its STEP colour, and the finish the file names',
     assert.deepEqual(((meta.product_materials as Dict)['Two tone'] as Dict).materials, [...counts.keys()].sort());
     return Object.fromEntries(counts);
   };
+  await worn('Dark_Grey', 'Steel_-_Satin');
+  await worn('Dark_Grey', 'Dark Grey');
   const colours = await worn('', '');
   assert.deepEqual(Object.entries(colours).map(([name, n]) => [name.slice(0, 12), n]).sort(), [['Source_Color', 10], ['Source_Color', 2]], 'one face of two triangles red, five grey');
   assert.deepEqual(await worn('alu-anodized-grey', 'Steel - Satin'), { 'alu-anodized-grey': 10, 'Steel - Satin': 2 }, 'a finish the file names is kept');
@@ -708,4 +710,28 @@ test('a part its source names by library id or Fusion lineage is the library par
   assert.equal(named.library_kind, 'fastener', 'the library says what kind of part it is');
   assert.ok(((named.library_candidate as Dict).ids as string[]).includes('m5-2020-drop-in-t-nut'));
   await assert.rejects(meta({ library: 'm5x40-shcs' }), /library appearances unavailable.*cleared terms/);
+}));
+
+for (const cleared of [false, true]) test(cleared ? 'a library GLB without materials names the unbound face' : 'uncleared lineage leaves the embedded part in place', { skip }, () => withTemp('builder-library-claim-', async root => {
+  const { smallModel } = await import('../small_model.ts');
+  const { readGlbBytes, writeGlb } = await import('../../pipeline/quantize_glb.ts');
+  const step = path.join(root, 'box.step'), occurrencesPath = path.join(root, 'links.json');
+  await writeAssemblyStep(step, 'Root', [{ key: 'a', id: 'embedded', name: 'Box', size: [10, 10, 10] }], [{ product: 'a', name: 'Box:1', at: [0, 0, 0] }]);
+  fs.writeFileSync(occurrencesPath, JSON.stringify({ occurrences: [{ path: 'Box:1', lineage: 'abc' }] }));
+  const part = { source: { lineage: 'abc' }, terms: cleared ? { licence: 'CC0' } : {}, glb: 'box.glb', boundsMm: [0, 0, 0, 10, 10, 10] };
+  fs.writeFileSync(path.join(root, 'catalogue.json'), JSON.stringify({ parts: { cube: part } }));
+  const [doc, bin] = readGlbBytes(smallModel(['Box']), 'Box');
+  delete doc.materials;
+  (doc.asset as Dict).extras = { meshMethod: MESH_METHOD, units: 'cm', frame: 'component', faces: [1] };
+  writeGlb(path.join(root, 'box.glb'), doc, bin);
+  const old = process.env.BUILDER_STANDARD_COMPONENTS;
+  process.env.BUILDER_STANDARD_COMPONENTS = root;
+  try {
+    const intake = stepImport.importStep(step, path.join(root, 'out'), { occurrencesPath });
+    if (cleared) await assert.rejects(intake, /cube: unbound library appearance at face 1/);
+    else assert.equal((((await intake).product_materials as Dict).Box as Dict).source, 'step');
+  } finally {
+    if (old === undefined) delete process.env.BUILDER_STANDARD_COMPONENTS;
+    else process.env.BUILDER_STANDARD_COMPONENTS = old;
+  }
 }));

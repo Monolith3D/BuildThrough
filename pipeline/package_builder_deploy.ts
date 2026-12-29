@@ -530,11 +530,11 @@ export function checkPartAppearances(root: string, source: string, bundled: stri
     const id = isObject(product) && typeof product.library === 'string' ? product.library : null;
     const names = id ? (catalogue ??= readCatalogue(packagerConfig.ROOT))[id]?.appearances : isObject(product) ? product.materials : null;
     if (id && !(Array.isArray(names) && names.length)) throw new OperationError(`${part}: no source appearances for library part ${id}`);
-    if (!id && !Array.isArray(expected) && !(Array.isArray(names) && names.length > 1)) continue;
-    const meshes = (library ??= glbLibrary(source)).get(componentKey(part)) ?? [];
+    if (!id && !Array.isArray(expected) && !(Array.isArray(names) && names.length)) continue;
+    const meshes = (library ??= glbLibrary(bundled)).get(componentKey(part)) ?? [];
     const issues = changedAppearances(part, expected, meshes);
     if (Array.isArray(names) && (id || !Array.isArray(expected))) {
-      const used = new Set(meshes.map(mesh => mesh.appearance));
+      const used = new Set(meshes.map(mesh => displayMaterialName(mesh.appearance)));
       for (const name of names.map(displayMaterialName)) if (!used.has(name)) issues.push(`${part}: no faces with source appearance ${name}`);
     }
     if (issues.length) throw new OperationError(issues.join('\n'));
@@ -623,7 +623,6 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     }
     const bundledGlb = path.join(outDir, rel(paths.glb));
     const quantization = quantizeGlb.isGlb(bundledGlb) ? quantizeGlb.quantizeFile(bundledGlb) : { changed: false } as Dict;
-    if (quantizeGlb.isGlb(paths.glb)) checkPartAppearances(paths.root, paths.glb, bundledGlb);
     if (quantization.changed) say(`  quantized ${rel(paths.glb)}: ${String(quantization.before)} -> ${String(quantization.after)} bytes, max vertex displacement ${toFixedHalfEven(quantization.maxDisplacementMm as number, 6)} mm`);
     copied.push(sequenceRelative);
     for (const [relative, fallback] of [[projectFileRel(datasetId, 'look'), lookSkeleton()], [projectFileRel(datasetId, 'builderCopy'), copySkeleton()]] as [string, Dict][]) copyOrFallback(sourceFile(packagerConfig.ROOT, relative), relative, fallback);
@@ -939,13 +938,16 @@ export function validateSourceProvenance(registry: Registry): SourceHashes {
 export function rebuildDerivedProvenance(outDir: string, registry: Registry): void {
   for (const id of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(id, registry);
-    if (!paths.derived.provenance) continue;
-    const artifacts = derivedMap(paths, target => path.join(outDir, rel(target)));
-    const document = withWholeLibrary(outDir, datasetRow(registry, id), glbPath => refreshDerivedData.provenanceDocument(id, {
-      manifestPath: path.join(outDir, rel(paths.manifest)), glbPath, artifacts,
-      sourcePaths: new Map([['manifest', paths.manifest], ['geometry', paths.glb], ['faceGroups', path.join(path.dirname(paths.manifest), folderName('faceGroups'))]]),
-    }));
-    writeJson(got(artifacts, 'provenance'), document);
+    const source = path.join(paths.root, folderName('meshLibrary'));
+    withWholeLibrary(outDir, datasetRow(registry, id), glbPath => {
+      if (quantizeGlb.isGlb(source) || quantizeGlb.isGlb(glbPath)) checkPartAppearances(paths.root, source, glbPath);
+      if (!paths.derived.provenance) return;
+      const artifacts = derivedMap(paths, target => path.join(outDir, rel(target)));
+      writeJson(got(artifacts, 'provenance'), refreshDerivedData.provenanceDocument(id, {
+        manifestPath: path.join(outDir, rel(paths.manifest)), glbPath, artifacts,
+        sourcePaths: new Map([['manifest', paths.manifest], ['geometry', paths.glb], ['faceGroups', path.join(path.dirname(paths.manifest), folderName('faceGroups'))]]),
+      }));
+    });
   }
 }
 

@@ -430,8 +430,62 @@ test('a promoted two-tone part can be packed after quantization but both face as
   checkPartAppearances(root, original, live);
   checkPartAppearances(root, live, live);
   const [doc, bin] = readGlb(live);
-  const groups = (doc.meshes as { primitives: { material: number }[] }[]).map(mesh => at(mesh.primitives, 0));
+  const groups = (doc.meshes as { primitives: { material: number; attributes: Dict }[] }[]).map(mesh => at(mesh.primitives, 0));
+  const nodes = (doc.nodes as Dict[]).filter(node => node.mesh !== undefined);
+  const swap = () => {
+    [at(nodes, 0).matrix, at(nodes, 1).matrix] = [at(nodes, 1).matrix, at(nodes, 0).matrix];
+    [at(groups, 0).attributes, at(groups, 1).attributes] = [at(groups, 1).attributes, at(groups, 0).attributes];
+    writeGlb(live, doc, bin);
+  };
+  swap();
+  assert.throws(() => checkPartAppearances(root, live, live), /Motor mesh 0 faces 1-1: different faces carry/);
+  swap();
   at(groups, 1).material = at(groups, 0).material;
   writeGlb(live, doc, bin);
   assert.throws(() => checkPartAppearances(root, live, live), /Motor mesh 1 faces 1-1: expected (Brass|Steel)/);
+}));
+
+test('a missing finish names the unassigned faces', () => {
+  const [contract, rows, library] = fixture('Bracket');
+  const groups = got(library, 'Bracket');
+  Object.assign(must(contract.components['Bracket'], 'source'), { appearances: fidelity.faceAppearances(groups.map(m => ({ ...m, appearance: 'Steel' }))) });
+  assert.match(JSON.stringify(fidelity.validate(contract, rows, library).failures), /Bracket mesh 0 faces 1-12: expected Steel, got no appearance/);
+});
+
+test('project aliases and PBR values apply only to project parts', () => withTemp('builder-finish-', async root => {
+  const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
+  fs.mkdirSync(path.join(root, 'components'));
+  fs.writeFileSync(path.join(root, 'components', 'cap.obj'), 'mtllib cap.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Steel\nf 1 2 3\n');
+  fs.writeFileSync(path.join(root, 'components', 'cap.mtl'), 'newmtl Steel\nKd 0.6 0.6 0.6\n');
+  fs.writeFileSync(path.join(root, 'export_meta.json'), JSON.stringify({ product_materials: { Nut: { source: 'library', library: 'nut' } } }));
+  const map = { Nut: 'cap.obj', Cap: 'cap.obj' }, options = { root, log: () => undefined };
+  const materials = () => (fidelity.readGlb(path.join(root, 'shared.glb'))[0].materials as Dict[]);
+  buildGeometry(map, null, options);
+  const original = at(materials(), 0);
+  for (const target of ['Steel', 'Red']) {
+    const pbr = { baseColorFactor: [1, 0, 0, 1], metallicFactor: 0, roughnessFactor: 1 };
+    buildGeometry(map, { schema: 1, aliases: { steel: target }, materials: { [target]: { pbr } } }, options);
+    const looks = materials();
+    assert.equal(at(looks, 0).name, target);
+    assert.notDeepEqual(at(looks, 0), original);
+    assert.deepEqual(looks[1], original);
+  }
+  const finishes = { Steel: { pbr: { baseColorFactor: [0, 0, 1, 1], metallicFactor: 1, roughnessFactor: 0.21 } } };
+  fs.writeFileSync(path.join(root, 'export_meta.json'), JSON.stringify({ product_materials: { Nut: { library: 'nut', finishes } } }));
+  buildGeometry(map, { schema: 1, materials: {}, aliases: { steel: 'Red' } }, options);
+  const nut = at(materials(), 1);
+  assert.equal(nut.name, 'Steel');
+  assert.equal((nut.pbrMetallicRoughness as Dict).roughnessFactor, 0.21);
+}));
+
+for (const single of [true, false]) test(single ? 'legacy parts keep even their only finish' : 'legacy finish names use the same spelling on both sides', () => withTemp('builder-legacy-', async root => {
+  const { checkPartAppearances } = await import('../../pipeline/package_builder_deploy.ts');
+  const model = path.join(root, 'shared.glb'), [doc, bin] = sampleGlb(single ? ['Nut'] : ['Nut--0', 'Nut--1']);
+  at(doc.materials, 0).name = 'Dark_Steel';
+  if (!single) at(doc.materials, 1).name = 'White  -Satin';
+  writeGlb(model, doc, bin);
+  const materials = single ? ['Brass'] : ['Dark Steel', 'White - Satin'];
+  fs.writeFileSync(path.join(root, 'import_meta.json'), JSON.stringify({ product_materials: { Nut: { materials } } }));
+  if (single) assert.throws(() => checkPartAppearances(root, model, model), /Nut.*Brass/);
+  else checkPartAppearances(root, model, model);
 }));

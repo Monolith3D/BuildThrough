@@ -62,3 +62,8 @@ test('quantization can renumber buffers and narrow indices but cannot move a fin
   const swapped = Buffer.from(new Uint16Array([2, 3, 0, 0, 1, 2]).buffer);
   assert.match(faceAppearanceProblems(a, b, raw, swapped).join(' '), /Sleeve.*different faces carry Black/);
 });
+
+test('a primitive with no POSITION reports the lost binding', () => {
+  const part = (attributes: object) => ({ meshes: [{ name: 'Nut', primitives: [{ attributes, material: 0 }] }], materials: [{ name: 'Steel' }], accessors: [{ count: 3 }] });
+  assert.match(faceAppearanceProblems(part({ POSITION: 0 }), part({})).join(' '), /Nut.*Steel/);
+});

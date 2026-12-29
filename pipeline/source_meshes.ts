@@ -10,6 +10,7 @@ import { isObject, jsonEquals, numberValueOf, storedText } from '../server/json_
 import { objectKeys, parse } from '../server/storage_json.ts';
 import { sani } from '../server/text.ts';
 import { displayMaterialName } from '../core/material-identity.ts';
+import { positionGrid } from './quantize_glb.ts';
 import { loadObjMeshes } from './obj_mesh_reader.ts';
 
 type Dict = Record<string, unknown>;
@@ -29,10 +30,8 @@ function compareRows(a: Float32Array, i: number, j: number, width: number): numb
 }
 
 function signatureCorner(mesh: LibMesh, vertex: number): Vec3 {
-  const x = Math.fround(mesh.vertices[vertex * 3] ?? NaN);
-  const y = Math.fround(mesh.vertices[vertex * 3 + 1] ?? NaN);
-  const z = Math.fround(mesh.vertices[vertex * 3 + 2] ?? NaN);
-  return [x === 0 ? 0 : x, y === 0 ? 0 : y, z === 0 ? 0 : z];
+  const coord = (axis: number) => Math.fround(mesh.vertices[vertex * 3 + axis] ?? NaN) + 0;
+  return [coord(0), coord(1), coord(2)];
 }
 const cornerBefore = (a: Vec3, b: Vec3): boolean => a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] < b[2])));
 
@@ -54,20 +53,38 @@ export function geometrySignature(meshes: LibMesh[]): string {
   return crypto.createHash('sha256').update(new Uint8Array(sorted.buffer)).digest('hex');
 }
 
+export function cyclicFaceHash(values: ArrayLike<number>): string {
+  const faces = Uint32Array.from(values);
+  for (let i = 0; i < faces.length; i += 3) {
+    const a = at(faces, i), b = at(faces, i + 1), c = at(faces, i + 2);
+    if (b < a && b <= c) faces.set([b, c, a], i);
+    else if (c < a || c === a && b > a) faces.set([c, a, b], i);
+  }
+  return crypto.createHash('sha256').update(faces).digest('hex');
+}
+
 export function faceAppearances(meshes: LibMesh[]): Dict[] {
-  return meshes.map(mesh => ({
-    name: displayMaterialName(mesh.appearance), faces: mesh.faces.length / 3,
-    ...(meshes.length > 1 ? { geometry: mesh.quantized ? null : geometrySignature([mesh]), indices: crypto.createHash('sha256').update(mesh.faces).digest('hex') } : {}),
-  }));
+  return meshes.map(mesh => {
+    const group = { name: displayMaterialName(mesh.appearance), faces: mesh.faces.length / 3 };
+    if (meshes.length === 1) return group;
+    let vertices: Float64Array = mesh.vertices;
+    if (!mesh.quantized) {
+      vertices = vertices.map(Math.fround);
+      const { dequantize, encode } = positionGrid([vertices]);
+      vertices = transformPoints(vertices.map(encode), dequantize);
+    }
+    const packed = geometrySignature([{ ...mesh, vertices }]);
+    return { ...group, geometry: mesh.quantized ? packed : geometrySignature([mesh]), packed, indices: cyclicFaceHash(mesh.faces) };
+  });
 }
 
 export function changedAppearances(component: string, expected: unknown, meshes: LibMesh[]): string[] {
   if (!Array.isArray(expected)) return [];
   const actual = faceAppearances(meshes), errors: string[] = [];
   for (const [i, source] of (expected as Dict[]).entries()) {
-    if (jsonEquals(meshes[i]?.quantized && source.geometry ? { ...source, geometry: null } : source, actual[i])) continue;
+    if (jsonEquals(meshes[i]?.quantized && source.packed ? { ...source, geometry: source.packed } : source, actual[i])) continue;
     const where = `${component} mesh ${i} faces 1-${storedText(source.faces)}`;
-    errors.push(source.name === actual[i]?.name ? `${where}: different faces carry ${storedText(source.name)}` : `${where}: expected ${storedText(source.name)}, got ${storedText(actual[i]?.name ?? 'no appearance')}`);
+    errors.push(source.name === actual[i]?.name ? `${where}: different faces carry ${storedText(source.name)}` : `${where}: expected ${storedText(source.name)}, got ${storedText(actual[i]?.name || 'no appearance')}`);
   }
   if (actual.length > expected.length) errors.push(`${component}: unexpected face groups after mesh ${expected.length - 1}`);
   return errors;
@@ -89,8 +106,7 @@ export function readGlb(target: string): [Dict, Buffer] {
   const document = parse(Buffer.from(chunks.json).toString('utf8').replace(/[ \t\r\n\0]+$/, ''));
   if (!isObject(document)) throw new InputError(`${target}: GLB has no JSON chunk`);
   if (!Array.isArray(document.buffers) || document.buffers.length !== 1) throw new InputError(`${target}: selective recovery requires one embedded GLB buffer`);
-  const lastBin = chunks.buffers.length ? at(chunks.buffers, chunks.buffers.length - 1) : null;
-  return [document, lastBin ? Buffer.from(lastBin) : Buffer.alloc(0)];
+  return [document, Buffer.from(chunks.buffers.at(-1) ?? [])];
 }
 
 export function glbLibrary(target: string): Library {
@@ -147,9 +163,7 @@ export function glbLibrary(target: string): Library {
     return matrix4;
   };
 
-  const library: Library = new Map();
-  const visited = new Set<number>();
-  const names = new Set<string>();
+  const library: Library = new Map(), visited = new Set<number>(), names = new Set<string>();
   const walk = (index: number): void => {
     if (visited.has(index)) throw new InputError('cyclic or multiply-parented component library');
     visited.add(index);
@@ -167,9 +181,7 @@ export function glbLibrary(target: string): Library {
         if (numberValueOf(ownVal(primitive, 'mode', 4)) !== 4 || (isObject(primitive) && (primitive.targets || primitive.extensions))) throw new InputError('unsupported geometry primitive');
         const position = accessor((primitive.attributes as Dict).POSITION);
         const indices = isObject(primitive) && Object.hasOwn(primitive, 'indices') ? accessor(primitive.indices).values : Float64Array.from({ length: position.rows }, (_, i) => i);
-        let maximum = -Infinity;
-        for (const value of indices) if (value > maximum) maximum = value;
-        if (position.width !== 3 || !position.values.every(Number.isFinite) || indices.length % 3 || maximum >= position.rows) throw new InputError('invalid triangle geometry');
+        if (position.width !== 3 || !position.values.every(Number.isFinite) || indices.length % 3 || indices.some(i => i >= position.rows)) throw new InputError('invalid triangle geometry');
         const bound = library.get(comp);
         const appearance = primitive.material === undefined ? '' : storedText(record('materials', primitive.material).name ?? '');
         const entry = { vertices: transformPoints(position.values, transform), faces: Int32Array.from(indices), appearance, quantized: position.componentType !== 5126 };

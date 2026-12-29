@@ -8,6 +8,7 @@ import { sha256File } from '../server/files.ts';
 import { compareCodePoints, isObject, jsonEquals, manifestParts, numberValueOf, storedText } from '../server/json_value.ts';
 import { dumps, isNumber, objectKeys, parseBytes, toFloat } from '../server/storage_json.ts';
 import { folderName } from '../server/project_files.ts';
+import { pointsBounds } from './quantize_glb.ts';
 import * as placement from './placement.ts';
 import { changedAppearances, componentKey, geometrySignature, glbLibrary, ownVal, type Library } from './source_meshes.ts';
 
@@ -66,27 +67,6 @@ export function distinctComponentNames(rows: NamedComponent[]): string[] {
     seen.set(k, at(rows, index).comp);
   });
   return names;
-}
-
-function boundsOf(world: Float64Array): [number[], number[]] {
-  let loX = f64At(world, 0);
-  let loY = f64At(world, 1);
-  let loZ = f64At(world, 2);
-  let hiX = loX;
-  let hiY = loY;
-  let hiZ = loZ;
-  for (let i = 3; i < world.length; i += 3) {
-    const x = f64At(world, i);
-    const y = f64At(world, i + 1);
-    const z = f64At(world, i + 2);
-    if (x < loX || Number.isNaN(x)) loX = x;
-    if (x > hiX || Number.isNaN(x)) hiX = x;
-    if (y < loY || Number.isNaN(y)) loY = y;
-    if (y > hiY || Number.isNaN(y)) hiY = y;
-    if (z < loZ || Number.isNaN(z)) loZ = z;
-    if (z > hiZ || Number.isNaN(z)) hiZ = z;
-  }
-  return [[loX, loY, loZ], [hiX, hiY, hiZ]];
 }
 
 function item(row: Dict, key: string): unknown {
@@ -196,7 +176,7 @@ export function validate(contract: Dict, rows: Dict[], library: Library, final =
       }))].join('|');
       let box = rotated.get(cacheKey);
       if (box === undefined) {
-        box = boundsOf(transformPoints(local, renderPose.map((line, i) => (i < 3 ? [numAt(line, 0), numAt(line, 1), numAt(line, 2), 0] : line))));
+        box = pointsBounds(transformPoints(local, renderPose.map((line, i) => (i < 3 ? [numAt(line, 0), numAt(line, 1), numAt(line, 2), 0] : line))));
         rotated.set(cacheKey, box);
       }
       const t = [numAt(at(renderPose, 0), 3), numAt(at(renderPose, 1), 3), numAt(at(renderPose, 2), 3)];

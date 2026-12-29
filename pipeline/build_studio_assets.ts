@@ -415,16 +415,18 @@ export function buildGeometry(
   options: { root?: string | null; log?: (line: string) => void } = {},
 ): GeometryReport {
   const directory = options.root ?? REBUILD;
-  const sourceData = appearance.loadSource(appearanceSource);
+  const sourceData = appearance.loadSource(appearanceSource), meta = joinPath(directory, 'export_meta.json');
+  const products = isFile(meta) ? (parse(fs.readFileSync(meta, 'utf8')) as { product_materials?: Record<string, Dict> }).product_materials : null;
   const geometryMap = new Map<string, BuilderMesh>(), sceneNodes = new Map<string, string>();
   const materialNames = new Set<string>(), componentFaceGroups = new Map<string, Dict[]>();
   let nodes = 0;
   for (const component of Object.keys(objMap).sort(compareCodePoints)) {
     const geometries = loadComponent(component, must(objMap[component], `OBJ name of ${component}`), { root: directory });
-    const base = sani(component);
+    const base = sani(component), product = products?.[component];
+    const finishes = product?.library ? { materials: product.finishes } : sourceData;
     geometries.forEach(([, loaded], index) => {
       const geometry = applyScale(loaded, 10.0);
-      const materialName = preserveMaterialIdentity(geometry, sourceData);
+      const materialName = preserveMaterialIdentity(geometry, finishes);
       if (materialName) materialNames.add(materialName);
       const node = geometries.length === 1 ? base : `${base}--${index}`;
       if (node === 'world') notSupported('a component whose node name is "world"');

@@ -15,7 +15,7 @@ import * as oms from './obj_master_split.ts';
 import * as fidelity from './source_fidelity.ts';
 import { catalogueFile, designFromPart, readCatalogue, type CataloguePart } from './standard_components.ts';
 import { chordToleranceMm, isAppearanceName, MESH_METHOD, partGlbProblems } from './mesh_rules.ts';
-import { accessorData, accessorValues, readGlbBytes } from './quantize_glb.ts';
+import { accessorData, accessorValues, pointsBounds, readGlbBytes } from './quantize_glb.ts';
 import { meshVolumeMm3 } from '../core/profile-sweep.ts';
 import { pathSegments, type BrepSignature } from './project_manifest.ts';
 import * as sx from './step_structure_extract.ts';
@@ -438,16 +438,6 @@ function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlC
   return counts;
 }
 
-function pointsBounds(points: Float64Array): [number[], number[]] {
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i + 2 < points.length; i += 3) for (const a of AXES) {
-    const v = f64At(points, i + a);
-    if (v < numAt(lo, a)) lo[a] = v;
-    if (v > numAt(hi, a)) hi[a] = v;
-  }
-  return [lo, hi];
-}
-
 const meshWorldC = (verticesCm: Float64Array, m: readonly number[]): number[] => {
   const [lo, hi] = pointsBounds(transformPoints(verticesCm, matrix4(m)));
   return AXES.map(axis => roundHalfEven((numAt(lo, axis) + numAt(hi, axis)) * 5.0, 4));
@@ -763,9 +753,9 @@ export function writeStepFallbackComponent(document: sx.StepDocument, comp: stri
   const mesh = ruleMesh(document.oc, product.shape, faceAppearances(document, product));
   const cm = mesh.vertices.map(v => v / 10);
   if (!mesh.faces.length) throw new OperationError(`empty tessellation for ${comp}`);
-  writeBodiesObj(objPath, [{ verts: cm, normals: mesh.normals, tris: Int32Array.from(mesh.faces, v => v - 1), face_materials: mesh.materials, material }], comp, null, null);
+  const counts = writeBodiesObj(objPath, [{ verts: cm, normals: mesh.normals, tris: Int32Array.from(mesh.faces, v => v - 1), face_materials: mesh.materials, material }], comp, null, null);
   return [cm, {
-    source: 'step', source_name: product.source_name, rgb: rgb === null ? null : floats(rgb), appearance: material, materials: [...new Set(mesh.materials)].sort(compareCodePoints),
+    source: 'step', source_name: product.source_name, rgb: rgb === null ? null : floats(rgb), appearance: material, materials: [...counts.keys()].sort(compareCodePoints),
     confidence: toFloat(confidence), triangles: mesh.tris, tolerance_mm: toFloat(mesh.toleranceMm), ...(mesh.invalidFaces ? { invalid_faces: mesh.invalidFaces } : {}), ...(mesh.looseFaces ? { loose_faces: mesh.looseFaces } : {})
   }, mesh.tris, material];
 }
@@ -778,7 +768,8 @@ function libraryClaims(products: Map<string, Product>, compByPath: Map<string, s
   const byPath = new Map([...compByPath].map(([route, comp]) => [pathSegments(route).slice(1).join('+'), comp]));
   for (const row of (isObject(sidecar) && Array.isArray(sidecar.occurrences) ? sidecar.occurrences : []) as Dict[]) {
     const lineage = row.lineage ? Object.keys(catalogue).filter(id => bare(catalogue[id]?.source?.lineage) === bare(row.lineage)) : [];
-    claim(byPath.get(String(row.path)), typeof row.library === 'string' ? row.library : lineage.length === 1 ? lineage[0] : undefined);
+    const inferred = lineage.length === 1 ? lineage[0] : undefined;
+    claim(byPath.get(String(row.path)), typeof row.library === 'string' ? row.library : inferred && catalogue[inferred]?.terms?.licence ? inferred : undefined);
   }
   return claims;
 }
@@ -799,13 +790,13 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
   const normals: number[] = [];
   const tris: number[] = [];
   const materials: string[] = [];
-  const colours = new Map<string, Rgb>();
+  const colours = new Map<string, Rgb>(), finishes: Dict = {};
   for (const prim of (partGlbProblems(doc, id).length ? [] : ((doc.meshes as Dict[])[0] as Dict).primitives) as Dict[]) {
     const base = verts.length / 3;
     const attributes = prim.attributes as Dict;
     const pos = read(attributes.POSITION);
     const nor = read(attributes.NORMAL);
-    const look = (doc.materials as Dict[])[Number(prim.material)] as Dict;
+    const look = (doc.materials as Dict[] | undefined)?.[Number(prim.material)];
     if (!look?.name) throw new OperationError(`${id}: unbound library appearance at face ${tris.length / 3 + 1}`);
     for (let i = 0; i < pos.length; i += 3) {
       verts.push(...move([0, 1, 2].map(k => (pos[i + k] ?? NaN) * 10), 1));
@@ -815,7 +806,9 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
       tris.push(index + base);
       materials.push(String(look.name));
     }
-    const colour = (look.pbrMetallicRoughness as Dict | undefined)?.baseColorFactor;
+    const pbr = { baseColorFactor: [1, 1, 1, 1], metallicFactor: 1, roughnessFactor: 1, ...look.pbrMetallicRoughness as Dict };
+    finishes[displayMaterialName(look.name)] = { pbr };
+    const colour = pbr.baseColorFactor;
     if (Array.isArray(colour)) colours.set(String(look.name), colour.slice(0, 3).map(Number) as Rgb);
   }
   const offsetMm = Math.abs(Math.abs(meshVolumeMm3({ positions: Float32Array.from(verts), indices: Uint32Array.from(tris), normals: new Float32Array(0), groups: [] })) - signature.volume) / signature.area;
@@ -828,7 +821,7 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
   const faces = tris.length / 3;
   writeBodiesObj(objPath, [{ verts: cm, normals: Float64Array.from(normals), tris: Int32Array.from(tris), face_materials: materials.filter((_, i) => i % 3 === 0), material: at(looks, 0) }], comp, colours, null);
   return [cm, {
-    source: 'library', source_name: product.source_name, library: id, terms: record.terms.licence, appearance: at(looks, 0), materials: looks, triangles: faces,
+    source: 'library', source_name: product.source_name, library: id, finishes, terms: record.terms.licence, appearance: at(looks, 0), materials: looks, triangles: faces,
     tolerance_mm: toFloat(chordToleranceMm(Math.hypot(...[0, 1, 2].map(k => numAt(bounds, k + 3) - numAt(bounds, k))))), box_offset_mm: toFloat(boxOff), volume_offset_mm: toFloat(offsetMm)
   }, faces, at(looks, 0)];
 }
