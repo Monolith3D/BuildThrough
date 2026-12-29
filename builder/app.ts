@@ -536,7 +536,7 @@ function builderShareRoute(): { view?: string; stageSlug?: string; step?: number
   const view = readerSurfaces.curView();
   if (view === 'preview') {
     try {
-      const route = readBuilderRoute({ hash: new URL(readerSurfaces.viewUrl('preview')).hash });
+      const route = readBuilderRoute(new URL(readerSurfaces.viewUrl('preview')));
       return route.stage ? { view: 'preview', stageSlug: route.stage, step: route.step } : { view: 'builder' };
     }
     catch (_) { return { view: 'builder' }; }
@@ -646,7 +646,7 @@ function wireControls() {
   };
   window.addEventListener('popstate', e => {
     leaveWait();
-    if (location.hash || !e.state) {
+    if (location.hash || readBuilderRoute(location).project || !e.state) {
       applyAddressRoute();
       return;
     }

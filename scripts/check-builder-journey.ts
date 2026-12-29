@@ -196,7 +196,7 @@ try {
       }
       await route(datasetId, 'configured stages', () => p.locator('#cfgDone').click(), () => arrived('.stagetile, .soontile, .delivtile', 'body.deliv #bomCount'));
       configuredURL = p.url();
-      configuration = readBuilderRoute(new URL(configuredURL)).code;
+      configuration = readBuilderRoute(new URL(configuredURL), server.projectPaths).code;
       assert(configuration, 'Configured build must have a shareable configuration code');
       receipt.configuration ??= configuration;
     }

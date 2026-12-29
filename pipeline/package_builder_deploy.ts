@@ -572,7 +572,7 @@ export async function copyProjectData(outDir: string, registry: Registry, option
       const cadFile = dsreg.datasetFile(paths, 'cadSources');
       if (partLibrary && (!cadFile || !fs.existsSync(cadFile))) throw new OperationError(`${datasetId}: part-library STEP download requires cad_sources.json`);
       try {
-        projectPartSteps.push(...partLibraryStepEntries(paths.root, partLibrary));
+        projectPartSteps.push(...partLibraryStepEntries(paths.root, datasetId, partLibrary));
       } catch (error) {
         throw new OperationError(errorText(error));
       }
@@ -1929,7 +1929,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       if (kept.length) bundleSettings.projectOrder = kept; else delete bundleSettings.projectOrder;
     }
     if (options.cardFilms) bundleSettings.cardFilms = selectCardFilms(options.cardFilms, [...projects, ...pages]);
-    projectLinkIndex([...datasetEntries(registry).map(([project, row]) => ({ ...row, project })), ...pageRows]);
+    const links = projectLinkIndex([...datasetEntries(registry).map(([project, row]) => ({ ...row, project })), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
     const builderOrRoot = (name: string): string => {
@@ -1942,6 +1942,13 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     copy(sourcePage, outDir, 'builder.html');
     copy(builderOrRoot('favicon.svg'), outDir, 'favicon.svg');
     copy(sourcePage, outDir, 'index.html');
+    if (flags['projectPaths']) {
+      checkProjectPaths(links.ids.keys());
+      for (const name of HTML_PAGES) {
+        const file = path.join(outDir, name);
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('<head>', '<head>\n<base href="/" data-project-paths>'));
+      }
+    }
     const removedFields: string[] = [];
     for (const directory of ['builder', 'core', 'assets']) copyRuntimeTree(path.join(packagerConfig.ROOT, directory), outDir, directory, removedFields, withheldFiles, runtimeFiles);
     copyThreeRuntime(outDir, runtimeFiles);
@@ -2100,7 +2107,7 @@ function bundledPartLibrarySteps(outDir: string, violations: string[]): Map<stri
         continue;
       }
       try {
-        for (const step of partLibraryStepEntries(projectDir, partLibrary)) {
+        for (const step of partLibraryStepEntries(projectDir, id, partLibrary)) {
           const prev = expected.get(step.relative);
           if (prev && prev !== step.sha256) violations.push(`conflicting part-library STEPs for ${step.relative}`);
           else expected.set(step.relative, step.sha256);
@@ -2206,8 +2213,13 @@ function artifactReceipt(outDir: string, result: Dict): Dict {
   return receipt;
 }
 
+export function checkProjectPaths(names: Iterable<string>): void {
+  const reserved = new Set(['builder', 'core', 'assets', 'files', 'home', path.basename(PLUGINS_DIR), 'texts', path.basename(DATA_DIR), 'vendor', '_runtime', '_gate', '_cad', '_private']);
+  for (const name of names) if (reserved.has(name)) throw new InputError('project link conflicts with a site path: ' + name);
+}
+
 function deployFlagsOf(value: unknown): Record<string, boolean> {
-  const known = deployScope.deployFlagDefaults();
+  const known = { ...deployScope.deployFlagDefaults(), projectPaths: false };
   if (!isObject(value) || Object.entries(value).some(([flag, on]) => !Object.hasOwn(known, flag) || typeof on !== 'boolean')) {
     throw new InputError(`--deploy-flags must set only ${objectKeys(known).join(', ')}, each true or false`);
   }

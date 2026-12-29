@@ -2,13 +2,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PART_STEP_DIR, projectStepDir } from '../core/dataset-schema.ts';
 import { at, must } from '../server/checked.ts';
 import { CAD_SOURCES_FILE, CAD_SOURCES_SCHEMA, configuredCadSourceRoot } from '../server/cad_sources.ts';
 import { isObject } from '../server/json_value.ts';
 import { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV, standardComponentsRoot } from '../server/project_files.ts';
 
-export { LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV };
-export const PART_STEP_DIR = 'files/STEP-parts/';
+export { LIBRARY_PART_NAMES_ENV, PART_STEP_DIR, STANDARD_COMPONENTS_ENV };
 const CATALOGUE_FILE = 'catalogue.json';
 const BUILDER_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -265,7 +265,7 @@ export function hardwarePackStepFile(relative: string, builderRoot = BUILDER_ROO
   return null;
 }
 
-export function partLibraryStepEntries(projectDir: string, partLibrary = false): PartLibraryStep[] {
+export function partLibraryStepEntries(projectDir: string, id: string, partLibrary = false): PartLibraryStep[] {
   const file = path.join(projectDir, CAD_SOURCES_FILE);
   if (!fs.existsSync(file)) {
     if (partLibrary) throw new Error(`${projectDir}: ${CAD_SOURCES_FILE} missing`);
@@ -295,7 +295,7 @@ export function partLibraryStepEntries(projectDir: string, partLibrary = false):
     const sha256 = typeof entry['sha256'] === 'string' ? entry['sha256'] : '';
     if (!name || name.includes('/') || name.includes('\\') || path.basename(name) !== name || !/\.(step|stp)$/i.test(name)) throw new Error(`${projectDir}: invalid part-library STEP name ${name}`);
     if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`${projectDir}: invalid part-library STEP sha256 for ${key}`);
-    const relative = PART_STEP_DIR + name, prev = byRelative.get(relative);
+    const relative = projectStepDir(id) + name, prev = byRelative.get(relative);
     if (prev && prev.sha256 !== sha256) throw new Error(`${projectDir}: conflicting part-library STEPs for ${relative}`);
     if (!prev) byRelative.set(relative, { relative, key, sha256 });
   }
