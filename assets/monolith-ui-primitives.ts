@@ -31,45 +31,70 @@ interface Window {
     }
   }
 
-  interface RowSlide { target: number; at: number; rearm?: boolean }
+  interface RowSlide { raf: number; target: number; expected: number }
   const rowSlides = new WeakMap<HTMLElement, RowSlide>();
 
+  function stopSlide(row: HTMLElement): void {
+    const slide = rowSlides.get(row);
+    if (!slide) return;
+    global.cancelAnimationFrame(slide.raf);
+    rowSlides.delete(row);
+  }
+
+  function activeSlide(row: HTMLElement): RowSlide | undefined {
+    const slide = rowSlides.get(row);
+    if (!slide) return undefined;
+    const limit = Math.max(0, row.scrollWidth - row.clientWidth);
+    if (slide.expected > limit && Math.abs(row.scrollLeft - limit) <= 1) slide.expected = row.scrollLeft;
+    if (Math.abs(row.scrollLeft - slide.expected) > 0.5) {
+      stopSlide(row);
+      return undefined;
+    }
+    return slide;
+  }
+
   function scrollRow(row: HTMLElement, left: number, smooth: boolean): void {
+    stopSlide(row);
     const max = Math.max(0, row.scrollWidth - row.clientWidth);
     const target = Math.max(0, Math.min(max, left));
-    const prev = rowSlides.get(row);
-    const animated = (smooth || !!prev) && !global.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const near = Math.abs(target - row.scrollLeft) < 1;
-    const rearm = !!prev && animated && near;
-    if (animated && (!near || rearm)) {
-      const slide: RowSlide = { target, at: performance.now(), ...(rearm ? { rearm: true } : {}) };
-      rowSlides.set(row, slide);
-      if (rearm) {
-        global.requestAnimationFrame(() => global.requestAnimationFrame(() => {
-          if (rowSlides.get(row) === slide && slide.rearm) {
-            slide.rearm = false;
-            if (Math.abs(row.scrollLeft - slide.target) < 1) rowSlides.delete(row);
-          }
-        }));
-      }
-    } else rowSlides.delete(row);
-    row.scrollTo({ left: target, behavior: animated ? 'smooth' : 'instant' });
+    const from = row.scrollLeft;
+    if (!smooth || global.matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(target - from) < 1) {
+      row.scrollTo({ left: target, behavior: 'instant' });
+      return;
+    }
+    const start = performance.now(), duration = Math.min(380, Math.max(120, Math.sqrt(Math.abs(target - from)) * 19));
+    const slide: RowSlide = { raf: 0, target, expected: from };
+    const step = (): void => {
+      if (rowSlides.get(row) !== slide) return;
+      if (!row.isConnected) { stopSlide(row); return; }
+      if (activeSlide(row) !== slide) return;
+      const limit = Math.max(0, row.scrollWidth - row.clientWidth), goal = Math.min(target, limit);
+      const progress = Math.min(1, (performance.now() - start) / duration);
+      const next = Math.max(0, Math.min(limit, from + (target - from) * (1 - (1 - progress) ** 3)));
+      const done = progress >= 1 || Math.abs(goal - next) < 0.5;
+      row.scrollTo({ left: done ? goal : next, behavior: 'instant' });
+      slide.expected = row.scrollLeft;
+      if (done) rowSlides.delete(row);
+      else slide.raf = global.requestAnimationFrame(step);
+    };
+    rowSlides.set(row, slide);
+    slide.raf = global.requestAnimationFrame(step);
   }
 
   function reveal(item: Element, smooth: boolean): void {
     const row = item.closest<HTMLElement>('[data-m-ui-row]');
     if (!row) return;
-    const at = row.scrollLeft, slide = rowSlides.get(row), aim = smooth && slide ? slide.target : at;
-    const width = row.clientWidth, box = item.getBoundingClientRect();
+    stopSlide(row);
+    const at = row.scrollLeft, width = row.clientWidth, box = item.getBoundingClientRect();
     const start = box.left - row.getBoundingClientRect().left + at - ROW_CLEARANCE_PX;
     const end = start + box.width + 2 * ROW_CLEARANCE_PX;
-    if (width && (start < aim || end > aim + width)) scrollRow(row, start < aim ? start : Math.min(start, end - width), smooth);
-    else if (!smooth && slide) scrollRow(row, at, false);
+    if (width && (start < at || end > at + width)) scrollRow(row, start < at ? start : Math.min(start, end - width), smooth);
     markRow(row);
   }
 
   function turnRow(row: HTMLElement, forward: boolean): void {
-    const at = row.scrollLeft, aim = rowSlides.get(row)?.target ?? at, shift = aim - at;
+    const at = row.scrollLeft, limit = Math.max(0, row.scrollWidth - row.clientWidth);
+    const aim = Math.min(activeSlide(row)?.target ?? at, limit), shift = aim - at;
     const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX + shift, right = view.right - ROW_CLEARANCE_PX + shift;
     const boxes = Array.from(row.children, child => child.getBoundingClientRect()).filter(box => box.width);
     const next = forward ? boxes.find(box => box.right > right + 1) : boxes.reverse().find(box => box.left < left - 1);
@@ -91,9 +116,7 @@ interface Window {
     return button;
   }
 
-  const rowSizes = new ResizeObserver(entries => {
-    for (const entry of entries) if (entry.target instanceof HTMLElement) { rowSlides.delete(entry.target); markRow(entry.target); }
-  });
+  const rowSizes = new ResizeObserver(entries => { for (const entry of entries) if (entry.target instanceof HTMLElement) markRow(entry.target); });
 
   function enhanceRows(root: ParentNode): void {
     root.querySelectorAll<HTMLElement>('[data-m-ui-row]:not([data-m-ui-row="ready"])').forEach(row => {
@@ -105,32 +128,13 @@ interface Window {
         wrap.append(row, rowArrow(row, 'back'), rowArrow(row, 'forward'));
       }
       const child = (event: Event) => Array.from(row.children).find(item => event.target instanceof Node && item.contains(event.target));
-      let settleTimer = 0;
-      const clearSlide = () => {
-        if (settleTimer) { global.clearTimeout(settleTimer); settleTimer = 0; }
-        rowSlides.delete(row);
-      };
-      row.addEventListener('scroll', () => {
-        const slide = rowSlides.get(row);
-        if (slide?.rearm && Math.abs(row.scrollLeft - slide.target) >= 1) {
-          slide.rearm = false;
-          row.scrollTo({ left: slide.target, behavior: 'smooth' });
-        } else if (slide && !('onscrollend' in row)) {
-          if (settleTimer) global.clearTimeout(settleTimer);
-          settleTimer = global.setTimeout(() => { settleTimer = 0; rowSlides.delete(row); }, 150);
-        }
-        markRow(row);
-      }, { passive: true });
-      row.addEventListener('scrollend', () => {
-        const slide = rowSlides.get(row);
-        if (!slide || Math.abs(row.scrollLeft - slide.target) <= 2 || performance.now() - slide.at > 150) clearSlide();
-      }, { passive: true });
-      row.addEventListener('touchmove', clearSlide, { passive: true });
+      row.addEventListener('scroll', () => { activeSlide(row); markRow(row); }, { passive: true });
+      row.addEventListener('touchmove', () => { stopSlide(row); }, { passive: true });
       row.addEventListener('click', event => { const item = child(event); if (item) reveal(item, true); });
       row.addEventListener('focusin', event => { const item = child(event); if (item?.matches(':focus-visible')) reveal(item, true); });
       row.addEventListener('wheel', event => {
         if (event.ctrlKey) return;
-        clearSlide();
+        stopSlide(row);
         if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
         const at = row.scrollLeft;
         scrollRow(row, at + event.deltaY, false);
