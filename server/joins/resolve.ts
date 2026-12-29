@@ -2123,7 +2123,7 @@ type Members = Pick<GraphModel, 'graph' | 'samples' | 'walk' | 'project'>;
 const givenParts = ({ graph }: Members): Join[] => graph.joins.filter(j => j.verb === 'given' && !!j.parts?.length);
 export const startsLoose = (model: Members): boolean => looseInstances(model).length > 0 || givenParts(model).some(({ id }) => model.samples.some(sm => sm.nodes.get(id)?.exists));
 export function forwardMemberIdentities(all: Members, than?: Members): ForwardIdentity[] {
-  const known = new Set(than?.samples.map(sm => sm.present)), model = { ...all, samples: all.samples.filter(sm => !known.has(sm.present)) }, givens = givenParts(model);
+  const known = new Map(than?.samples.map(sm => [sm.present, sm.optionalRoot])), model = { ...all, samples: all.samples.filter(sm => !known.has(sm.present) || known.get(sm.present) !== sm.optionalRoot) }, givens = givenParts(model);
   const held = model.samples.flatMap(sm => givens.flatMap(join => {
     const node = sm.nodes.get(join.id);
     return node?.exists ? [...new Set(node.instances.flatMap(i => i.origin))].sort().map(p => ({ identity: `given|${sm.sample.key}|${join.id}|part:${p}`, join: join.id, what: `${partsText(model.project, [p])} held by ${join.id} at ${sm.sample.label}` })) : [];
@@ -2556,7 +2556,7 @@ function straightenArrivals(node: NodeModel): void {
 
 export interface MechanicsModel { model: GraphModel; structural: Problem[]; expansion: Problem[] }
 
-export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = project.samples): MechanicsModel {
+export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = project.samples, optionalRoot?: string | null): MechanicsModel {
   const table = occTable(project);
   return sharingParts(() => {
     const graph = resolveMechanics(authored).graph;
@@ -2575,7 +2575,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
         for (const sm of models) {
           const empty = rests.find(r => !sm.nodes.get(r.id)?.instances.some(i => i.startParts.length));
           if (!empty) continue;
-          const optRoot = optionalRestRoot(graph, sm, project, models);
+          const optRoot = optionalRoot ?? optionalRestRoot(graph, sm, project, models);
           if (optRoot) sm.optionalRoot = optRoot;
           else say(sm, empty.id, 'REST_EMPTY', `${empty.id}, the rest of the assembly, holds no part here: every part is taken off it, so the join built on it has no base`, { alternatives: ['leave the part the machine is built on in the rest: take one part fewer off it', `base the last join on that part ({part}) instead of ${empty.id}`] });
         }
@@ -2667,7 +2667,7 @@ export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
   return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...base.expansion, ...cameras.problems] };
 }
 
-export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = project.samples): GraphModel => finishModel(buildMechanics(project, authored, samples), authored);
+export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = project.samples, optionalRoot?: string | null): GraphModel => finishModel(buildMechanics(project, authored, samples, optionalRoot), authored);
 
 function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept['settled']): void {
   const families = new Map<string, SampleModel[]>();

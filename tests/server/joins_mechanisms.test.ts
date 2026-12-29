@@ -7,7 +7,7 @@ import { must } from '../../server/checked.ts';
 import { checkInvariants } from '../../server/joins/invariants.ts';
 import { presentOf, type Operation } from '../../server/joins/operations.ts';
 import type { Project } from '../../server/joins/project.ts';
-import { looseInstanceProblems, type GraphModel } from '../../server/joins/resolve.ts';
+import { forwardMemberIdentities, looseInstanceProblems, type GraphModel } from '../../server/joins/resolve.ts';
 import { all, bare, blocking, box, connect, design, graphOf, type Json, modelOf, type Part, pageOf, place, played, round, sampleOf, violations, went } from './joins_boxes.support.ts';
 
 const parts: Part[] = [box('rail', 'rail', 0, 0, [100, 10, 6]), box('carriage', 'carriage', 0, 7, [20, 14, 8]), { ...box('bolt', 'M3 bolt', 0, 13, [3, 3, 6]), head: [0, 0, 1] },
@@ -190,5 +190,7 @@ test('a configuration without optional rest parts finishes cleanly on the comple
   ]);
   assert.ok(looseInstanceProblems(modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ part: { occ: ['base'] } })])).some(p => p.join === 'lid'));
   assert.deepEqual(looseInstanceProblems(modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ result: 'lid' })])), []);
-  assert.ok(looseInstanceProblems(modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ part: { occ: ['base'] } })])).some(p => p.join === 'lid'));
+  const loose = modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ part: { occ: ['base'] } })]), installed = modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ result: 'lid' })]);
+  assert.ok(looseInstanceProblems(loose).some(p => p.join === 'lid'));
+  assert.ok(forwardMemberIdentities(loose, installed).some(f => /^the loose instance .* at .*direct/.test(f.what)), 'a unit that becomes loose is named as new');
 });
