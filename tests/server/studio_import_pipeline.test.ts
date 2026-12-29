@@ -1,7 +1,7 @@
 // The import stages run the TypeScript pipeline: the STEP intake as its own
 // Node process on the OpenCascade kernel, then the identity gate in process.
-// A full green import through promotion runs in studio_import_fidelity.test.ts
-// and studio_import_promotion_geometry.test.ts.
+// A full green import through promotion runs in studio_import_fidelity.test.ts,
+// studio_import_promotion_data.test.ts, and studio_import_promotion_geometry.test.ts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
