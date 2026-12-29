@@ -20,7 +20,7 @@ import { occurrenceRegistryKey } from './util.js';
 type Axis = 'x' | 'y' | 'z';
 interface Span { readonly axis: Axis; readonly mid: number; readonly delta: number }
 export interface DatumSpanShift extends Span { readonly offsets: ReadonlyMap<string, number> }
-interface Stand { readonly frame: THREE.Matrix4; readonly poses: readonly THREE.Matrix4[] | null; readonly span: DatumSpanShift | null }
+interface Stand { readonly frame: THREE.Matrix4; readonly poses: readonly THREE.Matrix4[] | null; readonly span: DatumSpanShift | null; readonly seat?: { project: string; part: string } }
 interface Placed extends Stand { readonly world: THREE.Matrix4 }
 interface Stands { readonly stands: ReadonlyMap<string, Stand>; readonly lost: ReadonlyMap<string, Error>; readonly refused: ReadonlySet<string> }
 const TOLERANCE_MM = 0.05;
@@ -61,10 +61,11 @@ function workOut(build: Build, view: View): Stands {
     if (!found) return { frame: still, world: still, poses: null, span: null };
     const { align, partner } = found, { datum } = align, base = placeOf(partner);
     if (base instanceof Error) throw base;
-    let shift = new THREE.Vector3(), span: DatumSpanShift | null = null;
+    let shift = new THREE.Vector3(), span: DatumSpanShift | null = null, seat: Stand['seat'];
     if (datum) {
       const chosen = selectedOccurrenceIds(partner.matrix, partner.config), at = datum.occurrences.find(part => chosen.has(part));
       if (!at || !partner.registry.has(occurrenceRegistryKey(at))) throw new Error('The matching part is missing.');
+      seat = { project: partner.id, part: at };
       const box = boxOf(partner, at);
       if (!box) throw new Error('The matching part has no geometry.');
       const pushed = new THREE.Vector3();
@@ -91,7 +92,7 @@ function workOut(build: Build, view: View): Stands {
     if (poses && !poses.length) throw new Error('No matching placement for this choice.');
     if (shows && ![...project.registry].some(([key, entry]) => entry.meshes.length && shows(key, entry))) throw new Error('No matching parts for this placement.');
     const frame = base.world.clone().multiply(new THREE.Matrix4().setPosition(shift));
-    return { frame, world: poses?.[0] ? frame.clone().multiply(poses[0]) : frame, poses, span };
+    return { frame, world: poses?.[0] ? frame.clone().multiply(poses[0]) : frame, poses, span, ...(seat && { seat }) };
   };
   const placeOf = (project: BuildProject): Placed | Error => {
     const { id } = project, was = placed.get(id);

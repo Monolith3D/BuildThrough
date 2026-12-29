@@ -18,6 +18,7 @@ export interface PhaseSurface {
   projectScoped?: boolean;
   capability?: string;
   defaultOff?: boolean;
+  recordOnlyWhenEnabled?: boolean;
   deployFlag?: keyof DeployFlags
 }
 
@@ -27,6 +28,7 @@ export const PHASE_SURFACES: PhaseSurface[] = [
   { id: 'builder.guide', deployFlag: 'guidedSetup', phase: 'Plan', label: 'Guided setup', note: 'Starting-point recommendation', capability: 'guide', projectScoped: true },
   { id: 'builder.project-selector', phase: 'Plan', label: 'Project selector', note: 'Project platforms, their parts and builds of several parts', projectScoped: true, defaultOff: true },
   { id: 'builder.configure', phase: 'Configure', label: 'Configure', note: 'Decision-tree options', capability: 'configure' },
+  { id: 'builder.configure-travel', phase: 'Configure', label: 'Travel', note: 'Drag a moving assembly', projectScoped: true, defaultOff: true, recordOnlyWhenEnabled: true },
   { id: 'builder.downloads-only', phase: 'Configure', label: 'Downloads only', note: 'Options and downloads, with no 3D model', projectScoped: true, defaultOff: true },
   { id: 'builder.download', deployFlag: 'deliverables', phase: 'Download', label: 'Download package', note: 'Files and BOM from the current build', capability: 'download' },
   { id: 'builder.step-download', deployFlag: 'deliverables', phase: 'Download', label: 'STEP download', note: 'The configured build as one STEP file', projectScoped: true, defaultOff: true },

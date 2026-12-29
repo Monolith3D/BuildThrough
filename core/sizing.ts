@@ -4,15 +4,17 @@ import type { DatasetRow } from './datasets.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { invalidate } from './instance.js';
 import { geometryBox } from './meshlib.js';
+import { isPhaseSurfaceAvailable } from './phase-surfaces.js';
 import { effectiveMatrixMm } from './placement.js';
 import { loadSitePlugins, type PluginContext } from './project-plugins.js';
 import { recipeSizer } from './recipe-sizer.js';
 import type { Box3 } from './size-recipe.js';
 import type { BuilderRegistryEntry } from './state.js';
 import { MODEL_STATE } from './state-model.js';
+import type { PlanarTravel } from './configure-travel.js';
 
 export type Size = Readonly<Record<string, number>>;
-export interface Drawing { write(): string; undo(): void }
+export interface Drawing { write(): string; undo(): void; travel?: PlanarTravel }
 export interface Sized {
   readonly key: string;
   readonly outline?: Box3;
@@ -24,7 +26,7 @@ export interface Sizer<Doc = unknown> {
   readonly file: string;
   readonly onPages: boolean;
   problems(doc: unknown): string[];
-  at(doc: Doc, of: PluginContext): Sized | null;
+  at(doc: Doc, of: PluginContext, interactive?: boolean): Sized | null;
 }
 export interface ProjectSizes { readonly sizer: Sizer; readonly doc: unknown; readonly failure?: Error }
 export type View = 'configure' | 'pages' | 'picture';
@@ -56,7 +58,8 @@ export const sizeUndrawn = ({ projects, size }: Build): boolean =>
 
 export function atSize(build: Build, project: BuildProject, view: View): Sized | null {
   const { sizes, role } = project;
-  return sizes?.doc && (sizes.sizer.onPages || view === 'configure' || (view === 'pages' && role !== 'guide')) ? sizes.sizer.at(sizes.doc, { build, project }) : null;
+  if (!sizes?.doc || !(sizes.sizer.onPages || view === 'configure' || (view === 'pages' && role !== 'guide'))) return null;
+  return sizes.sizer.at(sizes.doc, { build, project }, view === 'configure' && isPhaseSurfaceAvailable('builder.configure-travel', project.id));
 }
 
 export function boxAround(shapes: readonly (readonly [THREE.BufferGeometry, THREE.Matrix4])[]): Box3 | null {
@@ -87,6 +90,7 @@ const drawn = new Map<string, { key: string; registry: BuildProject['registry'];
 let revision = 0, boxKey = '';
 export const sizesRevision = (): number => revision;
 export const sizedBoxKey = (): string => boxKey;
+export const travelOf = (id: string): PlanarTravel | undefined => drawn.get(id)?.drawing.travel;
 export function drawSizes(build: Build, view: View): void {
   const wanted = new Map(build.projects.flatMap(project => { const sized = atSize(build, project, view); return sized?.key ? [[project.id, { sized, key: sized.key, registry: project.registry, doc: project.sizes?.doc, arrived: MODEL_STATE.arrivals }] as const] : []; }));
   const changed = () => { revision++; invalidate(); };

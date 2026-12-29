@@ -30,7 +30,8 @@ export const scopeHooks = {
   deployFlagDefaults: (): Record<string, boolean> => ({ ...DEFAULT_DEPLOY_FLAGS }),
 };
 
-export const projectSurfaces = (): string[] => PHASE_SURFACES.map(s => s.id);
+export const projectSurfaces = (state?: SurfaceState): string[] =>
+  PHASE_SURFACES.filter(s => !s.recordOnlyWhenEnabled || state?.[s.id] === true).map(s => s.id);
 export const surfaceDefaultOff = (): string[] => PHASE_SURFACES.filter(s => s.defaultOff).map(s => s.id);
 export const surfaceRuntimeModules = (): string[] => Object.values(SURFACE_RUNTIME_FILES).flat().filter(item => /\.m?js$/.test(item));
 export const settingsDocument = (target: string | null = null): Dict => scopeHooks.settingsDocument(target);
@@ -96,7 +97,7 @@ export function bundlePhaseSurfaces(projects: readonly string[], settings: Dict 
   const current = settings ?? settingsDocument(), resolved = flags ?? deployFlagDefaults();
   return Object.fromEntries(projects.map(p => {
     const state = surfaceState(p, current, resolved);
-    return [p, Object.fromEntries(projectSurfaces().map(s => [s, enabled(state, s)]))];
+    return [p, Object.fromEntries(projectSurfaces(state).map(s => [s, enabled(state, s)]))];
   }));
 }
 
