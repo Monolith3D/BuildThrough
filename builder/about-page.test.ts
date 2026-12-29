@@ -108,11 +108,72 @@ test('partner file URLs keep their explicit revision in NOTICE.txt and fall back
   const urls = ['https://github.com/org/beta/blob/v2/x.stl', 'https://github.com/org/beta/blob/v3/y.stl', '/files/gamma/z.stl'];
   const forward = packageNoticeText(first, urls, [second, third], 'Alpha, Beta and Gamma');
   assert.match(forward, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/alpha\n  Licence text: https:\/\/github\.com\/org\/alpha\/blob\/main\/LICENSE$/m);
-  assert.match(forward, /^org\/beta\n  Licence: GPL-3\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/v2\/LICENSE$/m);
+  assert.match(forward, /^org\/beta\n  Licence: GPL-3\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/v2\/LICENSE\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/v3\/LICENSE$/m);
   assert.match(forward, /^org\/gamma\n  Licence: MIT\n  Source: https:\/\/github\.com\/org\/gamma\n  Licence text: https:\/\/github\.com\/org\/gamma\/blob\/main\/LICENSE$/m);
   const reverse = packageNoticeText(second, ['https://github.com/org/beta/raw/v2/x.stl', '/files/alpha/a.stl'], [first], 'Alpha and Beta');
   assert.match(reverse, /^org\/beta\n  Licence: GPL-3\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/v2\/LICENSE$/m);
   assert.match(reverse, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/alpha\n  Licence text: https:\/\/github\.com\/org\/alpha\/blob\/main\/LICENSE$/m);
+});
+
+test('a single-project NOTICE.txt stays byte for byte what main writes for blob, raw and local files', () => {
+  const clips = { id: 'clips', label: 'Clips', repo: 'org/clips', repoLicense: 'GPL-3.0' };
+  const notice = packageNoticeText(clips, [
+    'https://github.com/org/clips/blob/v3/left.stl',
+    'https://github.com/org/clips/raw/v4/mid.stl',
+    'https://raw.githubusercontent.com/org/clips/v5/right.stl',
+    '/files/clips/local.stl',
+    'https://github.com/org/kit/blob/v2/a.stl',
+    'https://github.com/org/kit/blob/v3/b.stl',
+  ]);
+  assert.equal(notice, [
+    'Clips',
+    '',
+    'The files fetched into this package, and the whole-build STEP assembled from',
+    'them, keep the licence of the repository they come from. The software',
+    'licence of the Builder that made this package does not apply to them.',
+    '',
+    'org/clips',
+    '  Licence: GPL-3.0',
+    '  Source: https://github.com/org/clips',
+    '  Licence text: https://github.com/org/clips/blob/main/LICENSE',
+    '',
+    'org/kit',
+    '  Source: https://github.com/org/kit',
+    '  Licence text: https://github.com/org/kit/blob/v2/LICENSE',
+    '',
+  ].join('\n'));
+});
+
+test('a combined repository fetched at several revisions lists every distinct licence link in a stable order', () => {
+  const chassis = { id: 'chassis', label: 'Chassis', repo: 'org/shared', repoLicense: 'CC BY-NC-SA 4.0' };
+  const clips = { id: 'clips', label: 'Clips', repo: 'org/shared', repoLicense: 'GPL-3.0' };
+  const forward = packageNoticeText(
+    chassis,
+    ['https://github.com/org/shared/blob/v3/left.stl', 'https://github.com/org/shared/blob/v2/plate.stl', 'https://raw.githubusercontent.com/org/shared/v2/plate.step'],
+    [clips],
+    'Chassis and Clips',
+  );
+  const reverse = packageNoticeText(
+    clips,
+    ['https://github.com/org/shared/blob/v2/plate.stl', 'https://github.com/org/shared/blob/v3/left.stl'],
+    [chassis],
+    'Chassis and Clips',
+  );
+  assert.equal(reverse, forward);
+  assert.equal(forward.match(/^org\/shared$/gm)?.length, 1);
+  assert.match(forward, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Chassis\)\n  Licence: GPL-3\.0 \(Clips\)\n  Source: https:\/\/github\.com\/org\/shared\n  Licence text: https:\/\/github\.com\/org\/shared\/blob\/v2\/LICENSE\n  Licence text: https:\/\/github\.com\/org\/shared\/blob\/v3\/LICENSE$/m);
+});
+
+test('partner files at raw.githubusercontent.com keep their revision in NOTICE.txt in both opening orders', () => {
+  const chassis = { id: 'chassis', label: 'Chassis', repo: 'org/chassis', repoLicense: 'CC BY-NC-SA 4.0' };
+  const clips = { id: 'clips', label: 'Clips', repo: 'org/clips', repoLicense: 'GPL-3.0' };
+  const urls = ['/files/chassis/plate.stl', 'https://raw.githubusercontent.com/org/clips/v3/left.stl'];
+  const forward = packageNoticeText(chassis, urls, [clips], 'Chassis and Clips');
+  const reverse = packageNoticeText(clips, urls, [chassis], 'Chassis and Clips');
+  for (const notice of [forward, reverse]) {
+    assert.match(notice, /^org\/chassis\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/chassis\n  Licence text: https:\/\/github\.com\/org\/chassis\/blob\/main\/LICENSE$/m);
+    assert.match(notice, /^org\/clips\n  Licence: GPL-3\.0\n  Source: https:\/\/github\.com\/org\/clips\n  Licence text: https:\/\/github\.com\/org\/clips\/blob\/v3\/LICENSE$/m);
+  }
 });
 
 test('projects with the same display label but different ids stay distinct and tellable apart in About and NOTICE.txt', () => {

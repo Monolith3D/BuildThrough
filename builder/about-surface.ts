@@ -1,6 +1,7 @@
 import { runtimeResourceURL } from '../core/data-transport.js';
 import { escHTML as esc, externalLinkHTML } from '../core/primitives.js';
 import { projectFileLabel } from '../core/project-selector.js';
+import { githubFile } from '../core/step-assembly/client.js';
 
 interface LicenceEntry {
   name: string;
@@ -48,7 +49,7 @@ export type BuilderVersionAnswer = BuilderVersion | null | typeof VERSION_UNAVAI
 
 interface MemberProject { id: string; label: string; repo: string; licence: string }
 interface NamedProject { name: string; repo: string; licence: string }
-interface RepoNotice { ref: string; projects: NamedProject[] }
+interface RepoNotice { refs: Set<string>; projects: NamedProject[] }
 
 const memberProjects = (project: AboutProject, extra: readonly AboutProject[]): NamedProject[] => {
   const byKey = new Map<string, MemberProject>(), labelCounts = new Map<string, number>();
@@ -98,25 +99,30 @@ const noticeLicenceLines = (projects: readonly NamedProject[]): string[] => {
 };
 
 export function packageNoticeText(project: AboutProject, urls: readonly string[], extra: readonly AboutProject[] = [], heading = project.label): string {
+  const members = memberProjects(project, extra), combined = members.length > 1;
   const repos = new Map<string, RepoNotice>();
-  const ensure = (repo: string | undefined, ref = ''): RepoNotice | null => {
-    if (!repo) return null;
+  const ensure = (repo: string): RepoNotice => {
     let entry = repos.get(repo);
-    if (!entry) repos.set(repo, entry = { ref, projects: [] });
-    else if (ref && !entry.ref) entry.ref = ref;
+    if (!entry) repos.set(repo, entry = { refs: new Set(), projects: [] });
     return entry;
   };
-  for (const item of memberProjects(project, extra)) {
+  for (const item of members) {
+    if (!item.repo) continue;
     const entry = ensure(item.repo);
-    if (entry) entry.projects.push(item);
+    entry.projects.push(item);
+    if (!combined) entry.refs.add('main');
   }
   for (const url of urls) {
-    const [, repo, ref] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\/([^/]+)\//.exec(String(url)) || [];
-    if (repo && ref) ensure(repo, ref);
+    const file = githubFile(url);
+    if (!file) continue;
+    const entry = ensure(file.owner + '/' + file.repo);
+    if (combined || !entry.refs.size) entry.refs.add(file.ref);
   }
-  const rows = [...repos].map(([repo, { ref, projects }]) => [repo,
+  const rows = [...repos].map(([repo, { refs, projects }]) => [repo,
     ...noticeLicenceLines(projects),
-    '  Source: https://github.com/' + repo, '  Licence text: https://github.com/' + repo + '/blob/' + (ref || 'main') + '/LICENSE', ''].join('\n'));
+    '  Source: https://github.com/' + repo,
+    ...(refs.size ? [...refs].sort((a, b) => a.localeCompare(b)) : ['main']).map(ref => '  Licence text: https://github.com/' + repo + '/blob/' + ref + '/LICENSE'),
+    ''].join('\n'));
   return [heading, '', 'The files fetched into this package, and the whole-build STEP assembled from',
     'them, keep the licence of the repository they come from. The software',
     'licence of the Builder that made this package does not apply to them.', '', ...rows].join('\n');
