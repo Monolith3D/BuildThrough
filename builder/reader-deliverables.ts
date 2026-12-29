@@ -5,7 +5,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomShopGroups, bomUsesText, configuredBom, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, captureBomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomShopGroups, bomUsesText, configuredBom, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
 import { categoryDisplayName, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -20,7 +20,7 @@ import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
-import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
+import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, sameSiteFile, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
 import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
@@ -327,7 +327,21 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   });
 }
 
-async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, read: PatientReader, link: string, qrSvg: string, checklist: string, failedUrls: ReadonlySet<string> = new Set(), stepNote = ''): Promise<string> {
+function packageLinks(rows: readonly { url: string; folder: string; archiveName: string }[], failed: readonly FailureLike[]) {
+  const missing = new Set(failed.map(item => item.url));
+  const local = new Map<string, string>();
+  for (const row of rows) {
+    if (sameSiteFile(row.url)) local.set(row.url, [...row.folder.split('/'), row.archiveName].map(encodeURIComponent).join('/'));
+  }
+  const href = (url: string, prefix = '') => {
+    const path = local.get(url);
+    if (!path) return url;
+    return missing.has(url) ? '' : prefix + path;
+  };
+  return { missing, href };
+}
+
+async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, read: PatientReader, link: string, qrSvg: string, checklist: string, files: ReturnType<typeof packageLinks>, stepNote: string): Promise<string> {
   const [cssParts, lockupSvg, thumbData] = await Promise.all([
     Promise.all(sheet.stylesheetHrefs.map(href => fetchText(href, read))), fetchText(sheet.lockupHref, read),
     sheet.thumbShot ? Promise.resolve(sheet.thumbShot) : blobDataUrl(sheet.thumbFallbackUrl, read),
@@ -344,9 +358,14 @@ async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, r
     root.querySelectorAll('.action-details').forEach(panel => panel.remove());
     root.querySelector('#bomDonorControl')?.remove();
     stripBomDetails(root);
-    markMissingFileRows(root, failedUrls);
+    markMissingFileRows(root, files.missing);
+    root.querySelectorAll('td.filescell a[href]').forEach(anchor => {
+      const url = anchor.getAttribute('href') || '', target = files.href(url);
+      if (!target) anchor.replaceWith(anchor.textContent || '');
+      else if (target !== url) anchor.setAttribute('href', target);
+    });
     const bomSec = root.querySelector('#bomSec');
-    const lines = filesFailureLines(failedUrls.size, stepNote);
+    const lines = filesFailureLines(files.missing.size, stepNote);
     if (bomSec && lines.length) {
       const missHost = Object.assign(document.createElement('div'), { id: 'filesFailures' });
       missHost.replaceChildren(...lines);
@@ -652,7 +671,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
   function captureBuildSnapshot() {
     if (!packable()) return null;
     const taken = new Set<string>();
-    const rows = offeredFileParts().map(row => ({ ...row, archiveName: packagedFileName(row, taken) }));
+    const rows = offeredFileParts().map(row => ({ ...row, folder: packageFolder(row), archiveName: packagedFileName(row, taken) }));
     const wholeBuild = offeredWholeBuild();
     const generated = generatedPackageFiles().map(file => ({ ...file }));
     const dataset = PROJECT_STATE.DS, datasetKey = String(PROJECT_STATE.projKey || '');
@@ -664,7 +683,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const source = datasetKey ? DATASETS[datasetKey] : undefined;
     return Object.freeze({
       dataset, datasetKey, projectLabel: label, buildId, stem,
-      rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), bomCsvText: bomCsv(),
+      rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), csv: captureBomCsv(),
       noticeText: packageNoticeText({ label, repo: source?.repo, repoLicense: source?.repoLicense }, rows.map(r => r.url)),
       publicLink: publicBuildLink(), stepFileName, stepContext: wholeBuild ? captureStepAssemblyContext({ fileName: stepFileName }) : null,
       zipFileName: stem + '-files.zip', sheet: captureSheetSnapshot($, captureBuildThumb, names, buildId),
@@ -716,10 +735,10 @@ export function createDeliverablesScreen(R: ReaderContext) {
       const total = rows.length;
       const fetchOne = async (row: typeof rows[number]): Promise<void> => {
         try {
-          zip.folder(packageFolder(row)).file(row.archiveName, await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
+          zip.folder(row.folder).file(row.archiveName, await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
         }
         catch (e) {
-          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || packageFileLeaf(row.url), folder: packageFolder(row) }));
+          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || packageFileLeaf(row.url), folder: row.folder }));
         }
         finally {
           done++;
@@ -727,13 +746,14 @@ export function createDeliverablesScreen(R: ReaderContext) {
         }
       };
       for (let i = 0; i < rows.length; i += 3) await Promise.all(rows.slice(i, i + 3).map(fetchOne));
-      zip.file(PACKAGE_BOM_FOLDER + '/' + PACKAGE_BOM_NAME, snapshot.bomCsvText);
+      const links = packageLinks(rows, failed);
+      zip.file(PACKAGE_BOM_FOLDER + '/' + PACKAGE_BOM_NAME, bomCsv(snapshot.csv, url => links.href(url, '../')));
       zip.file(PACKAGE_NOTICE_NAME, snapshot.noticeText);
       generated.forEach(file => zip.folder(file.folder).file(file.name, file.text));
       const link = snapshot.publicLink;
       const [qrSvg, checklist] = await Promise.all([link ? genQrSvg(link).catch(() => '') : Promise.resolve(''), fetchText(runtimeResourceURL('assets/package/checklist.js'), read)]);
       if (checklist) zip.file('checklist.js', checklist);
-      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, read, link, qrSvg, checklist, new Set(failed.map(m => String(m.url || ''))), stepNote));
+      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, read, link, qrSvg, checklist, links, stepNote));
       setProg('Packing the files…', DL_ZIP_CREEP, true);
       clickDownloadBlob(await zip.generateAsync({ type: 'blob' }), snapshot.zipFileName);
       const files = (total - failed.length) + (stepMade ? 1 : 0) + generated.length;
