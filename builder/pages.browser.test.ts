@@ -10,7 +10,7 @@ import { builderShellHTML } from './shell.js';
 
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out, `bodies` say which other part a part is bought with. */
 interface Given {
-  axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed'; generated?: boolean;
+  axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed' | 'pending'; generated?: boolean;
   copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bodies?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>; tabs?: string[];
 }
 const BOOT = `
@@ -27,17 +27,21 @@ const BOOT = `
     window.log.length = 0; state.setSurfaces('_navTok', 0);
     window.MONOLITH_DEPLOY_FLAGS = flags;
     project.setProject('projKey', 'demo');
-    project.setProject('DS', { id: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', ...(!bare && { stepAdapter: 'station-files' }) });
+    project.setProject('DS', { id: 'demo', matrix: 'demo.json', ...(generated && { generated: 'frame' }), derived: { bom: bom === 'loading' || bom === 'pending' || bom === 'failed', provenance: false }, derivedPaths: bom === 'failed' || bom === 'pending' ? { bom: 'variants/projects/demo/bom.json' } : {}, base: 'variants/projects/demo/', ...(!bare && { stepAdapter: 'station-files' }) });
     const tree = { version: 1, sections: [], axes, rows, tabs: tabs.map(id => ({ id, label: id })) };
     matrix.setMatrix('MAT', waits ? null : tree);
     model.setModel('registry', new Map([...new Set([...(guide?.parts ?? []), ...parts.map(id => 'occ|' + id)])].map(key => [key, key.startsWith('tmpdup|') ? { meshes: [], narrationOnly: true } : { meshes: [], occId: key.slice(4) }])));
     model.setModel('MANIFEST', { main: { parts: parts.map(id => ({ occId: id, name: id, componentId: id })) } });
-    guides.setGuide('GUIDE', guide); guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: {}, has: key => !gone.includes(key) }));
-    conf.setConfiguration('configured', configured); conf.setConfiguration('treeCfg', config);
-    model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(config) ?? { rows: [], config: {} }, out: new Set(gone) } : null);
+    guides.setGuide('GUIDE', guide); conf.setConfiguration('configured', configured);
+    window.chooseBuild = (selection, out = []) => {
+      conf.setConfiguration('treeCfg', selection);
+      model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(selection) ?? { rows: [], config: {} }, out: new Set(out) } : null);
+      guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: selection, has: key => !out.includes(key) }));
+    };
+    window.chooseBuild(config, gone);
     const said = { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' };
     docs.setBuilderDocs('_delivFailures', bom === 'failed' ? { bom: said } : {});
-    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
+    docs.setBuilderDocs('_deliv', !bom || bom === 'loading' || bom === 'pending' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
     builds.setPartners(beside ? [{ id: 'other', ds: { id: 'other', label: 'Other', base: '' }, registry: new Map(beside.parts.map(key => [key, { meshes: [], occId: key.slice(4) }])), manifest: null, materialBindings: {}, smartObjects: null, matrix: { version: 1, sections: [], axes: [], rows: [] }, guide: beside, bom: null, partNames: null, sizes: null, partDetails: {} }] : []);
     selector.installProjectSelectorHooks(beside ? { projectsAddress: () => '', leaveForProjects() {}, crumbs: (id, label) => [{ label }], buildParts: () => [{ project: 'demo', label: 'Demo', guide: true }, { project: 'other', label: 'Other', guide: false }] } : null);
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
@@ -51,6 +55,11 @@ const BOOT = `
       enterSurface: id => { window.log.push(id); document.body.classList.add(CLASS[id]); }, exitSurface: id => { const on = { builder: 'builderOn', deliverables: 'delivOn', primer: 'primerOn' }[id]; if (on) state.setSurfaces(on, false); document.body.classList.remove(CLASS[id]); },
       enterConfig: () => { state.setSurfaces('builderOn', false); state.setSurfaces('configOn', true); document.body.classList.remove('builder'); document.body.classList.add('config'); window.api.setJourney('Configure'); }, exitConfig: () => { state.setSurfaces('configOn', false); document.body.classList.remove('config'); },
     });
+  };
+  window.nextCard = () => {
+    state.setSurfaces('builderPreview', true);
+    player.setPlayer('builderPlayGroup', 'Bench');
+    document.getElementById('pvNext').replaceChildren(window.api.nextStageTile().tile);
   };
   document.getElementById('loadOverlay')?.remove();
   document.body.dataset.ready = '1';`;
@@ -71,7 +80,7 @@ async function page(): Promise<Page> {
   }
   return shared;
 }
-type InPage = { openProject(given: Given): void; api: Record<string, (...args: unknown[]) => unknown>; log: string[]; seen: typeof seen; leave(): void; matrixArrives(): void };
+type InPage = { openProject(given: Given): void; chooseBuild(config: Record<string, string>): void; nextCard(): void; api: Record<string, (...args: unknown[]) => unknown>; log: string[]; seen: typeof seen; leave(): void; matrixArrives(): void };
 const seen = (w: InPage) => {
   const KINDS = ['cfgtile', 'delivtile', 'stagetile', 'soontile', 'primertile'], text = (el: ParentNode | null | undefined, inside: string) => el?.querySelector(inside)?.textContent ?? '';
   const tiles = [...document.querySelectorAll<HTMLElement>('#buildTiles .btile')];
@@ -243,6 +252,53 @@ test('a stage counts the parts it adds: not those from before, also one set asid
     { stage: 'Screws', id: 's4', opens: ['occ|a', 'occ|b'], shows: ['occ|a', 'occ|b', 'occ|desk', 'occ|n1', 'occ|n2', 'occ|n3', 'tmpdup|copy'] },
   ]);
   assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '2 parts', '1 part'], 'a part set aside counts where it came first, and a bought part counts once, however many bodies it has');
+});
+test('opening the last step directly counts the next stage by bought units when its list arrives late', async () => {
+  const own = await page(), keys = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const guide = guideOf([{ stage: 'Bench', id: 's1', shows: ['occ|base'] }, { stage: 'Frame', id: 's2', shows: keys.map(id => 'occ|' + id) }]);
+  const list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', category: 'Parts', quantity: 4 }],
+    occurrences: Object.fromEntries(keys.map((id, i) => [id, { item: 'bracket', unit: keys[i % 4] }])) };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await own.route('**/projects/demo/bom.json', async route => { await pending; await route.fulfill({ json: list }); });
+  const tile = own.locator('#pvNext .stagetile'), facts = tile.locator('.facts');
+  const next = async (bom: 'pending' | 'failed') => {
+    await does({ guide, bom, ...CHOSEN });
+    await own.evaluate(() => (window as unknown as InPage).nextCard());
+    assert.equal(await tile.count(), 1);
+  };
+  try {
+    await next('pending');
+    assert.equal(await facts.count(), 0, 'six bodies cannot yet say how many parts to get');
+  } finally { release(); }
+  assert.equal(await facts.textContent({ timeout: 5000 }), '4 parts');
+  await own.unroute('**/projects/demo/bom.json');
+  await next('failed');
+  assert.equal(await facts.count(), 0);
+  await own.evaluate(() => document.getElementById('pvNext')?.replaceChildren());
+});
+test('changing builds while the list loads counts every page of the new stage on both cards', async () => {
+  const own = await page(), guide = guideOf([
+    { stage: 'Bench', id: 's1', shows: ['occ|a'] },
+    { stage: 'Frame', id: 's2', shows: ['occ|b'] },
+    { stage: 'Frame', id: 's3', shows: ['occ|c'] },
+  ]);
+  const list = { schemaVersion: 2, data: [{ name: 'Bracket', componentId: 'bracket', category: 'Parts', quantity: 3 }],
+    occurrences: Object.fromEntries(['a', 'b', 'c'].map(unit => [unit, { item: 'bracket', unit }])) };
+  await own.route('**/projects/demo/bom.json', route => route.fulfill({ json: list }));
+  await own.evaluate(async given => {
+    const w = window as unknown as InPage;
+    w.openProject(given);
+    w.api.enterBuilder?.();
+    w.api.applyView?.('config');
+    w.chooseBuild({ size: 'L' });
+    await w.api.loadDeliverables?.();
+    w.api.applyView?.('builder');
+    w.nextCard();
+  }, { ...CHOSEN, guide, rows: parts('a', 'b', 'c'), gone: ['occ|c'], bom: 'pending' } satisfies Given);
+  const stages = await own.locator('#buildTiles .stagetile .facts').allTextContents(), next = await own.locator('#pvNext .facts').allTextContents();
+  await own.evaluate(() => document.getElementById('pvNext')?.replaceChildren());
+  assert.deepEqual({ stages, next }, { stages: ['1 part', '2 parts'], next: ['2 parts'] });
 });
 test('a repeat counts the parts of the second unit in preparation, only when it represents that unit', async () => {
   const guide = guideOf([
@@ -480,6 +536,26 @@ const stepMaker = async (): Promise<unknown> => (await page()).evaluate(() => {
     terminate() { /* nothing runs */ }
   };
 });
+test('the offline sheet and its CSV find each local file under the name it has in the zip', async () => {
+  const own = await page(), bom = ['Left', 'Right', 'Tool'], folder = 'STLs/Cut & drill';
+  const left = '/files/left/Plate%20%231.stl', right = 'files/right/Plate%20%231.stl', remote = 'https://github.com/acme/demo/blob/main/tool.stl';
+  const ordering = { Left: { file: left }, Right: { file: right }, Tool: { file: remote } };
+  await own.route('**/files/**', route => route.fulfill({ body: route.request().url().includes('/left/') ? 'left' : 'right' }));
+  await own.route('https://raw.githubusercontent.com/**', route => route.fulfill({ body: 'tool' }));
+  await does({ rows: parts(...bom), bom, bare: true, folders: { Left: folder, Right: folder }, names: { version: 1, names: {}, ordering } }, ['enterDeliverables']);
+  const hrefs = (on: Page) => on.locator('td.filescell a[href]').evaluateAll(anchors => anchors.map(a => a.getAttribute('href')));
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]);
+  const { files } = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = await at.browser.newPage();
+  try {
+    await sheet.setContent(String(await files['Build_sheet.html']?.async('string')));
+    const csv = String(await files['BOM/BOM.csv']?.async('string'));
+    const paths = ['STLs/Cut%20%26%20drill/1x_Plate%20%231.stl', 'STLs/Cut%20%26%20drill/1x_Plate%20%231%20(2).stl'];
+    assert.deepEqual(await hrefs(own), [left, right, remote], 'the live page keeps its sources');
+    assert.deepEqual(await hrefs(sheet), [...paths, remote]);
+    for (const [i, path] of paths.entries()) assert.equal(await files[decodeURIComponent(path)]?.async('string'), i === 0 ? 'left' : 'right');
+    assert.deepEqual(csv.split('\r\n').slice(1).map(row => row.split(',')[5]), [...paths.map(path => '../' + path), remote]);
+  } finally { await sheet.close(); }
+});
 test('a download is the build it was asked for, whatever the reader changes meanwhile, and its sheet has nothing that only works here', async () => {
   const own = await page(), files = [['alpha.step', 'A'], ['beta.step', 'B'], ['gone.step', 'A']];
   await own.route('**/files/*', route => route.request().url().includes('gone') ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
@@ -502,7 +578,8 @@ test('a download is the build it was asked for, whatever the reader changes mean
     const { files: packed } = await JSZip.loadAsync(readFileSync(await saved.path())), text = async (name: string) => String(await packed[name]?.async('string')), sheet = await at.browser.newPage();
     await sheet.setContent(await text('Build_sheet.html'));
     const says = await sheet.evaluate(() => ({ build: document.body.dataset.packageBuild, missing: [...document.querySelectorAll('tr.pkgmissing')].map(row => row.textContent), fails: document.querySelector('#filesFailures')?.textContent, note: document.querySelector('#bomNote')?.textContent }));
-    const result = { name: saved.suggestedFilename(), packed: Object.keys(packed).filter(one => !one.endsWith('/')), asked: await own.evaluate(() => (window as unknown as { asked: string[] }).asked), told: await own.locator('#dlProg').textContent(), parts: (await text('BOM/BOM.csv')).trim().split('\n').slice(1).map(row => row.split(',')[0]), ...says, live: await live(sheet) };
+    const sources = await sheet.locator('td.filescell a[href]').evaluateAll(links => links.map(a => a.getAttribute('href')));
+    const result = { name: saved.suggestedFilename(), packed: Object.keys(packed).filter(one => !one.endsWith('/')), asked: await own.evaluate(() => (window as unknown as { asked: string[] }).asked), told: await own.locator('#dlProg').textContent(), parts: (await text('BOM/BOM.csv')).trim().split('\r\n').slice(1).map(row => [row.split(',')[0], row.split(',')[5]]), sources, ...says, live: await live(sheet) };
     await sheet.close();
     return result;
   };
@@ -511,7 +588,7 @@ test('a download is the build it was asked for, whatever the reader changes mean
   await own.locator('.bomtoggle').first().click();
   assert.deepEqual(await live(own), LIVE.slice(1));
   const always = { name: 'demo-A-files.zip', asked: ['alpha.step', 'gone.step'], build: 'A', live: [] };
-  assert.deepEqual(await download(build('B')), { ...always, packed: ['CAD/demo-A.step', 'STLs/1x_alpha.step.stl', 'BOM/BOM.csv', 'NOTICE.txt', 'checklist.js', 'Build_sheet.html'], parts: ['Alpha.step', 'Gone.step'], told: 'Downloaded · the build sheet, the BOM and 2 files.',
+  assert.deepEqual(await download(build('B')), { ...always, packed: ['CAD/demo-A.step', 'STLs/1x_alpha.step.stl', 'BOM/BOM.csv', 'NOTICE.txt', 'checklist.js', 'Build_sheet.html'], parts: [['Alpha.step', '../STLs/1x_alpha.step.stl'], ['Gone.step', '']], sources: ['STLs/1x_alpha.step.stl'], told: 'Downloaded · the build sheet, the BOM and 2 files.',
     missing: ['1xGone.stepFilenot downloaded'], fails: 'One file could not be downloaded and is not in the zip.', note: 'Every part this configuration resolved to, as it stood when this sheet was made.' });
   await does(build('A', 'failed'), ['enterDeliverables']);
   await own.locator('#bomTable .action-details').waitFor();

@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, captureBomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -108,6 +108,17 @@ test('where a part comes from depends on the choice that decides it', () => {
 });
 
 const sheet = (...lines: string[]): string => lines.join('\r\n');
+test('one missing file leaves the other sources of that part in the packaged CSV', () => {
+  const local = '/files/print.stl', missing = 'files/spare.step';
+  build({ config: { size: 'small' }, about: { geo_a: { links: [local, missing, STL].map(url => ({ label: 'File', url })) } } });
+  const selected = captureBomCsv(), separate = bomCsv(), sources = [local, missing, STL].join(' | ');
+  assert.ok(separate.includes(sources), 'a separate CSV keeps all original URLs');
+  build({ config: { size: 'large' } });
+  const packed = bomCsv(selected, url => url === local ? '../STLs/2x_print.stl' : url === missing ? '' : url);
+  assert.doesNotMatch(bomCsv(), /Bracket/);
+  assert.equal(packed, separate.replace(sources, '../STLs/2x_print.stl | ' + STL));
+});
+
 test('the sheet has a column only for what a line of it says', () => {
   const belt = { name: 'GT2 belt, 9/10 mm', category: 'self-sourced', unit: 'm', quantityFrom: 'beltLength', note: '3 m for a 250 mm bed.', when: { size: ['large'] } }, { note: _note, ...silent } = belt;
   const open = (...supplies: object[]) => { build({ config: { size: 'large' }, bom: { ...motors, rules: { supplies } } }); return bomCsv(); }, COLUMNS = 'Part Name,Quantity,Category,Kit,Per Kit,Source';
@@ -278,6 +289,43 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   const badSized=validateBomDocument({schemaVersion:2,data:[],rules:{sized:{at:{build_x:'bad'},supplies:{'Foam tape':{roundUpM:-1}},sheets:{s:{thicknessMm:'no',cut:[]}},prints:{root:1,types:{a:{label:'',folder:'',released:'no'}},occurrences:{o:{mm:'x',type:''}}}}}});
   assert.ok(badSized.length>=6);
   assert.ok(badSized.some(p=>p.includes('must be above zero')));
+});
+
+test('a bought part keeps its count and only its reference length keeps the CAD identity', () => {
+  const row = { name: 'Rail', quantity: 2, componentId: 'rail', geomId: 'geo', cadNames: ['Rail 300'], mergedFrom: ['copy'] };
+  const sized = { at: { length: 300 }, bought: { Rail: { mm: 'length', name: 'Rail {mm} mm' } } };
+  const links = { prints: new Map<string, string>(), supplies: new Map<string, string>() };
+  const rail = (length: number) => at(sizedBomRows([row], sized, { length }, undefined, links).rows, 0);
+  assert.deepEqual(rail(300), { name: 'Rail 300 mm', quantity: 2, componentId: 'rail', geomId: 'geo', mergedFrom: ['copy'] });
+  assert.equal(links.supplies.get('rail'), 'rail');
+  assert.equal(rail(300.005).componentId, 'rail');
+  assert.deepEqual(rail(350.1234), { name: 'Rail 350.123 mm', quantity: 2, componentId: 'rail@350.123', geomId: 'rail@350.123' });
+  assert.equal(links.supplies.get('rail'), 'rail@350.123');
+  assert.deepEqual(rail(0), { ...row, note: NO_CUT_SIZE });
+  assert.deepEqual(sizedBomRows([{ name: 'Rail' }], sized, { length: 400 }).rows, [{ name: 'Rail 400 mm' }]);
+});
+
+test('both bodies of a bought motor lead to the selected part in the guide', () => {
+  const sized = { at: { z: 250 }, bought: { 'NEMA17 S45R': { mm: 300, per: { z: 1 }, name: 'Motor {mm} mm' } } };
+  for (const z of [250, 300, 350]) {
+    build({ config: { size: 'small' }, bom: { ...motors, rules: { sized } },
+      names: names({ kits: [{ id: 'motors', name: { '*': 'Motor kit' }, contents: { '*': { 'Motor 300 mm': 1 } } }] }) });
+    setConfiguration('cfgSize', { z });
+    const { details, categories } = bomUnitSources();
+    for (const id of ['occ_m1a', 'occ_m1b']) {
+      const hit = must(bomItemForOccurrence(id), id), target = must(details.get(hit.unit), 'the sized motor');
+      assert.equal(target.name, 'Motor ' + (z + 50) + ' mm');
+      assert.equal(categories.get(hit.unit), z === 250 ? 'kit' : 'Parts');
+    }
+  }
+});
+
+test('a bought part needs a size law and a place for its length in the name', () => {
+  const problems = (name: unknown, mm = 'length') => validateBomDocument({ schemaVersion: 2, data: [],
+    rules: { sized: { at: { length: 300 }, bought: { Rail: { mm, name } } } } });
+  assert.deepEqual(problems('Rail {mm}'), []);
+  for (const name of [undefined, '', 300, 'Rail']) assert.match(at(problems(name), 0), /bought.*Rail.*name.*\{mm\}/);
+  assert.match(at(problems('Rail {mm}', 'width'), 0), /bought.*Rail.*mm.*width/);
 });
 
 test('sheet sizes keep width, height and fractional cuts in the CSV beside any ordering specification', () => {

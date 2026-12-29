@@ -16,7 +16,7 @@ const BOOT = `
     words: new Proxy({}, { get: (_, name) => String(name) }), noteMax: 40, reasons: () => [{ id: 'unclear', label: 'Unclear' }],
     record: key => kept.get(key) ?? NONE, press: report => { window.sent.push(report); kept.set(report.key, { ...NONE, status: 'sent' }); tell(); },
     add: (key, more) => { window.added.push(more); kept.set(key, { ...kept.get(key), ...(more.reasons ? { reasons: more.reasons } : { noted: true }) }); tell(); },
-    undo: key => { kept.delete(key); tell(); }, onChange: run => { changed.push(run); },
+    undo: key => { kept.delete(key); tell(); }, onChange: run => { changed.push(run); document.body.dataset.flagsReady = 'yes'; },
   });
   const flag = (subject, room) => flags.flagHTML({ label: subject.spot, ...subject }, { room }), size = project => ({ surface: 'configure_option', spot: 'size', everyBuild: true, about: { project } });
   document.body.insertAdjacentHTML('beforeend', '<div id="step">' + flag({ surface: 'guide_step', spot: 'step' }, '#step') + '</div><div id="a">' + flag(size('one'), '#a') + '</div><div id="b">' + flag(size('two'), '#b') + '</div><details id="kit"><summary>Kit ' + flag({ surface: 'bom_row', spot: 'kit' }, 'details') + '</summary><p>Its parts</p></details>');
@@ -24,22 +24,41 @@ const BOOT = `
   soon.id = 'soon'; soon.style.width = '300px';
   soon.querySelector('.body').insertAdjacentHTML('beforeend', flag({ surface: 'stage', spot: 'soon' }, '.body'));
   document.body.append(soon);
-  await import('core/flag-panel.js');`;
+  document.body.insertAdjacentHTML('beforeend', '<div class="pkglist"><div class="pkgrow pkgitem"><a href="#">' + 'A long link to a download '.repeat(5) + '</a>' + flag({ surface: 'download_file', spot: 'file' }, '.pkgrow') + '</div></div>');
+  const { shareLink } = await import('core/chrome.js');
+  window.sharePicker = () => shareLink(false, { view: 'projects' });`;
 const at = browserTests(() => ({ '/': moduleDocument('', '', BOOT) }));
 
-type Hooks = Window & { sent: { place: { guideProject: string; guideRev: number } }[]; added: object[]; forget: (quiet: boolean) => void };
+type Hooks = Window & { sharePicker: () => string; sent: { place: { address: string; guideProject: string; guideRev: number } }[]; added: object[]; forget: (quiet: boolean) => void };
 interface Box { left: number; top: number; right: number; bottom: number }
 const open = (run: (page: Page) => Promise<void>) => pagesOf(at)(async page => {
   await page.goto(at.base + '/#one/A-B');
-  await page.locator('#kit .flagbtn').waitFor();
+  await page.waitForFunction(() => document.body.dataset.flagsReady && typeof (window as unknown as Hooks).sharePicker === 'function');
   await run(page);
 });
 const on = (page: Page) => page.locator('.flagbtn.on').count(), panel = (page: Page) => page.locator('.flagpanel');
+
+test('picker flags and shared links keep the picker path and selection', () => open(async page => {
+  await page.evaluate(() => {
+    document.head.insertAdjacentHTML('afterbegin', '<base href="/" data-project-paths>');
+    history.replaceState(null, '', '/builder?pick=one');
+  });
+  await page.locator('#a .flagbtn').click();
+  assert.equal(await page.evaluate(() => (window as unknown as Hooks).sent[0]?.place.address), 'builder?pick=one');
+  assert.equal(await page.evaluate(() => (window as unknown as Hooks).sharePicker()), at.base + '/builder?pick=one');
+}));
 
 test('one option in two projects is two flags, and only a step names its guide', () => open(async page => {
   for (const room of ['#a', '#step']) await page.locator(room + ' .flagbtn').click();
   assert.equal(await on(page), 2);
   assert.deepEqual(await page.evaluate(() => (window as unknown as Hooks).sent.map(({ place }) => [place.guideProject, place.guideRev])), [['', 0], ['one', 7]]);
+}));
+
+test('a long download link wraps beside its flag on a phone', () => open(async page => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const link = must(await page.locator('.pkgitem a').boundingBox(), 'download link');
+  const flag = must(await page.locator('.pkgitem .flagbtn').boundingBox(), 'download flag');
+  assert.ok(link.x + link.width <= flag.x, JSON.stringify({ link, flag }));
 }));
 
 test('a panel in a folded list is always brought into view', () => open(async page => {
@@ -65,7 +84,7 @@ test('the panel on a tile that cannot be opened yet can still be used', () => op
 test('a link waits for a slow page before it says that the place is gone', () => pagesOf(at)(async page => {
   await page.clock.install();
   await page.goto(at.base + '/?at=soon#one/A-B');
-  await page.locator('#soon .flagbtn').waitFor();
+  await page.locator('body[data-flags-ready]').waitFor();
   await page.clock.runFor(60_000);
   assert.equal(await page.locator('.flagarrived').count(), 0);
   await page.evaluate(() => { document.body.classList.add('booted'); });

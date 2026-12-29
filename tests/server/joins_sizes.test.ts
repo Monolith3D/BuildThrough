@@ -17,9 +17,9 @@ import { compileNow } from '../../server/joins/build.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem } from '../../server/joins/model.ts';
 import { loadProject, registryRow, sameSample, sizeRecipeFile } from '../../server/joins/project.ts';
 import { arrivalProblems } from '../../server/joins/played_arrivals.ts';
-import { atSize, everyBuild, readSizeRecipe } from '../../server/joins/sizes.ts';
+import { atSize, everyBuild, readSizeRecipe, Sizes } from '../../server/joins/sizes.ts';
 import { PROJECTS_ENV, configureProjects } from '../../server/project_files.ts';
-import { box, design, graphOf, type Json, type Part, place, root } from './joins_boxes.support.ts';
+import { box, design, graphOf, type Json, modelOf, type Part, place, root } from './joins_boxes.support.ts';
 import './enclosure_fixture.support.ts';
 import { readAlike, type Size, sizedGuide, withSizes } from './joins_sizes.support.ts';
 
@@ -44,6 +44,20 @@ for (const chaptered of [true, false]) test(`the enclosure ${chaptered ? 'in cha
   const builds = sized.model.samples.map(sm => sm.sample).filter((sample, i, all) => all.findIndex(own => own.family === sample.family) === i);
   assert.equal(builds.length, 2);
   for (const { label } of builds) for (const [size, tolerance] of [[{ build_x: 600, build_y: 400, build_z: 300 }, 2e-3], [{ build_x: 332, build_y: 332, build_z: 332 }, 0.5]] as [Size, number][]) assert.ok(readAlike(sized.at(size, label), await sized.compiled(size, label), tolerance) > 10);
+});
+
+test('a single build with no choices compiles and checks every offered size', () => {
+  const project = withSizes(design([box('post', 'Post', 0, 0), box('cap', 'Cap', 0, 20)], [{ params: {}, parts: ['post', 'cap'] }]), {
+    axis: 'build', families: { ALL: { tree: 'T', size: { height: 100 } } },
+    stretch: { box: { ALL: { min: [-10, -10, 0], max: [10, 10, 100] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { height: 1 } } },
+    parts: { ALL: { cap: { x: 'mid', y: 'mid', z: 'max' } } },
+  }, { height: [100, 200] });
+  const sample = must(project.samples[0], 'the only build');
+  sample.params = {};
+  assert.deepEqual(everyBuild(project).map(sample => sample.params), [{}, { height: 100 }, { height: 200 }]);
+  const sizes = must(Sizes.of(modelOf(project, [{ id: 'fit', base: { part: 'post' }, inputs: [{ part: 'cap', how: place('+z', 40) }] }])), 'sizes');
+  assert.deepEqual(sizes.grid, { height: [100, 200] });
+  assert.deepEqual(sizes.of(sample)?.at.map(model => model.samples[0]?.sample.seat('cap')?.center[2]), [20, 120]);
 });
 
 test('a build made again at its own size is that build, and at another size another', async () => {
@@ -175,6 +189,9 @@ test('each option is one build at the size its CAD is drawn at, without what the
     project();
     assert.deepEqual(await drawn(), [['len=100,mode=A', []], ['len=100,mode=B', ['belt|loop']]], 'a recipe the project does not name has no say');
     project('size_recipe.json');
+    own('model/decision_matrix.json', { version: 1, axes: [], dimensions, sections: [], rows: [] });
+    own('model/size_recipe.json', { axis: 'build', families: { ALL: { size: { len: 200 } } } });
+    assert.deepEqual(await drawn(), [['len=200', []]], 'without a choice the sole ALL family still overrides the matrix default');
     fs.rmSync(path.join(folder, 'model/size_recipe.json'));
     await assert.rejects(drawn(), /size_recipe\.json is missing, and the project names it for its sizes/);
   } finally {

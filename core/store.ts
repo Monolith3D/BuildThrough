@@ -51,7 +51,7 @@ export const stagePhase = (g: string) => phaseOf(GUIDE_STATE.GUIDE?.stages.find(
 export const pagePhase = (page: BuildPage) => phaseOf(page.stage.phase);
 
 interface PartMarks { parts: number[]; lists: number[] }
-const live = new WeakMap<BuildGuide, Record<string, LiveGroup>>(), partMarks = new WeakMap<Guide, PartMarks>();
+const live = new WeakMap<BuildGuide, Record<string, LiveGroup>>(), legacy = new WeakMap<BuildGuide, Record<string, string>>(), partMarks = new WeakMap<Guide, PartMarks>();
 function partMarksOf(guide: Guide): PartMarks {
   const known = partMarks.get(guide);
   if (known) return known;
@@ -61,7 +61,7 @@ function partMarksOf(guide: Guide): PartMarks {
   return marks;
 }
 const LIST_NUMBERS = new Set(['of', 'standsFor', 'moving', 'acts', 'work']), AROUND_THE_WORK = new Set(['stage', 'page', 'opens', 'shows', 'lead', 'start', 'ms', 'ease', 'view', 'focus', 'keyed', 'rests', 'tile', 'cover', 'approved']);
-function pageMark(open: BuildGuide, page: GuidePage): string {
+function legacyPageMark(open: BuildGuide, page: GuidePage): string {
   const { guide } = open, { parts, lists } = partMarksOf(guide), copies = guide.copies.filter(copy => guide.pages[copy.page] === page && open.parts(copy.of).length > 0);
   return JSON.stringify({ drawn: [], ...page, copies }, (name, value: unknown) => {
     if (AROUND_THE_WORK.has(name)) return undefined;
@@ -73,12 +73,68 @@ function pageMark(open: BuildGuide, page: GuidePage): string {
     return name === 'faces' ? JSON.stringify(value) : value;
   });
 }
+function legacyGroups(open: BuildGuide | null): Record<string, string> {
+  if (!open) return {};
+  const known = legacy.get(open);
+  if (known) return known;
+  const stages = new Map<string, string[]>();
+  for (const { stage: { label }, page } of open.pages) stages.set(label, [...stages.get(label) ?? [], legacyPageMark(open, page)]);
+  const groups = Object.fromEntries([...stages].map(([g, sigs]) => [g, sigs.length + ':' + hashSig(sigs.join('~')).toString(36)]));
+  legacy.set(open, groups);
+  return groups;
+}
+function pageMark(open: BuildGuide, page: GuidePage, keyMark: (key: string) => number, listMark: (list: number) => number): string {
+  const { guide } = open;
+  const active = <T extends { of: number }>(items: readonly T[] | undefined): T[] | undefined => {
+    const kept = items?.filter(({ of }) => open.parts(of).length > 0);
+    return kept?.length ? kept : undefined;
+  };
+  const copies = guide.copies.filter(copy => guide.pages[copy.page] === page && open.parts(copy.of).length > 0)
+    .map(({ by, ...copy }) => ({ ...copy, lay: active(copy.lay), ...(by ? { shift: open.copyShift({ ...copy, by }) } : {}) }));
+  const activeOrder = page.order?.filter(at => open.parts(at).length > 0);
+  const work = {
+    drawn: [], ...page,
+    lay: active(page.lay), moves: active(page.moves), marks: active(page.marks), sets: active(page.sets),
+    order: activeOrder?.length ? activeOrder : undefined, copies,
+  };
+  return JSON.stringify(work, (name, value: unknown) => {
+    if (AROUND_THE_WORK.has(name)) return undefined;
+    if (LIST_NUMBERS.has(name)) return listMark(value as number);
+    if (name === 'order' && Array.isArray(value)) return (value as number[]).map(listMark);
+    if (name === 'drawn') return (value as [number, string, string][]).flatMap(([at, from, to]) => {
+      const key = open.part(at);
+      return !key || from === to ? [] : [[keyMark(key), from, to]];
+    });
+    if (name === 'on') {
+      const raw = guide.parts[value as number], key = typeof raw === 'string' ? raw : raw?.[0];
+      return key ? keyMark(key) : 0;
+    }
+    if (name === 'by' || name === 'aboutBy') return [value].flat(2).map(at => typeof at === 'number' ? open.shift(at) : JSON.stringify(at));
+    return name === 'faces' ? JSON.stringify(value) : value;
+  });
+}
 export function liveGroups(open: BuildGuide | null = GUIDE_STATE.OPEN): Record<string, LiveGroup> {
   if (!open) return {};
   const known = live.get(open);
   if (known) return known;
+  const { guide } = open, drawn = new Map(guide.drawn.map(item => [item.key, item]));
+  const keys = new Map<string, number>(), lists = new Map<number, number>();
+  const keyMark = (key: string): number => {
+    let mark = keys.get(key);
+    if (mark === undefined) keys.set(key, mark = hashSig(JSON.stringify([key, drawn.get(key)])));
+    return mark;
+  };
+  const listMark = (list: number): number => {
+    let mark = lists.get(list);
+    if (mark === undefined) {
+      const sorted = [...new Set(open.parts(list))].sort();
+      mark = sorted.reduce((h, key) => mix(h, keyMark(key)), HASH_START);
+      lists.set(list, mark);
+    }
+    return mark;
+  };
   const stages = new Map<string, string[]>();
-  for (const { stage: { label }, page } of open.pages) stages.set(label, [...stages.get(label) ?? [], pageMark(open, page)]);
+  for (const { stage: { label }, page } of open.pages) stages.set(label, [...stages.get(label) ?? [], pageMark(open, page, keyMark, listMark)]);
   const groups = Object.fromEntries([...stages].map(([g, sigs]) => [g, { n: sigs.length, fp: sigs.length + ':' + hashSig(sigs.join('~')).toString(36) }]));
   live.set(open, groups);
   return groups;
@@ -116,21 +172,26 @@ function writeStore(mut: (store: ProgressStore) => void, guide = shownGuide()) {
   } catch (_) {}
 }
 
-function reconcileBuild(b: ProgressBuild | null | undefined, lg: Record<string, LiveGroup>, liveTot: number): ProgressBuild {
+const sameStage = (open: BuildGuide | null, stage: string, saved: string | undefined, group: LiveGroup): boolean =>
+  !saved || saved === group.fp || saved === legacyGroups(open)[stage];
+
+function reconcileBuild(b: ProgressBuild | null | undefined, open: BuildGuide | null): ProgressBuild {
+  const lg = liveGroups(open), liveTot = open?.pages.length ?? 0;
   const out: ProgressBuild = { tot: liveTot, ts: b?.ts || 0, groups: {} };
   if (!b || typeof b !== 'object') return out;
   const stored = progressGroups(b), names = Object.keys(stored);
   if (!names.length || (b.tot != null && b.tot !== liveTot && names.filter(g => lg[g]).length / names.length < 0.5)) return out;
   for (const g of names) {
     const live = lg[g], node = stored[g];
-    if (!live || (node && typeof node === 'object' && node.fp && node.fp !== live.fp)) continue;
+    if (!live || (node && typeof node === 'object' && !sameStage(open, g, node.fp, live))) continue;
     const inStage = (place: unknown): number => Math.max(0, Math.min(Math.floor(Number(place)) || 0, live.n - 1)), r = inStage(node?.r);
     out.groups[g] = { n: live.n, r, at: inStage(node?.at ?? r), fp: live.fp };
   }
   return out;
 }
 
-export const progForBuild = (guide: OpenedGuide = shownGuide()) => reconcileBuild(progressKeyReady() ? readStore(guide).builds[buildKey()] || null : null, liveGroups(guide.open), guide.open?.pages.length ?? 0);
+export const progForBuild = (guide: OpenedGuide = shownGuide()) =>
+  reconcileBuild(progressKeyReady() ? readStore(guide).builds[buildKey()] || null : null, guide.open);
 export function progressForCode(code: unknown) {
   try {
     const key = String(code || '');
@@ -154,7 +215,7 @@ export function recordReach(curIdx: number) {
   writeStore(s => {
     const b = (s.builds[k] ??= { tot, ts: 0, groups: {} });
     b.tot = tot;
-    const known = b.groups[g], e = known && (!known.fp || known.fp === live?.fp) ? known : (b.groups[g] = { n, r: -1 });
+    const known = b.groups[g], e = known && (!live || sameStage(GUIDE_STATE.OPEN, g, known.fp, live)) ? known : (b.groups[g] = { n, r: -1 });
     e.n = n;
     e.fp = live?.fp;
     e.r = Math.max(e.r ?? -1, rel);
