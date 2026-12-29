@@ -477,14 +477,16 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
         out.push({ ...row, note: NO_CUT_SIZE });
         continue;
       }
-      const sizedName = bought.name.replace(/\{mm\}/g, String(round3(mm)));
-      const { mergedFrom: _m, cadNames: _c, ...rest } = row;
+      const length = String(round3(mm));
+      const { cadNames: _c, ...rest } = row;
       const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
-      if (changed && row.componentId) {
-        const own = `${row.componentId}@${String(round3(mm))}`;
-        links?.supplies.set(bomIdentity(row), bomIdentity({ componentId: own }));
-        out.push({ ...rest, name: sizedName, componentId: own, geomId: own });
-      } else out.push({ ...rest, name: sizedName });
+      rest.name = bought.name.replace(/\{mm\}/g, length);
+      if (changed) {
+        delete rest.mergedFrom;
+        if (row.componentId) rest.componentId = rest.geomId = `${row.componentId}@${length}`;
+      }
+      links?.supplies.set(bomIdentity(row), bomIdentity(rest));
+      out.push(rest);
       continue;
     }
     const strip = sized.lengths?.[name];

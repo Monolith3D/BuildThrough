@@ -224,7 +224,7 @@ function projectUnits({ source, manifest, occurrences }: Pick<BomMember, 'source
     if (row.preview) return row.preview.filter(key => drawn(key) && holds(key)).slice(0, 1);
     const pluginKeys = resolveBomPreviewKeys(row, registry);
     if (pluginKeys !== null) return pluginKeys;
-    const id = bomIdentity(row), base = id.includes('@') ? id.slice(0, id.indexOf('@')) : '';
+    const id = bomIdentity(row), base = id.replace(/@\d+(?:\.\d+)?$/, '');
     const keys = new Set([id, base, ...(row.mergedFrom || []).map(m => bomIdentity({ componentId: m }))].filter(Boolean));
     for (const key of keys) for (const bodies of byItem.get(key)?.values() || []) if (bodies.length && bodies.every(id => drawn(occurrenceRegistryKey(id)))) return bodies;
     return [];

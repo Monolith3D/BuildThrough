@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Guide, Vec } from '../../core/guide.ts';
-import { sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
+import { recipeFamily, sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
 import { type CopyPattern, copyGridFor, type GuideStep, guideScenes } from './guide.ts';
 import type { Problem } from './model.ts';
 import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
@@ -37,8 +37,10 @@ const recipeText = new WeakMap<SizeRecipe, string>();
 const sizedSamples = new WeakMap<Sample, Map<string, Sample>>();
 interface Offered { dims: string[]; grid: Record<string, number[]>; samples: Sample[] }
 function offeredSizes(project: Project, recipe: SizeRecipe, sample: Sample): Offered | null {
-  const family = recipe.families[String(sample.params[recipe.axis])], dims = Object.keys(family?.size ?? {}), grid: Offered['grid'] = {}, text = memoWeak(recipeText, recipe, () => sha256(JSON.stringify(recipe)));
-  if (!family || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) return null;
+  const key = recipeFamily(recipe, sample.params), family = key && recipe.families[key];
+  if (!family) return null;
+  const dims = Object.keys(family.size), grid: Offered['grid'] = {}, text = memoWeak(recipeText, recipe, () => sha256(JSON.stringify(recipe)));
+  if (dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) return null;
   for (const dim of dims) {
     const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, offered = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
     grid[dim] = offered.length ? offered : [family.size[dim] as number];

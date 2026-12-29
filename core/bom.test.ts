@@ -296,7 +296,8 @@ test('a bought part keeps its count and only its reference length keeps the CAD 
   const sized = { at: { length: 300 }, bought: { Rail: { mm: 'length', name: 'Rail {mm} mm' } } };
   const links = { prints: new Map<string, string>(), supplies: new Map<string, string>() };
   const rail = (length: number) => at(sizedBomRows([row], sized, { length }, undefined, links).rows, 0);
-  assert.deepEqual(rail(300), { name: 'Rail 300 mm', quantity: 2, componentId: 'rail', geomId: 'geo' });
+  assert.deepEqual(rail(300), { name: 'Rail 300 mm', quantity: 2, componentId: 'rail', geomId: 'geo', mergedFrom: ['copy'] });
+  assert.equal(links.supplies.get('rail'), 'rail');
   assert.equal(rail(300.005).componentId, 'rail');
   assert.deepEqual(rail(350.1234), { name: 'Rail 350.123 mm', quantity: 2, componentId: 'rail@350.123', geomId: 'rail@350.123' });
   assert.equal(links.supplies.get('rail'), 'rail@350.123');
@@ -307,13 +308,14 @@ test('a bought part keeps its count and only its reference length keeps the CAD 
 test('both bodies of a bought motor lead to the selected part in the guide', () => {
   const sized = { at: { z: 250 }, bought: { 'NEMA17 S45R': { mm: 300, per: { z: 1 }, name: 'Motor {mm} mm' } } };
   for (const z of [250, 300, 350]) {
-    build({ config: { size: 'small' }, bom: { ...motors, rules: { sized } } });
+    build({ config: { size: 'small' }, bom: { ...motors, rules: { sized } },
+      names: names({ kits: [{ id: 'motors', name: { '*': 'Motor kit' }, contents: { '*': { 'Motor 300 mm': 1 } } }] }) });
     setConfiguration('cfgSize', { z });
-    const { details } = bomUnitSources();
+    const { details, categories } = bomUnitSources();
     for (const id of ['occ_m1a', 'occ_m1b']) {
-      const hit = must(bomItemForOccurrence(id), id), target = details.get(hit.unit);
-      const item = target === undefined ? hit.item : must(target, 'the sized motor').componentId;
-      assert.equal(currentBomRows().find(row => row.componentId === item)?.name, 'Motor ' + (z + 50) + ' mm');
+      const hit = must(bomItemForOccurrence(id), id), target = must(details.get(hit.unit), 'the sized motor');
+      assert.equal(target.name, 'Motor ' + (z + 50) + ' mm');
+      assert.equal(categories.get(hit.unit), z === 250 ? 'kit' : 'Parts');
     }
   }
 });

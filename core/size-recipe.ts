@@ -135,7 +135,7 @@ function stretchedBox(stretch:SizeStretch,family:string,refSize:Record<string,nu
   return {min,max};
 }
 
-function recipeFamily(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined):string|null{
+export function recipeFamily(recipe:{axis:string;families:Readonly<Record<string,unknown>>},config:Readonly<Record<string,unknown>>|null|undefined):string|null{
   const value=config?String(config[recipe.axis]??''):'';
   if(value) return Object.hasOwn(recipe.families,value)?value:null;
   const families=Object.keys(recipe.families);

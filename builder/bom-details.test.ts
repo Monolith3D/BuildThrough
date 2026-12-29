@@ -32,6 +32,12 @@ test('a picture turns one whole piece of the chosen build, and only what is load
   build(['m2_body', 'm2_shaft', 's3']);
   assert.deepEqual(turns(ALL, motor, screw, bracket), ['m2_body m2_shaft', 's3', ''], 'the pieces this build has');
 });
+test('a sized part separated by container only previews bodies from that container', () => {
+  const separated = { ...screw, componentId: 'cmp_screw@cover' }, longer = { ...screw, componentId: 'cmp_screw@cover@350' };
+  build(['s1', 'c1'], { ...LIST, data: [screw, separated], occurrences: { s1: { item: screw.componentId }, c1: { item: separated.componentId } } });
+  assert.deepEqual(turns(['s1', 'c1'], longer, { ...screw, componentId: 'cmp_screw@cover@350.5' }), ['c1', 'c1']);
+  assert.deepEqual(turns(['s1'], separated, longer), ['', '']);
+});
 test('a list that names no pieces is matched by the parts of the model', () => {
   setModel('MANIFEST', { assembly: { parts: [{ occId: 'p1', componentId: 'cmp_copy' }, { occId: 'p2', componentId: 'cmp_bracket' }] } });
   build(['p1'], [bracket]);
@@ -63,6 +69,10 @@ test('a different motor length uses the whole CAD preview and leaves the origina
   assert.deepEqual(turns(ALL, longer), ['m1_body m1_shaft']);
   assert.equal(catalogueRecordFor(catalogue, 'demo', row(300))?.id, 'motor-300');
   assert.equal(catalogueRecordFor(catalogue, 'demo', longer), null);
+  const merged = { ...motor, componentId: 'another', mergedFrom: [motor.componentId] };
+  const fromMerge = (length: number) => catalogueRecordFor(catalogue, 'demo', must(sizedBomRows([merged], sized, { length }).rows[0], 'merged motor'));
+  assert.equal(fromMerge(300)?.id, 'motor-300');
+  assert.equal(fromMerge(350), null);
 });
 
 test('a row finds its record by exactly what it is', () => {
