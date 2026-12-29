@@ -291,6 +291,7 @@ test('a page asks for a supply in the builds that need it, keeps its names, orde
   ];
   const sized = {
     at: { len: 600 },
+    bought: { Cover: { mm: 'len', name: 'Cover {mm}' }, 'PTC heater': { mm: 'len', name: 'Heater {mm}' } },
     lengths: { Foot: { mm: 'len', supply: 'Edging' }, 'PTC heater': { mm: 500, supply: 'Tape' } },
     supplies: { Edging: { roundUpM: 1 }, Tape: { roundUpM: 1 } },
     prints: { root: 'files/STLs/', files: { Cover: 'cover.stl' }, types: {}, occurrences: {} },
@@ -325,6 +326,7 @@ test('a page asks for a supply in the builds that need it, keeps its names, orde
   assert.deepEqual(listed(without, 'off'), ['Foil', 'Glue', 'Edging']);
   const cfg = without.configure as { bom: Parameters<typeof memberBomRows>[0]['source']; partNames: { names: Dict; callouts: Dict; ordering: Record<string, Dict> } };
   assert.deepEqual(validateBomDocument(cfg.bom), []);
+  assert.deepEqual(cfg.bom?.rules?.sized?.bought, { Cover: sized.bought.Cover });
   assert.equal(cfg.partNames.names['Glue'], 'Open belt, 6 mm');
   assert.equal(cfg.partNames.callouts['Glue'], 'Belt');
   assert.deepEqual(cfg.partNames.ordering['Glue'], { shop: 'belts', seller: 'Shop A', url: 'https://example.com/belt', option: '6mm', pack: 2, spec: '2 m continuous' });

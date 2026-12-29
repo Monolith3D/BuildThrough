@@ -115,6 +115,16 @@ test('a build is checked once, at the size its shapes are drawn at, also when it
   assert.equal((await checkCameras('blocks', { config: { size: '300' } })).builds, 1);
 });
 
+test('a single headless build starts at the size drawn for ALL', () => {
+  project(own => {
+    own.matrix['axes'] = [{ id: 'size', fromDimensions: ['width'], values: [{ code: '100' }, { code: '200' }] }];
+    own.matrix['dimensions'] = [{ id: 'width', label: 'Width', unit: 'mm', min: 100, max: 200, step: 100, default: 100 }];
+    for (const row of own.matrix['rows'] as object[]) Object.assign(row, { cells: {} });
+  });
+  fs.writeFileSync(path.join(scratch, String(made), 'model/size_recipe.json'), JSON.stringify({ axis: 'build', families: { ALL: { size: { width: 200 } } } }));
+  assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '200' }]);
+});
+
 test('a drawn thing is still in the picture when its build is opened again', async () => {
   registerSmartObjectDriver('test-flag', { create: () => ({ meshes: [new Mesh(new BoxGeometry(4, 4, 4))], apply() {} }) });
   const guide = project(own => {

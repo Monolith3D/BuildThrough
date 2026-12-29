@@ -135,9 +135,11 @@ function stretchedBox(stretch:SizeStretch,family:string,refSize:Record<string,nu
   return {min,max};
 }
 
-function recipeFamily(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined):string|null{
+export function recipeFamily(recipe:{axis:string;families:Readonly<Record<string,unknown>>},config:Readonly<Record<string,unknown>>|null|undefined):string|null{
   const value=config?String(config[recipe.axis]??''):'';
-  return value&&recipe.families[value]?value:null;
+  if(value) return Object.hasOwn(recipe.families,value)?value:null;
+  const families=Object.keys(recipe.families);
+  return families.length===1&&families[0]==='ALL'?'ALL':null;
 }
 
 export function sizedScene(recipe:SizeRecipe,config:Readonly<Record<string,unknown>>|null|undefined,size:Readonly<Record<string,number>>):SizedScene|null{
