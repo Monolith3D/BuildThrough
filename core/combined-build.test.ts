@@ -174,7 +174,7 @@ test('the choices of a combined build stand once, in the order of Configure, on 
 const asks = (label: string, values: Record<string, string>, more: object = {}) => ({ label, values: Object.entries(values).map(([code, shown]) => ({ code, label: shown })), ...more });
 const asking = (axes: Record<string, ReturnType<typeof asks>>, choices: Record<string, string>): Side => ({ ...slide, matrix: { ...slide.matrix, axes: Object.entries(axes).map(([id, axis]) => ({ id, ...axis })) }, choices });
 const under = (above: string, below: string, rows: PairMatrix['rows']): PairMatrix => ({ projects: [above, below], rows, align: [{ project: below, points: [{ at: [0, 0, 0] }] }] });
-const toldIn = (sides: World['sides'], pairs: PairMatrix[]) => inEvery({ sides, pairs }, () => Object.fromEntries(choiceBlocks().map(({ label, rows }) => [label, rows.map(row => row.label + ': ' + row.value)])));
+const toldIn = (sides: World['sides'], pairs: PairMatrix[], compact = false) => inEvery({ sides, pairs }, () => Object.fromEntries(choiceBlocks(compact).map(({ label, rows }) => [label, rows.map(row => row.label + ': ' + row.value)])));
 
 test('a decided choice that reads the same as one above it stands once, whatever code each project gives it', () => {
   const sides = {
@@ -183,6 +183,7 @@ test('a decided choice that reads the same as one above it stands once, whatever
   };
   const pairs = [under('frame', 'door', [['BK', 'N'], ['CL', 'C']].map(([on = '', to = '']) => ({ when: { 'frame.finish': [on] }, cells: { 'door.finish': { [to]: 'need' } } })))];
   assert.deepEqual(toldIn(sides, pairs), { frame: ['Finish: Black'], door: ['Hinge: Left'] });
+  assert.deepEqual(toldIn(sides, pairs, true), { Shared: ['Finish: Black'], door: ['Hinge: Left'] });
   assert.deepEqual(toldIn({ ...sides, door: { ...sides.door, choices: { finish: 'N', hinge: 'R' } } }, pairs), { frame: ['Finish: Black'], door: ['finish: Dark', 'Hinge: Right'] }, 'another name for it in this build is another answer');
 });
 
@@ -208,7 +209,21 @@ test('a choice decided by the same choice above it stands once under any wording
     under('gantry', 'frame', [{ cells: { 'frame.drive': { W: 'need' }, 'frame.family': { FL: 'need' }, 'frame.printer': { FL: 'need' } } }]),
     under('frame', 'door', ['FI', 'FL'].map(code => ({ when: { 'frame.family': [code] }, cells: { 'door.family': { [code]: 'need' } } }))),
   ];
+  assert.deepEqual(toldIn(sides, pairs, true), { Shared: ['Platform: Flying gantry (Flying, V2)'], gantry: ['Drive: AWD'], frame: ['Drive: Separate worm', 'Printer: Tall'] });
   assert.deepEqual(toldIn(sides, pairs), { gantry: ['Drive: AWD', 'Platform: V2'], frame: ['Drive: Separate worm', 'Printer: Tall'] }, 'another answer or another name stays');
+});
+
+test('combined sourcing puts shared lengths in axis order and keeps independent choices with their projects', () => {
+  const dimensions = ['Build Y', 'Build X', 'Build Z', 'Extra'].map(label => ({ ...beamLength, id: label.slice(-1), label, min: 0, unit: 'mm' }));
+  const withLengths = (id: string) => ({ ...slide, matrix: tree({ finish: ['Clear'], [id]: ['None'] }, ['left'], { dimensions }) });
+  const sides = { door: withLengths('handle'), frame: withLengths('bracket') };
+  const blocks = inEvery({ sides, pairs: [under('frame', 'door', [])], size: { X: 150, Y: 200, Z: 100, a: 0 } }, () =>
+    choiceBlocks(true).map(({ label, rows }) => [label, rows.map(row => [row.label, row.value])]));
+  assert.deepEqual(blocks, [
+    ['Shared', [['Build size', '150 × 200 × 100 mm'], ['Extra', '0 mm']]],
+    ['frame', [['finish', 'Clear'], ['bracket', 'None']]],
+    ['door', [['finish', 'Clear'], ['handle', 'None']]],
+  ]);
 });
 
 test('a project that finds no place lists nothing at all: no supply, no sheet to cut, nothing to reuse', () => {

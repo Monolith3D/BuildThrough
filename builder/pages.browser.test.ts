@@ -510,6 +510,35 @@ test('what is measured in metres is no count of parts, and a zero is left out on
   await does(foam, ['enterDeliverables']);
   assert.deepEqual((await counts()).sort(), ['1 distinct item · 1 part', '2 distinct items', '3 distinct items · 1 part']);
 });
+test('only combined sourcing can hide a project whose own settings are all defaults', async () => {
+  const own = await page(), host = own.locator('#delivChoiceStrip');
+  await does({ ...CHOSEN, rows: ROWS, bom: ['a'], guide: ONE, beside: ONE, bare: true });
+  await own.evaluate(async () => {
+    const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js'), { combineMatrices } = await import('../core/pairs.js');
+    const matrix = MATRIX_STATE.MAT, extra = { id: 'brace', label: 'Brace', values: [{ code: 'N', label: 'None' }] };
+    if (!matrix) throw new Error('Expected the open project to have a matrix');
+    setMatrix('MAT', combineMatrices([{ id: 'demo', label: 'Demo', matrix }, { id: 'other', label: 'Other', matrix: { ...matrix, axes: [...matrix.axes, extra], rows: [] } }],
+      [{ projects: ['demo', 'other'], align: [{ project: 'other', points: [{ at: [0, 0, 0] }] }], rows: [{ cells: { 'other.size': { S: 'need' } } }] }], 'demo'));
+    (window as unknown as InPage).chooseBuild({ size: 'S', 'other.size': 'S', brace: 'N' });
+  });
+  await does(null, ['enterDeliverables'], ['renderBuildChoiceStrip', 'primerChoiceStrip'], ['renderBuildChoiceStrip']);
+  assert.deepEqual(await host.locator('h4:visible').allTextContents(), ['Shared']);
+  for (const id of ['primerChoiceStrip', 'buildChoiceStrip']) assert.deepEqual(await own.locator('#' + id + ' .build-choice-cell').evaluateAll(cells => cells.map(c => c.getAttribute('title'))), ['Size: Small', 'Brace: None']);
+  const toggle = host.getByRole('checkbox', { name: 'Show all settings' });
+  await toggle.focus();
+  await own.keyboard.press('Space');
+  assert.deepEqual(await host.locator('h4:visible').allTextContents(), ['Shared', 'Other']);
+  await own.keyboard.press('Space');
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]);
+  const zip = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = String(await zip.files['Build_sheet.html']?.async('string'));
+  assert.match(sheet, /title="Brace: None"/);
+  assert.match(sheet, /class="build-choice-strip" style="--strip-cols: 1;/, 'the sheet keeps the measured project strip layout');
+  assert.doesNotMatch(sheet, /Show all settings/);
+  await does({ ...CHOSEN, rows: ROWS, bom: ['a'], guide: ONE }, ['enterDeliverables']);
+  assert.deepEqual(await host.locator('.build-choice-cell').allTextContents(), ['SizeSmall']);
+  assert.equal(await host.locator('.source-choices').count(), 0);
+});
+
 test('a build without a file of its own still downloads its build sheet and its parts list', async () => {
   const own = await page(), button = own.locator('#dlPkg');
   await does({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], bare: true }, ['enterDeliverables']);
