@@ -52,6 +52,19 @@ const SCREW = record('m3x8', { name: 'M3 x 8 mm button head screw', specificatio
   resources: [{ label: 'Datasheet', url: 'https://example.org/iso.pdf', kind: 'reference-file' }], offers: Array.from({ length: 9 }, (_, i) => String(i)).map(n => ({ label: 'Seller ' + n, url: `https://seller${n}.example/`, region: 'EU', packSize: '100 pcs' })) });
 const KIT = record('kit', { kind: 'product', name: 'Hardware Kit', offers: [...Array(23).keys()].map(n => ({ label: 'Supplier ' + String(n), url: `https://example.org/${String(n)}` })) });
 
+test('a different motor length uses the whole CAD preview and leaves the original offers behind', () => {
+  build(ALL);
+  const catalogue = parseCatalogue({ schema: 1, revision: 'test', publishedAt: '2026-10-11T00:00:00Z', records: [record('motor-300')],
+    bindings: [{ projectId: 'demo', componentId: motor.componentId, catalogueId: 'motor-300' }] });
+  const sized = { at: { length: 300 }, bought: { Motor: { mm: 'length', name: 'Motor {mm} mm' } } };
+  const row = (length: number) => must(sizedBomRows([motor], sized, { length }).rows[0], 'the motor');
+  const longer = row(350);
+  assert.equal(longer.componentId, 'asm:motor@350');
+  assert.deepEqual(turns(ALL, longer), ['m1_body m1_shaft']);
+  assert.equal(catalogueRecordFor(catalogue, 'demo', row(300))?.id, 'motor-300');
+  assert.equal(catalogueRecordFor(catalogue, 'demo', longer), null);
+});
+
 test('a row finds its record by exactly what it is', () => {
   const bind = (projectId: string, by: object, catalogueId: string) => ({ projectId, ...by, catalogueId });
   const catalogue = parseCatalogue({ schema: 1, revision: 'test', publishedAt: '2026-10-11T00:00:00Z', records: [SCREW, KIT, record('bracket', { description: 'Printed.' }), record('other', { description: 'Another.' })],

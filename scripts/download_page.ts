@@ -116,9 +116,9 @@ export async function withholdFromProject(folder: string, project: string, withh
   return to;
 }
 
-function sizedOnPage({ at, lengths, sheets, cuts, supplies }: Row, parts: ReadonlySet<string>, asked: ReadonlySet<string>): Row {
+function sizedOnPage({ at, bought, lengths, sheets, cuts, supplies }: Row, parts: ReadonlySet<string>, asked: ReadonlySet<string>): Row {
   const kept = (section: unknown, names: ReadonlySet<string>): Row => Object.fromEntries(Object.entries((section ?? {}) as Row).filter(([name, entry]) => names.has(name) && (section !== lengths || asked.has(String((entry as Row)['supply'])))));
-  return { at, lengths: kept(lengths, parts), sheets: kept(sheets, parts), cuts: kept(cuts, parts), supplies: kept(supplies, asked) };
+  return { at, bought: kept(bought, parts), lengths: kept(lengths, parts), sheets: kept(sheets, parts), cuts: kept(cuts, parts), supplies: kept(supplies, asked) };
 }
 
 export function configuredPage(source: PageSource): { page: DownloadPage; report: PageReport } {
