@@ -214,36 +214,37 @@ const instructions = (): string => {
   const text = fs.readFileSync(GUIDE, 'utf8');
   return `${text.slice(0, text.search(/^## /m)).replace(/^# .*\n/, '').trim()}\n\nCall joins_guide for the full guide, and pass dataset for project preferences.`;
 };
-const MAX_DISCOVERED_LINKS = 20;
+const MAX_DISCOVERED = 20;
 const VALID_DATASET_ID = /^[A-Za-z0-9_-]+$/;
 const realOrSelf = (file: string): string => { try { return fs.realpathSync(file); } catch { return file; } };
 const nonEmpty = (v: unknown): string | undefined => typeof v === 'string' && v.trim() ? v.trim() : undefined;
-function lookupKey(map: unknown, key: string): unknown {
+const lookupKey = (map: unknown, key: string): unknown => {
   if (!isObject(map)) return undefined;
-  if (Object.hasOwn(map, key)) return map[key];
-  const lower = key.toLowerCase();
-  const hit = Object.keys(map).find(k => k.toLowerCase() === lower);
+  const hit = Object.hasOwn(map, key) ? key : Object.keys(map).find(k => k.toLowerCase() === key.toLowerCase());
   return hit !== undefined ? map[hit] : undefined;
-}
+};
 function collectKnowledgeFiles(folder: string): { entries: Array<{ name: string; path: string }>; warnings: string[] } {
   const entries: Array<{ name: string; path: string }> = [], warnings: string[] = [], visited = new Set<string>();
+  let omittedWarnings = 0;
+  const warn = (msg: string): void => { if (warnings.length < MAX_DISCOVERED) warnings.push(msg); else omittedWarnings++; };
   const walk = (dir: string, prefix: string): void => {
     let realDir: string, dirents: fs.Dirent[];
-    try { realDir = fs.realpathSync(dir); } catch { warnings.push(`Knowledge folder could not be read: ${dir}`); return; }
+    try { realDir = fs.realpathSync(dir); } catch { warn(`Knowledge folder could not be read: ${dir}`); return; }
     if (visited.has(realDir)) return;
     visited.add(realDir);
     try { dirents = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); }
-    catch { warnings.push(`Knowledge folder could not be listed: ${dir}`); return; }
+    catch { warn(`Knowledge folder could not be listed: ${dir}`); return; }
     for (const d of dirents) {
       if (d.name.startsWith('.')) continue;
       const rel = prefix ? `${prefix}/${d.name}` : d.name, full = path.join(dir, d.name);
       let stat: fs.Stats;
-      try { stat = fs.statSync(full); } catch { warnings.push(`Broken or unreadable knowledge link: ${rel}`); continue; }
+      try { stat = fs.statSync(full); } catch { warn(`Broken or unreadable knowledge link: ${rel}`); continue; }
       if (stat.isDirectory()) walk(full, rel);
       else if (stat.isFile()) entries.push({ name: rel, path: realOrSelf(full) });
     }
   };
   if (fs.existsSync(folder)) walk(folder, '');
+  if (omittedWarnings > 0) warnings.push(`${omittedWarnings} more knowledge discovery warning${omittedWarnings === 1 ? '' : 's'} omitted.`);
   return { entries, warnings };
 }
 function resolveKnowledge(requestedName: string, stateRoot: string): { graphDataset: string | null; knowledge: Json } {
@@ -252,68 +253,52 @@ function resolveKnowledge(requestedName: string, stateRoot: string): { graphData
   if (fs.existsSync(indexPath)) {
     try {
       const raw: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-      if (isObject(raw)) index = raw;
-      else warnings.push(`Knowledge index ${indexPath} is not a JSON object.`);
+      if (isObject(raw)) index = raw; else warnings.push(`Knowledge index ${indexPath} is not a JSON object.`);
     } catch (error) { warnings.push(`Knowledge index ${indexPath} could not be parsed: ${(error as Error).message}`); }
   }
   const resolvedKey = nonEmpty(lookupKey(index?.['aliases'], requestedName)) ?? requestedName;
   const rawEntry = lookupKey(index?.['projects'], resolvedKey) ?? lookupKey(index?.['projects'], requestedName);
   const entry = isObject(rawEntry) ? rawEntry : null;
-  const candidate = nonEmpty(entry?.['dataset']) ?? resolvedKey;
-  let graphDataset: string | null = VALID_DATASET_ID.test(requestedName) && !readGraphState(requestedName).missingStore ? requestedName : null;
-  if (graphDataset === null) graphDataset = VALID_DATASET_ID.test(candidate) ? candidate : VALID_DATASET_ID.test(requestedName) ? requestedName : null;
+  const candidate = nonEmpty(entry?.['dataset']) ?? resolvedKey, validId = (id: string): boolean => VALID_DATASET_ID.test(id);
+  const graphDataset = validId(requestedName) && !readGraphState(requestedName).missingStore ? requestedName
+    : validId(candidate) ? candidate : validId(requestedName) ? requestedName : null;
   if (graphDataset === null && entry === null) throw new Error(`dataset ${requestedName} is not a dataset id`);
+  let folder = validId(resolvedKey) ? path.join(root, resolvedKey) : graphDataset !== null ? path.join(root, graphDataset) : null;
   const configured = nonEmpty(entry?.['folder']);
-  let folder: string | null = VALID_DATASET_ID.test(resolvedKey) ? path.join(root, resolvedKey) : graphDataset !== null ? path.join(root, graphDataset) : null;
   if (configured) {
     const target = path.resolve(root, configured);
-    if (isInside(target, root)) folder = target;
-    else warnings.push(`Ignored knowledge folder outside the session knowledge root: ${configured}`);
+    if (isInside(target, root)) folder = target; else warnings.push(`Ignored knowledge folder outside the session knowledge root: ${configured}`);
   }
   const entryWarnings = Array.isArray(entry?.['warnings']) ? entry['warnings'].map(nonEmpty).filter((w): w is string => Boolean(w)) : [];
-  warnings.push(...entryWarnings);
   const discovered = folder ? collectKnowledgeFiles(folder) : { entries: [], warnings: [] };
-  warnings.push(...discovered.warnings);
+  warnings.push(...entryWarnings, ...discovered.warnings);
   const links: Json[] = [], seen = new Set<string>();
   let validLinks = 0, discoveredListed = 0, omittedLinks = 0;
-  if (Array.isArray(entry?.['links'])) {
-    for (const raw of entry['links']) {
-      if (!isObject(raw)) continue;
-      const target = nonEmpty(raw['path']);
-      if (!target) continue;
-      const role = nonEmpty(raw['role']), name = nonEmpty(raw['name']);
-      if (fs.existsSync(target)) { validLinks++; seen.add(realOrSelf(target)); }
-      else warnings.push(`Knowledge link target does not exist: ${target}`);
-      links.push({ ...(role ? { role } : {}), ...(name ? { name } : {}), path: target });
-    }
+  for (const raw of Array.isArray(entry?.['links']) ? entry['links'] as unknown[] : []) {
+    const rawPath = isObject(raw) ? nonEmpty(raw['path']) : undefined;
+    if (!isObject(raw) || !rawPath) continue;
+    const target = path.resolve(root, rawPath), role = nonEmpty(raw['role']), name = nonEmpty(raw['name']);
+    if (fs.existsSync(target)) { validLinks++; seen.add(realOrSelf(target)); }
+    else warnings.push(`Knowledge link target does not exist: ${target}`);
+    links.push({ ...(role ? { role } : {}), ...(name ? { name } : {}), path: target });
   }
   for (const file of discovered.entries) {
     if (seen.has(file.path)) continue;
-    seen.add(file.path);
-    validLinks++;
-    if (discoveredListed < MAX_DISCOVERED_LINKS) { discoveredListed++; links.push({ name: file.name, path: file.path }); }
-    else omittedLinks++;
+    seen.add(file.path); validLinks++;
+    if (discoveredListed < MAX_DISCOVERED) { discoveredListed++; links.push(file); } else omittedLinks++;
   }
   if (omittedLinks > 0) warnings.push(`Showing ${discoveredListed} of ${discoveredListed + omittedLinks} discovered knowledge files (${omittedLinks} omitted).`);
-  if (graphDataset === null && entryWarnings.length === 0 && validLinks === 0 && links.length === 0) throw new Error(`dataset ${requestedName} is not a dataset id`);
-  if (graphDataset !== null && discovered.entries.length === 0 && validLinks === 0 && warnings.length === 0) {
-    warnings.push(`No project knowledge files found for ${requestedName} in ${folder ?? root}.`);
-  }
-  return {
-    graphDataset,
-    knowledge: {
-      ...(folder ? { folder } : {}), files: discovered.entries.length,
-      ...(resolvedKey !== requestedName ? { resolved: resolvedKey } : {}),
-      links, ...(omittedLinks > 0 ? { omittedLinks } : {}), warnings: [...new Set(warnings)],
-    },
+  if (graphDataset === null && !entryWarnings.length && !links.length) throw new Error(`dataset ${requestedName} is not a dataset id`);
+  if (graphDataset !== null && !discovered.entries.length && !validLinks && !warnings.length) warnings.push(`No project knowledge files found for ${requestedName} in ${folder ?? root}.`);
+  const knowledge: Json = {
+    ...(folder ? { folder } : {}), files: discovered.entries.length, ...(resolvedKey !== requestedName ? { resolved: resolvedKey } : {}),
+    links, ...(omittedLinks > 0 ? { omittedLinks } : {}), warnings: [...new Set(warnings)],
   };
+  return { graphDataset, knowledge };
 }
 function preferences(name: string): Json {
-  const stateRoot = stateLayout(path.resolve(import.meta.dirname, '..')).root;
-  const { graphDataset, knowledge } = resolveKnowledge(name, stateRoot);
-  if (graphDataset === null) {
-    return { dataset: name, rev: 0, knowledge, acceptances: [], sharedValues: {}, protectedCameras: [] };
-  }
+  const { graphDataset, knowledge } = resolveKnowledge(name, stateLayout(path.resolve(import.meta.dirname, '..')).root);
+  if (graphDataset === null) return { dataset: name, rev: 0, knowledge, acceptances: [], sharedValues: {}, protectedCameras: [] };
   const graph = readGraph(graphDataset);
   const protectedCameras = [
     ...Object.entries(graph.presentation.chapters ?? {}).map(([chapter, c]) => ({ chapter, camera: c.camera })),

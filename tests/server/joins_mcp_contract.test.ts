@@ -611,4 +611,51 @@ test('joins_guide counts symlinked notes, resolves aliases and linked views via 
   assert.equal(largeBody.knowledge.links.length, 20);
   assert.equal(largeBody.knowledge.omittedLinks, 580);
   assert.ok(largeBody.knowledge.warnings.some(w => /Showing 20 of 600 discovered knowledge files \(580 omitted\)/.test(w)));
+
+  // Many broken links in a knowledge folder cap individual discovery warnings and keep joins_guide bounded.
+  const brokenState = path.join(root, 'broken-state');
+  const brokenDemo = path.join(brokenState, 'knowledge', 'demo');
+  fs.mkdirSync(brokenDemo, { recursive: true });
+  for (let i = 0; i < 600; i++) fs.symlinkSync(path.join(external, `missing-${String(i).padStart(4, '0')}.md`), path.join(brokenDemo, `note-${String(i).padStart(4, '0')}.md`));
+  const brokenRaw = callGuideRaw('demo', brokenState);
+  assert.equal(brokenRaw.result.isError ?? false, false);
+  const brokenText = brokenRaw.result.content[0]?.text ?? '';
+  assert.ok(brokenText.length < 25000, `joins_guide output with broken links must stay bounded, got ${String(brokenText.length)} chars`);
+  const brokenBody = JSON.parse(brokenText.slice(brokenText.indexOf('{', brokenText.indexOf('## Preferences of')))) as {
+    knowledge: { files: number; links: Array<{ name?: string; path: string }>; warnings: string[] };
+  };
+  assert.equal(brokenBody.knowledge.files, 0);
+  assert.equal(brokenBody.knowledge.warnings.filter(w => w.startsWith('Broken or unreadable knowledge link:')).length, 20);
+  assert.ok(brokenBody.knowledge.warnings.some(w => /580 more knowledge discovery warnings omitted/.test(w)));
+  assert.equal(brokenBody.knowledge.warnings.length, 21);
+
+  // Relative links in index.json resolve against the knowledge root rather than process.cwd(), while absolute links may point outside.
+  const relState = path.join(root, 'rel-state');
+  const relKnowledge = path.join(relState, 'knowledge');
+  fs.mkdirSync(path.join(relKnowledge, 'demo'), { recursive: true });
+  const sharedNote = path.join(relKnowledge, 'shared.md');
+  const localNote = path.join(relKnowledge, 'demo', 'local.md');
+  fs.writeFileSync(sharedNote, '# Shared\n');
+  fs.writeFileSync(localNote, '# Local\n');
+  fs.writeFileSync(path.join(relKnowledge, 'index.json'), JSON.stringify({
+    projects: {
+      demo: {
+        dataset: 'demo',
+        folder: 'demo',
+        links: [
+          { role: 'shared', path: 'shared.md' },
+          { role: 'local', path: 'demo/local.md' },
+          { role: 'external', path: memoryNote },
+        ],
+      },
+    },
+  }));
+  const relResolved = callGuide('demo', relState);
+  assert.equal(relResolved.knowledge.files, 1);
+  assert.deepEqual(relResolved.knowledge.links, [
+    { role: 'shared', path: sharedNote },
+    { role: 'local', path: localNote },
+    { role: 'external', path: memoryNote },
+  ]);
+  assert.deepEqual(relResolved.knowledge.warnings, []);
 });
