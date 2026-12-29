@@ -13,7 +13,8 @@ const { ST } = await import('./state.js');
 const { CURSOR_STATE, setCursor } = await import('./state-cursor.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { openBuild, tree } = await import('./build-scene.support.ts');
-const { currentBuild } = await import('./build-projects.js');
+const { allPartners, currentBuild } = await import('./build-projects.js');
+const { OVERLAY_LAYER, registerSceneGenerator } = await import('./project-plugins.js');
 const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
@@ -120,7 +121,7 @@ test('each picture of a stage is shown at once and gives the view back, and they
   const { warn } = console;
   console.warn = () => undefined;
   try {
-    for (const [change, on, made] of [['never', 0, ['Stage', 'More']], ['at once', 0, []], ['after one', 1, ['Stage']], ['a picture fails', 1, []]] as const) {
+    for (const [change, on, made, none] of [['never', 0, ['Stage', 'More'], []], ['at once', 0, [], []], ['after one', 1, ['Stage'], []], ['a picture fails', 1, [], ['Stage', 'More']]] as const) {
       const kept = new Map<string, string>();
       Object.assign(globalThis, { sessionStorage: { get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } } });
       const { b } = model({ a: [0, 0, 0], b: [200, 0, 0] });
@@ -132,16 +133,26 @@ test('each picture of a stage is shown at once and gives the view back, and they
       setProject('DS', datasetRow({ id: 'one' }));
       setCursor('cur', on);
       setCursor('t', 0.5);
-      const other = () => { setProject('DS', datasetRow({ id: 'two' })); }, shown: string[] = [];
+      const other = () => { setProject('DS', datasetRow({ id: 'two' })); }, shown: string[] = [], quiet: string[] = [];
       const calls = show(() => { if (change === 'after one') other(); }, { fails: change === 'a picture fails' });
       Object.assign(ST, { fitAspect: null });
       Object.assign(ST.cameraP, { aspect: 2.2, fov: 41 });
       const view = () => [ST.fitAspect, ST.cameraP.aspect, ST.cameraP.fov, ST.renderer.getClearColor(new THREE.Color()).getHex(), ST.renderer.getClearAlpha(), CURSOR_STATE.cur, CURSOR_STATE.t], screen = view();
-      ensureConsumerBuildThumbs((stage, cover) => { shown.push(stage); assert.deepEqual([cover, view()], ['picture', screen], 'a stage opened between two pictures is framed for the screen'); });
+      ensureConsumerBuildThumbs((stage, cover) => {
+        if (!cover) { quiet.push(stage); return; }
+        shown.push(stage); assert.deepEqual([cover, view()], ['picture', screen], 'a stage opened between two pictures is framed for the screen');
+      });
       if (change === 'at once') other();
       while (ST._thumbCache?.running !== false) await new Promise(resolve => setImmediate(resolve));
       const cache = must(ST._thumbCache as unknown as { complete: boolean; error: string; thumbs: object } | null, 'the pictures');
       assert.deepEqual([shown, Object.keys(cache.thumbs), cache.complete, cache.error, kept.size], [made, made, change === 'never', change === 'a picture fails' ? 'render failed' : '', change === 'never' ? 1 : 0], change + ': only a finished set is kept for the next visit');
+      assert.deepEqual(quiet, none, change + ': a stage stops waiting for a picture that does not come, and a project that is gone is told nothing');
+      if (change === 'never') {
+        Reflect.deleteProperty(cache.thumbs, 'More');
+        ensureConsumerBuildThumbs(stage => { quiet.push(stage); });
+        await Promise.resolve();
+        assert.deepEqual(quiet, ['More'], 'a page opened again does not wait for a picture that never came');
+      }
       assert.deepEqual([view(), change === 'at once' || b.visible], [screen, change === 'at once' || on === 1], change + ': the page the reader was on comes back');
       assert.equal(calls.at(-1), { never: 'draw', 'at once': undefined, 'after one': 'read 800x450', 'a picture fails': 'back' }[change], change + ': the screen is drawn again once all are made');
     }
@@ -152,28 +163,30 @@ test('the pictures of a project beside come from its own guide, once its model i
   canvases();
   model({ a: [0, 0, 0] });
   const box: [[number, number, number], [number, number, number]] = [[0, 0, 0], [10, 10, 10]], side = (part: string, ...stages: string[]) => ({ matrix: tree({ [part]: ['X', 'Y'] }, [part]), boxes: { [part]: box }, guide: guideOf(stages.map(stage => ({ id: stage, stage, shows: ['occ|' + part] }))) }), sides = { rail: side('beam', 'Cut', 'Drill'), slider: side('left', 'Slide') };
-  const at = openBuild('slider', { sides, pairs: [{ projects: ['rail', 'slider'], rows: [] }] }), { warn } = console, drawn: unknown[] = [], shown: string[] = [];
+  const at = openBuild('slider', { sides, pairs: [{ projects: ['rail', 'slider'], rows: [] }] }), { warn } = console, drawn: unknown[] = [], shown: string[] = [], quiet: string[] = [];
   setGuide('GUIDE', sides.slider.guide);
   openGuideOfBuild();
   setSurfaces('builderOn', true);
-  show(() => { drawn.push(GUIDE_STATE.OPEN?.pages.map(({ id }) => id).join()); });
+  registerSceneGenerator({ id: 'made', phase: 'after-contributors', applies: () => false, load: () => Promise.resolve(), sync: () => ({ registryChanged: false }), dispose: () => undefined, syncCameraLayers: camera => { camera?.layers[allPartners().some(({ id }) => id === 'slider') ? 'enable' : 'disable'](OVERLAY_LAYER); } });
+  show(({ layers }) => { drawn.push(String(GUIDE_STATE.OPEN?.pages.map(({ id }) => id).join()) + (layers.isEnabled(OVERLAY_LAYER) ? ' and what is made for it' : '')); });
   const kept: string[] = [], choose = (code: string) => { setConfiguration('treeCfg', { ...CONFIGURATION_STATE.treeCfg, [must(MATRIX_STATE.MAT?.combination, 'both').field('slider.left')]: code }); };
   Object.assign(document.documentElement, { dataset: { builderBundle: 'c'.repeat(64) } });
   Object.assign(globalThis, { sessionStorage: Object.defineProperties({}, { getItem: { value: () => null }, setItem: { value: (key: string) => { kept.push(key); } }, removeItem: { value: () => undefined } }) });
-  const own = GUIDE_STATE.OPEN, beside = must(guideOfPartner(currentBuild(), at('rail')), 'the guide beside'), look = (shapes: () => Promise<void>) => ensureCoversBeside('rail', beside, stage => { shown.push(stage); assert.ok(GUIDE_STATE.OPEN === own, 'between two pictures the open guide is back'); }, shapes), until = async (done: () => boolean) => { while (!done()) await new Promise(resolve => setImmediate(resolve)); };
+  const own = GUIDE_STATE.OPEN, beside = must(guideOfPartner(currentBuild(), at('rail')), 'the guide beside'), look = (shapes: () => Promise<void>) => ensureCoversBeside('rail', beside, (stage, cover) => { (cover ? shown : quiet).push(stage); assert.ok(GUIDE_STATE.OPEN === own, 'between two pictures the open guide is back'); }, shapes), until = async (done: () => boolean) => { while (!done()) await new Promise(resolve => setImmediate(resolve)); };
   let told = 0;
   console.warn = () => { told++; };
   try {
     look(() => Promise.reject(new Error('offline')));
     await until(() => told > 0);
-    assert.deepEqual([shown, drawn], [[], []]);
+    assert.deepEqual([shown, quiet, drawn], [[], ['Cut', 'Drill'], []], 'its stages stop waiting');
     let arrive: () => void = () => undefined;
     const covers = look(() => new Promise(resolve => { arrive = resolve; }));
     ensureConsumerBuildThumbs(stage => { shown.push(stage); });
     await until(() => shown.length > 0);
     arrive();
     await until(() => shown.length > 2);
-    assert.deepEqual([shown, covers, [...new Set(drawn)]], [['Slide', 'Cut', 'Drill'], { Cut: 'picture', Drill: 'picture' }, ['Slide', 'Cut,Drill']], 'the own pictures do not wait for the model of another project');
+    assert.deepEqual([shown, covers, [...new Set(drawn)]], [['Slide', 'Cut', 'Drill'], { Cut: 'picture', Drill: 'picture' }, ['Slide', 'Cut,Drill and what is made for it']], 'the own pictures do not wait for the model of another project');
+    assert.equal(ST.camera.layers.isEnabled(OVERLAY_LAYER), false, 'the view of the reader is as before');
     let asked = false;
     assert.equal(look(() => { asked = true; return Promise.resolve(); }), covers);
     assert.equal(asked, false, 'and they are drawn once');
@@ -185,6 +198,7 @@ test('the pictures of a project beside come from its own guide, once its model i
     choose('X');
     assert.deepEqual(shown.slice(3), ['Slide', 'Cut', 'Drill'], 'the own pictures come first, however soon the other model is there');
     for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(quiet.length, 2, 'nothing else went without');
     assert.equal(kept.length, 3, 'and pictures that are ready when the choice is gone are not kept for the new one');
   } finally { console.warn = warn; }
 });

@@ -1,3 +1,5 @@
+import { flagHTML } from './flags.js';
+
 
 interface ByteProgressView { text: string; fraction: number | null; label?: string }
 
@@ -103,7 +105,10 @@ export function showErrorBanner(msg: unknown, opts: { id?: string; prefix?: stri
     }
     else button(opts.dismiss || 'Dismiss', () => el.remove());
     const message = document.getElementById(id + 'Msg');
-    if (message) message.textContent = prefix + String(msg || 'unexpected error').slice(0, 200);
+    const text = String(msg || 'unexpected error').slice(0, 200);
+    if (message) message.textContent = prefix + text;
+    el.querySelectorAll(':scope > .flagbtn').forEach(x => x.remove());
+    if (opts.tone !== 'info') el.insertAdjacentHTML('beforeend', flagHTML({ surface: 'page', spot: 'page:error', label: prefix + text }, { room: '.err-banner', worded: true }));
     return banner;
   } catch (_) { return null; }
 }

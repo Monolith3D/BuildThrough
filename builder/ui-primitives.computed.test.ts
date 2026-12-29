@@ -1400,12 +1400,13 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
     let laid = '';
     const draw = (build: string): void => {
       host.replaceChildren();
-      collapse.scope(build);
+      collapse.scope(build, 'Frame');
       primitives.partSectionEl(host, 'Frame', collapse, strip => {
         primitives.renderBuildChoiceStripRows(strip, [html], row => row);
         laid = strip.style.getPropertyValue('--strip-cols');
       });
     };
+    const opened = () => [...host.querySelectorAll('.build-part-head')].map(head => head.getAttribute('aria-expanded') === 'true' && !(head.nextElementSibling as HTMLElement).hidden);
     const part = () => {
       const head = host.querySelector<HTMLButtonElement>('.build-part-head'), body = host.querySelector<HTMLElement>('.build-part-body');
       if (!head || !body) throw new Error('no part section');
@@ -1427,8 +1428,25 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
     const reopened = state();
     part().head.click();
     draw('fixed-base|B');
-    return { first, closed, redrawn, reopened, nextBuild: state() };
+    const nextBuild = state();
+    primitives.partSectionEl(host, 'Panel', collapse);
+    const two = [opened()];
+    for (const at of [1, 0, 0]) {
+      host.querySelectorAll<HTMLButtonElement>('.build-part-head')[at]?.click();
+      two.push(opened());
+    }
+    const bodies = [...host.querySelectorAll<HTMLElement>('.build-part-body')].map(body => body.appendChild(Object.assign(document.createElement('div'), { className: 'stagetile' })));
+    bodies[1]?.classList.add('drawing');
+    const shown = () => bodies[0] && getComputedStyle(bodies[0]).visibility;
+    const cards = [];
+    for (const at of [0, 1]) {
+      host.querySelectorAll<HTMLButtonElement>('.build-part-head')[at]?.click();
+      cards.push(shown());
+    }
+    return { first, closed, redrawn, reopened, nextBuild, two, cards };
   }, cell);
+  assert.deepEqual(seen.cards, ['visible', 'hidden'], 'cards wait for the pictures of the open part, not for those of a closed one');
+  assert.deepEqual(seen.two, [[true, false], [false, true], [true, false], [false, false]], 'opening one part closes the one that was open');
   assert.equal(seen.first.markup, PART_HEAD_AND_STRIP + '</div>', 'the fixture the rows above measure is the markup partSectionEl builds');
   assert.equal(seen.first.laid, '1', 'the strip is in the page when it is filled, so it is laid out at once, not on a later resize');
   assert.deepEqual(seen.first.state, { expanded: 'true', hidden: false, display: 'contents' }, 'a part starts open');
@@ -1436,4 +1454,32 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
   assert.deepEqual(seen.redrawn, { expanded: 'false', hidden: true, display: 'none' }, 'and it stays closed when the same build is drawn again');
   assert.deepEqual(seen.reopened, { expanded: 'true', hidden: false, display: 'contents' }, 'its heading opens it again');
   assert.deepEqual(seen.nextBuild, { expanded: 'true', hidden: false, display: 'contents' }, 'a part closed in one build is open in the next');
+});
+
+test('the build picture and QR code print side by side even at a width that stacks them on screen', async () => {
+  const fixture = '<div class="pkgshare"><div class="pkgtop surface-card">'
+    + '<div class="pkgproj"><h1 class="pkgproj-title">Frame, drive, covers and brackets</h1><div class="cover stagecover"></div></div>'
+    + '<div class="pkgway"><div class="qrcard"><svg viewBox="0 0 41 41"></svg></div>'
+    + '<a class="qrlink">https://example.test/' + 'a'.repeat(240) + '</a></div></div></div>';
+  for (const width of [720, 560]) {
+    const { page } = await lay({ html: 'dev-pointer pkgsheet', body: 'm-ui-root deliv', fixture,
+      viewport: [width, 960], desc: 'printed cover', target: '.pkgtop', expect: {} });
+    const layout = () => page.locator('.pkgtop').evaluate(card => {
+      const box = (selector: string) => {
+        const el = card.querySelector(selector);
+        if (!el) throw new Error('Missing ' + selector);
+        return el.getBoundingClientRect();
+      };
+      const picture = box('.pkgproj'), link = box('.pkgway'), qr = box('.qrcard');
+      return { stacked: link.top >= picture.bottom, beside: link.left >= picture.right,
+        fits: qr.left >= link.left && qr.right <= link.right && qr.width > 0 && qr.width === qr.height && card.scrollWidth === card.clientWidth };
+    });
+    assert.ok((await layout()).stacked);
+    try {
+      await page.emulateMedia({ media: 'print' });
+      assert.deepEqual(await layout(), { stacked: false, beside: true, fits: true });
+    } finally {
+      await page.emulateMedia({ media: null });
+    }
+  }
 });

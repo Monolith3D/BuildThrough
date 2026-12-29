@@ -1,9 +1,10 @@
+import { onFlagArrival } from '../core/flags.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CURSOR_STATE } from '../core/state-cursor.js';
 import { CONFIGURATION_STATE } from '../core/state-configuration.js';
 import { SURFACES_STATE } from '../core/state-surfaces.js';
 import { BUILDER_DOCS_STATE } from '../core/state-builder-docs.js';
-import { GUIDE_STATE, pages } from '../core/state-guide.js';
+import { displayedStep, GUIDE_STATE, pages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { at } from '../core/checked.js';
 import { BuildPage, type BuildCart } from '../core/guide.js';
@@ -174,6 +175,11 @@ function trackerRowContents(row: TrackerRow): TrackerContentRow[] {
   row.keys.forEach(walk);
   return trackerContentRows([...visited].filter(token => !isTrackerCartKey(token)));
 }
+onFlagArrival(spot => {
+  if (!spot.startsWith('part:') || !SURFACES_STATE.builderPreview || document.querySelector('.partdlg') || !BUILDER_DOCS_STATE._deliv) return;
+  const [step = '', item = '', category = '', name = ''] = JSON.parse(spot.slice(5)) as string[];
+  openPartDialog({ step, item, category, name });
+});
 export const trackerKeysContents = (keys: readonly string[]): TrackerContentRow[] => trackerContentRows(trackerBomUnits(keys).map(({ unit }) => unit));
 
 function trackerListenForParts(): void {
@@ -188,7 +194,7 @@ function trackerListenForParts(): void {
     ev.stopPropagation();
     const name = el.querySelector<HTMLElement>(':scope > .pvtrack-nm');
     if (name && document.activeElement !== name) name.focus({ preventScroll: true });
-    openPartDialog({ item: el.dataset.partItem || '', category: el.dataset.partCategory || '', name: el.dataset.partName || '' });
+    openPartDialog({ item: el.dataset.partItem || '', category: el.dataset.partCategory || '', name: el.dataset.partName || '', step: pages()[displayedStep(CURSOR_STATE.cur)]?.id ?? '' });
   };
   document.addEventListener('click', ev => {
     const el = rowAt(ev.target);

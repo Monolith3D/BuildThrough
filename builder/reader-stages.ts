@@ -1,3 +1,4 @@
+import { flagHTML } from '../core/flags.js';
 import { ST } from '../core/state.js';
 import { PLAYER_STATE } from '../core/state-player.js';
 import { CONFIGURATION_STATE } from '../core/state-configuration.js';
@@ -12,6 +13,7 @@ import { bomItemInSource, bomNativeIssue, configuredBom, generatedPackageFiles, 
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
+import { copiesStandFor } from '../core/copies.js';
 import { confirmDialog } from '../core/chrome.js';
 import { actionDetailsEl, clearEl, ENTRY_MARKS_HTML, type EntryMark, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
@@ -57,9 +59,15 @@ interface StageTileContext {
   index: number;
   reachable: boolean;
   waits?: boolean;
+  drawing?: boolean;
   partner?: PartnerGuide
 }
 interface StageAhead { project: string; g: string; name: string; phase: string }
+
+export function openAtStart(sections: readonly Pick<GuideSection, 'part' | 'state'>[], ...asked: (string | null | undefined)[]): string | undefined {
+  const written = sections.filter(({ part, state }) => part && state !== 'unwritten');
+  return (asked.map(project => written.find(({ part }) => part?.project === project)).find(Boolean) ?? written[0])?.part?.label;
+}
 
 export function buildChoiceCellHTML(row: BuildChoiceRow | null | undefined): string {
   const title = escHTML(row?.titleLabel || row?.label || row?.shortLabel) + ': ' + escHTML(row?.titleValue || row?.value || row?.shortValue);
@@ -104,18 +112,35 @@ export function deliverablesMeta({ files = 0, kits = 0, lines = 0, kitRows = kit
 const tcopy = (id: string, key: 'title' | 'note', fb: string) => copyText('builder.tile.' + id, key, fb);
 const appliedDimensions = () => matrixDimensions(MATRIX_STATE.MAT).filter(dim => dimensionApplies(dim, CONFIGURATION_STATE.treeCfg));
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
+const orderedParts = (): BuildPart[] | null => {
+  const order = matrixTabs(MATRIX_STATE.MAT).map(({ id }) => id), parts = buildParts();
+  return parts && [...parts].sort((a, b) => order.indexOf(a.project) - order.indexOf(b.project));
+};
 const buildProjects = (): string => MATRIX_STATE.MAT?.combination?.members.map(member => member.id).join('+') || PROJECT_STATE.projKey || '';
-const soonTileEl = (withNote = true): HTMLElement => wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true);
+const flagTile = (tile: HTMLElement, project: string, stageId: string, stage: string, status: string, steps = 0): HTMLElement => {
+  tile.querySelector('.body')?.insertAdjacentHTML('beforeend', flagHTML({ surface: 'stage', spot: 'stage:' + project + '/' + stageId, label: stage, about: { project, stageId, stage, status, quantity: steps } }, { room: '.body' }));
+  return tile;
+};
+const soonTileEl = (withNote = true, project = String(PROJECT_STATE.projKey || '')): HTMLElement => flagTile(wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true), project, 'none', tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE), 'missing');
 
-export function projectChoiceRows(project = ''): BuildChoiceRow[] {
+export function projectChoiceRows(project = '', told: Set<string> | null = null): BuildChoiceRow[] {
   const c = MATRIX_STATE.MAT?.combination, member = c?.members.find(({ id }) => id === project), matrix = member?.matrix ?? MATRIX_STATE.MAT;
-  const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg }, dims = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(own => own.id === dim.id && dimensionApplies(own, cfg)));
-  const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
-  const [a, b] = dims.length === 2 && (dims[0]?.unit || '') === (dims[1]?.unit || '') ? dims.map(dim => rows.find(row => row.id === dim.id)) : [];
+  const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg };
+  const own = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
+  const dims = own.filter(({ id }) => !told || (!told.has('\n' + id) && !!told.add('\n' + id)));
+  const settledBy = (id: string) => c && member ? MATRIX_STATE.MAT?.axes.find(axis => axis.id === c.field(project + '.' + id))?.inherited : undefined;
+  const chosen = configChoiceRows(matrix, cfg).filter(({ id, label, value }) => {
+    const answer = (label + '|' + value).toLowerCase(), codeIn = (by: string) => [by, label.toLowerCase(), cfg[id]].join('\n');
+    const by = settledBy(id), repeated = !!by && [answer, ...by.map(codeIn)].some(key => told?.has(key));
+    told?.add(answer).add(codeIn(project));
+    return !repeated;
+  });
+  const rows = buildChoiceRows(chosen, cfg, effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg), dims);
+  const [a, b] = own.length === 2 && (own[0]?.unit || '') === (own[1]?.unit || '') ? own.map(dim => rows.find(row => row.id === dim.id)) : [];
   if (a && b) {
     const x = String(a.mobileValue);
     const y = String(b.mobileValue);
-    const value = x + ' \u00d7 ' + y + (dims[0]?.unit ? ' ' + dims[0].unit : '');
+    const value = x + ' \u00d7 ' + y + (own[0]?.unit ? ' ' + own[0].unit : '');
     rows.splice(rows.indexOf(a), 1);
     rows.splice(rows.indexOf(b), 1);
     rows.unshift({ id: 'size', label: 'Build size', shortLabel: 'Size', value, shortValue: value, mobileValue: x + '\u00d7' + y, titleValue: value });
@@ -123,9 +148,13 @@ export function projectChoiceRows(project = ''): BuildChoiceRow[] {
   return selectOverviewChoiceRows(rows, ['size'], rows.length);
 }
 
+export function choiceBlocks(): { label: string; rows: BuildChoiceRow[] }[] {
+  const told = new Set<string>();
+  return (orderedParts() ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, told) })).filter(({ rows }) => rows.length);
+}
+
 function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boolean): void {
-  const parts = buildParts();
-  const groups = !ready || (parts && sectioned) ? [] : (parts ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project) })).filter(({ rows }) => rows.length);
+  const parts = buildParts(), groups = !ready || (parts && sectioned) ? [] : choiceBlocks();
   host.classList.toggle('parted', !!parts && groups.length > 0);
   host.hidden = !groups.length;
   host.onclick = null;
@@ -154,7 +183,8 @@ function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boo
 const coverHTML = (cover: string): string => '<span class="stage-thumb" style="background-image:url(' + cover + ')"></span>';
 export function showCover(host: ParentNode, stage: string, cover: string, guide?: string): void {
   const tile = [...host.querySelectorAll<HTMLElement>('.stagetile')].find(({ dataset }) => dataset.grp === stage && dataset.guide === guide);
-  if (!tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
+  tile?.classList.remove('drawing');
+  if (cover && !tile?.querySelector('.stage-thumb')) tile?.querySelector('.stagecover')?.insertAdjacentHTML('afterbegin', coverHTML(cover));
 }
 
 export function runsOf(shown: readonly BuildPage[], hidden: ReadonlySet<string>): StageRun[] {
@@ -177,9 +207,8 @@ function partnerGuide(project: string): PartnerGuide | null {
   return { project, own, open, hidden, comingSoon, runs: runsOf(open.pages, hidden) };
 }
 function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string {
-  const route = readBuilderRoute(location), url = new URL(builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true }));
-  url.searchParams.set('guide', project);
-  return url.toString();
+  const route = readBuilderRoute(location);
+  return builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true, guide: project });
 }
 
 export function createStagesScreen(R: ReaderContext) {
@@ -243,7 +272,7 @@ export function createStagesScreen(R: ReaderContext) {
     let keys = runs.get(start);
     if (!keys) {
       runs.set(start, keys = new Set<string>());
-      for (const page of shown.slice(start, end + 1)) for (const key of page.shows) keys.add(key);
+      for (const page of shown.slice(start, end + 1)) for (const key of [...page.shows, ...copiesStandFor(page)]) keys.add(key);
     }
     return keys;
   }
@@ -267,12 +296,14 @@ export function createStagesScreen(R: ReaderContext) {
     const { config } = (partner?.open ?? GUIDE_STATE.OPEN)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
     const pv = seqLocked ? 'Locked' : isDone ? labels.replay : isPartial ? labels.resume + ' <span class="pvcount">' + (r + 1) + ' / ' + n + '</span>' : labels.play;
     const tile = tileEl({
-      cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked'].filter(Boolean).join(' '),
+      cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked', ctx.drawing && !th && 'drawing'].filter(Boolean).join(' '),
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + (preassembled ? labels.preassembled : n + ' step' + (n === 1 ? '' : 's')),
       facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
     });
+    const project = partner?.project ?? String(PROJECT_STATE.projKey || '');
+    flagTile(tile, project, run.id, g, seqLocked ? 'locked' : 'open', n);
     wireTile(tile, () => {
       void (async () => {
         if (seqLocked && await confirmDialog({ title: labels.jumpTitle, message: labels.jumpMessage(g), confirmText: labels.jumpConfirm }) !== 'confirm') return;
@@ -286,7 +317,7 @@ export function createStagesScreen(R: ReaderContext) {
 
   const questionsListed = (): boolean => guidedSetup() && hasProjectConfig() && !!MATRIX_STATE.MAT && hasQuestionnaire() && !R.introductionGuides() && !!projectSurfacePhase('builder.guide');
   function guideSections(): GuideSection[] {
-    const order = matrixTabs(MATRIX_STATE.MAT).map(({ id }) => id), parts = [...buildParts() ?? []].sort((a, b) => order.indexOf(a.project) - order.indexOf(b.project));
+    const parts = orderedParts() ?? [];
     return (parts.length ? parts : [null]).map(part => {
       const project = part?.project ?? String(PROJECT_STATE.projKey || ''), beside = !!part && !part.guide, partner = beside ? partnerGuide(project) : null;
       const written = (beside ? currentBuild().projects.find(({ id }) => id === project)?.guide : GUIDE_STATE.GUIDE)?.pages.length;
@@ -478,9 +509,10 @@ export function createStagesScreen(R: ReaderContext) {
     if (download) appendDeliverablesTile();
     const thumbs = !pages().length || pathWithheld() ? {} : getThumbs((stage, cover) => { showCover(host, stage, cover); });
     persistReconcile();
-    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''));
     const sections = guideSections(), steps = journeySteps(phase, journeyPhases(), passed);
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
+    const played = new URLSearchParams(location.search).has('guide') ? String(PROJECT_STATE.projKey || '') : null;
+    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), openAtStart(sections, played, next?.project));
     for (const section of sections) {
       const { part, project, partner, runs, state, soon } = section, phases = phasesOf(section);
       const rows = part ? projectChoiceRows(part.project) : [];
@@ -490,7 +522,7 @@ export function createStagesScreen(R: ReaderContext) {
         continue;
       }
       if (state === 'withheld') {
-        body.appendChild(soonTileEl());
+        body.appendChild(soonTileEl(true, project));
         continue;
       }
       const { groups } = progForBuild({ project, open: partner?.open ?? GUIDE_STATE.OPEN });
@@ -499,11 +531,11 @@ export function createStagesScreen(R: ReaderContext) {
       runs.forEach((run, index) => {
         const own = phases[index] ?? '';
         if (own !== phases[index - 1] && new Set(phases).size > 1) body.appendChild(Object.assign(document.createElement('h3'), { className: 'build-phase', innerHTML: steps.get(own) ?? '' }));
-        const built = stageTileEl(run, { waits: !!next && (next.project !== project || next.g !== run.g), thumbs: covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
+        const built = stageTileEl(run, { drawing: true, waits: !!next && (next.project !== project || next.g !== run.g), thumbs: covers, progress: { groups }, index: index + 1, reachable, ...(partner ? { partner } : {}) });
         reachable &&= built.isDone;
         body.appendChild(built.tile);
       });
-      if (soon) body.appendChild(soonTileEl());
+      if (soon) body.appendChild(soonTileEl(true, project));
     }
   }
 

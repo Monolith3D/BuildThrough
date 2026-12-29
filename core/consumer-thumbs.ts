@@ -13,7 +13,7 @@ import { fitAll, fitSamples, fitStagePreview, fitTo } from './consumer-fit.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { projectPictureDir, useCam } from './camera-fit.js';
 import { PROJECT_CARD_H, PROJECT_CARD_W, PROJECT_TILE_COVER } from './constants.js';
-import { showOverlayLayers } from './project-plugins.js';
+import { showOverlayLayers, syncCameraLayers } from './project-plugins.js';
 import { routeConfigCode } from './builder-route.js';
 import { applyLight } from './appearance.js';
 import { buildLabel, currentBuildId } from './config-resolve.js';
@@ -124,8 +124,9 @@ function beginCapture(): ThumbnailSession {
 
 function borrowView(aspect: number): () => void {
   const { renderer, fitAspect } = ST, { cur, t } = CURSOR_STATE, cam = ST.cameraP instanceof THREE.PerspectiveCamera ? ST.cameraP : null;
-  const lens = cam && { aspect: cam.aspect, fov: cam.fov, view: cam.view ? { ...cam.view } : null }, clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha();
+  const lens = cam && { aspect: cam.aspect, fov: cam.fov, view: cam.view ? { ...cam.view } : null }, clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha(), { layers } = ST.camera, { mask } = layers;
   setCursor('t', 1);
+  syncCameraLayers(ST.camera);
   ST.fitAspect = aspect;
   if (cam) {
     cam.clearViewOffset();
@@ -138,6 +139,7 @@ function borrowView(aspect: number): () => void {
     ST.fitAspect = fitAspect;
     setCursor('cur', cur);
     setCursor('t', t);
+    layers.mask = mask;
     if (lens) restorePerspective(cam, lens.aspect, lens.fov, lens.view);
     renderer.setClearColor(clearColor, clearAlpha);
   };
@@ -178,16 +180,23 @@ type Within = <T>(run: () => T) => T | undefined;
 const athome: Within = run => run();
 const beside = new WeakMap<BuildGuide, ThumbnailCache>();
 let drawing = Promise.resolve();
-function drawCovers(cache: ThumbnailCache, wanted: () => boolean, within = athome, shapes?: () => Promise<void>): void {
+const noneComing = (stages: readonly string[], cache: ThumbnailCache): void => { for (const g of stages) if (!cache.thumbs[g]) cache.onCover?.(g, ''); };
+export const coverLease = (): (() => boolean) => {
   const project = projectLease(), key = cacheKey();
-  const draw = (): void => { drawing = drawing.then(nextTask).then(() => captureIncrementally(cache, () => project.current() && cacheKey() === key && wanted(), within)).catch((error: unknown) => { console.warn('thumbs', error); }); };
-  cache.running = true;
+  return () => project.current() && cacheKey() === key;
+};
+const settled = (cache: ThumbnailCache, stages: readonly string[]): void => { queueMicrotask(() => { noneComing(stages, cache); }); };
+function drawCovers(cache: ThumbnailCache, stages: readonly string[], wanted: () => boolean, within = athome, shapes?: () => Promise<void>): void {
+  const sameBuild = coverLease(), current = (): boolean => sameBuild() && wanted();
+  const draw = (): void => { drawing = drawing.then(nextTask).then(() => captureIncrementally(cache, stages, current, within)).catch((error: unknown) => { console.warn('thumbs', error); }); };
+  Object.assign(cache, { running: true, error: '' });
   if (!shapes) draw(); else void shapes().then(draw, (error: unknown) => {
     Object.assign(cache, { running: false, error: String(error) });
+    if (current()) noneComing(stages, cache);
     console.warn('The stage pictures wait for a model that did not load', error);
   });
 }
-async function captureIncrementally(cache: ThumbnailCache, wanted: () => boolean, within: Within) {
+async function captureIncrementally(cache: ThumbnailCache, stages: readonly string[], wanted: () => boolean, within: Within) {
   if (!wanted()) { cache.running = false; return; }
   let session: ThumbnailSession | null = null;
   try {
@@ -210,6 +219,7 @@ async function captureIncrementally(cache: ThumbnailCache, wanted: () => boolean
   } finally {
     if (session) endCapture(session);
     cache.running = false;
+    if (cache.complete || (cache.error && wanted())) noneComing(stages, cache);
     if (cache.complete) ST.renderer.render(ST.scene, ST.camera);
   }
 }
@@ -220,11 +230,13 @@ export function ensureConsumerBuildThumbs(onCover: ThumbnailCache['onCover'] = n
   if (cache && cache.key === key) {
     cache.onCover = onCover;
     if (!cache.complete && !cache.running) drawOwn(cache);
+    else if (cache.complete) settled(cache, stageJobs().map(({ g }) => g));
     return cache.thumbs || {};
   }
   const stored = readStoredCovers(key);
   if (stored) {
     ST._thumbCache = { key, thumbs: stored, running: false, complete: true, error: '', onCover };
+    settled(ST._thumbCache, stageJobs().map(({ g }) => g));
     return stored;
   }
   cache = { key, thumbs: {}, running: true, complete: false, error: '', onCover };
@@ -232,13 +244,15 @@ export function ensureConsumerBuildThumbs(onCover: ThumbnailCache['onCover'] = n
   drawOwn(cache);
   return cache.thumbs;
 }
-const drawOwn = (cache: ThumbnailCache): void => { drawCovers(cache, () => ST._thumbCache === cache); };
+const drawOwn = (cache: ThumbnailCache): void => { drawCovers(cache, stageJobs().map(({ g }) => g), () => ST._thumbCache === cache); };
 
 export function ensureCoversBeside(project: string, open: BuildGuide, onCover: (stage: string, cover: string) => void, shapes: () => Promise<void>): Record<string, string> {
   const key = cacheKey(), known = beside.get(open), cache: ThumbnailCache = known?.key === key ? known : { key, thumbs: storedCoversOf(project, open) };
   beside.set(open, cache);
   cache.onCover = onCover;
-  if (!cache.running && !cache.complete && open.tiles.some(({ stage }) => !cache.thumbs[stage.label])) drawCovers(cache, () => beside.get(open) === cache, run => inGuideOf(project, run), shapes);
+  const stages = open.tiles.map(({ stage }) => stage.label);
+  if (!cache.running && !cache.complete && stages.some(g => !cache.thumbs[g])) drawCovers(cache, stages, () => beside.get(open) === cache, run => inGuideOf(project, run), shapes);
+  else if (cache.complete) settled(cache, stages);
   return cache.thumbs;
 }
 

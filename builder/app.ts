@@ -27,7 +27,7 @@ import { fetchGuide } from '../core/guide-load.js';
 import { showPage } from '../core/page-player.js';
 import { fitAll, fitStagePreview, forgetFits } from '../core/consumer-fit.js';
 import { applyViewComposition, refreshViewComposition } from '../core/viewport-safe.js';
-import { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, ensureCoversBeside } from '../core/consumer-thumbs.js';
+import { captureConfiguredBuildThumb, coverLease, ensureConsumerBuildThumbs, ensureConsumerStageThumb, ensureCoversBeside, stageJobs } from '../core/consumer-thumbs.js';
 import { loadMatrix, type BuildSpec } from '../core/build-resolve.js';
 import { applyCfgCode, buildLabelShort, currentBuildId, forgetCfgIntent, normalizeCfg } from '../core/config-resolve.js';
 import { confirmDialog, dismissDialogs, shareDialog, shareLink } from '../core/chrome.js';
@@ -285,7 +285,8 @@ const playGroup: typeof startGroup = (...stage) => {
 };
 const tilesShown = (): boolean => SURFACES_STATE.builderOn && !SURFACES_STATE.builderPreview && !SURFACES_STATE.configOn;
 function tileThumbs(onCover: (stage: string, cover: string) => void): Record<string, string> {
-  if (!thumbsDrawable(() => { if (tilesShown()) readerSurfaces.buildBuildTiles(); })) return {};
+  const sameBuild = coverLease();
+  if (!thumbsDrawable(() => { if (tilesShown()) readerSurfaces.buildBuildTiles(); }, () => { if (sameBuild()) stageJobs().forEach(({ g }) => { onCover(g, ''); }); })) return {};
   void loadLikely();
   return ensureConsumerBuildThumbs(onCover);
 }
@@ -535,7 +536,7 @@ function builderShareRoute(): { view?: string; stageSlug?: string; step?: number
   const view = readerSurfaces.curView();
   if (view === 'preview') {
     try {
-      const route = readBuilderRoute({ hash: new URL(readerSurfaces.viewUrl('preview')).hash });
+      const route = readBuilderRoute(new URL(readerSurfaces.viewUrl('preview')));
       return route.stage ? { view: 'preview', stageSlug: route.stage, step: route.step } : { view: 'builder' };
     }
     catch (_) { return { view: 'builder' }; }
@@ -645,7 +646,7 @@ function wireControls() {
   };
   window.addEventListener('popstate', e => {
     leaveWait();
-    if (location.hash || !e.state) {
+    if (location.hash || readBuilderRoute(location).project || !e.state) {
       applyAddressRoute();
       return;
     }

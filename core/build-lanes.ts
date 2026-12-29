@@ -19,7 +19,7 @@ export interface MatrixAxis {
   codeFields?: string[];
   labelsWhen?: MatrixLabelRules;
   tab?: string;
-  inherited?: boolean;
+  inherited?: string[];
   fromDimensions?: string[]
 }
 export interface MatrixDimensionBounds {

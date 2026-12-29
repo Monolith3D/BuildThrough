@@ -30,6 +30,7 @@ export interface AssembleContext {
   project: string;
   partner: string;
   alone?: string;
+  assembly?: string;
 }
 export interface PairMatrix {
   projects: [string, string];
@@ -172,7 +173,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     if (!key) throw new Error('Unknown pair field ' + name);
     return key;
   };
-  const order = rankMembers(members,pairs), tabs = order.map(({id,label}) => ({id,label,guide:id === guide})), constraints: Constraints = [], above = new Map<string,Constraints>();
+  const order = rankMembers(members,pairs), tabs = order.map(({id,label}) => ({id,label,guide:id === guide})), constraints: Constraints = [], above: {by: string; follower: string; rules: Constraints}[] = [];
   const doc: MatrixDocument = {...first.matrix, axes:[], rows:[], tabs, dimensions:[], codeOrder:[], combination:{members,field}, constraints};
   const dims = new Map<string,MatrixDimension>();
   for (const {id,matrix} of members) {
@@ -198,7 +199,7 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     }
   }
   for (const pair of activePairs(members.map(m => m.id),pairs)) {
-    const follower = followerOf(pair) ?? '';
+    const follower = followerOf(pair), rules: Constraints = [];
     for (const row of pair.rows) {
       if (row.target) continue;
       const cells: NonNullable<MatrixRow['cells']> = {};
@@ -208,10 +209,10 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
         if (!axis || Object.keys(marks).some(c => !axis.values.some(v => v.code === c))) throw new Error('Unknown option in ' + name);
         cells[axis.id] = Object.fromEntries(axis.values.filter(v => !cellSelected(marks,v.code)).map(v => [v.code,'out']));
       }
-      const rule = {cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'};
-      constraints.push(rule);
-      above.set(follower,[...above.get(follower) ?? [],rule]);
+      rules.push({cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'});
     }
+    constraints.push(...rules);
+    if (follower) above.push({by:pair.projects.find(id => id !== follower) ?? '',follower,rules});
     for (const s of pair.sizes ?? []) {
       const d = dims.get(s.dim);
       if (!d) throw new Error('Unknown shared dimension ' + s.dim);
@@ -225,8 +226,8 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
     }
   }
   for (const axis of doc.axes) {
-    const rules = above.get(axis.tab ?? '')?.filter(rule => rule.cells[axis.id]);
-    if (rules?.length && settled(doc,axis,rules)) axis.inherited = true;
+    const asked = above.filter(({follower}) => follower === axis.tab).map(({by,rules}) => ({by,rules:rules.filter(rule => rule.cells[axis.id])})).filter(({rules}) => rules.length);
+    if (asked.length && settled(doc,axis,asked.flatMap(({rules}) => rules))) axis.inherited = asked.filter(({rules}) => settled(doc,axis,rules)).map(({by}) => by);
   }
   doc.dimensions = [...dims.values()].map(d => ({...d,tabs:order.flatMap(({id}) => d.tabs?.includes(id) ? [id] : [])}));
   if (doc.dimensions.some(d => d.min > d.max)) throw new Error('These projects have no common size.');

@@ -1,8 +1,14 @@
 import { THEME, type Theme } from '../core/theme.js';
 import { builderCreditHTML, builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, PARTS_PAGE, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.js';
 import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
+import { flagHTML, type FlagSubject } from '../core/flags.js';
 import { installAppHeight } from '../core/viewport.js';
 import { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.js';
+
+const flagLineHTML = (id: string, subject: FlagSubject): string => {
+  const flag = flagHTML(subject, { room: '.flagline', worded: true });
+  return flag && `<div class="flagline" id="${id}">${flag}</div>`;
+};
 
 interface IslandCornerButton {
   id: string;
@@ -71,6 +77,7 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
           </div>
         </div>
       </div>
+      ${flagLineHTML('pvFlag', { surface: 'guide_step', spot: '', label: '' })}
       <div class="island-foot">
         <span class="playrail" id="playrail" aria-hidden="true"></span>
         <button class="b navbtn" id="prev" title="Previous step">Previous<kbd class="kbd navglyph">&larr;</kbd></button>
@@ -98,12 +105,14 @@ export const builderShellHTML = (theme: Theme = THEME): string => String.raw`<di
       <div id="introCol" class="island intro-island">
         ${INTRO_CORNER_HTML}
         <div class="intro-pages" id="introPages"></div>
+        ${flagLineHTML('introFlag', { surface: 'page', spot: 'page:introduction', label: 'Introduction' })}
       </div>
     </div>
     <div id="cfgBar" class="island surface-card">
       ${CONFIGURE_CORNER_HTML}
       ${CONFIGURE_HEAD_HTML}
       <span id="cfgSel"></span>
+      ${flagLineHTML('cfgFlag', { surface: 'cad_viewer', spot: 'view:configure', label: 'Configure and its 3D view' })}
       <button class="cfgdone" id="cfgDone" title="Done (Enter)">Done<kbd class="kbd">&#x21B5;</kbd></button>
     </div>
     <div id="delivPanel" class="builder-page">

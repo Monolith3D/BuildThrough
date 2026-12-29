@@ -665,7 +665,12 @@ export async function buildsOf(registry: Registry): Promise<HasBuild> {
   };
 }
 
-export function copyPairs(outDir: string, projects: Iterable<string>, hasBuild: HasBuild = () => false, folder = process.env.BUILDER_PAIRS): string[] {
+export const assembliesOf = (registry: Registry): HasBuild => (project, assembly) => {
+  const file = Object.hasOwn(registry.datasets, project) ? packagerHooks.datasetPaths(project, registry).manifest : null;
+  return !!file && fs.existsSync(file) && manifestParts(readJsonText(file)).some(part => String(part.path).startsWith(assembly + '+'));
+};
+
+export function copyPairs(outDir: string, projects: Iterable<string>, hasBuild: HasBuild = () => false, folder = process.env.BUILDER_PAIRS, hasAssembly: HasBuild = () => false): string[] {
   if (!folder) return [];
   const shipped = new Set(projects), pairs: PairMatrix[] = [];
   for (const file of fs.readdirSync(folder).sort()) {
@@ -675,7 +680,10 @@ export function copyPairs(outDir: string, projects: Iterable<string>, hasBuild: 
     const source = path.join(folder,file);
     if (isLink(source) || !isRegularFile(source)) throw new OperationError('Invalid pair file ' + file);
     const pair = checkPair(readJsonText(source) as PairMatrix,name);
-    for (const { partner, alone } of pair.assemble ?? []) if (alone && !hasBuild(partner,alone)) throw new OperationError(`${name}: ${partner} has no build ${alone}`);
+    for (const { partner, alone, assembly } of pair.assemble ?? []) {
+      if (alone && !hasBuild(partner,alone)) throw new OperationError(`${name}: ${partner} has no build ${alone}`);
+      if (assembly && !hasAssembly(partner,assembly)) throw new OperationError(`${name}: ${partner} has no assembly ${assembly}`);
+    }
     pairs.push(pair);
   }
   if (!pairs.length) return [];
@@ -1921,7 +1929,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       if (kept.length) bundleSettings.projectOrder = kept; else delete bundleSettings.projectOrder;
     }
     if (options.cardFilms) bundleSettings.cardFilms = selectCardFilms(options.cardFilms, [...projects, ...pages]);
-    projectLinkIndex([...datasetEntries(registry).map(([project, row]) => ({ ...row, project })), ...pageRows]);
+    const links = projectLinkIndex([...datasetEntries(registry).map(([project, row]) => ({ ...row, project })), ...pageRows]);
     const runtimeAssets = deployScope.runtimeAssetState([...projects, ...pages], bundleSettings);
     const withheldFiles = new Set(objectKeys(runtimeAssets).filter(item => !runtimeAssets[item]));
     const builderOrRoot = (name: string): string => {
@@ -1934,6 +1942,13 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     copy(sourcePage, outDir, 'builder.html');
     copy(builderOrRoot('favicon.svg'), outDir, 'favicon.svg');
     copy(sourcePage, outDir, 'index.html');
+    if (flags['projectPaths']) {
+      checkProjectPaths(links.ids.keys());
+      for (const name of HTML_PAGES) {
+        const file = path.join(outDir, name);
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('<head>', '<head>\n<base href="/" data-project-paths>'));
+      }
+    }
     const removedFields: string[] = [];
     for (const directory of ['builder', 'core', 'assets']) copyRuntimeTree(path.join(packagerConfig.ROOT, directory), outDir, directory, removedFields, withheldFiles, runtimeFiles);
     copyThreeRuntime(outDir, runtimeFiles);
@@ -1954,7 +1969,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     }
     writeJson(registryFile(outDir), registry);
     let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, everyStage: includeDisabled });
-    data.push(...copyPairs(outDir, projects, await buildsOf(registry)));
+    data.push(...copyPairs(outDir, projects, await buildsOf(registry), undefined, assembliesOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.cardFilms) data.push(...copyCardFilms(outDir, options.cardFilms, bundleSettings.cardFilms as Record<string, CardFilm>));
     if (options.sourceProvenance !== undefined && options.sourceProvenance !== null) writeJson(path.join(outDir, SOURCE_PROVENANCE_NAME), options.sourceProvenance);
@@ -2198,8 +2213,13 @@ function artifactReceipt(outDir: string, result: Dict): Dict {
   return receipt;
 }
 
+export function checkProjectPaths(names: Iterable<string>): void {
+  const reserved = new Set(['builder', 'core', 'assets', 'files', 'home', path.basename(PLUGINS_DIR), 'texts', path.basename(DATA_DIR), 'vendor', '_runtime', '_gate', '_cad', '_private']);
+  for (const name of names) if (reserved.has(name)) throw new InputError('project link conflicts with a site path: ' + name);
+}
+
 function deployFlagsOf(value: unknown): Record<string, boolean> {
-  const known = deployScope.deployFlagDefaults();
+  const known = { ...deployScope.deployFlagDefaults(), projectPaths: false };
   if (!isObject(value) || Object.entries(value).some(([flag, on]) => !Object.hasOwn(known, flag) || typeof on !== 'boolean')) {
     throw new InputError(`--deploy-flags must set only ${objectKeys(known).join(', ')}, each true or false`);
   }

@@ -244,6 +244,21 @@ test('a stage counts the parts it adds: not those from before, also one set asid
   ]);
   assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '2 parts', '1 part'], 'a part set aside counts where it came first, and a bought part counts once, however many bodies it has');
 });
+test('a repeat counts the parts of the second unit in preparation, only when it represents that unit', async () => {
+  const guide = guideOf([
+    { stage: 'Prepare', id: 'first', shows: ['occ|arm1', 'occ|motor1', 'occ|motor2'] },
+    { stage: 'Prepare', id: 'repeat', shows: ['tmpdup|second', 'tmpdup|example'] },
+    { stage: 'Fit', id: 'second', shows: ['occ|arm2', 'occ|motor3', 'occ|motor4', 'occ|extra'] },
+    { stage: 'Fit', id: 'secure', shows: ['occ|screw'] },
+  ]);
+  const [first, , second] = guide.pages;
+  assert.ok(first && second);
+  guide.copies.push({ id: 'second', of: first.shows, standsFor: second.shows, page: 1, copies: 1, offset: [20, 0, 0] },
+    { id: 'example', of: first.shows, page: 1, copies: 1, offset: [40, 0, 0] });
+  const build = { guide, bom: ['arm', 'motor', 'extra', 'screw'], bodies: { motor2: 'motor1', motor4: 'motor3' }, download: false };
+  assert.deepEqual((await open({ ...build, gone: ['occ|extra'] })).facts, ['4 parts', '1 part']);
+  assert.deepEqual((await open({ ...build, gone: ['occ|extra', 'tmpdup|second'] })).facts, ['2 parts', '3 parts']);
+});
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };
   const cases: [string, Given, string, string[]][] = [
@@ -465,6 +480,26 @@ const stepMaker = async (): Promise<unknown> => (await page()).evaluate(() => {
     terminate() { /* nothing runs */ }
   };
 });
+test('the offline sheet and its CSV find each local file under the name it has in the zip', async () => {
+  const own = await page(), bom = ['Left', 'Right', 'Tool'], folder = 'STLs/Cut & drill';
+  const left = '/files/left/Plate%20%231.stl', right = 'files/right/Plate%20%231.stl', remote = 'https://github.com/acme/demo/blob/main/tool.stl';
+  const ordering = { Left: { file: left }, Right: { file: right }, Tool: { file: remote } };
+  await own.route('**/files/**', route => route.fulfill({ body: route.request().url().includes('/left/') ? 'left' : 'right' }));
+  await own.route('https://raw.githubusercontent.com/**', route => route.fulfill({ body: 'tool' }));
+  await does({ rows: parts(...bom), bom, bare: true, folders: { Left: folder, Right: folder }, names: { version: 1, names: {}, ordering } }, ['enterDeliverables']);
+  const hrefs = (on: Page) => on.locator('td.filescell a[href]').evaluateAll(anchors => anchors.map(a => a.getAttribute('href')));
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]);
+  const { files } = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = await at.browser.newPage();
+  try {
+    await sheet.setContent(String(await files['Build_sheet.html']?.async('string')));
+    const csv = String(await files['BOM/BOM.csv']?.async('string'));
+    const paths = ['STLs/Cut%20%26%20drill/1x_Plate%20%231.stl', 'STLs/Cut%20%26%20drill/1x_Plate%20%231%20(2).stl'];
+    assert.deepEqual(await hrefs(own), [left, right, remote], 'the live page keeps its sources');
+    assert.deepEqual(await hrefs(sheet), [...paths, remote]);
+    for (const [i, path] of paths.entries()) assert.equal(await files[decodeURIComponent(path)]?.async('string'), i === 0 ? 'left' : 'right');
+    assert.deepEqual(csv.split('\r\n').slice(1).map(row => row.split(',')[5]), [...paths.map(path => '../' + path), remote]);
+  } finally { await sheet.close(); }
+});
 test('a download is the build it was asked for, whatever the reader changes meanwhile, and its sheet has nothing that only works here', async () => {
   const own = await page(), files = [['alpha.step', 'A'], ['beta.step', 'B'], ['gone.step', 'A']];
   await own.route('**/files/*', route => route.request().url().includes('gone') ? route.fulfill({ status: 404 }) : route.fulfill({ body: 'file' }));
@@ -487,7 +522,8 @@ test('a download is the build it was asked for, whatever the reader changes mean
     const { files: packed } = await JSZip.loadAsync(readFileSync(await saved.path())), text = async (name: string) => String(await packed[name]?.async('string')), sheet = await at.browser.newPage();
     await sheet.setContent(await text('Build_sheet.html'));
     const says = await sheet.evaluate(() => ({ build: document.body.dataset.packageBuild, missing: [...document.querySelectorAll('tr.pkgmissing')].map(row => row.textContent), fails: document.querySelector('#filesFailures')?.textContent, note: document.querySelector('#bomNote')?.textContent }));
-    const result = { name: saved.suggestedFilename(), packed: Object.keys(packed).filter(one => !one.endsWith('/')), asked: await own.evaluate(() => (window as unknown as { asked: string[] }).asked), told: await own.locator('#dlProg').textContent(), parts: (await text('BOM/BOM.csv')).trim().split('\n').slice(1).map(row => row.split(',')[0]), ...says, live: await live(sheet) };
+    const sources = await sheet.locator('td.filescell a[href]').evaluateAll(links => links.map(a => a.getAttribute('href')));
+    const result = { name: saved.suggestedFilename(), packed: Object.keys(packed).filter(one => !one.endsWith('/')), asked: await own.evaluate(() => (window as unknown as { asked: string[] }).asked), told: await own.locator('#dlProg').textContent(), parts: (await text('BOM/BOM.csv')).trim().split('\r\n').slice(1).map(row => [row.split(',')[0], row.split(',')[5]]), sources, ...says, live: await live(sheet) };
     await sheet.close();
     return result;
   };
@@ -496,7 +532,7 @@ test('a download is the build it was asked for, whatever the reader changes mean
   await own.locator('.bomtoggle').first().click();
   assert.deepEqual(await live(own), LIVE.slice(1));
   const always = { name: 'demo-A-files.zip', asked: ['alpha.step', 'gone.step'], build: 'A', live: [] };
-  assert.deepEqual(await download(build('B')), { ...always, packed: ['CAD/demo-A.step', 'STLs/1x_alpha.step.stl', 'BOM/BOM.csv', 'NOTICE.txt', 'checklist.js', 'Build_sheet.html'], parts: ['Alpha.step', 'Gone.step'], told: 'Downloaded · the build sheet, the BOM and 2 files.',
+  assert.deepEqual(await download(build('B')), { ...always, packed: ['CAD/demo-A.step', 'STLs/1x_alpha.step.stl', 'BOM/BOM.csv', 'NOTICE.txt', 'checklist.js', 'Build_sheet.html'], parts: [['Alpha.step', '../STLs/1x_alpha.step.stl'], ['Gone.step', '']], sources: ['STLs/1x_alpha.step.stl'], told: 'Downloaded · the build sheet, the BOM and 2 files.',
     missing: ['1xGone.stepFilenot downloaded'], fails: 'One file could not be downloaded and is not in the zip.', note: 'Every part this configuration resolved to, as it stood when this sheet was made.' });
   await does(build('A', 'failed'), ['enterDeliverables']);
   await own.locator('#bomTable .action-details').waitFor();

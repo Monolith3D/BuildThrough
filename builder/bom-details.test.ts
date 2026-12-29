@@ -13,7 +13,7 @@ import { partial, registryEntries } from '../core/state-doubles.support.ts';
 import { setGuide } from '../core/state-guide.js';
 import { setMatrix } from '../core/state-matrix.js';
 import { setModel } from '../core/state-model.js';
-import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, catalogueRecordFor, safeHttpUrl } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, bomRowRecord, catalogueRecordFor, flaggedRowKey, rowSubject, safeHttpUrl } from './bom-details.js';
 
 // Two motors bought whole, each a body and a shaft. Three screws. A bracket made of two that are the same.
 const motor = { name: 'Motor', componentId: 'asm:motor' }, screw = { name: 'Screw', componentId: 'cmp_screw' }, bracket = { name: 'Bracket', componentId: 'cmp_bracket', mergedFrom: ['cmp_copy'] };
@@ -22,7 +22,7 @@ const LIST = { schemaVersion: 2, data: [motor, screw, bracket], occurrences: Obj
 const ALL = Object.keys(LIST.occurrences ?? {}), mesh = { meshes: [{}] };
 const build = (occurrences: string[], bom: unknown = LIST) => { setBuilderDocs('_deliv', { bom } as never); setMatrix('MAT', partial<MatrixDocument>({ axes: [], rows: [{ id: 'all', occurrences }] })); setConfiguration('treeCfg', {}); };
 /** The bodies each row turns when `loaded` is there to be drawn. */
-const turns = (loaded: string[], ...rows: BomItem[]) => { const index = bomPreviewIndex(new Map(registryEntries(loaded.map(id => ['occ|' + id, mesh])))); return rows.map(row => index.unitFor(row).join(' ')); };
+const turns = (loaded: string[], ...rows: BomItem[]) => { const index = bomPreviewIndex(new Map(registryEntries(loaded.map(id => ['occ|' + id, mesh])))); return rows.map(row => (index.unitFor(row)?.ids ?? []).join(' ')); };
 
 test('a picture turns one whole piece of the chosen build, and only what is loaded', () => {
   build(ALL);
@@ -43,8 +43,8 @@ test('what a generator draws, and a supply that names its picture, turn the firs
   registerGeneratorPlugin({ id: 'frame', previewKeys: (item, all) => String(item.componentId).startsWith('frame|') ? [...all].filter(([key, entry]) => key.startsWith('frame|') && 'frame|' + entry.name === item.componentId).slice(0, 1).map(([key]) => key) : null });
   const index = bomPreviewIndex(setModel('registry', new Map(registryEntries([['frame|member|left', { name: 'EX-500', ...mesh }], ...['belt|a', 'belt|b', 'belt|c'].map((key): [string, object] => [key, { ...mesh, smartObject: {} }]), ['belt|empty', { meshes: [], smartObject: {} }], ['belt|shown', { ...mesh, smartObject: {}, narrationOnly: true }]]))));
   setGuide('OPEN', { holds: (key: string) => key !== 'belt|a' } as never);
-  assert.deepEqual(['EX-500', 'Tape'].map(name => index.unitFor({ name, componentId: 'frame|' + name })), [['frame|member|left'], []]);
-  assert.deepEqual([['belt|a', 'belt|b', 'belt|c'], ['belt|nowhere', 'belt|empty', 'belt|shown', 'belt|c'], ['belt|nowhere'], []].map(preview => index.unitFor({ name: 'Belt', preview })), [['belt|b'], ['belt|c'], [], []]);
+  assert.deepEqual(['EX-500', 'Tape'].map(name => index.unitFor({ name, componentId: 'frame|' + name })?.ids ?? []), [['frame|member|left'], []]);
+  assert.deepEqual([['belt|a', 'belt|b', 'belt|c'], ['belt|nowhere', 'belt|empty', 'belt|shown', 'belt|c'], ['belt|nowhere'], []].map(preview => index.unitFor({ name: 'Belt', preview })?.ids ?? []), [['belt|b'], ['belt|c'], [], []]);
 });
 
 const record = (id: string, more: object = {}): CatalogueRecord => ({ id, kind: 'part', name: id, offers: [], githubSources: [], resources: [], ...more });
@@ -112,13 +112,30 @@ test('a row is known by what it is and by the kit it is in', () => {
   assert.notEqual(key('Supplies', { name: 'Foam' }), key('Supplies', { name: 'foam' }), 'name-only supplies follow the exact names the bill keeps apart');
   assert.equal(key('Hardware', screw, '', 'frame'), key('Hardware', { ...screw, project: 'frame' }, '', 'door'), 'switching guides keeps the same project on a line');
   assert.notEqual(key('Hardware', screw, '', 'frame'), key('Hardware', screw, '', 'door'));
+  const shared = { ...screw, name: 'Named by the door', componentId: 'cmp_door', sources: [{ ...screw, project: 'frame' }, { componentId: 'cmp_door' }] };
+  assert.equal(key('Hardware', shared, '', 'door'), key('Hardware', screw, '', 'frame'), 'a line several projects share is known by the part of the first of them');
+  assert.equal(rowSubject('k', shared, 'Screw', 'Hardware').about?.project, 'frame', 'and so is a flag on it');
   assert.equal(new Set([key('kit', screw, 'kit'), key('kit', screw), key('other', screw), key('kit', { ...screw, project: 'x' }), key('kit', kit('a')), key('kit', kit('b')), key('kit', { name: 'A' }), key('kit', { name: 'B' })]).size, 8);
+});
+test('a flag finds the line that now holds its row, in the kit or the reuse it was on', () => {
+  const door = { ...screw, project: 'door' }, line = { ...screw, project: 'frame', sources: [{ ...screw, project: 'frame' }, door] };
+  const lines = [['kit', line, 'kit'], ['Hardware', line], ['reused', line]].map(([category, row, kit]) => [bomRowKey(category as string, row as BomItem, kit as string | undefined), row as BomItem] as const), [kit = '', bought = '', reused = ''] = lines.map(([key]) => key);
+  const at = (category: string, kitId = '') => flaggedRowKey(bomRowKey(category, door, kitId), lines, '');
+  assert.deepEqual([at('kit', 'kit'), at('Hardware'), at('reused')], [kit, bought, reused]);
+  assert.deepEqual([at('Parts'), at('kit', 'gone')], [bought, kit].map((_, i) => i ? kit : bought), 'a renamed category or kit still leads to the part');
+  assert.equal(flaggedRowKey(bomRowKey('Hardware', { ...door, componentId: 'cmp_other' }), lines, ''), '');
+});
+test('a joined line shows the shops every project knows for it', () => {
+  const offer = (n: number) => ({ label: 'Seller ' + n, url: `https://seller${n}.example/` });
+  const snapshot = parseCatalogue({ schema: 1, revision: 'r', publishedAt: '2026-10-11T00:00:00Z', records: [record('one', { offers: [offer(1), offer(2)] }), record('two', { offers: [offer(2), offer(3)] })], bindings: [{ projectId: 'frame', componentId: 'cmp_screw', catalogueId: 'one' }, { projectId: 'door', componentId: 'cmp_door', catalogueId: 'two' }] });
+  const found = bomRowRecord(snapshot, 'door', { ...screw, sources: [{ ...screw, project: 'frame' }, { componentId: 'cmp_door' }] });
+  assert.deepEqual(bomDetail(found, 'Screw')?.offers.map(({ label }) => label), ['Seller 1', 'Seller 2', 'Seller 3']);
 });
 test('a part met while building finds its row, first in the supply asked for, with the total of the whole build', () => {
   const inKit = { ...screw, quantity: 24 }, loose = { ...screw, quantity: 4 }, pin = { name: 'Pin', componentId: 'cmp_pin', quantity: 2 };
   const list: [string, BomItem[]][] = [['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [inKit] } }]], ['self-sourced', [loose, pin]]];
   assert.deepEqual([bomRowForItem(list, 'cmp_screw', 'kit'), bomRowForItem(list, 'cmp_screw', 'self-sourced'), bomRowForItem(list, 'cmp_pin'), bomRowForItem(list, 'cmp_missing')],
-    [{ row: inKit, category: 'kit', kitName: 'Hardware kit', total: 28 }, { row: loose, category: 'self-sourced', kitName: '', total: 28 }, { row: pin, category: 'self-sourced', kitName: '', total: 2 }, null]);
+    [{ row: inKit, category: 'kit', kitName: 'Hardware kit', kitId: 'kit', section: 'kit', total: 28 }, { row: loose, category: 'self-sourced', kitName: '', total: 28 }, { row: pin, category: 'self-sourced', kitName: '', total: 2 }, null]);
 });
 test('a paired project with the same component and stock names cannot supply the guide’s part button', () => {
   const project = 'other', stock = { name: 'Foam tape', quantity: 0.3, unit: 'm' };
@@ -128,4 +145,20 @@ test('a paired project with the same component and stock names cannot supply the
   ];
   assert.equal(bomRowForItem(list, 'cmp_screw'), null);
   assert.deepEqual(bomRowForItem(list, 'foam tape'), { row: stock, category: 'Parts', kitName: '', total: 0.3 });
+});
+test('a part met while building finds the line its project shares, with the total of every project', () => {
+  const uses = [{ project: 'frame', label: 'Frame', quantity: 3, from: '' }, { project: 'door', label: 'Door', quantity: 2, from: 'Hardware kit', inKit: true }, { project: 'door', label: 'Door', quantity: 1, from: '' }];
+  const held = { ...screw, quantity: 2, uses }, line = { ...screw, project: 'frame', quantity: 4, uses, sources: [{ name: 'Bolt', componentId: 'cmp_bolt', project: 'frame' }, { ...screw, quantity: 1 }] };
+  const list: [string, BomItem[]][] = [['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [held] } }]], ['self-sourced', [line]]];
+  assert.deepEqual([bomRowForItem(list, 'cmp_screw', 'kit'), bomRowForItem(list, 'cmp_screw', 'self-sourced')].map(found => [found?.row, found?.total]), [[held, 6], [line, 6]]);
+  assert.equal(bomRowForItem(list, 'cmp_screw', 'Parts')?.row, line, 'a project without a category of its own still finds the part it buys, not the one in the kit');
+  assert.equal(bomRowForItem([['kit', [{ name: 'Hardware kit', kit: { id: 'kit', items: [held] } }]], ['self-sourced', [{ ...line, sources: [{ ...screw, project: 'frame' }] }]]], 'cmp_screw')?.total, 6, 'also when this guide has the part only in a kit');
+  assert.equal(bomRowForItem(list, 'cmp_bolt'), null, 'the part of another project is not one of this guide');
+});
+test('Used in greys and names every count the row does not hold', () => {
+  const uses = [{ project: 'a', label: 'A', quantity: 1, from: '' }, { project: 'a', label: 'A', quantity: 2, from: 'Bolt kit', inKit: true }, { project: 'b', label: 'B', quantity: 3, from: 'Old machine' }];
+  const seen = ({ kitName = '', donor = '' }) => [...bomDrawerHtml({ name: 'Screw', detail: null, preview: false, inKit: !!kitName, kitName, row: { uses, donor }, id: 'd', labelId: 't' }).matchAll(/<li( class="is-covered")?><span class="qty">(.*?)<\/span><span>(.*?)<\/span>(?:<\/span>)?<\/li>/g)].map(([, covered, count, words = '']) => [covered ? 'grey' : 'own', count, words.replace('<span class="delivnote">', ': ')].join(' '));
+  assert.deepEqual(seen({}), ['own 1x A', 'grey 2x A: Part of the Bolt kit', 'grey 3x B: Old machine']);
+  assert.deepEqual(seen({ kitName: 'Bolt kit' }), ['grey 1x A: Bought separately', 'own 2x A', 'grey 3x B: Old machine']);
+  assert.deepEqual(seen({ donor: 'Old machine' }), ['grey 1x A: Bought separately', 'grey 2x A: Part of the Bolt kit', 'own 3x B']);
 });

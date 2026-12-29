@@ -106,6 +106,10 @@ export function alignmentOf(build: Build, id: string): { align: Alignment; partn
   const found = build.pairs.flatMap(({ projects, align: rules = [] }) => rules.filter(({ project }) => project === id).map(align => ({ align, partner: must(build.projects.find(other => other.id !== id && projects.includes(other.id)), id) })));
   return found.find(({ align }) => !align.fallback) ?? found[0] ?? null;
 }
+export function contextOf(build: Build, partner: BuildProject): (entry: BuilderRegistryEntry) => boolean {
+  const guide = guideOf(build).id, { assembly } = build.pairs.flatMap(({ assemble = [] }) => assemble).find(rule => rule.project === guide && rule.partner === partner.id) ?? {};
+  return ({ path }) => !assembly || !!path?.startsWith(assembly + '+');
+}
 const lefts = new WeakMap<BuildProject, ReadonlySet<string>>();
 export function leftOut(build: Build, project: BuildProject): ReadonlySet<string> {
   const known = lefts.get(project), { id, matrix, config } = project;

@@ -17,13 +17,28 @@ const { setProject } = await import('./state-project.js');
 const { applyRecipeOverlay, fetchRowRecipes, isCadRecipe, isRecipeVersionOverlay, RECIPE_LINK, recipePartLink, recipeVersionLink, rowStepLink, subassemblyFileLabel, subassemblyFolderLabel } = await import('./step-assembly/adapter.js');
 const { stationFilesAdapter, stationFilesStepManifest } = await import('./step-assembly/adapters/station-files.js');
 const { IDENTITY } = await import('./step-assembly/assembler.js');
-const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, stepSourceUrl } = await import('./step-assembly/client.js');
+const { captureStepAssemblyContext, linksStepFiles, LOCAL_RECIPE_VERSION_PARAM, SOURCE_MIRROR, sameSiteFile, stepSourceUrl } = await import('./step-assembly/client.js');
 
 const GITHUB = 'https://github.com/ExampleOrg/', MOTION = GITHUB + 'Motion_CAD/blob/main/', ADDON = GITHUB + 'Addons/blob/main/Duct_Pack/';
 const moved = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
 const sourceUrl = (url: string): string | null => stepSourceUrl(url, false, null), readFrom = (url: string) => must(sourceUrl(url), url);
 const one = (part: string, m: number[] = [...IDENTITY], n = 1) => ({ part, name: `${part}:${n}`, m });
 const recipeOf = (recipe: string, folders: Record<string, string>, instances: CadRecipe['instances'], more: Partial<CadRecipe> = {}): CadRecipe => ({ recipe, files: Object.fromEntries(Object.entries(folders).map(([part, folder]) => [part, `CAD/Parts/${folder}/${part}.step`])), instances, ...more });
+
+test('relative STEP and BOM files use the document base on nested build pages', () => {
+  const here = globalThis.location, doc = globalThis.document;
+  globalThis.location = new URL('https://example.test/sample/A-B/deliverables') as unknown as Location;
+  globalThis.document = { baseURI: 'https://example.test/' } as Document;
+  try {
+    assert.equal(stepSourceUrl('files/STEP-parts/part.step'), 'https://example.test/files/STEP-parts/part.step');
+    assert.equal(sameSiteFile('files/bracket.stl'), 'https://example.test/files/bracket.stl');
+    assert.equal(sameSiteFile('https://other.test/files/bracket.stl'), null);
+  } finally {
+    globalThis.location = here;
+    if (doc) globalThis.document = doc;
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
 
 test('the files of a recipe are found beside it, in whatever repository or folder it is', () => {
   const link = MOTION + 'CAD/Recipes/Front_left/Printed_FL.json', nested = ADDON + 'CAD/Recipes/panel_mount.json', RAW = 'https://raw.githubusercontent.com/ExampleOrg/Addons/main/Duct_Pack/', LOCAL = 'http://127.0.0.1:8801/Motion_CAD/';

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerCommand } from './app-control.js';
+import { buildNow } from './flags.js';
 import { must } from './checked.js';
 import { installFakeDom, tabStrip } from './config-ui-dom.support.ts';
 import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
@@ -34,6 +35,14 @@ test('a field with one value left stays, one with none is closed, and nothing is
   const axes = [axis('finish', 'matte satin gloss'), axis('mount', 'fixed flying'), axis('size', 'small large'), axis('power', 'low high')], before = JSON.stringify(axes);
   assert.deepEqual(configurableAxisStates(axes, new Set(['finish|gloss', 'mount|flying', 'size|small', 'size|large'])).map(state => [state.axis.id, state.on]), [['finish', true], ['mount', true], ['size', false], ['power', true]]);
   assert.deepEqual([configurableAxisStates(null, new Set()), JSON.stringify(axes)], [[], before]);
+});
+test('a flag names a build only where one is chosen or being chosen', () => {
+  show({ axes: [axis('drive', 'two all')], segments: [{ axis: 'drive' }] }, { drive: 'all' });
+  const at = (hash: string, configured: boolean) => { location.hash = hash; setConfiguration('configured', configured); return buildNow(); };
+  const chosen = at('#desk/configure', false);
+  assert.ok(chosen);
+  assert.deepEqual([at('#desk', false), at('#desk/primer', false), at('#desk', true), at('#desk/introduction', true)], ['', '', chosen, ''], 'the Introduction shows builds of its own');
+  setConfiguration('configured', false);
 });
 test('a page chosen before the first frame stays chosen, and the tabs are one stop for the keyboard', () => {
   const pages = ['frame', 'doors', 'panels'].map(id => ({ id, label: id })), head = dom.head as unknown as Element, draw = (open: string) => { renderConfigHead(head, pages, open, 'cfgSel', draw); };
@@ -70,7 +79,7 @@ test('a choice another project rules out is shown, and a press on it says why in
 test('a choice settled by a project above is on no page, its reason neither, and a page without any other says so', () => {
   const tabs = ['frame', 'doors', 'mod'].map(id => ({ id, label: id })), notes = () => dom.host.querySelectorAll('.cfgdn').map(note => note.textContent), page = (id: string) => { tabStrip(dom.tabs).click(id); dom.flushFrames(); return [cells().filter(cell => cell.dataset.on === '1').map(cell => cell.dataset.axisId), notes()]; };
   const constraints = [{ cells: { 'doors.platform': { low: 'out' }, 'mod.fit': { small: 'out' } }, when: { platform: ['high'] }, reason: 'Match the frame.' }];
-  show({ tabs, combination: { members: [], field: (name: string) => name }, constraints, axes: [axis('platform', 'low high', { tab: 'frame' }), axis('doors.platform', 'low high', { tab: 'doors', inherited: true }), axis('hinge', 'left right', { tab: 'doors' }), axis('mod.fit', 'small large', { tab: 'mod', inherited: true })] }, { platform: 'high', 'doors.platform': 'high', hinge: 'left', 'mod.fit': 'large' });
+  show({ tabs, combination: { members: [], field: (name: string) => name }, constraints, axes: [axis('platform', 'low high', { tab: 'frame' }), axis('doors.platform', 'low high', { tab: 'doors', inherited: ['frame'] }), axis('hinge', 'left right', { tab: 'doors' }), axis('mod.fit', 'small large', { tab: 'mod', inherited: ['frame'] })] }, { platform: 'high', 'doors.platform': 'high', hinge: 'left', 'mod.fit': 'large' });
   assert.deepEqual(['frame', 'doors', 'mod'].map(page), [[['platform'], []], [['hinge'], []], [[], ['No options left to choose here, because the rest of your build already sets them.']]]);
 });
 test('a size goes by its own step within the range the other choices leave, and says when no size like it is kept', () => {

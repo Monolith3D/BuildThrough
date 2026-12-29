@@ -5,7 +5,7 @@ import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfa
 import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { SETTINGS_STATE } from '../core/state-settings.js';
-import { BOM_DOCUMENT_LABEL, bomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomSections, bomShopGroups, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
+import { BOM_DOCUMENT_LABEL, bomCsv, captureBomCsv, bomDonorId, bomDonorOptions, setBomDonor, bomRowNames, bomShopGroups, bomUsesText, configuredBom, bomItemLinks, generatedPackageFiles, bomNativeIssue, hasShopLinks, packagedFileName, packageFileLeaf, packageFolder, validateBomDocument, type BomDocument } from '../core/bom.js';
 import { categoryDisplayName, shopDisplayName } from '../core/part-names.js';
 import { documentRefusal } from '../core/doc-check.js';
 import { currentBuildId } from '../core/config-resolve.js';
@@ -20,10 +20,11 @@ import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
-import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
+import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, sameSiteFile, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
+import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomSheetRow, catalogueRecordFor, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail } from './bom-details.js';
+import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomRowRecord, bomSheetRow, flaggedRowKey, linkFlag, rowSubject, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail, type BomPreviewUnit } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
@@ -56,7 +57,8 @@ interface PackageReport {
   stepMade: boolean
 }
 interface BomRowDetail {
-  units: string[];
+  unit: BomPreviewUnit | null;
+  row: BuilderBomItem;
   detail: BomDetail | null;
   name: string;
   inKit: boolean;
@@ -65,7 +67,8 @@ interface BomRowDetail {
   kitName: string;
   order: string;
   offers: { label: string; url: string; meta: string }[];
-  links: { label: string; url: string; meta: string }[]
+  links: { label: string; url: string; meta: string }[];
+  flag: ReturnType<typeof linkFlag>
 }
 interface BomTableState {
   cats: Set<string>;
@@ -195,34 +198,36 @@ function bomTableState(host: HTMLElement, openBomKey: string | null): BomTableSt
   };
 }
 
-function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCount: number, catalogue: CatalogueSnapshot | null, bomRows: Map<string, BomRowDetail>): string {
+function renderBomHtml(cats: readonly BomCategory[], catalogue: CatalogueSnapshot | null, bomRows: Map<string, BomRowDetail>): string {
   const previews = safeBomPreviews();
   const owner = ownerProjectId();
   const kitNames = new Map<string, string>();
-  let drawers = 0, scope = '';
+  let drawers = 0;
   const rowHtml = (it: BuilderBomItem, cat: string, kitId = ''): string => {
     const { name, qty, tickText, key } = bomSheetRow(cat, it, kitId, owner);
     const perKit = it.perKit && String(it.perKit) !== String(it.quantity) ? it.quantity + ' used \u00b7 ' + it.perKit + ' in the kit' : '';
     const { notes, offer, order } = bomRowDetails(it);
     const detail = [perKit, it.donor, notes].filter(Boolean).map(v => esc(v)).join(' · ');
-    const info = bomDetail(catalogueRecordFor(catalogue, owner, it), it.kit ? it.name : name);
+    const info = bomDetail(bomRowRecord(catalogue, owner, it), it.kit ? it.name : name);
     if (it.kit) {
       const members = it.kit.items as BuilderBomItem[];
       const held = members.reduce((a, m) => a + countedParts(m), 0);
       const listedIn = it.kit.id;
       kitNames.set(listedIn, it.name);
-      return '<tr class="bomkit" data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td colspan="2" data-tick="' + esc(tickText) + '"><details class="bomkitlist"><summary><span class="kitname">' + esc(it.name) + '</span>'
+      return '<tr class="bomkit" data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td colspan="2" data-tick="' + esc(tickText) + '"><details class="bomkitlist"><summary><span class="kitname">' + esc(it.name) + flagHTML(rowSubject(key, it, it.name, cat), { room: '+summary' }) + '</span>'
         + '<span class="kitcount">' + itemsAndParts(members.length, held) + '</span></summary>'
-        + (info ? bomKitProductHtml(info) : '') + '<table class="bom"><tbody>' + members.map(m => rowHtml(m, cat, listedIn)).join('') + '</tbody></table></details></td></tr>';
+        + (info ? bomKitProductHtml(info, linkFlag(key, it, it.name, cat)) : '') + '<table class="bom"><tbody>' + members.map(m => rowHtml(m, cat, listedIn)).join('') + '</tbody></table></details></td></tr>';
     }
-    const units = previews.unitFor(it);
+    const used = bomUsesText(it, kitNames.get(kitId));
+    const unit = previews.unitFor(it);
     const own = bomItemLinks(it), links = [...offer, ...own];
-    const opens = units.length > 0 || info !== null || links.length > 0;
-    if (opens) bomRows.set(key, { units, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: catsCount > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', order, offers: bomDetailLinks(offer), links: bomDetailLinks(own) });
+    const opens = !!unit || info !== null || links.length > 0 || !!it.uses;
+    if (opens) bomRows.set(key, { unit, row: it, detail: info, name, inKit: kitId !== '', index: ++drawers, origin: cats.length > 1 ? categoryDisplayName(cat, bomRowNames(it)) : '', kitName: kitNames.get(kitId) || '', order, offers: bomDetailLinks(offer), links: bomDetailLinks(own), flag: linkFlag(key, it, name, cat, kitId) });
     const label = opens
-      ? '<button type="button" class="bomtoggle" id="bomtoggle-' + drawers + '" aria-expanded="false" data-bom-toggle="' + esc(key) + '">' + (units.length ? BOM_3D_CUBE : '') + '<span class="bomname">' + (links.length ? nameWithMark(name, BOM_LINK_MARK) : esc(name)) + '</span></button>'
+      ? '<button type="button" class="bomtoggle" id="bomtoggle-' + drawers + '" aria-expanded="false" data-bom-toggle="' + esc(key) + '">' + (unit ? BOM_3D_CUBE : '') + '<span class="bomname">' + (links.length ? nameWithMark(name, BOM_LINK_MARK) : esc(name)) + '</span></button>'
       : esc(name);
-    return '<tr' + (opens ? ' class="bomrow"' : '') + ' data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td data-tick="' + esc(tickText) + '">' + label + (detail ? '<div class="delivnote">' + detail + '</div>' : '') + '</td><td class="filescell">' + links.map(s => externalLinkHTML(s.url, s.title || 'Source')).join(' ') + (offer.length && order ? '<span class="delivnote">' + esc(order) + '</span>' : '') + '</td></tr>';
+    const flag = flagHTML(rowSubject(key, it, name, cat, kitId), { room: 'tr' });
+    return '<tr' + (opens ? ' class="bomrow"' : '') + ' data-bom-key="' + esc(key) + '"><td class="qty">' + esc(qty) + '</td><td data-tick="' + esc(tickText) + '">' + label + (detail ? '<div class="delivnote">' + detail + '</div>' : '') + (used ? '<div class="delivnote bomuses">' + esc(used) + '</div>' : '') + '</td>' + (flag && '<td class="flagcell">' + flag + '</td>') + '<td class="filescell">' + links.map(s => externalLinkHTML(s.url, s.title || 'Source')).join(' ') + (offer.length && order ? '<span class="delivnote">' + esc(order) + '</span>' : '') + '</td></tr>';
   };
   const categoryHtml = ([cat, its]: BomCategory): string => {
     const q = its.reduce((a, it) => a + countedParts(it), 0);
@@ -233,17 +238,11 @@ function renderBomSectionsHtml(sections: ReturnType<typeof bomSections>, catsCou
       const table = '<table class="bom"><tbody>' + list.map(it => rowHtml(it, cat)).join('') + '</tbody></table>';
       if (!shop) return table;
       const sq = list.reduce((a, it) => a + countedParts(it), 0);
-      return '<details class="bomshop" open data-bom-shop="' + esc(scope + cat + '|' + shop) + '"><summary><span class="bomshop-name">' + esc(shopDisplayName(shop, bomRowNames(list[0]))) + '</span><span class="bccount">' + itemsAndParts(list.length, sq) + '</span></summary>' + table + '</details>';
+      return '<details class="bomshop" open data-bom-shop="' + esc(cat + '|' + shop) + '"><summary><span class="bomshop-name">' + esc(shopDisplayName(shop, bomRowNames(list[0]))) + '</span><span class="bccount">' + itemsAndParts(list.length, sq) + '</span></summary>' + table + '</details>';
     }).join('');
-    return '<details class="bomcat" data-bom-cat="' + esc(scope + cat) + '"><summary><span class="bcname">' + esc(categoryDisplayName(cat, bomRowNames(its[0]))) + '</span><span class="bccount">' + count + '</span></summary>' + body + '</details>';
+    return '<details class="bomcat" data-bom-cat="' + esc(cat) + '"><summary><span class="bcname">' + esc(categoryDisplayName(cat, bomRowNames(its[0]))) + '</span><span class="bccount">' + count + '</span></summary>' + body + '</details>';
   };
-  return sections.map(section => {
-    scope = section.label ? section.label + '|' : '';
-    const body = (section.categories as BomCategory[]).map(categoryHtml).join('');
-    if (!section.label) return body;
-    const items = section.categories.reduce((a, [, its]) => a + its.length, 0);
-    return '<section class="bompart"><h3 class="bompart-head"><span>' + esc(section.label) + '</span><span class="bccount">' + plural(items, 'distinct item') + '</span></h3>' + body + '</section>';
-  }).join('');
+  return cats.map(categoryHtml).join('');
 }
 
 function setPackageProgress($: ElLookup, text: string, fraction: number | null, creep = false, warn = false, quiet = false): void {
@@ -328,7 +327,21 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   });
 }
 
-async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, read: PatientReader, link: string, qrSvg: string, checklist: string, failedUrls: ReadonlySet<string> = new Set(), stepNote = ''): Promise<string> {
+function packageLinks(rows: readonly { url: string; folder: string; archiveName: string }[], failed: readonly FailureLike[]) {
+  const missing = new Set(failed.map(item => item.url));
+  const local = new Map<string, string>();
+  for (const row of rows) {
+    if (sameSiteFile(row.url)) local.set(row.url, [...row.folder.split('/'), row.archiveName].map(encodeURIComponent).join('/'));
+  }
+  const href = (url: string, prefix = '') => {
+    const path = local.get(url);
+    if (!path) return url;
+    return missing.has(url) ? '' : prefix + path;
+  };
+  return { missing, href };
+}
+
+async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, read: PatientReader, link: string, qrSvg: string, checklist: string, files: ReturnType<typeof packageLinks>, stepNote: string): Promise<string> {
   const [cssParts, lockupSvg, thumbData] = await Promise.all([
     Promise.all(sheet.stylesheetHrefs.map(href => fetchText(href, read))), fetchText(sheet.lockupHref, read),
     sheet.thumbShot ? Promise.resolve(sheet.thumbShot) : blobDataUrl(sheet.thumbFallbackUrl, read),
@@ -345,9 +358,14 @@ async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, r
     root.querySelectorAll('.action-details').forEach(panel => panel.remove());
     root.querySelector('#bomDonorControl')?.remove();
     stripBomDetails(root);
-    markMissingFileRows(root, failedUrls);
+    markMissingFileRows(root, files.missing);
+    root.querySelectorAll('td.filescell a[href]').forEach(anchor => {
+      const url = anchor.getAttribute('href') || '', target = files.href(url);
+      if (!target) anchor.replaceWith(anchor.textContent || '');
+      else if (target !== url) anchor.setAttribute('href', target);
+    });
     const bomSec = root.querySelector('#bomSec');
-    const lines = filesFailureLines(failedUrls.size, stepNote);
+    const lines = filesFailureLines(files.missing.size, stepNote);
     if (bomSec && lines.length) {
       const missHost = Object.assign(document.createElement('div'), { id: 'filesFailures' });
       missHost.replaceChildren(...lines);
@@ -441,14 +459,14 @@ export function createDeliverablesScreen(R: ReaderContext) {
         if (!kit.contains(row)) kit.open = false;
       });
       const drawerId = 'bomdrawer-' + entry.index;
-      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: entry.units.length > 0, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links }));
+      row.insertAdjacentHTML('afterend', bomDrawerHtml({ id: drawerId, labelId: toggle.id, name: entry.name, detail: entry.detail, preview: !!entry.unit, row: entry.row, inKit: entry.inKit, origin: entry.origin, kitName: entry.kitName, order: entry.order, offers: entry.offers, links: entry.links, flag: entry.flag }));
       const drawerRow = row.nextElementSibling, report = currentPackageReport();
       if (drawerRow && report) markMissingFileRows(drawerRow, new Set(report.failures.map(f => String(f.url || ''))));
       row.classList.add('is-open');
       toggle.setAttribute('aria-expanded', 'true');
       toggle.setAttribute('aria-controls', drawerId);
       openBomKey = key;
-      mountBomPreview(drawerRow, entry.units);
+      mountBomPreview(drawerRow, entry.unit);
     }
     if (before !== null && toggle?.isConnected) {
       const scroller = host.closest<HTMLElement>('.builder-page');
@@ -480,6 +498,30 @@ export function createDeliverablesScreen(R: ReaderContext) {
       } else if (!kit.open && openBomKey !== null && inKit) closeBomRow(host, openBomKey);
     }, true);
   }
+
+  function openFlaggedRow(spot: string): string {
+    const host = $('bomTable'), isLink = spot.startsWith('link:');
+    if (!host || (!isLink && !spot.startsWith('row:'))) return '';
+    if (!SURFACES_STATE.delivOn) {
+      if (deliverables()) R.applyView('deliv');
+      if (SURFACES_STATE.delivOn) R.histPush('deliv');
+      return '';
+    }
+    const text = spot.slice(spot.indexOf(':') + 1);
+    let key: string, rest: string[] = [];
+    try {
+      const parts = isLink ? JSON.parse(text) as string[] : [text];
+      key = parts[0] ?? '';
+      rest = parts.slice(1);
+      key = flaggedRowKey(key, [...host.querySelectorAll<HTMLElement>('[data-flag-spot^="row:"]')].map(el => { const line = (el.dataset.flagSpot || '').slice(4); return [line, bomRows.get(line)?.row] as const; }));
+    } catch { return ''; }
+    const flag = [...host.querySelectorAll<HTMLElement>('.flagbtn')].find(el => el.dataset.flagSpot === 'row:' + key);
+    if (!flag) return '';
+    for (let box = flag.closest('details'); box; box = box.parentElement?.closest('details') ?? null) box.open = true;
+    if (bomRows.has(key) && openBomKey !== key) setBomRowOpen(host, key, true, false);
+    return isLink ? 'link:' + JSON.stringify([key, ...rest]) : 'row:' + key;
+  }
+  onFlagArrival(openFlaggedRow);
 
   function restoreBomTableState(host: HTMLElement, kept: BomTableState): void {
     host.querySelectorAll<HTMLDetailsElement>('details.bomcat').forEach(el => {
@@ -559,8 +601,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (note) note.textContent = BOM_NOTE;
       return;
     }
-    const sections = bomSections();
-    const cats = sections.flatMap(s => s.categories) as BomCategory[];
+    const cats = configuredBom() as BomCategory[];
     const nativeIssue = bomNativeIssue();
     if (nativeIssue) {
       host.replaceChildren(actionDetailsEl({ className: 'deliv-failure', title: 'BOM could not be generated', message: nativeIssue.message }));
@@ -574,7 +615,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
       note.textContent = hasShopLinks(cats) ? BOM_SHOP_NOTE : BOM_NOTE;
       appendBomDonorControl(note);
     }
-    host.replaceChildren(htmlFragmentEl(renderBomSectionsHtml(sections, cats.length, catalogue, bomRows)));
+    host.replaceChildren(htmlFragmentEl(renderBomHtml(cats, catalogue, bomRows)));
     if (kept) restoreBomTableState(host, kept);
   }
 
@@ -630,7 +671,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
   function captureBuildSnapshot() {
     if (!packable()) return null;
     const taken = new Set<string>();
-    const rows = offeredFileParts().map(row => ({ ...row, archiveName: packagedFileName(row, taken) }));
+    const rows = offeredFileParts().map(row => ({ ...row, folder: packageFolder(row), archiveName: packagedFileName(row, taken) }));
     const wholeBuild = offeredWholeBuild();
     const generated = generatedPackageFiles().map(file => ({ ...file }));
     const dataset = PROJECT_STATE.DS, datasetKey = String(PROJECT_STATE.projKey || '');
@@ -642,7 +683,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const source = datasetKey ? DATASETS[datasetKey] : undefined;
     return Object.freeze({
       dataset, datasetKey, projectLabel: label, buildId, stem,
-      rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), bomCsvText: bomCsv(),
+      rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), csv: captureBomCsv(),
       noticeText: packageNoticeText({ label, repo: source?.repo, repoLicense: source?.repoLicense }, rows.map(r => r.url)),
       publicLink: publicBuildLink(), stepFileName, stepContext: wholeBuild ? captureStepAssemblyContext({ fileName: stepFileName }) : null,
       zipFileName: stem + '-files.zip', sheet: captureSheetSnapshot($, captureBuildThumb, names, buildId),
@@ -694,10 +735,10 @@ export function createDeliverablesScreen(R: ReaderContext) {
       const total = rows.length;
       const fetchOne = async (row: typeof rows[number]): Promise<void> => {
         try {
-          zip.folder(packageFolder(row)).file(row.archiveName, await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
+          zip.folder(row.folder).file(row.archiveName, await read(async ({ signal }) => answered(await fetch(rawFileUrl(row.url), { signal })).arrayBuffer()));
         }
         catch (e) {
-          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || packageFileLeaf(row.url), folder: packageFolder(row) }));
+          failed.push(Object.assign(fetchFailure('file', row.url, e), { name: row.name || packageFileLeaf(row.url), folder: row.folder }));
         }
         finally {
           done++;
@@ -705,13 +746,14 @@ export function createDeliverablesScreen(R: ReaderContext) {
         }
       };
       for (let i = 0; i < rows.length; i += 3) await Promise.all(rows.slice(i, i + 3).map(fetchOne));
-      zip.file(PACKAGE_BOM_FOLDER + '/' + PACKAGE_BOM_NAME, snapshot.bomCsvText);
+      const links = packageLinks(rows, failed);
+      zip.file(PACKAGE_BOM_FOLDER + '/' + PACKAGE_BOM_NAME, bomCsv(snapshot.csv, url => links.href(url, '../')));
       zip.file(PACKAGE_NOTICE_NAME, snapshot.noticeText);
       generated.forEach(file => zip.folder(file.folder).file(file.name, file.text));
       const link = snapshot.publicLink;
       const [qrSvg, checklist] = await Promise.all([link ? genQrSvg(link).catch(() => '') : Promise.resolve(''), fetchText(runtimeResourceURL('assets/package/checklist.js'), read)]);
       if (checklist) zip.file('checklist.js', checklist);
-      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, read, link, qrSvg, checklist, new Set(failed.map(m => String(m.url || ''))), stepNote));
+      zip.file(PACKAGE_SHEET_NAME, await packagePageHtml(snapshot.sheet, read, link, qrSvg, checklist, links, stepNote));
       setProg('Packing the files…', DL_ZIP_CREEP, true);
       clickDownloadBlob(await zip.generateAsync({ type: 'blob' }), snapshot.zipFileName);
       const files = (total - failed.length) + (stepMade ? 1 : 0) + generated.length;

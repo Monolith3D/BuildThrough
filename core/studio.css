@@ -290,6 +290,13 @@
   .bomdrawer-desc{ margin:0; }
   .bomdrawer-notes{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:4px; }
   .bomdrawer-sec > h4{ margin:0 0 6px; }
+  .bomdrawer-uses > h4{ margin:0 0 6px; }
+  .bomdrawer-uses > ul{ margin:0; padding:0; list-style:none; display:grid; grid-template-columns:max-content minmax(0,1fr); column-gap:12px; row-gap:5px; }
+  .bomdrawer-uses li{ display:contents; font-size:var(--bom-link-size); line-height:var(--bom-row-lh); }
+  .bomdrawer-uses li > span{ font-size:var(--bom-link-size); line-height:var(--bom-row-lh); overflow-wrap:anywhere; }
+  .bomdrawer-uses .qty{ font-family:var(--mono); font-variant-numeric:tabular-nums; color:var(--accent); text-align:right; }
+  .bomdrawer-uses .is-covered > span{ color:var(--low); }
+  .bomdrawer-uses .delivnote{ display:block; }
   .bomdrawer-links{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
   .bomdrawer-origin{ margin:0; }
   .bomdrawer-origin::first-letter{ text-transform:uppercase; }
@@ -364,7 +371,7 @@
   .pkgway .qrcard{ width:266px; height:266px; margin:0; }
   .pkgway .qrlink{ margin-top:0; width:100%; max-width:100%; }
   .pkgway .pkgcopy{ margin-top:0; }
-  @media(max-width:820px){
+  @media screen and (max-width:820px){
     .pkgtop{ grid-template-columns:minmax(0,1fr); }
     .pkgway{ border-left:0; border-top:1px solid var(--line); }
   }
@@ -372,6 +379,7 @@
     html.pkgsheet{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     .pkgsheet #delivBody{ padding-bottom:0; }
     .pkgsheet :is(.pkgtop, table.bom tr, .bomcat > summary, .bomshop > summary, .build-choice-strip){ break-inside:avoid; }
+    .pkgway .qrcard{ max-width:100%; height:auto; aspect-ratio:1; }
   }
   .delivsec table.bom tr.bomdrawer{ display:block; padding:2px var(--card-pad-x) 16px; }
   .delivsec table.bom tr.bomdrawer > td{ display:block; }
@@ -381,7 +389,7 @@
   .bomdrawer-text{ min-width:0; display:flex; flex-direction:column; gap:6px; grid-column:2; grid-row:1; padding-right:28px; }
   .bomdrawer-src{ min-width:0; display:flex; flex-direction:column; gap:14px; grid-column:2; grid-row:2; padding-right:28px; }
   .bomdrawer-in:not(:has(.bomdrawer-text)) > .bomdrawer-src{ grid-row:1 / span 2; }
-  html:not(.pkgsheet) #bomTable td.filescell{ display:none; }
+  html:not(.pkgsheet) #bomTable :is(td.filescell,.bomuses){ display:none; }
   .bomdrawer-in:not(:has(> .bomdrawer-id > .bomdrawer-preview:not([hidden]))) :is(.bomdrawer-text,.bomdrawer-src){ grid-column:1; }
   .bomdrawer-preview{ position:relative; isolation:isolate; grid-column:1; grid-row:1 / span 2; width:100%; height:auto; aspect-ratio:4 / 3; box-sizing:border-box; border:1px solid var(--line-strong); border-radius:var(--r-inset); overflow:hidden; }
   .bomdrawer-preview[hidden]{ display:none; }
@@ -469,6 +477,15 @@
   .stagetile:is(.ready,.projtile:not(.locked)){ border-color:var(--line); --tile-elev:0 2px 10px rgba(0,0,0,.34); --tile-tint:0 12px 30px -12px rgba(var(--primary-rgb),.4); }
   .stagetile:is(.ready,.projtile:not(.locked)):hover{ --tile-tint:0 18px 40px -14px rgba(var(--primary-rgb),.5); }
   .stagetile:is(.ready,.projtile:not(.locked))::before{ content:''; position:absolute; inset:0; z-index:6; border-radius:var(--r-surface); padding:1px; background:linear-gradient(180deg,rgba(var(--accent-rgb),.62),rgba(var(--accent-rgb),.14) 34%,rgba(255,255,255,.05)); -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; pointer-events:none; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile, #buildPanel:has(.drawing:not([hidden] *)) .lead{ visibility:hidden; pointer-events:none; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile :is(.cover,.ix,.gname,.facts,.pv){ position:relative; filter:none; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile::after{ content:''; position:absolute; inset:0; z-index:-1; visibility:visible; border-radius:inherit; background:var(--panel); box-shadow:inset 0 0 0 1px var(--line); }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile :is(.cover,.ix,.gname,.facts,.pv)::after{ content:''; visibility:visible; position:absolute; inset:0; background:rgba(var(--ink-rgb),.07); }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile :is(.ix,.gname,.facts)::after{ inset:2px auto 2px 0; width:24px; border-radius:var(--r-nested); background:rgba(var(--ink-rgb),.1); }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile .gname::after{ width:58%; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile .facts::after{ inset-block:0; width:26%; }
+  #buildTiles:has(.drawing:not([hidden] *)) .stagetile::before{ content:''; position:absolute; inset:0 auto 0 -300%; z-index:6; width:400%; padding:0; border-radius:0; -webkit-mask:none; mask:none; visibility:visible; background:linear-gradient(90deg,rgba(var(--ink-rgb),.04),rgba(var(--ink-rgb),.08),rgba(var(--ink-rgb),.04)) 0 0/50% 100%; animation:stage-wave 1.2s ease-in-out infinite; }
+  @keyframes stage-wave{ to{ transform:translateX(50%); } }
   .stagetile:focus-visible{ --tile-ring:0 0 0 2px var(--accent); outline:none; }
   .stagetile:not(.seqlocked):hover{ top:-2px; transform:none; }
   .stagetile .cover{ aspect-ratio:4/3; }
@@ -888,10 +905,96 @@ body.builder #buildTiles .build-phase{ grid-column:1/-1; margin:6px 0 0; display
 .build-phase .jstep{ font-size:var(--m-ui-type-section); font-weight:600; }
 .build-phase .jn{ width:22px; height:22px; }
 body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size:var(--ctl-label-size); color:var(--low); }
-.delivsec .bompart-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0; padding:14px var(--card-pad-x) 8px; border-top:1px solid var(--line); font:600 12px/1.2 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
-.delivsec .bompart-head .bccount{ font-family:inherit; text-transform:none; letter-spacing:0; font-weight:500; color:var(--low); }
 .build-choice-strip.parted{ display:block; border:0; border-radius:0; background:none; box-shadow:none; overflow:visible; }
 .build-choice-strip.parted > .build-choice-strip{ width:100%; margin:6px 0 14px; }
 .build-choice-strip.parted > .build-choice-strip:last-child{ margin-bottom:0; }
 .build-choice-part{ font:600 11px/1 var(--mono); color:var(--accent); text-transform:uppercase; letter-spacing:.12em; }
 .pkgsheet .build-choice-strip.parted{ display:block; }
+  .flagbtn{ position:relative; z-index:1; pointer-events:auto; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; gap:6px; width:24px; height:24px; margin:0; padding:0; border:0; border-radius:var(--r-control); background:none; color:var(--low); font:500 12px/1 var(--font); letter-spacing:0; text-transform:none; cursor:pointer; transition:color 140ms ease, background 140ms ease; }
+  .flagbtn::after{ content:''; position:absolute; left:50%; top:50%; width:max(100%,var(--touch-target)); height:var(--touch-target); transform:translate(-50%,-50%); }
+  .flagbtn svg{ flex:0 0 auto; width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+  .dev-touch .flagbtn{ cursor:default; }
+  .flagbtn:hover{ color:var(--txt); }
+  .flagbtn:focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
+  .flagbtn.on{ color:var(--accent); }
+  .flagbtn.on .flagcloth{ fill:currentColor; }
+  .flagbtn.worded{ width:auto; height:28px; padding:0 10px 0 6px; margin-left:-6px; white-space:nowrap; }
+  .flagline{ flex:0 1 auto; min-height:28px; display:flex; flex-direction:column; align-items:flex-start; }
+  #pvIsland:has(.flagline > .flagpanel) .island-body, #cfgBar:has(.flagline > .flagpanel) .cfg-selector{ flex:1 1 0; min-height:0; }
+  .flagpanel{ position:relative; pointer-events:auto; box-sizing:border-box; width:100%; margin:8px 0; padding:9px 14px 4px; border:1px solid var(--line-strong); border-radius:var(--r-inset); background:var(--panel2); color:var(--txt); font:400 13px/1.45 var(--font); letter-spacing:0; text-transform:none; text-align:left; white-space:normal; cursor:default; }
+  .flagline > .flagpanel{ order:-1; flex:0 1 auto; min-height:0; margin:0 0 4px; overflow:hidden auto; overscroll-behavior:contain; }
+  .flaghead{ min-height:20px; padding-right:34px; }
+  .flaghead b{ font-weight:600; color:var(--ink-strong); }
+  .flagstatus{ color:var(--muted); font-size:12px; }
+  .flagclose{ position:absolute; top:1px; right:4px; width:var(--touch-target); height:var(--touch-target); display:grid; place-items:center; padding:0; border:0; border-radius:var(--r-control); background:none; color:var(--muted); cursor:pointer; }
+  .flagclose svg{ width:16px; height:16px; }
+  .flagreasons{ display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+  .flagchip{ min-height:32px; padding:0 12px; border:1px solid var(--tray-edge); border-radius:var(--r-chip); background:var(--tray-bg); color:var(--txt); font:500 12px/1.2 var(--font); cursor:pointer; }
+  .dev-touch .flagchip{ min-height:var(--touch-target); }
+  .flagchip.on{ border-color:rgba(var(--accent-rgb),.4); background:var(--tray-on); color:var(--tray-on-ink); font-weight:600; }
+  .flagwrite{ display:flex; gap:6px; margin-top:7px; }
+  .flagnote{ flex:1 1 auto; min-width:0; height:var(--touch-target); box-sizing:border-box; padding:0 14px; border:1px solid var(--tray-edge); border-radius:var(--r-field); background:var(--code); color:var(--txt); font:400 13px/1 var(--font); }
+  .dev-touch .flagnote{ font-size:16px; }
+  .flagnote::placeholder{ color:var(--low); }
+  .flagsend{ flex:0 0 auto; height:var(--touch-target); padding:0 14px; border:0; border-radius:var(--r-control); background:var(--tray-on); color:var(--tray-on-ink); font:600 12px/1 var(--font); cursor:pointer; }
+  .flagsend:disabled{ background:var(--tray-bg); color:var(--low); cursor:default; }
+  .flagfoot{ padding:7px 0 6px; color:var(--low); font-size:11px; line-height:1.35; }
+  .dev-touch .flagline > .flagpanel{ padding-top:7px; }
+  .dev-touch .flagline > .flagpanel :is(.flagreasons,.flagwrite){ margin-top:4px; gap:5px; }
+  .dev-touch .flagline > .flagpanel .flagchip{ min-height:33px; }
+  .dev-touch .flagline > .flagpanel .flagfoot{ padding:4px 0 3px; }
+  .flagundo{ position:relative; margin:0 0 0 6px; padding:0 2px; border:0; background:none; color:var(--muted); font:500 12px/1 var(--font); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+  .flagundo::after{ content:''; position:absolute; inset:-10px -6px; }
+  :is(.flagclose,.flagundo):hover{ color:var(--txt); }
+  .flagpanel :is(button,input):focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
+  .builder-page-intro{ position:relative; }
+  .pageflag.flagbtn.worded{ position:absolute; right:var(--builder-page-pad-x); margin:-21px 0 0; padding:0 0 0 10px; background:var(--bg); }
+  .island > .flagline{ padding:6px var(--island-pad) 0; }
+  #introCol > .flagline{ padding-bottom:4px; }
+  .cfg-selector .cfgdt:has(> .flagbtn) b{ margin-left:auto; }
+  .cfg-selector .cfgdt > .flagbtn{ align-self:center; margin:-5px -5px -5px -6px; }
+  .cfg-selector .cfgdetail > .flagpanel{ margin:8px 0 0; }
+  .cfg-selector .cfgdetail.open:has(> .flagpanel){ max-height:none; }
+  .cfg-selector .cfgdn > .flagbtn{ margin:-6px 0 -6px 4px; vertical-align:middle; }
+  .btile > .body > .flagbtn{ grid-column:1/-1; grid-row:1; justify-self:end; align-self:start; margin:-4px -6px -20px 0; }
+  .btile > .body:has(> .flagbtn) .gname{ padding-right:22px; }
+  .stagetile > .body > .flagpanel{ grid-column:1/-1; grid-row:4; margin:10px 0; }
+  .soontile > .body{ position:relative; }
+  .soontile > .body > .flagbtn{ position:absolute; right:8px; top:8px; margin:0; }
+  .soontile > .body > .flagpanel{ margin:3px 0; }
+  .soontile > .body > .pv{ order:1; }
+  .pvnext .btile .flagbtn{ display:none; }
+  .primer-plain{ position:relative; }
+  .primer-plain > .flagbtn{ position:absolute; right:var(--card-pad-x); top:10px; }
+  .bomcat > summary:has(> .flagbtn){ position:relative; }
+  .delivsec .bomcat > summary > .flagbtn{ position:absolute; right:44px; top:10px; }
+  .delivsec .bomcat > summary:has(> .flagbtn) > .bccount, .delivsec .bomcat > summary:has(> .flagbtn):not(:has(> .bccount)) > .primer-head{ margin-right:28px; }
+  .bomcat:not([open]) > summary > .flagbtn:not(.on){ opacity:0; pointer-events:none; }
+  .dev-pointer .bomcat > summary:hover > .flagbtn:not(.on), .bomcat > summary > .flagbtn:focus-visible{ opacity:1; pointer-events:auto; }
+  .bomcat > .flagpanel, .primer-plain > .flagpanel{ width:auto; margin:4px var(--card-pad-x) 12px; }
+  .pkglist .pkgrow:has(> .flagbtn), .pkgrow span:has(> .flagbtn){ position:relative; }
+  .pkglist .pkgrow.pkgitem > .flagbtn{ position:absolute; right:var(--card-pad-x); top:8px; }
+  .pkglist .pkgrow.pkgitem:has(> .flagbtn) > code{ margin-right:30px; }
+  .partdlg .flagline{ margin-top:14px; }
+  .partdlg .flagline > .flagpanel{ order:0; margin:6px 0 0; }
+  .err-banner > .flagpanel{ flex:1 0 100%; margin:0; }
+  .flagarrived{ outline:2px solid var(--accent); outline-offset:4px; border-radius:6px; }
+  .delivsec table.bom td.flagcell:not(.qty):not(.filescell){ grid-column:-4 / -3; justify-self:end; align-self:start; height:var(--bom-row-lh); display:flex; align-items:center; }
+  .delivsec table.bom tr:not(.bomrow) > td.flagcell:not(.qty):not(.filescell){ grid-column:-2 / -1; justify-self:center; }
+  table.bom tr.bomrow:is(.is-open,:has(.flagbtn.on)) .bomtoggle{ padding-right:26px; }
+  table.bom tr > .flagpanel{ grid-column:1 / -1; grid-row:3; margin:4px 0; }
+  table.bom tr.bomrow:not(.is-open) > td > .flagbtn:not(.on){ opacity:0; pointer-events:none; }
+  .dev-pointer table.bom tr.bomrow:hover > td > .flagbtn:not(.on), table.bom tr.bomrow > td > .flagbtn:focus-visible{ opacity:1; pointer-events:auto; }
+  .bomkitlist .kitname{ position:relative; }
+  .bomkitlist .kitname > .flagbtn{ position:absolute; left:100%; top:50%; margin:-12px 0 0 6px; }
+  .dev-touch .bomkitlist .kitname{ position:static; }
+  .dev-touch .bomkitlist .kitname > .flagbtn{ left:auto; right:42px; top:calc(var(--bom-row-pad-y) + 22px); margin:0; }
+  .bomkitlist:not([open]) .kitname > .flagbtn:not(.on){ display:none; }
+  .bomdrawer-links > li:has(> .flagbtn){ justify-content:flex-start; }
+  .bomdrawer-links > li > .flagbtn{ align-self:center; margin:-4px 0 -4px -12px; }
+  .bomdrawer-links > li > .flagbtn::after{ width:30px; }
+  .pkgrow.pkgmeta span > .flagbtn{ vertical-align:middle; margin:-6px 0 -5px 2px; }
+  .pkgrow.pkgmeta:has(> .flagpanel){ flex-wrap:wrap; }
+  .pkgrow.pkgmeta > .flagpanel{ flex:1 0 100%; }
+  .bomdrawer-in > .flagpanel{ grid-column:1/-1; flex:1 0 100%; margin:0; }
+  .bomdrawer-links > li > .bomdrawer-meta{ margin-left:auto; }

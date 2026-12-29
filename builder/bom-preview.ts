@@ -1,3 +1,4 @@
+import { flagHTML } from '../core/flags.js';
 import * as THREE from 'three';
 import { ST } from '../core/state.js';
 import { MODEL_STATE } from '../core/state-model.js';
@@ -13,7 +14,7 @@ import { bomItemLinks, bomRowNames, configuredBom, itemDisplayName, type BomItem
 import { categoryDisplayName } from '../core/part-names.js';
 import { dialogFrameHTML, dialogShell } from '../core/chrome.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
-import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, catalogueRecordFor, ownerProjectId, safeBomPreviews, type BomRowFound } from './bom-details.js';
+import { bomDetail, bomDetailHtml, bomDetailLinks, bomRowDetails, bomRowForItem, bomRowKey, bomRowRecord, guideSource, linkFlag, ownerProjectId, rowSubject, safeBomPreviews, type BomPreviewUnit, type BomRowFound } from './bom-details.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { Lease } from '../core/state-lease.js';
 import type { BuilderRegistryEntry } from '../core/state.js';
@@ -128,8 +129,7 @@ function heldBodies(holder: THREE.Group, pivot: THREE.Group, materials: THREE.Ma
   return radius > 0 ? { holder, materials, geometries, instanced, radius } : drop();
 }
 
-function buildSmartBodies(key: string): Bodies | null {
-  const entry = MODEL_STATE.registry.get(key);
+function buildSmartBodies(entry: BuilderRegistryEntry | undefined): Bodies | null {
   const made = entry?.narrationOnly ? undefined : entry?.smartObject?.instance.previewObject?.();
   if (!made) return null;
   const { holder, pivot } = newHolder(), instanced: THREE.InstancedMesh[] = [];
@@ -140,7 +140,7 @@ function buildSmartBodies(key: string): Bodies | null {
   return heldBodies(holder, pivot, made.materials, made.geometries, instanced);
 }
 
-function buildBodies(occurrenceIds: readonly string[]): Bodies | null {
+function buildBodies({ ids, registry }: BomPreviewUnit): Bodies | null {
   const { holder, pivot } = newHolder();
   const materials: THREE.Material[] = [];
   const pose = new THREE.Matrix4();
@@ -151,9 +151,9 @@ function buildBodies(occurrenceIds: readonly string[]): Bodies | null {
     return m;
   };
   const rest = (m: THREE.Material | THREE.Material[]) => Array.isArray(m) ? m.map(restMat) : restMat(m);
-  for (const raw of occurrenceIds) {
+  for (const raw of ids) {
     const id = String(raw || '');
-    const entry = MODEL_STATE.registry.get(id) || MODEL_STATE.registry.get(occurrenceRegistryKey(id.replace(/^occ\|/, '')));
+    const entry = registry.get(id) || registry.get(occurrenceRegistryKey(id.replace(/^occ\|/, '')));
     const first = entry && !entry.narrationOnly ? entry.meshes[0] : undefined;
     if (!entry || !first) continue;
     if (entry.meshes.some(({ geometry }) => geometry.index?.count === 0)) return null;
@@ -280,15 +280,15 @@ function tick(s: Slot, now: number): void {
   schedule(s);
 }
 
-function openBomPreview(canvas: HTMLCanvasElement, occurrenceIds: readonly string[], shown: () => boolean = () => !!SURFACES_STATE.delivOn): boolean {
+function openBomPreview(canvas: HTMLCanvasElement, unit: BomPreviewUnit | null, shown: () => boolean = () => !!SURFACES_STATE.delivOn): boolean {
   closeBomPreview();
   const renderer = ST.renderer;
-  const ctx = renderer && ST.scene && ST.camera && occurrenceIds.length ? canvas.getContext('2d') : null;
-  if (!renderer || !ctx) return false;
+  const ctx = renderer && ST.scene && ST.camera && unit?.ids.length ? canvas.getContext('2d') : null;
+  if (!renderer || !ctx || !unit) return false;
   let bodies: Bodies | null = null;
-  const smartKey = occurrenceIds.length === 1 && MODEL_STATE.registry.get(String(occurrenceIds[0]))?.smartObject ? String(occurrenceIds[0]) : '';
+  const only = unit.ids.length === 1 ? unit.registry.get(String(unit.ids[0])) : undefined;
   try {
-    bodies = smartKey ? buildSmartBodies(smartKey) : buildBodies(occurrenceIds);
+    bodies = only?.smartObject ? buildSmartBodies(only) : buildBodies(unit);
   } catch (error) {
     console.warn('[bom preview]', error);
   }
@@ -326,9 +326,9 @@ function openBomPreview(canvas: HTMLCanvasElement, occurrenceIds: readonly strin
   return true;
 }
 
-export function mountBomPreview(host: ParentNode | null | undefined, occurrenceIds: readonly string[], shown?: () => boolean): void {
+export function mountBomPreview(host: ParentNode | null | undefined, unit: BomPreviewUnit | null, shown?: () => boolean): void {
   const canvas = host?.querySelector('canvas.bomdrawer-canvas');
-  if (canvas instanceof HTMLCanvasElement && !openBomPreview(canvas, occurrenceIds, shown) && canvas.parentElement) canvas.parentElement.hidden = true;
+  if (canvas instanceof HTMLCanvasElement && !openBomPreview(canvas, unit, shown) && canvas.parentElement) canvas.parentElement.hidden = true;
 }
 
 export function closeBomPreview(): void {
@@ -357,7 +357,7 @@ function partQuantityText(found: BomRowFound): string {
   return total ? total + ' in this build' + perKit : '';
 }
 
-export function openPartDialog(request: { item: string; category: string; name: string }): boolean {
+export function openPartDialog(request: { item: string; category: string; name: string; step?: string }): boolean {
   let found: BomRowFound | null = null;
   try {
     found = bomRowForItem(configuredBom(), request.item, request.category);
@@ -366,11 +366,13 @@ export function openPartDialog(request: { item: string; category: string; name: 
   }
   if (!found) return false;
   const row: BomItem = found.row, name = request.name || itemDisplayName(found.category, String(row.name || ''), bomRowNames(row));
-  const units = safeBomPreviews('[part dialog]').unitFor(row);
+  const unit = safeBomPreviews('[part dialog]').unitFor(row);
   const links = bomDetailLinks(bomItemLinks(row));
-  const origin = categoryDisplayName(found.category);
+  const origin = categoryDisplayName(found.category, bomRowNames(row));
   const { notes: rowNote, offer, order } = bomRowDetails(row);
-  const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' }), 'partdlg');
+  const { section = found.category, kitId } = found, key = bomRowKey(section, row, kitId, ownerProjectId()), flag = linkFlag(key, row, name, section, kitId);
+  const own = flagHTML({ surface: 'assemble_part', spot: 'part:' + JSON.stringify([request.step || '', request.item, request.category, name]), label: name, everyBuild: true, about: { ...rowSubject(key, guideSource(row, request.item) ?? row, name, section, kitId).about, stepId: request.step || '' } }, { room: '.flagline', worded: true });
+  const sh = dialogShell(dialogFrameHTML({ title: name, subtitle: partQuantityText(found), bodyHTML: '<div class="bomdrawer-in partdlg-in"></div>' + (own && '<div class="flagline">' + own + '</div>') }), 'partdlg');
   const host = sh.q('.partdlg-in');
   let open = true, painted = partCatalogue;
   const shown = (): boolean => open && sh.back.isConnected;
@@ -380,7 +382,7 @@ export function openPartDialog(request: { item: string; category: string; name: 
   });
   const paint = (snapshot: CatalogueSnapshot | null, first: boolean): void => {
     if (!host) return;
-    const html = bomDetailHtml({ name, detail: bomDetail(catalogueRecordFor(snapshot, ownerProjectId(), row), name), preview: units.length > 0, inKit: !!found.kitName, origin, kitName: found.kitName, links, rowNote, offers: bomDetailLinks(offer), order });
+    const html = bomDetailHtml({ name, detail: bomDetail(bomRowRecord(snapshot, ownerProjectId(), row), name), preview: !!unit, inKit: !!found.kitName, origin, kitName: found.kitName, row, links, rowNote, offers: bomDetailLinks(offer), order, flag });
     if (first) {
       host.innerHTML = html;
       return;
@@ -392,7 +394,7 @@ export function openPartDialog(request: { item: string; category: string; name: 
   };
   paint(partCatalogue, true);
   sh.show();
-  mountBomPreview(host, units, shown);
+  mountBomPreview(host, unit, shown);
   void loadCatalogue().then(snapshot => {
     if (snapshot) partCatalogue = snapshot;
     const next = catalogueToPaint(painted, snapshot);
