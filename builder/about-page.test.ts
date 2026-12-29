@@ -53,24 +53,46 @@ test('a combined build credits every member repository in About and NOTICE.txt, 
     ['Gamma', 'GPL-3.0', 'https://github.com/org/gamma', 'https://github.com/org/gamma/blob/main/LICENSE'],
   ]);
   const notice = packageNoticeText(
-    { label: 'Alpha and Beta', repo: first.repo, repoLicense: first.repoLicense },
+    first,
     ['https://github.com/org/alpha/blob/main/STLs/a.stl', '/files/beta/b.stl', 'https://github.com/org/kit/blob/main/STLs/c.stl'],
     [second],
+    'Alpha and Beta',
   );
+  assert.equal(notice.split('\n')[0], 'Alpha and Beta');
   assert.match(notice, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/alpha\n  Licence text: https:\/\/github\.com\/org\/alpha\/blob\/main\/LICENSE$/m);
   assert.match(notice, /^org\/beta\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/main\/LICENSE$/m);
   assert.match(notice, /^org\/kit\n  Source: https:\/\/github\.com\/org\/kit\n  Licence text: https:\/\/github\.com\/org\/kit\/blob\/main\/LICENSE$/m);
   const reversed = packageNoticeText(
-    { label: 'Alpha and Beta', repo: second.repo, repoLicense: second.repoLicense },
+    second,
     ['https://github.com/org/alpha/blob/main/STLs/a.stl', '/files/beta/b.stl'],
     [first],
+    'Alpha and Beta',
   );
   assert.match(reversed, /^org\/beta\n  Licence: CC BY-NC-SA 4\.0/m);
   assert.match(reversed, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0/m);
   const sharedRepo = packageNoticeText(
-    { label: 'Alpha and Delta', repo: first.repo, repoLicense: first.repoLicense },
+    first,
     ['/files/alpha/a.stl', '/files/delta/d.stl'],
     [{ label: 'Delta', repo: first.repo, repoLicense: first.repoLicense }],
+    'Alpha and Delta',
   );
   assert.equal(sharedRepo.match(/^org\/alpha$/gm)?.length, 1, 'projects sharing one repository are listed once');
+  assert.match(sharedRepo, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source:/m);
+  const sharedOne = { label: 'Alpha', repo: 'org/shared', repoLicense: 'CC BY-NC-SA 4.0' };
+  const sharedTwo = { label: 'Delta', repo: 'org/shared', repoLicense: 'CC BY-NC-SA 4.0' };
+  const sharedGpl = { label: 'Epsilon', repo: 'org/shared', repoLicense: 'GPL-3.0' };
+  const mixedAbout = aboutGroups(sharedOne, [], [sharedGpl]).slice(LICENCE_GROUPS.length);
+  assert.deepEqual(mixedAbout[0]?.items.map(item => [item.name, item.licence, item.source]), [
+    ['Alpha', 'CC BY-NC-SA 4.0', 'https://github.com/org/shared'],
+    ['Epsilon', 'GPL-3.0', 'https://github.com/org/shared'],
+  ]);
+  const mixedForward = packageNoticeText(sharedOne, ['/files/alpha/a.stl', '/files/epsilon/e.stl'], [sharedGpl], 'Alpha and Epsilon');
+  const mixedReverse = packageNoticeText(sharedGpl, ['/files/alpha/a.stl', '/files/epsilon/e.stl'], [sharedOne], 'Alpha and Epsilon');
+  assert.equal(mixedReverse, mixedForward, 'same-repository differing licences are identical regardless of open project');
+  assert.equal(mixedForward.split('\n')[0], 'Alpha and Epsilon');
+  assert.match(mixedForward, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Alpha\)\n  Licence: GPL-3\.0 \(Epsilon\)\n  Source: https:\/\/github\.com\/org\/shared\n  Licence text: https:\/\/github\.com\/org\/shared\/blob\/main\/LICENSE$/m);
+  const mixedThree = packageNoticeText(sharedTwo, [], [sharedOne, sharedGpl], 'Alpha, Delta and Epsilon');
+  assert.match(mixedThree, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Alpha, Delta\)\n  Licence: GPL-3\.0 \(Epsilon\)\n  Source:/m);
+  const mixedPartial = packageNoticeText(sharedOne, [], [{ label: 'Zeta', repo: 'org/shared' }], 'Alpha and Zeta');
+  assert.match(mixedPartial, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Alpha\)\n  Source:/m);
 });

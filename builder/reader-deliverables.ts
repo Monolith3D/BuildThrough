@@ -687,11 +687,13 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const buildId = currentBuildId();
     const stem = buildDownloadStem();
     const stepFileName = stem + '.step';
-    const source = datasetKey ? DATASETS[datasetKey] : undefined;
+    const source = (datasetKey ? DATASETS[datasetKey] : undefined) ?? dataset;
+    const extraProjects = combinedNoticeProjects(datasetKey);
+    const activeProject = { label: extraProjects.length ? source?.label || datasetKey || label : label, repo: source?.repo, repoLicense: source?.repoLicense };
     return Object.freeze({
       dataset, datasetKey, projectLabel: label, buildId, stem,
       rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), csv: captureBomCsv(),
-      noticeText: packageNoticeText({ label, repo: source?.repo, repoLicense: source?.repoLicense }, rows.map(r => r.url), combinedNoticeProjects(datasetKey)),
+      noticeText: packageNoticeText(activeProject, rows.map(r => r.url), extraProjects, label),
       publicLink: publicBuildLink(), stepFileName, stepContext: wholeBuild ? captureStepAssemblyContext({ fileName: stepFileName }) : null,
       zipFileName: stem + '-files.zip', sheet: captureSheetSnapshot($, captureBuildThumb, names, buildId),
     });

@@ -66,23 +66,44 @@ export function packageSheetNames(project: string, label: string, build: string)
   return { label: named, title: [named, build].filter(Boolean).join(' | ') };
 }
 
-export function packageNoticeText(project: AboutProject, urls: readonly string[], extra: readonly AboutProject[] = []): string {
-  const repos = new Map<string, { ref: string; licences: Set<string> }>();
-  const note = (repo: string | undefined, ref: string, licence = '') => {
-    if (!repo) return;
+interface RepoNotice { ref: string; projects: Map<string, string> }
+
+const noticeLicenceLines = (projects: ReadonlyMap<string, string>): string[] => {
+  const byLicence = new Map<string, string[]>();
+  let unlicenced = false;
+  for (const [label, licence] of projects) {
+    if (!licence) { unlicenced = true; continue; }
+    let names = byLicence.get(licence);
+    if (!names) byLicence.set(licence, names = []);
+    if (label) names.push(label);
+  }
+  if (!byLicence.size) return [];
+  if (byLicence.size === 1 && !unlicenced) return ['  Licence: ' + [...byLicence.keys()][0]];
+  const entries = [...byLicence.entries()].map(([licence, names]) => [licence, [...names].sort((a, b) => a.localeCompare(b))] as const);
+  entries.sort((a, b) => (a[1][0] || '').localeCompare(b[1][0] || '') || a[0].localeCompare(b[0]));
+  return entries.map(([licence, names]) => '  Licence: ' + licence + (names.length ? ' (' + names.join(', ') + ')' : ''));
+};
+
+export function packageNoticeText(project: AboutProject, urls: readonly string[], extra: readonly AboutProject[] = [], heading = project.label): string {
+  const repos = new Map<string, RepoNotice>();
+  const ensure = (repo: string | undefined, ref: string): RepoNotice | null => {
+    if (!repo) return null;
     let entry = repos.get(repo);
-    if (!entry) repos.set(repo, entry = { ref, licences: new Set() });
-    if (licence) entry.licences.add(licence);
+    if (!entry) repos.set(repo, entry = { ref, projects: new Map() });
+    return entry;
   };
-  for (const item of [project, ...extra]) note(item.repo, 'main', item.repoLicense || '');
+  for (const item of [project, ...extra]) {
+    const entry = ensure(item.repo, 'main');
+    if (entry) entry.projects.set(item.label, item.repoLicense || entry.projects.get(item.label) || '');
+  }
   for (const url of urls) {
     const [, repo, ref] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\/([^/]+)\//.exec(String(url)) || [];
-    if (repo && ref) note(repo, ref);
+    if (repo && ref) ensure(repo, ref);
   }
-  const rows = [...repos].map(([repo, { ref, licences }]) => [repo,
-    ...(licences.size ? ['  Licence: ' + [...licences].join(', ')] : []),
+  const rows = [...repos].map(([repo, { ref, projects }]) => [repo,
+    ...noticeLicenceLines(projects),
     '  Source: https://github.com/' + repo, '  Licence text: https://github.com/' + repo + '/blob/' + ref + '/LICENSE', ''].join('\n'));
-  return [project.label, '', 'The files fetched into this package, and the whole-build STEP assembled from',
+  return [heading, '', 'The files fetched into this package, and the whole-build STEP assembled from',
     'them, keep the licence of the repository they come from. The software',
     'licence of the Builder that made this package does not apply to them.', '', ...rows].join('\n');
 }
