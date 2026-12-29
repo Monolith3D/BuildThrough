@@ -35,19 +35,19 @@ node scripts/serve.ts --projects <project-folder>
 
 Open http://127.0.0.1:8785/ and pick a project. To put your own name on it, pass `--theme <folder>`, where `<folder>/theme.json` holds `{ "name": "My Guides" }`.
 
-Importing CAD (below) creates the project folder. Keep it with the project, outside this repository.
+A project folder is what BuildThrough creates when you import a project's CAD, which the next section does. Keep it wherever you keep the project. It is not part of this repository.
 
 ## Author a guide
 
-The agent takes the assembled CAD apart one removal at a time, and BuildThrough reverses them into assembly order.
+The agent takes the assembled CAD apart one removal at a time, and BuildThrough reverses each removal to play the steps in assembly order.
 
 You need:
 
 - **CAD that exports STEP.** Nothing is installed in the CAD program. If it has an MCP server of its own, connect that too, and the agent reads layout and intent from it.
 - **An AI coding agent** that can use MCP tools.
-- **What you know about the project.** `joins_guide` names the project's knowledge folder. Put plain text or Markdown notes there, or link your notes. Optional `<state>/knowledge/index.json`: `{"aliases":{"view":"demo"},"projects":{"demo":{"dataset":"demo","folder":"demo","links":[{"role":"notes","path":"demo/notes.md"}],"warnings":[]}}}`.
+- **What you know about the project.** `joins_guide` tells the agent where the project's knowledge folder is. Put notes there as plain text or Markdown, or link the folder to the notes you already keep.
 
-OpenCascade measures the CAD. Set it up once and keep both settings in the shell running import and join tools:
+The agent measures the CAD with OpenCascade. Set it up once, and keep both settings in the shell that runs the import and the join tools:
 
 ```sh
 python3 -m venv .venv-occt
