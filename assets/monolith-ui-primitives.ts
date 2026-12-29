@@ -31,14 +31,46 @@ interface Window {
     }
   }
 
+  interface RowSlide { raf: number; target: number }
+  const rowSlides = new WeakMap<HTMLElement, RowSlide>();
+
+  function stopSlide(row: HTMLElement): void {
+    const slide = rowSlides.get(row);
+    if (!slide) return;
+    global.cancelAnimationFrame(slide.raf);
+    rowSlides.delete(row);
+  }
+
   function scrollRow(row: HTMLElement, left: number, smooth: boolean): void {
-    const still = global.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row.scrollTo({ left: Math.max(0, Math.min(row.scrollWidth - row.clientWidth, left)), behavior: smooth && !still ? 'smooth' : 'instant' });
+    stopSlide(row);
+    const max = Math.max(0, row.scrollWidth - row.clientWidth);
+    const target = Math.max(0, Math.min(max, left));
+    const from = row.scrollLeft;
+    if (!smooth || global.matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(target - from) < 1) {
+      row.scrollTo({ left: target, behavior: 'instant' });
+      return;
+    }
+    const start = performance.now(), duration = Math.min(380, Math.max(120, Math.sqrt(Math.abs(target - from)) * 19));
+    const slide: RowSlide = { raf: 0, target };
+    const step = (): void => {
+      if (rowSlides.get(row) !== slide) return;
+      if (!row.isConnected) { stopSlide(row); return; }
+      const limit = Math.max(0, row.scrollWidth - row.clientWidth), goal = Math.min(target, limit);
+      const progress = Math.min(1, (performance.now() - start) / duration);
+      const next = Math.max(0, Math.min(limit, from + (target - from) * (1 - (1 - progress) ** 3)));
+      const done = progress >= 1;
+      row.scrollTo({ left: done ? goal : next, behavior: 'instant' });
+      if (done) rowSlides.delete(row);
+      else slide.raf = global.requestAnimationFrame(step);
+    };
+    rowSlides.set(row, slide);
+    slide.raf = global.requestAnimationFrame(step);
   }
 
   function reveal(item: Element, smooth: boolean): void {
     const row = item.closest<HTMLElement>('[data-m-ui-row]');
     if (!row) return;
+    stopSlide(row);
     const at = row.scrollLeft, width = row.clientWidth, box = item.getBoundingClientRect();
     const start = box.left - row.getBoundingClientRect().left + at - ROW_CLEARANCE_PX;
     const end = start + box.width + 2 * ROW_CLEARANCE_PX;
@@ -47,13 +79,15 @@ interface Window {
   }
 
   function turnRow(row: HTMLElement, forward: boolean): void {
-    const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX, right = view.right - ROW_CLEARANCE_PX;
+    const at = row.scrollLeft, limit = Math.max(0, row.scrollWidth - row.clientWidth);
+    const aim = Math.min(rowSlides.get(row)?.target ?? at, limit), shift = aim - at;
+    const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX + shift, right = view.right - ROW_CLEARANCE_PX + shift;
     const boxes = Array.from(row.children, child => child.getBoundingClientRect()).filter(box => box.width);
     const next = forward ? boxes.find(box => box.right > right + 1) : boxes.reverse().find(box => box.left < left - 1);
     if (!next) return;
     const whole = forward ? next.left - left : right - next.right, rest = forward ? next.right - right : left - next.left;
     const step = whole > 1 ? whole : Math.min(rest, right - left);
-    scrollRow(row, row.scrollLeft + (forward ? step : -step), true);
+    scrollRow(row, aim + (forward ? step : -step), true);
   }
 
   function rowArrow(row: HTMLElement, direction: 'back' | 'forward'): HTMLButtonElement {
@@ -81,10 +115,14 @@ interface Window {
       }
       const child = (event: Event) => Array.from(row.children).find(item => event.target instanceof Node && item.contains(event.target));
       row.addEventListener('scroll', () => { markRow(row); }, { passive: true });
+      row.addEventListener('pointerdown', () => { stopSlide(row); }, { passive: true });
+      row.addEventListener('touchmove', () => { stopSlide(row); }, { passive: true });
       row.addEventListener('click', event => { const item = child(event); if (item) reveal(item, true); });
       row.addEventListener('focusin', event => { const item = child(event); if (item?.matches(':focus-visible')) reveal(item, true); });
       row.addEventListener('wheel', event => {
-        if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+        if (event.ctrlKey) return;
+        stopSlide(row);
+        if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
         const at = row.scrollLeft;
         scrollRow(row, at + event.deltaY, false);
         if (row.scrollLeft !== at) event.preventDefault();
