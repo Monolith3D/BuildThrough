@@ -2,7 +2,7 @@ import type { Arrival, Instance, NodeModel, SampleModel } from './resolve.ts';
 import { registryRow, type Project, type Sample, type Seat } from './project.ts';
 import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
-import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, unit, type Box, type Vec3 } from './vec.ts';
+import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, triangleSquared, unit, type Box, type Vec3 } from './vec.ts';
 import { at, must, numAt } from '../checked.ts';
 import { into, isStandIn, keepNew, memoWeak, occName, pushTo, realOf, sha256, toolOf } from './util.ts';
 import { type Graph, inspectsUnit, presentationOf } from './model.ts';
@@ -71,19 +71,6 @@ function placedTriangles(raw: Float64Array, matrix: Mat): Triangle[] {
   return out;
 }
 
-function pointTriangleDistance(p: Point2, triangle: Polygon2): number {
-  const sides = triangle.map((a, i) => cross2(a, at(triangle, (i + 1) % 3), p));
-  if (sides.every(v => v >= 0) || sides.every(v => v <= 0)) return 0;
-  return Math.min(...triangle.map((a, i) => {
-    const b = at(triangle, (i + 1) % 3);
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const sq = dx * dx + dy * dy;
-    const t = sq ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / sq)) : 0;
-    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
-  }));
-}
-
 const facedPoints = new WeakMap<Float64Array, Float64Array>();
 const facesOnly = (raw: Float64Array): Float64Array => raw.filter((_, i, all) => {
   const n = i - i % 9, p = (k: number): Vec3 => [all[n + k] ?? NaN, all[n + k + 1] ?? NaN, all[n + k + 2] ?? NaN];
@@ -115,18 +102,18 @@ function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
     const abs = s.normal.map(Math.abs);
     const axis = abs.indexOf(Math.max(...abs));
     const project = (p: Vec3): Point2 => p.filter((_, i) => i !== axis) as Point2;
-    const coplanar: Polygon2[] = [];
+    const coplanar: Float64Array[] = [];
     let pieces: Polygon2[] = [s.points.map(project)];
     for (const t of target) {
       if (++work > MAX_WORK) return false;
       if (Math.abs(Math.abs(dot(s.normal, t.normal)) - 1) > 1e-7 || t.points.some(p => Math.abs(dot(s.normal, sub(p, s.points[0]))) > PRECISION_MM)) continue;
       const other = t.points.map(project);
-      coplanar.push(other);
+      coplanar.push(Float64Array.from(other.flatMap(([x, y]) => [x, y, 0])));
       pieces = pieces.flatMap(p => subtractTri(p, other));
       if (pieces.length > MAX_PIECES) return false;
       if (!pieces.length) return true;
     }
-    return pieces.every(poly => coplanar.some(other => poly.every(p => ++work <= MAX_WORK && pointTriangleDistance(p, other) <= PRECISION_MM)));
+    return pieces.every(poly => coplanar.some(other => poly.every(p => ++work <= MAX_WORK && triangleSquared([...p, 0], other, 0) <= PRECISION_MM ** 2)));
   });
   return covers(a, b) && covers(b, a);
 }

@@ -105,6 +105,25 @@ export function transformBox(m: Mat, b: Box): Box {
 }
 export const boxesOverlap = (a: Box, b: Box, tol = 0): boolean => a.max[0] >= b.min[0] - tol && b.max[0] >= a.min[0] - tol && a.max[1] >= b.min[1] - tol && b.max[1] >= a.min[1] - tol && a.max[2] >= b.min[2] - tol && b.max[2] >= a.min[2] - tol;
 export const boxDistance = (a: Box, b: Box): number => Math.hypot(Math.max(0, b.min[0] - a.max[0], a.min[0] - b.max[0]), Math.max(0, b.min[1] - a.max[1], a.min[1] - b.max[1]), Math.max(0, b.min[2] - a.max[2], a.min[2] - b.max[2]));
+function segmentSquared(px: number, py: number, pz: number, dx: number, dy: number, dz: number): number {
+  const sq = dx * dx + dy * dy + dz * dz, t = sq ? Math.max(0, Math.min(1, (px * dx + py * dy + pz * dz) / sq)) : 0;
+  const x = px - t * dx, y = py - t * dy, z = pz - t * dz;
+  return x * x + y * y + z * z;
+}
+const FLAT_TRIANGLE = 1e-17;
+export function triangleSquared(p: Vec3, tris: Float64Array, t: number): number {
+  const ax = tris[t] as number, ay = tris[t + 1] as number, az = tris[t + 2] as number, bx = tris[t + 3] as number, by = tris[t + 4] as number, bz = tris[t + 5] as number, cx = tris[t + 6] as number, cy = tris[t + 7] as number, cz = tris[t + 8] as number;
+  const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - bx, vy = cy - by, vz = cz - bz, wx = ax - cx, wy = ay - cy, wz = az - cz;
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, n = nx * nx + ny * ny + nz * nz, reach = ux * ux + uy * uy + uz * uz + vx * vx + vy * vy + vz * vz + wx * wx + wy * wy + wz * wz;
+  const apx = p[0] - ax, apy = p[1] - ay, apz = p[2] - az, bpx = p[0] - bx, bpy = p[1] - by, bpz = p[2] - bz, cpx = p[0] - cx, cpy = p[1] - cy, cpz = p[2] - cz;
+  if (n > FLAT_TRIANGLE * reach * reach && nx * (uy * apz - uz * apy) + ny * (uz * apx - ux * apz) + nz * (ux * apy - uy * apx) >= 0
+    && nx * (vy * bpz - vz * bpy) + ny * (vz * bpx - vx * bpz) + nz * (vx * bpy - vy * bpx) >= 0
+    && nx * (wy * cpz - wz * cpy) + ny * (wz * cpx - wx * cpz) + nz * (wx * cpy - wy * cpx) >= 0) {
+    const off = nx * apx + ny * apy + nz * apz;
+    return off * (off / n);
+  }
+  return Math.min(segmentSquared(apx, apy, apz, ux, uy, uz), segmentSquared(bpx, bpy, bpz, vx, vy, vz), segmentSquared(cpx, cpy, cpz, wx, wy, wz));
+}
 export const projectionsOverlap = (a: Box, b: Box, d: Vec3, tol = 0): boolean => orthoBasis(d).every(axis => {
   const [a0, a1] = extentAlong(a, axis);
   const [b0, b1] = extentAlong(b, axis);

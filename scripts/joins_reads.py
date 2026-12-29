@@ -18,7 +18,6 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface  # noqa: E402
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace  # noqa: E402
 from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: E402
 from OCP.BRepClass import BRepClass_FaceClassifier  # noqa: E402
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape  # noqa: E402
 from OCP.BRepGProp import BRepGProp, BRepGProp_Face  # noqa: E402
 from OCP.BRepLib import BRepLib_FindSurface  # noqa: E402
 from OCP.GeomAbs import GeomAbs_CurveType as CT, GeomAbs_SurfaceType as ST  # noqa: E402
@@ -159,13 +158,13 @@ def parts_in(state, request, ids):
     return parts
 
 
-def closest_triangles(t1, t2):
+def closest_triangle_points(t1, t2):
     p, tri = np.vstack([t1, t2]), np.vstack([np.broadcast_to(t2, (3, 3, 3)), np.broadcast_to(t1, (3, 3, 3))])
     dv, qv = point_triangle_d2(p, tri[:, 0], tri[:, 1], tri[:, 2], return_q=True)
     de, c1, c2 = segment_segment_d2(t1[list(_E1)], t1[list(_E1N)], t2[list(_E2)], t2[list(_E2N)], return_pts=True)
     d2, qa, qb = np.concatenate([dv, de]), np.vstack([t1, qv[3:], c1]), np.vstack([qv[:3], t2, c2])
     k = int(np.argmin(d2))
-    return float(np.sqrt(max(d2[k], 0.0))), qa[k], qb[k]
+    return qa[k], qb[k]
 
 
 def exact_distance(pa, pb, pa_pose, pb_pose, reach):
@@ -178,9 +177,10 @@ def exact_distance(pa, pb, pa_pose, pb_pose, reach):
                 near = triangle_triangle_d(sa.mesh.tris[i], tb3[j]) <= reach
                 pairs.update(zip(sa.face_of[i[near]].tolist(), sb.face_of[j[near]].tolist()))
             for fa, fb in sorted(pairs)[:256]:
-                ext = BRepExtrema_DistShapeShape(F.move_shape(sa.faces[fa], ra, ta), F.move_shape(sb.faces[fb], rb, tb))
-                if ext.IsDone() and ext.NbSolution() >= 1 and (best is None or ext.Value() < best['d']):
-                    best = {'d': float(ext.Value()), 'a': r3(point_of(ext.PointOnShape1(1))), 'b': r3(point_of(ext.PointOnShape2(1))),
+                found = F.exact_extrema(F.move_shape(sa.faces[fa], ra, ta), F.move_shape(sb.faces[fb], rb, tb))
+                if found and (best is None or found[0] < best['d']):
+                    d, ext = found
+                    best = {'d': d, 'a': r3(point_of(ext.PointOnShape1(1))), 'b': r3(point_of(ext.PointOnShape2(1))),
                             'faceA': face_posed(sa.face(fa), ra, ta), 'faceB': face_posed(sb.face(fb), rb, tb), 'facePairs': len(pairs)}
     return best
 
@@ -201,7 +201,7 @@ def pair_distance(pa, pb, pa_pose, pb_pose, cap, exact=False):
     if best is None:
         return {**out, 'within': False, 'cap': cap}
     d, sa, i, sb, j = best
-    _, qa, qb = closest_triangles(sa.mesh.tris[i], _pose_tris(sb.mesh.tris[j], r, t))
+    qa, qb = closest_triangle_points(sa.mesh.tris[i], _pose_tris(sb.mesh.tris[j], r, t))
     out.update(d=d, a=r3(ra @ qa + ta), b=r3(ra @ qb + ta), faceA=face_posed(sa.face(int(sa.face_of[i])), ra, ta),
                faceB=face_posed(sb.face(int(sb.face_of[j])), rb, tb), band=float(sa.mesh.defl[i] + sb.mesh.defl[j]))
     if d <= 0.05:
@@ -729,9 +729,10 @@ def brep(state, request):
                     fa = F.move_shape(f, r, t)
                     alo, ahi = face_box(fa, touch)
                     for j, g, (blo, bhi) in fb:
-                        if boxes_overlap(alo, ahi, blo, bhi) and (d := BRepExtrema_DistShapeShape(fa, g)).IsDone() and d.Value() <= touch:
-                            pairs.append({'solid': si, 'face': i, 'otherSolid': sj, 'otherFace': j, 'distance': round(d.Value(), 5),
-                                          'point': r3(point_of(d.PointOnShape1(1))), 'otherPoint': r3(point_of(d.PointOnShape2(1)))})
+                        if boxes_overlap(alo, ahi, blo, bhi) and (found := F.exact_extrema(fa, g)) and found[0] <= touch:
+                            d, ext = found
+                            pairs.append({'solid': si, 'face': i, 'otherSolid': sj, 'otherFace': j, 'distance': round(d, 5),
+                                          'point': r3(point_of(ext.PointOnShape1(1))), 'otherPoint': r3(point_of(ext.PointOnShape2(1)))})
         out.update(contact=pairs, otherFaces={f"{p['otherSolid']}:{p['otherFace']}": face_posed(dict(parts[other].solids[p['otherSolid']].face(p['otherFace'])), rb, tb) for p in pairs})
     return out
 

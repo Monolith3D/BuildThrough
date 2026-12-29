@@ -5,7 +5,7 @@ import type { LintFinding } from './hardware_lint.ts';
 import type { CameraRig, MeshPlacements } from '../frames/camera_path.ts';
 import { geometryTree, meshTree, releaseGeometryTrees, type Bounds, type MeshNode, type MeshTree } from '../frames/mesh_visibility.ts';
 import { numAt } from '../checked.ts';
-import { round, type Vec3 as V } from './vec.ts';
+import { round, triangleSquared, type Vec3 as V } from './vec.ts';
 import { into, memoWeak } from './util.ts';
 import { rowIds } from '../numeric.ts';
 
@@ -255,33 +255,4 @@ function nearest(p: V, tris: Float64Array, node: MeshNode, best: number, any: bo
   const dl = boxSquared(p, low.bounds), dh = boxSquared(p, high.bounds), lowFirst = dl <= dh;
   if (Math.min(dl, dh) < best) best = nearest(p, tris, lowFirst ? low : high, best, any);
   return Math.max(dl, dh) < best && !(any && best < limit) ? nearest(p, tris, lowFirst ? high : low, best, any) : best;
-}
-
-function triangleSquared(p: V, tris: Float64Array, t: number): number {
-  const [px, py, pz] = p, ax = tris[t] as number, ay = tris[t + 1] as number, az = tris[t + 2] as number, bx = tris[t + 3] as number, by = tris[t + 4] as number, bz = tris[t + 5] as number, cx = tris[t + 6] as number, cy = tris[t + 7] as number, cz = tris[t + 8] as number;
-  const abx = bx - ax, aby = by - ay, abz = bz - az, acx = cx - ax, acy = cy - ay, acz = cz - az, apx = px - ax, apy = py - ay, apz = pz - az;
-  const off = (x: number, y: number, z: number): number => x * x + y * y + z * z;
-  const d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
-  if (d1 <= 0 && d2 <= 0) return off(apx, apy, apz);
-  const bpx = px - bx, bpy = py - by, bpz = pz - bz, d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
-  if (d3 >= 0 && d4 <= d3) return off(bpx, bpy, bpz);
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    return off(apx - v * abx, apy - v * aby, apz - v * abz);
-  }
-  const cpx = px - cx, cpy = py - cy, cpz = pz - cz, d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
-  if (d6 >= 0 && d5 <= d6) return off(cpx, cpy, cpz);
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    return off(apx - w * acx, apy - w * acy, apz - w * acz);
-  }
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
-    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-    return off(bpx - w * (cx - bx), bpy - w * (cy - by), bpz - w * (cz - bz));
-  }
-  const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
-  return off(apx - (abx * v + acx * w), apy - (aby * v + acy * w), apz - (abz * v + acz * w));
 }
