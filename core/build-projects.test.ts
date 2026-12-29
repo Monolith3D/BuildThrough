@@ -52,6 +52,25 @@ test('a build lists its projects by name, each with its own choices, and one pro
   assert.deepEqual(currentBuild({ colour: 'R', 'base.colour': 'W' }).choices, { 'base.colour': 'W', 'lamp.colour': 'R' });
 });
 
+test('a choice that activates competing replacements names all three projects', () => {
+  const lamp = tree('colour', ['R', 'G'], ['bulb']);
+  openProject('lamp', lamp);
+  const replace = (id: string): PairMatrix => ({ projects: [id, 'lamp'], rows: [{
+    target: { project: 'lamp', occurrences: ['bulb'] }, cells: { pair: { both: 'out' } }, replaces: true, when: { 'lamp.colour': ['R'] },
+  }] });
+  setPairs([replace('base'), replace('cap')]);
+  setPartners(['base', 'cap'].map(id => loadedProject(id, { matrix: tree(id, ['K']) })));
+  const labels = { base: 'Stand', cap: 'Cover', lamp: 'Light' };
+  for (const [id, label] of Object.entries(labels)) DATASETS[id] = datasetRow({ id, label });
+  try {
+    setMatrix('MAT', combinedMatrix(lamp));
+    assert.doesNotThrow(() => currentBuild({ colour: 'G' }));
+    assert.throws(() => currentBuild({ colour: 'R' }), { message: 'Stand and Cover both replace the same part in Light.' });
+  } finally {
+    for (const id of Object.keys(labels)) delete DATASETS[id];
+  }
+});
+
 test('the parts a choice draws are known before anything is loaded, with those the guide brings or borrows', () => {
   const need = (axis: string, code: string) => ({ [axis]: { [code]: 'need' as const } }), row = (id: string, occurrences: string[], cells = {}) => ({ id, name: id, section: 'all', cells, occurrences }), parts = (...ids: string[]) => ({ all: { parts: ids.map(id => ({ occId: id, path: 'Base:1+' + id })) } });
   const lamp = tree('colour', ['R', 'G'], [], { rows: [row('red', ['bulb_r'], need('colour', 'R')), row('green', ['bulb_g'], need('colour', 'G')), row('both', ['stem'])] }), base = tree('kind', ['K'], ['plate', 'foot', 'old']);
