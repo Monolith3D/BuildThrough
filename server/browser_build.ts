@@ -85,19 +85,20 @@ function isOrphanCompiledOutput(source: string): boolean {
 }
 
 export function pruneBrowserOutputs(root: string): void {
-  function visit(dir: string): void {
+  const { config } = browserBuildHooks.loadTypeScript(root).readConfigFile(path.join(root, 'tsconfig.json'), name => fs.readFileSync(name, 'utf8')) as { config?: { include?: string[] } };
+  function visit(dir: string, deep: boolean): void {
     if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) visit(file);
+      if (entry.isDirectory() && deep) visit(file, deep);
       if (!entry.isFile() || !entry.name.endsWith('.js.map')) continue;
       const source = file.slice(0, -7) + '.ts';
       if (!isOrphanCompiledOutput(source)) continue;
       for (const output of outputsOf(source)) fs.rmSync(output, { force: true });
     }
   }
-  for (const name of ['builder', 'core']) visit(path.join(root, name));
+  for (const spec of config?.include ?? []) if (!DECLARATION_FILE.test(spec)) visit(path.join(root, path.dirname(spec.replace(/[*?].*/, '_'))), spec.includes('**'));
 }
 
 const invalidate = (state: RootState): void => {
