@@ -1,6 +1,7 @@
 // Import records stay portable and materials are discovered at the review
 // boundary. The fidelity and promotion suites run a full green import in their
-// own files (studio_import_fidelity, studio_import_promotion_geometry).
+// own files (studio_import_fidelity.test.ts, studio_import_promotion_data.test.ts,
+// and studio_import_promotion_geometry.test.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

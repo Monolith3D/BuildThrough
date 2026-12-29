@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { builderLane, leaveForProjects, projectsHomeAddress, projectsListedHere } = await import('./projects-home.js');
+const { builderLane, leaveForProjects, pickerReturnAddress, projectsHomeAddress, projectsListedHere } = await import('./projects-home.js');
 const { setSettings } = await import('./state-settings.js');
 
 const DEV = 'https://preview.example/#projects';
@@ -59,4 +59,19 @@ test('leaving assigns the address, or replaces the entry for a boot with nothing
     if (hadLocation) globalThis.location = saved;
     else Reflect.deleteProperty(globalThis, 'location');
   }
+});
+
+test('the public picker returns to its separate home with only the combined selection', () => {
+  const prod = 'https://build.example.org', settings = { projectsHome: { dev: DEV, main: MAIN } };
+  const path = '/builder?base=demo&pick=alpha%2Cbeta&guide=alpha#anything';
+  assert.equal(pickerReturnAddress(prod + path, prod + '/', settings), 'https://example.org/?pick=alpha%2Cbeta#projects');
+  assert.equal(pickerReturnAddress(prod + '/builder', prod, settings), MAIN);
+  assert.equal(pickerReturnAddress(prod + '/builder', prod, { projectsHome: { main: 'https://example.org/?pick=old#projects' } }), MAIN);
+  for (const host of ['https://preview.example.org', 'http://localhost:3000', 'https://build.example.org:8080', 'https://example.org', 'http://127.0.0.1:8080', 'https://build.example.org.invalid']) {
+    assert.equal(pickerReturnAddress(host + path, prod, settings), host + path);
+  }
+  for (const projectsHome of [{}, { main: prod + '/#projects' }, { main: 'javascript:alert(1)' }]) {
+    assert.equal(pickerReturnAddress(prod + path, prod, { projectsHome }), prod + path);
+  }
+  assert.equal(pickerReturnAddress(prod + path, '', settings), prod + path);
 });
