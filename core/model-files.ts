@@ -8,7 +8,7 @@ export interface ModelLoader { loadAsync: (path: string) => Promise<ModelAsset> 
 
 const ADDRESSED = /\.([a-f0-9]{64})\.glb$/, STORE = 'builder-models';
 export const modelName = (path: string): string => ADDRESSED.test(path) ? path.slice(path.lastIndexOf('/') + 1) : path;
-const address = (name: string): string => new URL(STORE + '/' + name, location.href).href;
+const address = (name: string): string => new URL(STORE + '/' + name, globalThis.document?.baseURI || location.href).href;
 let opened: Promise<Cache | null> | undefined;
 const store = (): Promise<Cache | null> => opened ??= typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(STORE).catch(() => null);
 const kept = async (name: string): Promise<Response | undefined> => ADDRESSED.test(name) ? (await store())?.match(address(name)) : undefined;

@@ -15,7 +15,7 @@ import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.
 import { copyText } from '../core/builder-copy.js';
 import { copiesStandFor } from '../core/copies.js';
 import { confirmDialog } from '../core/chrome.js';
-import { actionDetailsEl, clearEl, ENTRY_MARKS_HTML, type EntryMark, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
+import { actionDetailsEl, clearEl, ENTRY_MARKS_HTML, type EntryMark, escHTML, PARTS_PAGE, partCollapse, partSectionEl, phaseLabel, PHASES, renderBuildChoiceStripRows, journeySteps, setJourney as showJourney, setPageIntro, textBlockEl, tileEl, wireActionTile as wireTile, type PhaseName } from '../core/primitives.js';
 import { hasQuestionnaire } from '../core/questionnaire.js';
 import { pagePhase, persistReconcile, progForBuild, resumeFrom } from '../core/store.js';
 import { comesPreassembled, currentStageReleaseView, partnerStageReleaseView } from '../core/stage-release.js';
@@ -29,7 +29,7 @@ import { currentBuild, hasOwnGuide, type BuildProject } from '../core/build-proj
 import { memberConfig } from '../core/pairs.js';
 import { guideOfPartner } from '../core/open-guide.js';
 import { narrates } from '../core/smart-descriptor.js';
-import { builderRouteUrl, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
+import { builderRouteUrl, guideProject, readBuilderRoute, uniqueStageSlugs } from '../core/builder-route.js';
 import type { BuildGuide, BuildPage } from '../core/guide.js';
 import type { BomCategory, ReaderContext, StageRun } from './reader-surfaces.js';
 
@@ -64,7 +64,8 @@ interface StageTileContext {
 }
 interface StageAhead { project: string; g: string; name: string; phase: string }
 
-export function openAtStart(sections: readonly Pick<GuideSection, 'part' | 'state'>[], ...asked: (string | null | undefined)[]): string | undefined {
+export function openAtStart(sections: readonly Pick<GuideSection, 'part' | 'state'>[], address: URL | Location, next?: string): string | undefined {
+  const asked = [guideProject(address), next];
   const written = sections.filter(({ part, state }) => part && state !== 'unwritten');
   return (asked.map(project => written.find(({ part }) => part?.project === project)).find(Boolean) ?? written[0])?.part?.label;
 }
@@ -207,9 +208,8 @@ function partnerGuide(project: string): PartnerGuide | null {
   return { project, own, open, hidden, comingSoon, runs: runsOf(open.pages, hidden) };
 }
 function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string {
-  const route = readBuilderRoute(location), url = new URL(builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true }));
-  url.searchParams.set('guide', project);
-  return url.toString();
+  const route = readBuilderRoute(location);
+  return builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true, guide: project });
 }
 
 export function createStagesScreen(R: ReaderContext) {
@@ -277,31 +277,43 @@ export function createStagesScreen(R: ReaderContext) {
     }
     return keys;
   }
-  function stageTileEl(run: StageRun, ctx: StageTileContext): { tile: HTMLElement; isDone: boolean } {
-    const { g, start: i, end, steps } = run;
-    const n = steps.length;
-    const th = ctx.thumbs[g];
-    const { partner } = ctx, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomDocument | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
+  function stageFacts(run: StageRun, partner?: PartnerGuide): string | null {
+    const { start: i } = run, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomDocument | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
+    if (!partner && PROJECT_STATE.DS?.derivedPaths?.bom && !bom) return null;
     const before = (partner?.runs ?? stageRuns()).filter(r => r.end < i).map(r => showsIn(shown, r));
     const { descriptors } = (partner?.own.smartObjects ?? {}) as { descriptors?: Parameters<typeof narrates>[1] };
     const parts = new Set([...showsIn(shown, run)].flatMap(key => {
       const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0], bought = entry?.occId ? bomItemInSource(entry.occId, bom) : null;
       return !entry || entry.narrationOnly || before.some(keys => keys.has(key)) || (bomed && entry.occId && !bought) ? [] : [bought?.unit ?? key];
     })).size;
+    return parts ? parts + ' part' + (parts === 1 ? '' : 's') : null;
+  }
+
+  function stageTileEl(run: StageRun, ctx: StageTileContext): { tile: HTMLElement; isDone: boolean } {
+    const { g, start: i, end, steps } = run;
+    const n = steps.length;
+    const th = ctx.thumbs[g];
+    const { partner } = ctx, open = GUIDE_STATE.OPEN;
+    const pending = !partner && PROJECT_STATE.DS?.derivedPaths?.bom && !BUILDER_DOCS_STATE._deliv;
     const node = ctx.progress.groups[g], r = node ? Math.min(node.r, n - 1) : -1;
     const isDone = !!(node && n > 0 && r >= n - 1);
     const isPartial = !!(node && !isDone && r >= 0);
     const seqLocked = !ctx.reachable && !node;
     const isReady = !isDone && !isPartial && !seqLocked && !ctx.waits;
     const pct = n > 0 ? Math.round(100 * (isDone ? n : Math.max(0, r + 1)) / n) : 0;
-    const { config } = (partner?.open ?? GUIDE_STATE.OPEN)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
+    const { config } = (partner?.open ?? open)?.build ?? {}, preassembled = !!config && comesPreassembled(partner?.project ?? String(PROJECT_STATE.projKey || ''), run.id, config);
     const pv = seqLocked ? 'Locked' : isDone ? labels.replay : isPartial ? labels.resume + ' <span class="pvcount">' + (r + 1) + ' / ' + n + '</span>' : labels.play;
     const tile = tileEl({
       cls: ['stagetile', isReady && 'ready', isDone && 'done', isPartial && 'inprogress', seqLocked && 'seqlocked', ctx.drawing && !th && 'drawing'].filter(Boolean).join(' '),
       coverCls: 'stagecover', coverStyle: '--stage-progress:' + pct + '%;--stage-segment:' + (100 / Math.max(1, n)).toFixed(4) + '%',
       coverInner: (th ? coverHTML(th) : '') + '<span class="bar"></span>',
       ix: String(ctx.index), name: esc(g), chip: isDone ? labels.done : (seqLocked ? 'Locked · ' : '') + (preassembled ? labels.preassembled : n + ' step' + (n === 1 ? '' : 's')),
-      facts: parts ? parts + ' part' + (parts === 1 ? '' : 's') : null, pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
+      facts: stageFacts(run, partner), pv, data: { grp: g, start: i, end, ...(partner ? { guide: partner.project } : {}) },
+    });
+    if (pending) void R.loadDeliverables().then(loaded => {
+      if (!loaded || !tile.isConnected || GUIDE_STATE.OPEN !== open) return;
+      const facts = stageFacts(run);
+      if (facts) tile.querySelector('.pv')?.before(textBlockEl('facts', facts));
     });
     const project = partner?.project ?? String(PROJECT_STATE.projKey || '');
     flagTile(tile, project, run.id, g, seqLocked ? 'locked' : 'open', n);
@@ -512,8 +524,7 @@ export function createStagesScreen(R: ReaderContext) {
     persistReconcile();
     const sections = guideSections(), steps = journeySteps(phase, journeyPhases(), passed);
     const noteEl = (text: string): HTMLElement => Object.assign(document.createElement('p'), { className: 'build-part-note', textContent: text });
-    const played = new URLSearchParams(location.search).has('guide') ? String(PROJECT_STATE.projKey || '') : null;
-    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), openAtStart(sections, played, next?.project));
+    collapsedParts.scope(buildProjects() + '|' + String(currentBuildId() || ''), openAtStart(sections, location, next?.project));
     for (const section of sections) {
       const { part, project, partner, runs, state, soon } = section, phases = phasesOf(section);
       const rows = part ? projectChoiceRows(part.project) : [];
