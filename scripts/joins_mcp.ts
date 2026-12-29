@@ -214,6 +214,7 @@ const instructions = (): string => {
   const text = fs.readFileSync(GUIDE, 'utf8');
   return `${text.slice(0, text.search(/^## /m)).replace(/^# .*\n/, '').trim()}\n\nCall joins_guide for the full guide, and pass dataset for project preferences.`;
 };
+const MAX_DISCOVERED_LINKS = 20;
 const VALID_DATASET_ID = /^[A-Za-z0-9_-]+$/;
 const realOrSelf = (file: string): string => { try { return fs.realpathSync(file); } catch { return file; } };
 const nonEmpty = (v: unknown): string | undefined => typeof v === 'string' && v.trim() ? v.trim() : undefined;
@@ -261,18 +262,20 @@ function resolveKnowledge(requestedName: string, stateRoot: string): { graphData
   const candidate = nonEmpty(entry?.['dataset']) ?? resolvedKey;
   let graphDataset: string | null = VALID_DATASET_ID.test(requestedName) && !readGraphState(requestedName).missingStore ? requestedName : null;
   if (graphDataset === null) graphDataset = VALID_DATASET_ID.test(candidate) ? candidate : VALID_DATASET_ID.test(requestedName) ? requestedName : null;
+  if (graphDataset === null && entry === null) throw new Error(`dataset ${requestedName} is not a dataset id`);
   const configured = nonEmpty(entry?.['folder']);
-  let folder = path.join(root, VALID_DATASET_ID.test(resolvedKey) ? resolvedKey : (graphDataset ?? 'unknown'));
+  let folder: string | null = VALID_DATASET_ID.test(resolvedKey) ? path.join(root, resolvedKey) : graphDataset !== null ? path.join(root, graphDataset) : null;
   if (configured) {
     const target = path.resolve(root, configured);
     if (isInside(target, root)) folder = target;
     else warnings.push(`Ignored knowledge folder outside the session knowledge root: ${configured}`);
-  } else if (!isInside(folder, root)) folder = path.join(root, graphDataset ?? 'unknown');
-  if (Array.isArray(entry?.['warnings'])) for (const w of entry['warnings']) { const text = nonEmpty(w); if (text) warnings.push(text); }
-  const discovered = collectKnowledgeFiles(folder);
+  }
+  const entryWarnings = Array.isArray(entry?.['warnings']) ? entry['warnings'].map(nonEmpty).filter((w): w is string => Boolean(w)) : [];
+  warnings.push(...entryWarnings);
+  const discovered = folder ? collectKnowledgeFiles(folder) : { entries: [], warnings: [] };
   warnings.push(...discovered.warnings);
   const links: Json[] = [], seen = new Set<string>();
-  let validLinks = 0;
+  let validLinks = 0, discoveredListed = 0, omittedLinks = 0;
   if (Array.isArray(entry?.['links'])) {
     for (const raw of entry['links']) {
       if (!isObject(raw)) continue;
@@ -288,21 +291,27 @@ function resolveKnowledge(requestedName: string, stateRoot: string): { graphData
     if (seen.has(file.path)) continue;
     seen.add(file.path);
     validLinks++;
-    links.push({ name: file.name, path: file.path });
+    if (discoveredListed < MAX_DISCOVERED_LINKS) { discoveredListed++; links.push({ name: file.name, path: file.path }); }
+    else omittedLinks++;
   }
-  if (discovered.entries.length === 0 && validLinks === 0 && warnings.length === 0) {
-    warnings.push(`No project knowledge files found for ${requestedName} in ${folder}.`);
+  if (omittedLinks > 0) warnings.push(`Showing ${discoveredListed} of ${discoveredListed + omittedLinks} discovered knowledge files (${omittedLinks} omitted).`);
+  if (graphDataset === null && entryWarnings.length === 0 && validLinks === 0 && links.length === 0) throw new Error(`dataset ${requestedName} is not a dataset id`);
+  if (graphDataset !== null && discovered.entries.length === 0 && validLinks === 0 && warnings.length === 0) {
+    warnings.push(`No project knowledge files found for ${requestedName} in ${folder ?? root}.`);
   }
   return {
     graphDataset,
-    knowledge: { folder, files: discovered.entries.length, ...(resolvedKey !== requestedName ? { resolved: resolvedKey } : {}), links, warnings: [...new Set(warnings)] },
+    knowledge: {
+      ...(folder ? { folder } : {}), files: discovered.entries.length,
+      ...(resolvedKey !== requestedName ? { resolved: resolvedKey } : {}),
+      links, ...(omittedLinks > 0 ? { omittedLinks } : {}), warnings: [...new Set(warnings)],
+    },
   };
 }
 function preferences(name: string): Json {
   const stateRoot = stateLayout(path.resolve(import.meta.dirname, '..')).root;
   const { graphDataset, knowledge } = resolveKnowledge(name, stateRoot);
   if (graphDataset === null) {
-    if (!Array.isArray(knowledge['warnings']) || knowledge['warnings'].length === 0) throw new Error(`dataset ${name} is not a dataset id`);
     return { dataset: name, rev: 0, knowledge, acceptances: [], sharedValues: {}, protectedCameras: [] };
   }
   const graph = readGraph(graphDataset);

@@ -515,17 +515,23 @@ test('joins_guide counts symlinked notes, resolves aliases and linked views via 
       'ambig-alias': {
         warnings: ['Ambiguous project match for ambig-alias: alpha.md, beta.md.'],
       },
+      'Ambiguous Display Name': {
+        warnings: ['Ambiguous project match for Ambiguous Display Name: alpha.md, beta.md.'],
+      },
     },
   }));
 
-  const callGuide = (dataset: string, stateDir: string) => {
+  const callGuideRaw = (dataset: string, stateDir: string) => {
     const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_guide', arguments: { dataset } } }) + '\n';
     const run = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], {
       cwd: repo, input, encoding: 'utf8', timeout: 30000,
       env: { ...process.env, JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: stateDir },
     });
     assert.equal(run.status, 0, run.stderr);
-    const reply = JSON.parse(run.stdout.trim()) as { result: { isError?: boolean; content: { text: string }[] } };
+    return JSON.parse(run.stdout.trim()) as { result: { isError?: boolean; content: { text: string }[] } };
+  };
+  const callGuide = (dataset: string, stateDir: string) => {
+    const reply = callGuideRaw(dataset, stateDir);
     assert.equal(reply.result.isError ?? false, false, reply.result.content[0]?.text);
     const text = reply.result.content[0]?.text ?? '';
     return JSON.parse(text.slice(text.indexOf('{', text.indexOf('## Preferences of')))) as {
@@ -533,7 +539,7 @@ test('joins_guide counts symlinked notes, resolves aliases and linked views via 
       requestedDataset?: string;
       rev: number;
       sharedValues: Record<string, unknown>;
-      knowledge: { folder: string; files: number; resolved?: string; links: Array<{ role?: string; name?: string; path: string }>; warnings: string[] };
+      knowledge: { folder?: string; files: number; omittedLinks?: number; resolved?: string; links: Array<{ role?: string; name?: string; path: string }>; warnings: string[] };
     };
   };
 
@@ -560,16 +566,49 @@ test('joins_guide counts symlinked notes, resolves aliases and linked views via 
     assert.deepEqual(resolved.knowledge.links, canonical.knowledge.links);
   }
 
-  // Ambiguous entry surfaces its warning cleanly.
+  // Ambiguous entries surface their warning cleanly and never fabricate an unknown folder.
   const ambiguous = callGuide('ambig-alias', state);
   assert.equal(ambiguous.knowledge.files, 0);
   assert.ok(ambiguous.knowledge.warnings.some(w => /Ambiguous project match/.test(w)));
+  const ambiguousDisplay = callGuide('Ambiguous Display Name', state);
+  assert.equal(ambiguousDisplay.rev, 0);
+  assert.equal(ambiguousDisplay.knowledge.folder, undefined);
+  assert.ok(ambiguousDisplay.knowledge.warnings.some(w => /Ambiguous project match/.test(w)));
+
+  // Unresolvable non-dataset names are refused both with and without an index.
+  const collabState = path.join(root, 'collab-state');
+  for (const stateDir of [collabState, state]) {
+    for (const bad of ['My Printer', '../../etc']) {
+      const refused = callGuideRaw(bad, stateDir);
+      assert.equal(refused.result.isError, true, `${bad} must be refused`);
+      assert.match(refused.result.content[0]?.text ?? '', /is not a dataset id/);
+      assert.doesNotMatch(refused.result.content[0]?.text ?? '', /knowledge\/unknown/);
+    }
+  }
 
   // Collaborator session with a clean state root never receives private notes or external links.
-  const collabState = path.join(root, 'collab-state');
   const collab = callGuide('demo', collabState);
   assert.equal(collab.knowledge.files, 0);
   assert.deepEqual(collab.knowledge.links, []);
   assert.ok(collab.knowledge.warnings.some(w => /No project knowledge files found/.test(w)));
   assert.equal(JSON.stringify(collab).includes(external), false);
+
+  // A linked folder with many notes keeps the full file count but caps listed links so the guide is not buried.
+  const largeNotes = path.join(root, 'large-notes');
+  fs.mkdirSync(largeNotes, { recursive: true });
+  for (let i = 0; i < 600; i++) fs.writeFileSync(path.join(largeNotes, `note-${String(i).padStart(4, '0')}.md`), `# Note ${String(i)}\n`);
+  const largeState = path.join(root, 'large-state');
+  fs.mkdirSync(path.join(largeState, 'knowledge'), { recursive: true });
+  fs.symlinkSync(largeNotes, path.join(largeState, 'knowledge', 'demo'));
+  const largeRaw = callGuideRaw('demo', largeState);
+  assert.equal(largeRaw.result.isError ?? false, false);
+  const largeText = largeRaw.result.content[0]?.text ?? '';
+  assert.ok(largeText.length < 25000, `joins_guide output must stay bounded, got ${String(largeText.length)} chars`);
+  const largeBody = JSON.parse(largeText.slice(largeText.indexOf('{', largeText.indexOf('## Preferences of')))) as {
+    knowledge: { files: number; omittedLinks?: number; links: Array<{ name?: string; path: string }>; warnings: string[] };
+  };
+  assert.equal(largeBody.knowledge.files, 600);
+  assert.equal(largeBody.knowledge.links.length, 20);
+  assert.equal(largeBody.knowledge.omittedLinks, 580);
+  assert.ok(largeBody.knowledge.warnings.some(w => /Showing 20 of 600 discovered knowledge files \(580 omitted\)/.test(w)));
 });
