@@ -14,6 +14,17 @@ const homeLane = (settings: unknown, hostname: string): string => {
   return addresses[builderLane(hostname, addresses.main)];
 };
 
+export function pickerReturnAddress(picker: string, publicOrigin: string, settings: unknown): string {
+  const home = projectsHomeLanes(settings).main;
+  if (!home || !picker || !publicOrigin) return picker;
+  const from = new URL(picker), target = new URL(home);
+  if (from.origin !== new URL(publicOrigin).origin || from.origin === target.origin) return picker;
+  const pick = from.searchParams.get('pick');
+  if (pick) target.searchParams.set('pick', pick);
+  else target.searchParams.delete('pick');
+  return target.href;
+}
+
 export function projectsHomeAddress(settings: unknown = SETTINGS_STATE.BUILDER_SETTINGS, hostname: string = typeof location !== 'undefined' ? location.hostname : ''): string {
   return projectSelectorHooks()?.projectsAddress() ?? homeLane(settings, hostname);
 }
@@ -31,7 +42,10 @@ export function leaveForProjects({ replace = false }: { replace?: boolean } = {}
     selector.leaveForProjects(replace);
     return;
   }
-  const address = projectsHomeAddress();
+  visitProjectsPage(projectsHomeAddress(), replace);
+}
+
+export function visitProjectsPage(address: string, replace: boolean): void {
   if (!address) throw new Error('No projects page is configured for this Builder (the home of its theme)');
   if (replace) location.replace(address); else location.assign(address);
 }

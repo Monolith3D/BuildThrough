@@ -147,6 +147,40 @@ test('a new version of the guide keeps the place in every stage it left alone, a
   assert.deepEqual([progForBuild().groups, JSON.parse(must(kept.get(PROG_KEY + '|'), 'the record'))], [{}, newer]);
 });
 
+const height = { id: 'build_z', min: 250, max: 350, step: 50, default: 300 };
+const byHeight = { version: 1, sections: [], axes: [], rows: [], dimensions: [height] };
+
+test('a size-only build resumes migrated progress and warns only about another size', () => {
+  open({ Assembly: [3, 'assembly'] }, { 'ALL-250': build({ Assembly: group(3, 1) }) });
+  setMatrix('MAT', byHeight);
+  setConfiguration('treeCfg', {});
+  setConfiguration('cfgSize', { build_z: 250 });
+  assert.equal(progForBuild().groups['Assembly']?.r, 1);
+  assert.deepEqual(progressSwitchImpact(), NOTHING);
+  setConfiguration('cfgSize', { build_z: 300 });
+  assert.deepEqual(progressSwitchImpact(), { keys: ['ALL-250'], total: 1, groups: ['Assembly'] });
+  assert.equal(progressForCode('ALL-250'), true);
+});
+
+test('each size keeps its place under the build code once configuration is ready', () => {
+  open({ Assembly: [3, 'assembly'] });
+  setProject('projKey', 'adjustable');
+  setMatrix('MAT', byHeight);
+  setConfiguration('treeCfg', undefined as never);
+  play([0, 1, 2], 2);
+  assert.deepEqual(readStore().builds, {});
+  setConfiguration('treeCfg', {});
+  assert.equal(cfgCode(), 'ALL-300', 'without a chosen size the default applies');
+  for (const [step, size] of [250, 300, 350].entries()) {
+    setConfiguration('cfgSize', { build_z: size });
+    play([0, 1, 2], step);
+  }
+  const reached = Object.entries(readStore().builds).map(([code, saved]) => [code, saved.groups['Assembly']?.r]);
+  assert.deepEqual(reached, [['ALL-250', 0], ['ALL-300', 1], ['ALL-350', 2]]);
+  switchProgressToCurrentBuild();
+  assert.deepEqual(Object.keys(readStore().builds), ['ALL-350']);
+});
+
 test('projects without choices have the same code and still their own places', () => {
   open({ Assembly: [4, 'assembly'] });
   setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [] });

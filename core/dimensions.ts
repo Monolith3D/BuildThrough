@@ -1,9 +1,12 @@
-import { matrixAxes, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { matrixAxes, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
 
 export const matrixDimensions = (matrix: BuildMatrix | null | undefined): MatrixDimension[] => Array.isArray(matrix?.dimensions) ? matrix.dimensions : [];
 
 export const configurableMatrix = (matrix: BuildMatrix | null | undefined): boolean =>
   matrixAxes(matrix).some(axis => !sizeKeyed(axis) && (axis.values?.length ?? 0) > 1) || matrixDimensions(matrix).some(({ min, max }) => max > min);
+
+export const usesProjectBuildKey = (matrix: BuildMatrix | null | undefined): boolean =>
+  singleBuildMatrix(matrix) && !configurableMatrix(matrix);
 
 const boundsMatch = (when: Record<string, string[]> | undefined, config: Record<string, unknown> | null | undefined): boolean => {
   if (!when || typeof when !== 'object' || !config) return false;
