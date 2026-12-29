@@ -544,7 +544,7 @@ export function supplyRows(source: BomDocument | null | undefined, leftOut: Read
   });
 }
 
-const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
+export const listedProjects = (build: Build): BuildProject[] => { const { refused } = standsOf(build); return build.projects.filter(({ id }) => !refused.has(id)); };
 function memberOf(build: Build, project: BuildProject): BomMember {
   const { id, role, partNames, config } = project, stand = alignmentOf(build, id);
   const sets = stand && !standsOf(build).refused.has(stand.partner.id) && stand.align.points?.filter(point => matches(point.when, build.choices)).length;
