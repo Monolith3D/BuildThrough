@@ -46,7 +46,7 @@ interface Window {
     if (!slide) return undefined;
     const limit = Math.max(0, row.scrollWidth - row.clientWidth);
     if (slide.expected > limit && Math.abs(row.scrollLeft - limit) <= 1) slide.expected = row.scrollLeft;
-    if (Math.abs(row.scrollLeft - slide.expected) > 0.5) {
+    if (row.scrollLeft !== slide.expected) {
       stopSlide(row);
       return undefined;
     }

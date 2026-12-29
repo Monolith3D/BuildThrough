@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { Browser, Page } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { must } from '../core/checked.ts';
 import { browserTests, moduleDocument, pagesOf, styledDocument } from '../tests/browser_page.support.ts';
 import { builderShellHTML } from './shell.js';
@@ -157,7 +157,9 @@ test('the keyboard walks the tabs from one stop, and the row follows', () => tab
   }
 }));
 
-test('a tab chosen while the row is still sliding stays whole in view', async t => tabPage(340, async page => {
+test('a tab chosen while the row is still sliding stays whole in view', async t => {
+  const slideTabs = ['Frame', 'Long project name', 'Another long project', 'Panels', 'Belt tensioner', 'Doors', 'Brackets', 'Mounts'];
+  await tabPage(340, async page => {
   const settled = async (name = '') => {
     await page.evaluate(() => { delete document.querySelector<HTMLElement & { _last?: [number, number] }>('.m-ui-tabs')?._last; });
     await page.waitForFunction(wanted => {
@@ -396,7 +398,49 @@ test('a tab chosen while the row is still sliding stays whole in view', async t 
       leftoverAfterSelect: 0, bgSelectExtra: 0, bgExternalExtra: 0, left: 120,
     });
   });
-}, {}, ['Frame', 'Long project name', 'Another long project', 'Panels', 'Belt tensioner', 'Doors', 'Brackets', 'Mounts']));
+  }, {}, slideTabs);
+
+  await t.test('a one-device-pixel instant scroll interrupts a running slide at scale factor 2', async () => {
+    const scaled = await chromium.launch({ headless: true, args: ['--force-device-scale-factor=2'] });
+    const errors: string[] = [];
+    try {
+      const page = await scaled.newPage({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 2 });
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', error => { errors.push(String(error)); });
+      for (const sheet of ['monolith-ui-contracts.css', 'monolith-ui-primitives.css']) await page.addStyleTag({ path: asset(sheet) });
+      await page.addScriptTag({ path: asset('monolith-ui-primitives.js') });
+      await page.evaluate(names => {
+        const tabs = names.map((name, index) => `<button type="button" class="m-ui-tab" role="tab" aria-controls="panel" aria-selected="${String(!index)}">${name}</button>`).join('');
+        document.body.innerHTML = `<div style="width:340px"><div class="m-ui-tabs" role="tablist" data-m-ui-tabs data-m-ui-row>${tabs}</div></div><div id="panel">Panel</div>`;
+        (window as unknown as { MonolithUI: { enhance: (root: ParentNode) => void } }).MonolithUI.enhance(document);
+      }, slideTabs);
+      await frames(page);
+      const move = await page.evaluate(async () => {
+        const row = document.querySelector<HTMLElement>('.m-ui-tabs') as HTMLElement;
+        document.querySelector<HTMLElement>('[data-direction="forward"]')?.click();
+        await new Promise<void>(done => { requestAnimationFrame(() => { done(); }); });
+        const before = row.scrollLeft;
+        row.scrollTo({ left: before + 0.5, behavior: 'instant' });
+        return { dpr: window.devicePixelRatio, before, after: row.scrollLeft };
+      });
+      assert.equal(move.dpr, 2, 'device scale factor 2 is active');
+      assert.equal(move.after, move.before + 0.5, `expected a one-device-pixel move from ${String(move.before)}, got ${String(move.after)}`);
+      await page.waitForFunction(() => {
+        const row = document.querySelector<HTMLElement & { _last?: [number, number] }>('.m-ui-tabs');
+        if (!row) return false;
+        const seen = row._last, now = row.scrollLeft;
+        const same = seen && seen[0] === now ? seen[1] + 1 : 0;
+        row._last = [now, same];
+        return same >= 5;
+      });
+      assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>('.m-ui-tabs')?.scrollLeft ?? -1), move.after, 'a one-device-pixel instant scroll stops the running slide');
+      await page.close();
+    } finally {
+      await scaled.close();
+    }
+    assert.deepEqual(errors, [], 'no browser errors');
+  });
+});
 
 test('a finger gets no arrows, and one tap chooses', () => tabPage(300, async page => {
   assert.deepEqual([(await tabState(page)).more, (await tabState(page)).arrows], ['end', '']);
