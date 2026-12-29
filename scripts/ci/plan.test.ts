@@ -64,6 +64,25 @@ test('nightly and manual runs check everything, the native geometry tests with t
   }
 });
 
+test('native checks follow shared test helpers, including nested and cyclic imports', () => {
+  const root = fixture({
+    ...TESTS,
+    'tests/server/seat.test.ts': "import './seat.support.js';",
+    'tests/server/seat.support.ts': "export { skip } from './native.support.ts';",
+    'tests/server/native.support.ts': "import './seat.support.ts'; export const skip = !process.env['JOINS_OCCT_PYTHON'];",
+    'tests/server/plain.test.ts': "import './mock.support.ts'; import '../../server/worker.ts';",
+    // A shared fixture can clear a list of environment keys to run without the engines.
+    'tests/server/mock.support.ts': "import './mock.support.ts'; for (const key of ['JOINS_OCCT_PYTHON']) delete process.env[key]; // process.env.SOLIDCRAFT_CLI",
+    'server/worker.ts': 'const engine = process.env.SOLIDCRAFT_CLI;',
+  });
+  try {
+    assert.deepEqual(plan({ event: 'schedule', base: null }, root).native, ['tests/server/joins.test.ts', 'tests/server/seat.test.ts']);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+
+  const scheduled = plan({ event: 'schedule', base: null });
+  for (const suffix of ['', '_long', '_threads']) assert.ok(scheduled.native.includes(`tests/server/joins_seat_ways${suffix}.test.ts`));
+});
+
 test('a pull request runs no native geometry job, and documentation the selector reaches nothing from runs no test', () => {
   const docs = out(pr(['README.md', 'docs/system-map.md']));
   assert.deepEqual([docs['tests'], docs['packaging'], docs['native_files'], docs['browser'], docs['garden']], ['', 'false', '', 'false', 'true']);
