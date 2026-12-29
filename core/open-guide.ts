@@ -10,9 +10,19 @@ import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 
-function openedFor(guide: Guide, { matrix, registry }: Pick<BuildProject, 'matrix' | 'registry'>, config: Record<string, string>, has: (key: string) => boolean, size: Pick<GuideBuild, 'size' | 'spot'> = {}): BuildGuide {
+type GuideSizing = Pick<GuideBuild, 'size' | 'spot'>;
+
+function guideSizing(build: Build, project: BuildProject): GuideSizing {
+  const sized = atSize(build, project, 'picture');
+  const dimensions = Object.keys(project.guide?.sizes?.grid ?? {});
+  const usesPartnerSize = build.projects.length > 1 && !project.ds?.sizes && !project.sizes && !project.matrix?.dimensions?.length
+    && dimensions.length > 0 && dimensions.every(dim => Number.isFinite(build.size[dim]));
+  return { size: sized?.key || usesPartnerSize ? build.size : null, spot: spotAtSize(project, sized) };
+}
+
+function openedFor(guide: Guide, { matrix, registry }: BuildProject, config: Record<string, string>, has: (key: string) => boolean, sizing: GuideSizing): BuildGuide {
   const own = partsOf(registry, has);
-  return new BuildGuide(guide, { config, guided: hasGuide(matrix, config), has: key => isCopy(key) || own(key), ...size });
+  return new BuildGuide(guide, { config, guided: hasGuide(matrix, config), has: key => isCopy(key) || own(key), ...sizing });
 }
 
 let opened: readonly unknown[] = [];
@@ -21,8 +31,8 @@ export function openGuideOfBuild(): void {
   const { GUIDE: guide } = GUIDE_STATE, now = [guide, MODEL_STATE.BUILD, MODEL_STATE.registry, MATRIX_STATE.SIZES, JSON.stringify(CONFIGURATION_STATE.cfgSize ?? null)];
   if (now.every((value, i) => value === opened[i])) return;
   opened = now;
-  const at = currentPage()?.id ?? '', config = MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}, build = currentBuild(config), own = guideOf(build), sized = atSize(build, own, 'picture');
-  setGuide('OPEN', guide && openedFor(guide, own, config, key => buildHas(MODEL_STATE.BUILD, key), { size: sized?.key ? build.size : null, spot: spotAtSize(own, sized) }));
+  const at = currentPage()?.id ?? '', config = MODEL_STATE.BUILD?.config ?? CONFIGURATION_STATE.treeCfg ?? {}, build = currentBuild(config), own = guideOf(build);
+  setGuide('OPEN', guide && openedFor(guide, own, config, key => buildHas(MODEL_STATE.BUILD, key), guideSizing(build, own)));
   setGuide('guideRev', (GUIDE_STATE.guideRev || 0) + 1);
   setCursor('cur', Math.max(0, GUIDE_STATE.OPEN?.find(at)?.index ?? 0));
 }
@@ -31,9 +41,9 @@ const openedPartners = new WeakMap<Guide, { of: string; registry: BuildProject['
 export function guideOfPartner(build: Build, project: BuildProject): BuildGuide | null {
   const { guide, config, registry } = project;
   if (!guide) return null;
-  const out = leftOut(build, project), of = JSON.stringify([config, registry.size, ...out]), known = openedPartners.get(guide);
+  const sizing = guideSizing(build, project), out = leftOut(build, project), of = JSON.stringify([config, sizing.size, registry.size, ...out]), known = openedPartners.get(guide);
   if (known?.of === of && known.registry === registry) return known.open;
-  const open = openedFor(guide, project, config, key => !isLeftOut(out, key));
+  const open = openedFor(guide, project, config, key => !isLeftOut(out, key), sizing);
   openedPartners.set(guide, { of, registry, open });
   return open;
 }

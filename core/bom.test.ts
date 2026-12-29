@@ -291,6 +291,43 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
   assert.ok(badSized.some(p=>p.includes('must be above zero')));
 });
 
+test('a bought part keeps its count and only its reference length keeps the CAD identity', () => {
+  const row = { name: 'Rail', quantity: 2, componentId: 'rail', geomId: 'geo', cadNames: ['Rail 300'], mergedFrom: ['copy'] };
+  const sized = { at: { length: 300 }, bought: { Rail: { mm: 'length', name: 'Rail {mm} mm' } } };
+  const links = { prints: new Map<string, string>(), supplies: new Map<string, string>() };
+  const rail = (length: number) => at(sizedBomRows([row], sized, { length }, undefined, links).rows, 0);
+  assert.deepEqual(rail(300), { name: 'Rail 300 mm', quantity: 2, componentId: 'rail', geomId: 'geo', mergedFrom: ['copy'] });
+  assert.equal(links.supplies.get('rail'), 'rail');
+  assert.equal(rail(300.005).componentId, 'rail');
+  assert.deepEqual(rail(350.1234), { name: 'Rail 350.123 mm', quantity: 2, componentId: 'rail@350.123', geomId: 'rail@350.123' });
+  assert.equal(links.supplies.get('rail'), 'rail@350.123');
+  assert.deepEqual(rail(0), { ...row, note: NO_CUT_SIZE });
+  assert.deepEqual(sizedBomRows([{ name: 'Rail' }], sized, { length: 400 }).rows, [{ name: 'Rail 400 mm' }]);
+});
+
+test('both bodies of a bought motor lead to the selected part in the guide', () => {
+  const sized = { at: { z: 250 }, bought: { 'NEMA17 S45R': { mm: 300, per: { z: 1 }, name: 'Motor {mm} mm' } } };
+  for (const z of [250, 300, 350]) {
+    build({ config: { size: 'small' }, bom: { ...motors, rules: { sized } },
+      names: names({ kits: [{ id: 'motors', name: { '*': 'Motor kit' }, contents: { '*': { 'Motor 300 mm': 1 } } }] }) });
+    setConfiguration('cfgSize', { z });
+    const { details, categories } = bomUnitSources();
+    for (const id of ['occ_m1a', 'occ_m1b']) {
+      const hit = must(bomItemForOccurrence(id), id), target = must(details.get(hit.unit), 'the sized motor');
+      assert.equal(target.name, 'Motor ' + (z + 50) + ' mm');
+      assert.equal(categories.get(hit.unit), z === 250 ? 'kit' : 'Parts');
+    }
+  }
+});
+
+test('a bought part needs a size law and a place for its length in the name', () => {
+  const problems = (name: unknown, mm = 'length') => validateBomDocument({ schemaVersion: 2, data: [],
+    rules: { sized: { at: { length: 300 }, bought: { Rail: { mm, name } } } } });
+  assert.deepEqual(problems('Rail {mm}'), []);
+  for (const name of [undefined, '', 300, 'Rail']) assert.match(at(problems(name), 0), /bought.*Rail.*name.*\{mm\}/);
+  assert.match(at(problems('Rail {mm}', 'width'), 0), /bought.*Rail.*mm.*width/);
+});
+
 test('sheet sizes keep width, height and fractional cuts in the CSV beside any ordering specification', () => {
   const open = (spec?: string) => {
     build({ config: { size: 'small' }, names: spec ? names({ ordering: { Bracket: { spec } } }) : null,

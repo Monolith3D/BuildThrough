@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
@@ -80,34 +79,16 @@ export function stageWalkthroughProject(rootDir: string): string {
   return projectDir;
 }
 
-const claimedPorts = new Set<number>();
-
-export async function freePortInRange(min = 8830, max = 8899): Promise<number> {
-  const start = min + Math.floor(Math.random() * (max - min + 1));
-  for (let offset = 0; offset <= max - min; offset++) {
-    const port = min + ((start - min + offset) % (max - min + 1));
-    if (claimedPorts.has(port)) continue;
-    const ok = await new Promise<boolean>(resolve => {
-      const server = net.createServer();
-      server.once('error', () => resolve(false));
-      server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-    });
-    if (ok) {
-      claimedPorts.add(port);
-      return port;
-    }
-  }
-  throw new Error(`No free port in ${min}..${max}`);
-}
-
-async function waitForHttp(url: string, timeoutMs: number, exited: Promise<string>, listening: Promise<void>): Promise<void> {
-  const died = exited.then((reason): never => { throw new Error(`Preview server ${reason} before ${url} answered`); });
-  const late = once(AbortSignal.timeout(timeoutMs), 'abort').then((): never => { throw new Error(`Timed out waiting for ${url}`); });
-  await Promise.race([died, late, listening]);
+async function waitForHttp(timeoutMs: number, exited: Promise<string>, listening: Promise<string>): Promise<string> {
+  const died = exited.then((reason): never => { throw new Error(`Preview server ${reason} before listening`); });
+  const late = once(AbortSignal.timeout(timeoutMs), 'abort').then((): never => { throw new Error(`Timed out waiting for preview server`); });
+  const base = await Promise.race([died, late, listening]);
+  const url = `${base}/builder.html`;
   const status = await new Promise<number>((resolve, reject) => {
     http.get(url, { agent: false, signal: AbortSignal.timeout(timeoutMs) }, res => { res.resume(); resolve(res.statusCode ?? 0); }).on('error', reject);
   });
   if (status < 200 || status >= 300) throw new Error(`${url} answered ${String(status)}`);
+  return base;
 }
 
 export async function startPreviewServer(options: {
@@ -117,9 +98,8 @@ export async function startPreviewServer(options: {
   legacyBrand?: string | null;
 }): Promise<{ base: string; close: () => Promise<void> }> {
   const cwd = options.root ?? ROOT;
-  const port = await freePortInRange(8830, 8899);
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'theme-srv-'));
-  const args = ['scripts/serve.ts', '--host', '127.0.0.1', '--port', String(port), '--readonly', '--lan-readonly-port', '0', '--projects', options.projectDir];
+  const args = ['scripts/serve.ts', '--host', '127.0.0.1', '--port', '0', '--readonly', '--lan-readonly-port', '0', '--projects', options.projectDir];
   if (options.theme) args.push('--theme', options.theme);
   if (options.legacyBrand) args.push('--brand', options.legacyBrand);
   const child = spawn(process.execPath, args, {
@@ -129,10 +109,10 @@ export async function startPreviewServer(options: {
     env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: stateDir },
   });
   let logs = '';
-  const base = `http://127.0.0.1:${port}`;
-  const listening = new Promise<void>(resolve => child.stdout?.on('data', (chunk: Buffer) => {
+  const listening = new Promise<string>(resolve => child.stdout?.on('data', (chunk: Buffer) => {
     logs += chunk.toString('utf8');
-    if (logs.includes(`${base}/builder.html`)) resolve();
+    const base = logs.match(/^\s*open\s+(http:\/\/127\.0\.0\.1:\d+)\/builder\.html/m)?.[1];
+    if (base) resolve(base);
   }));
   child.stderr?.on('data', (chunk: Buffer) => { logs += chunk.toString('utf8'); });
   const exited = new Promise<string>(resolve => {
@@ -148,16 +128,15 @@ export async function startPreviewServer(options: {
         await exited;
       }
     }
-    claimedPorts.delete(port);
     fs.rmSync(stateDir, { recursive: true, force: true });
   };
   try {
-    await waitForHttp(`${base}/builder.html`, 60_000, exited, listening);
+    const base = await waitForHttp(60_000, exited, listening);
+    return { base, close };
   } catch (error) {
     await close();
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n${logs}`);
   }
-  return { base, close };
 }
 
 export async function launchHeadlessBrowser(): Promise<Browser> {

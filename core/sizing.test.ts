@@ -133,6 +133,7 @@ test('a project whose sizes cannot be drawn keeps its standard size, asks for no
     const nut = sized(undefined, undefined, null)('nut');
     choose({ build_x: 350 });
     assert.deepEqual([nut.position.x, (line as { textContent?: string } | null)?.textContent], [150, SIZE_UNAVAILABLE_NOTICE]);
+    assert.equal(GUIDE_STATE.OPEN?.shift(0), null);
     choose();
     assert.deepEqual([line, asked.mock.callCount()], [null, 0]);
   } finally { Reflect.deleteProperty(globalThis, 'document'); }

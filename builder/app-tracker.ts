@@ -23,7 +23,7 @@ const TRACKER_ARRIVED_MS = 1600;
 const TRACKER_LINK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.9.9M9.4 6.6a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const trackerLinkEl = (): HTMLElement => Object.assign(document.createElement('span'), { className: 'pvtrack-link', innerHTML: TRACKER_LINK_SVG });
 
-interface TrackerBomUnit { unit: string; item: string; detail: string; name: string; printName: string; category: string }
+interface TrackerBomUnit { unit: string; item: string; detail: string; name: string; sizedName: string; category: string }
 interface TrackerIntroducedRow { name: string; count: number; keys: string[]; assembly: boolean }
 interface TrackerContentRow { name: string; count: number; units: string[] }
 interface TrackerCache {
@@ -73,7 +73,7 @@ function trackerBomUnit(key: string): TrackerBomUnit | null {
     cache.sources ??= bomUnitSources(config, readerSurfaces.buildMembers().map(index => at(pages(), index)).flatMap(page => [...introducedOn(page), ...landingParts(page)]).flatMap(part => MODEL_STATE.registry.get(part)?.occId || []));
     const cad = String(hit.row.name || ''), target = cache.sources.details.get(hit.unit);
     out = { unit, item: hit.item, detail: target === undefined ? hit.item : bomIdentity(target),
-      name: manualNameForComp(cad) || cad, printName: target?.componentId ? target.name || '' : '',
+      name: manualNameForComp(cad) || cad, sizedName: target?.name || '',
       category: cache.sources.categories.get(hit.unit) || bomCategoryFor(target ?? hit.row, String(config?.material || '')) || '' };
     cache.byUnit.set(unit, out);
   }
@@ -157,10 +157,10 @@ function trackerStepAssemblies(page: BuildPage): TrackerAssembly[] {
 
 function trackerContentRows(units: Iterable<string>): TrackerContentRow[] {
   const { byUnit } = known(), parts = [...units].flatMap(unit => byUnit.get(unit) ?? []);
-  const prints = new Map<string, Set<string>>(), rows = new Map<string, Set<string>>();
-  for (const { item, printName } of parts) if (printName) prints.set(item, (prints.get(item) ?? new Set<string>()).add(printName));
-  for (const { item, unit, name, printName } of parts) {
-    const label = printName && (prints.get(item)?.size ?? 0) > 1 ? printName : name;
+  const variants = new Map<string, Set<string>>(), rows = new Map<string, Set<string>>();
+  for (const { item, sizedName } of parts) if (sizedName) variants.set(item, (variants.get(item) ?? new Set<string>()).add(sizedName));
+  for (const { item, unit, name, sizedName } of parts) {
+    const label = sizedName && (variants.get(item)?.size ?? 0) > 1 ? sizedName : name;
     if (label) rows.set(label, (rows.get(label) ?? new Set<string>()).add(unit));
   }
   return [...rows].map(([name, own]) => ({ name, count: own.size, units: [...own] }));
@@ -306,7 +306,7 @@ function trackerRowMark(el: HTMLElement, keys: readonly string[]): void {
   trackerListenForParts();
   el.dataset.partItem = part.detail;
   el.dataset.partCategory = part.category;
-  el.dataset.partName = part.detail === part.item ? part.name : '';
+  el.dataset.partName = part.detail === part.item && !part.sizedName ? part.name : '';
   el.classList.add('pvtrack-opens');
   if (isCart) return;
   name.setAttribute('role', 'button');
@@ -409,9 +409,19 @@ const trackerClearLanded = (list: HTMLElement): void => {
   }
 };
 
+function installedOn(page: BuildPage): string[] {
+  const parts = [...introducedOn(page), ...trackerLandings(page).flat()], { pages } = page.guide;
+  if (!parts.length || !pages[page.index + 1]?.follows) return parts;
+  const waiting = new Set<string>();
+  for (let i = page.index + 1; pages[i]?.follows; i++) {
+    for (const key of landingParts(at(pages, i))) waiting.add(key);
+  }
+  return parts.filter(key => !waiting.has(key));
+}
+
 export function trackerListed(page: BuildPage) {
   const done = pages().filter(other => other.stage === page.stage && other.index < page.index), units = trackerFittedOwners(cartsBefore(page)), inSight = trackerInSight(page);
-  const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...introducedOn(other), ...trackerLandings(other).flat(), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
+  const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...installedOn(other), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
   return { last: done.at(-1)?.index, ...stageTrackerState([...stepKeys.keys()], index => stepKeys.get(index) ?? [], trackerUnitName,
     index => trackerStepAssemblies(at(pages(), index)).filter(({ members }) => members.some(member => stepKeys.get(index)?.includes(member)))) };
 }

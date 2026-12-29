@@ -180,6 +180,28 @@ test('in a build of two projects each guide has its place, and another configura
   assert.deepEqual(both.map(project => { show(project); return [progressSwitchImpact().total, reached()]; }), [[0, undefined], [0, 1]], 'what was built in this one stays');
 });
 
+for (const width of [200, 300]) test(`a stage saved at ${width} mm keeps its place when the partner guide is open`, async () => {
+  const { everyAlignment, only, openBuild } = await import('./build-scene.support.ts');
+  const { currentBuild } = await import('./build-projects.js');
+  const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
+  const world = only(everyAlignment(width), 'chassis', 'clips'), still = { dims: [], values: [0] };
+  const guide = guideOf([{ stage: 'Assembly', id: 'mount', shows: ['occ|left'] }], {
+    sizes: { grid: { width: [200, 300] }, shifts: [[{ dims: ['width'], values: [0, 100] }, still, still]] },
+  });
+  const page = must(guide.pages[0], 'mount');
+  page.lay = [{ of: page.moving, at: [0, 0, 10], by: 0 }];
+  openBuild('clips', world);
+  setGuide('GUIDE', guide);
+  openGuideOfBuild();
+  assert.deepEqual(GUIDE_STATE.OPEN?.shift(0), [width - 200, 0, 0]);
+  play([0], 0);
+  const saved = progForBuild().groups['Assembly'];
+  assert.equal(saved?.r, 0);
+  const clips = openBuild('chassis', world)('clips');
+  const open = guideOfPartner(currentBuild(), { ...clips, guide });
+  assert.deepEqual(progForBuild({ project: clips.id, open }).groups['Assembly'], saved);
+});
+
 test('a place follows a project to its new name', () => {
   installProjectLinks([{ project: 'a1', slug: 'desk', previousSlugs: ['table'] }]);
   try {
