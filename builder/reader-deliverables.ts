@@ -27,7 +27,7 @@ import { answered, patientReader, type PatientReader } from '../core/patient-rea
 import { loadCatalogue } from '../core/catalogue-client.js';
 import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomRowRecord, bomSheetRow, flaggedRowKey, linkFlag, rowSubject, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail, type BomPreviewUnit } from './bom-details.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
-import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
+import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames, type AboutProject } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
 import type { BomCategory, BuilderBomItem, LoadDeliverablesOptions, ReaderContext } from './reader-surfaces.js';
 
@@ -387,10 +387,10 @@ async function packagePageHtml(sheet: ReturnType<typeof captureSheetSnapshot>, r
     + (checklist ? '<script src="checklist.js"><\/script>' : '') + '</body></html>\n';
 }
 
-export const combinedNoticeProjects = (activeId: string): { label: string; repo?: string | undefined; repoLicense?: string | undefined }[] =>
+export const combinedNoticeProjects = (activeId: string): AboutProject[] =>
   allPartners().length ? listedProjects(currentBuild()).filter(({ id }) => id !== activeId).map(({ id, ds }) => {
     const row = DATASETS[id] ?? ds;
-    return { label: row?.label || id, repo: row?.repo, repoLicense: row?.repoLicense };
+    return { id, label: row?.label || id, repo: row?.repo, repoLicense: row?.repoLicense };
   }) : [];
 
 export function createDeliverablesScreen(R: ReaderContext) {
@@ -689,7 +689,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     const stepFileName = stem + '.step';
     const source = (datasetKey ? DATASETS[datasetKey] : undefined) ?? dataset;
     const extraProjects = combinedNoticeProjects(datasetKey);
-    const activeProject = { label: extraProjects.length ? source?.label || datasetKey || label : label, repo: source?.repo, repoLicense: source?.repoLicense };
+    const activeProject: AboutProject = { id: datasetKey || source?.id, label: extraProjects.length ? source?.label || datasetKey || label : label, repo: source?.repo, repoLicense: source?.repoLicense };
     return Object.freeze({
       dataset, datasetKey, projectLabel: label, buildId, stem,
       rows: Object.freeze(rows), wholeBuild, generated: Object.freeze(generated), csv: captureBomCsv(),

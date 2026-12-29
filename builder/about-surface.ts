@@ -12,7 +12,7 @@ interface LicenceEntry {
   text: string
 }
 interface LicenceGroup { name: string; items: readonly LicenceEntry[] }
-interface AboutProject { label: string; repo?: string | undefined; repoLicense?: string | undefined }
+export interface AboutProject { id?: string | undefined; label: string; repo?: string | undefined; repoLicense?: string | undefined }
 interface BuilderVersion { version: string; commit?: string; local?: boolean }
 interface AboutFacts {
   geometryCredits?: readonly LicenceEntry[];
@@ -46,36 +46,49 @@ export const PACKAGE_NOTICE_NAME = 'NOTICE.txt';
 export const VERSION_UNAVAILABLE = 'unavailable';
 export type BuilderVersionAnswer = BuilderVersion | null | typeof VERSION_UNAVAILABLE;
 
-const geometryEntry = (project: AboutProject): LicenceEntry => project.repo
-  ? { name: project.label, licence: project.repoLicense || '', what: GEOMETRY_NOTICE, source: 'https://github.com/' + project.repo, text: 'https://github.com/' + project.repo + '/blob/main/LICENSE' }
-  : { name: project.label, licence: '', what: GEOMETRY_NOTICE, source: '', text: 'assets/project-geometry-license.txt' };
+interface MemberProject { id: string; label: string; repo: string; licence: string }
+interface NamedProject { name: string; repo: string; licence: string }
+interface RepoNotice { ref: string; projects: NamedProject[] }
 
-export const geometryGroup = (project: AboutProject, extra: readonly AboutProject[] = []): LicenceGroup => {
-  const seen = new Set<string>(), items: LicenceEntry[] = [];
+const memberProjects = (project: AboutProject, extra: readonly AboutProject[]): NamedProject[] => {
+  const byKey = new Map<string, MemberProject>(), labelCounts = new Map<string, number>();
   for (const item of [project, ...extra]) {
-    const key = (item.repo || '') + '|' + item.label;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(geometryEntry(item));
+    const id = item.id || '', repo = item.repo || '', licence = item.repoLicense || '';
+    const key = id ? 'id|' + id : repo + '|' + item.label + '|' + licence;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, { id, label: item.label, repo, licence });
+      if (item.label) labelCounts.set(item.label, (labelCounts.get(item.label) || 0) + 1);
+    } else if (!prev.licence && licence) prev.licence = licence;
   }
-  return { name: 'Project geometry', items };
+  return [...byKey.values()].map(({ id, label, repo, licence }) => ({
+    name: !label ? id : (labelCounts.get(label) || 0) > 1 && id && id !== label ? label + ' · ' + id : label,
+    repo, licence,
+  }));
 };
+
+const geometryEntry = ({ name, repo, licence }: NamedProject): LicenceEntry => repo
+  ? { name, licence, what: GEOMETRY_NOTICE, source: 'https://github.com/' + repo, text: 'https://github.com/' + repo + '/blob/main/LICENSE' }
+  : { name, licence: '', what: GEOMETRY_NOTICE, source: '', text: 'assets/project-geometry-license.txt' };
+
+export const geometryGroup = (project: AboutProject, extra: readonly AboutProject[] = []): LicenceGroup => ({
+  name: 'Project geometry',
+  items: memberProjects(project, extra).map(geometryEntry),
+});
 
 export function packageSheetNames(project: string, label: string, build: string): { label: string; title: string } {
   const named = projectFileLabel(project, label);
   return { label: named, title: [named, build].filter(Boolean).join(' | ') };
 }
 
-interface RepoNotice { ref: string; projects: Map<string, string> }
-
-const noticeLicenceLines = (projects: ReadonlyMap<string, string>): string[] => {
+const noticeLicenceLines = (projects: readonly NamedProject[]): string[] => {
   const byLicence = new Map<string, string[]>();
   let unlicenced = false;
-  for (const [label, licence] of projects) {
+  for (const { name, licence } of projects) {
     if (!licence) { unlicenced = true; continue; }
     let names = byLicence.get(licence);
     if (!names) byLicence.set(licence, names = []);
-    if (label) names.push(label);
+    if (name) names.push(name);
   }
   if (!byLicence.size) return [];
   if (byLicence.size === 1 && !unlicenced) return ['  Licence: ' + [...byLicence.keys()][0]];
@@ -86,15 +99,16 @@ const noticeLicenceLines = (projects: ReadonlyMap<string, string>): string[] => 
 
 export function packageNoticeText(project: AboutProject, urls: readonly string[], extra: readonly AboutProject[] = [], heading = project.label): string {
   const repos = new Map<string, RepoNotice>();
-  const ensure = (repo: string | undefined, ref: string): RepoNotice | null => {
+  const ensure = (repo: string | undefined, ref = ''): RepoNotice | null => {
     if (!repo) return null;
     let entry = repos.get(repo);
-    if (!entry) repos.set(repo, entry = { ref, projects: new Map() });
+    if (!entry) repos.set(repo, entry = { ref, projects: [] });
+    else if (ref && !entry.ref) entry.ref = ref;
     return entry;
   };
-  for (const item of [project, ...extra]) {
-    const entry = ensure(item.repo, 'main');
-    if (entry) entry.projects.set(item.label, item.repoLicense || entry.projects.get(item.label) || '');
+  for (const item of memberProjects(project, extra)) {
+    const entry = ensure(item.repo);
+    if (entry) entry.projects.push(item);
   }
   for (const url of urls) {
     const [, repo, ref] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\/([^/]+)\//.exec(String(url)) || [];
@@ -102,7 +116,7 @@ export function packageNoticeText(project: AboutProject, urls: readonly string[]
   }
   const rows = [...repos].map(([repo, { ref, projects }]) => [repo,
     ...noticeLicenceLines(projects),
-    '  Source: https://github.com/' + repo, '  Licence text: https://github.com/' + repo + '/blob/' + ref + '/LICENSE', ''].join('\n'));
+    '  Source: https://github.com/' + repo, '  Licence text: https://github.com/' + repo + '/blob/' + (ref || 'main') + '/LICENSE', ''].join('\n'));
   return [heading, '', 'The files fetched into this package, and the whole-build STEP assembled from',
     'them, keep the licence of the repository they come from. The software',
     'licence of the Builder that made this package does not apply to them.', '', ...rows].join('\n');

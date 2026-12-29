@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { threePackageFile } from '../pipeline/three_package.ts';
+import { everyAlignment, only, openBuild, configure, unplaced, type Side } from '../core/build-scene.support.ts';
+import { setPartners } from '../core/build-projects.js';
+import { must } from '../core/checked.js';
 import { aboutGroups, builderVersionText, fetchBuilderVersion, LICENCE_GROUPS, licenceCount, licenceGroupsHTML, licenceRowHTML, packageNoticeText, versionRowsHTML, VERSION_UNAVAILABLE } from './about-surface.js';
+import { combinedNoticeProjects } from './reader-deliverables.js';
 
 const file = (path: string) => new URL('../' + path, import.meta.url);
 
@@ -95,4 +99,88 @@ test('a combined build credits every member repository in About and NOTICE.txt, 
   assert.match(mixedThree, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Alpha, Delta\)\n  Licence: GPL-3\.0 \(Epsilon\)\n  Source:/m);
   const mixedPartial = packageNoticeText(sharedOne, [], [{ label: 'Zeta', repo: 'org/shared' }], 'Alpha and Zeta');
   assert.match(mixedPartial, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Alpha\)\n  Source:/m);
+});
+
+test('partner file URLs keep their explicit revision in NOTICE.txt and fall back to main only when unknown', () => {
+  const first = { id: 'alpha', label: 'Alpha', repo: 'org/alpha', repoLicense: 'CC BY-NC-SA 4.0' };
+  const second = { id: 'beta', label: 'Beta', repo: 'org/beta', repoLicense: 'GPL-3.0' };
+  const third = { id: 'gamma', label: 'Gamma', repo: 'org/gamma', repoLicense: 'MIT' };
+  const urls = ['https://github.com/org/beta/blob/v2/x.stl', 'https://github.com/org/beta/blob/v3/y.stl', '/files/gamma/z.stl'];
+  const forward = packageNoticeText(first, urls, [second, third], 'Alpha, Beta and Gamma');
+  assert.match(forward, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/alpha\n  Licence text: https:\/\/github\.com\/org\/alpha\/blob\/main\/LICENSE$/m);
+  assert.match(forward, /^org\/beta\n  Licence: GPL-3\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/v2\/LICENSE$/m);
+  assert.match(forward, /^org\/gamma\n  Licence: MIT\n  Source: https:\/\/github\.com\/org\/gamma\n  Licence text: https:\/\/github\.com\/org\/gamma\/blob\/main\/LICENSE$/m);
+  const reverse = packageNoticeText(second, ['https://github.com/org/beta/raw/v2/x.stl', '/files/alpha/a.stl'], [first], 'Alpha and Beta');
+  assert.match(reverse, /^org\/beta\n  Licence: GPL-3\.0\n  Source: https:\/\/github\.com\/org\/beta\n  Licence text: https:\/\/github\.com\/org\/beta\/blob\/v2\/LICENSE$/m);
+  assert.match(reverse, /^org\/alpha\n  Licence: CC BY-NC-SA 4\.0\n  Source: https:\/\/github\.com\/org\/alpha\n  Licence text: https:\/\/github\.com\/org\/alpha\/blob\/main\/LICENSE$/m);
+});
+
+test('projects with the same display label but different ids stay distinct and tellable apart in About and NOTICE.txt', () => {
+  const panelA = { id: 'panel-a', label: 'Panel', repo: 'org/shared', repoLicense: 'CC BY-NC-SA 4.0' };
+  const panelB = { id: 'panel-b', label: 'Panel', repo: 'org/shared', repoLicense: 'GPL-3.0' };
+  const forwardAbout = aboutGroups(panelA, [], [panelB]).slice(LICENCE_GROUPS.length);
+  assert.deepEqual(forwardAbout[0]?.items.map(item => [item.name, item.licence, item.source, item.text]), [
+    ['Panel · panel-a', 'CC BY-NC-SA 4.0', 'https://github.com/org/shared', 'https://github.com/org/shared/blob/main/LICENSE'],
+    ['Panel · panel-b', 'GPL-3.0', 'https://github.com/org/shared', 'https://github.com/org/shared/blob/main/LICENSE'],
+  ]);
+  const reverseAbout = aboutGroups(panelB, [], [panelA]).slice(LICENCE_GROUPS.length);
+  assert.deepEqual(reverseAbout[0]?.items.map(item => [item.name, item.licence]), [
+    ['Panel · panel-b', 'GPL-3.0'],
+    ['Panel · panel-a', 'CC BY-NC-SA 4.0'],
+  ]);
+  const forwardNotice = packageNoticeText(panelA, ['/files/panel-a/a.stl', '/files/panel-b/b.stl'], [panelB], 'Panel and Panel');
+  const reverseNotice = packageNoticeText(panelB, ['/files/panel-a/a.stl', '/files/panel-b/b.stl'], [panelA], 'Panel and Panel');
+  assert.equal(reverseNotice, forwardNotice);
+  assert.match(forwardNotice, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Panel · panel-a\)\n  Licence: GPL-3\.0 \(Panel · panel-b\)\n  Source: https:\/\/github\.com\/org\/shared\n  Licence text: https:\/\/github\.com\/org\/shared\/blob\/main\/LICENSE$/m);
+  const sameLicenceNotice = packageNoticeText(panelA, [], [{ id: 'panel-b', label: 'Panel', repo: 'org/shared', repoLicense: 'CC BY-NC-SA 4.0' }], 'Panel and Panel');
+  assert.match(sameLicenceNotice, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0\n  Source:/m);
+  const unlicencedPartner = packageNoticeText(panelA, [], [{ id: 'panel-b', label: 'Panel', repo: 'org/shared' }], 'Panel and Panel');
+  assert.match(unlicencedPartner, /^org\/shared\n  Licence: CC BY-NC-SA 4\.0 \(Panel · panel-a\)\n  Source:/m);
+  const matchingIdAbout = aboutGroups({ id: 'Panel', label: 'Panel', repo: 'org/shared', repoLicense: 'CC BY-NC-SA 4.0' }, [], [panelB]).slice(LICENCE_GROUPS.length);
+  assert.deepEqual(matchingIdAbout[0]?.items.map(item => [item.name, item.licence]), [
+    ['Panel', 'CC BY-NC-SA 4.0'],
+    ['Panel · panel-b', 'GPL-3.0'],
+  ]);
+});
+
+test('combinedNoticeProjects supplies active partner ids and metadata in both opening orders and leaves out refused and fixed partners', () => {
+  const base = everyAlignment(200);
+  const side = (id: 'chassis' | 'clips' | 'foot', ds: NonNullable<Side['ds']>, extra: Partial<Side> = {}): Side => {
+    const own = must(base.sides[id], id);
+    return { ...own, ...extra, ds: { ...own.ds, ...ds } };
+  };
+  const chassis = side('chassis', { label: 'Chassis', repo: 'org/chassis', repoLicense: 'CC BY-NC-SA 4.0' });
+  const clips = side('clips', { label: 'Clips', repo: 'org/clips', repoLicense: 'GPL-3.0' });
+  const foot = side('foot', { label: 'Foot', repo: 'org/foot', repoLicense: 'MIT' });
+  const two = { ...only(base, 'chassis', 'clips'), sides: { chassis, clips } };
+  try {
+    openBuild('chassis', two);
+    configure();
+    assert.deepEqual(combinedNoticeProjects('chassis'), [{ id: 'clips', label: 'Clips', repo: 'org/clips', repoLicense: 'GPL-3.0' }]);
+
+    openBuild('clips', two);
+    configure();
+    assert.deepEqual(combinedNoticeProjects('clips'), [{ id: 'chassis', label: 'Chassis', repo: 'org/chassis', repoLicense: 'CC BY-NC-SA 4.0' }]);
+
+    const refusedClips: Side = { ...clips, matrix: { ...clips.matrix, rows: clips.matrix.rows.map(row => ({ ...row, occurrences: ['left', 'rod'] })) }, boxes: { ...clips.boxes, rod: [[-60, 0, 0], [60, 20, 20]] } };
+    openBuild('chassis', { ...only(base, 'chassis', 'clips', 'foot'), sides: { chassis, clips: refusedClips, foot } });
+    configure();
+    assert.deepEqual(unplaced(), ['clips: A part crosses both ends.']);
+    assert.deepEqual(combinedNoticeProjects('chassis'), [{ id: 'foot', label: 'Foot', repo: 'org/foot', repoLicense: 'MIT' }]);
+
+    openBuild('clips', { ...only(base, 'chassis', 'clips'), sides: { chassis, clips: refusedClips } });
+    configure();
+    assert.deepEqual(combinedNoticeProjects('clips'), []);
+
+    const fixedFoot: Side = { ...foot, fixed: { config: { mount: 'M' }, size: {} } };
+    openBuild('chassis', { ...only(base, 'chassis', 'clips', 'foot'), sides: { chassis, clips, foot: fixedFoot } });
+    configure();
+    assert.deepEqual(combinedNoticeProjects('chassis'), [{ id: 'clips', label: 'Clips', repo: 'org/clips', repoLicense: 'GPL-3.0' }]);
+
+    openBuild('chassis', { ...only(base, 'chassis', 'foot'), sides: { chassis, foot: fixedFoot } });
+    configure();
+    assert.deepEqual(combinedNoticeProjects('chassis'), []);
+  } finally {
+    setPartners([]);
+  }
 });
