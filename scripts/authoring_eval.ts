@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { emptyGraph, type Graph } from '../server/joins/model.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
@@ -108,18 +109,22 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `builder-eval-${c.id}-`));
   const store = path.join(dir, 'store');
   const state = path.join(dir, 'state');
+  const source = path.join(root, 'tests', 'fixtures', DATASET);
+  const written = fs.existsSync(path.join(source, 'project.json'));
+  const project = written ? source : path.join(dir, DATASET);
   const traceFile = path.join(dir, 'mcp-trace.log');
   fs.mkdirSync(state);
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
   const initialGraph = readPlan(graphFile);
-  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
+  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, [PROJECTS_ENV]: project } };
   const started = Date.now();
   let answer = '';
   let why: string | null;
   let outcome: Outcome | null = null;
   let toolCalls: string[] = [];
   try {
+    if (!written) (await import(pathToFileURL(path.join(source, 'build.ts')).href) as { writeEnclosure: (dir: string) => void }).writeEnclosure(project);
     answer = await ask(agent, `${c.task}\n\nThe project's dataset is \`${DATASET}\`, and the join tools are connected.`, state, mcp);
     toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
     outcome = {
