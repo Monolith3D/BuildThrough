@@ -292,6 +292,56 @@ test('a hex bolt gets its axis once it is said to be a fastener', () => {
   }
 });
 
+test('a helical spring keeps its straight axis despite its open ends', () => {
+  const coil = Float64Array.from(Array.from({ length: 241 }, (_, i) => {
+    const a = i * Math.PI / 24;
+    return [2.5, 3].flatMap(r => [r * Math.cos(a), r * Math.sin(a), i / 20]);
+  }).flat());
+  assert.equal(Math.abs(at(must(fastenerFact(coil)?.axis, 'spring axis'), 2)), 1);
+});
+
+for (const [name, profile] of Object.entries<[number, number][]>({
+  'cone point set screw': [[0, 0], [1.5, 2], [3.8, 2], [4, 1.8]],
+  'button head screw with a conical tip': [[0, 0], [2, 2.5], [8, 2.5], [8, 4.75], [9, 4.75], [10, 4], [10.75, 2]],
+  'dome head screw': [[0, 1.5], [3.5, 1.5], [3.5, 2.8], [4.5, 2.5], [5, 1.8], [5.4, 0]],
+})) test('uneven tessellation leaves the axis of a ' + name + ' straight', () => {
+  const mesh = turned(profile);
+  // Extra vertices on one side of the shank bias the principal axes.
+  const screw = Float64Array.from([...mesh, ...mesh.slice(72, 81).map((v, i) => i % 3 === 2 ? v + 0.1 : v)]);
+  assert.equal(Math.abs(at(must(fastenerFact(screw)?.axis, name), 2)), 1);
+});
+
+function checkTurnedAxis(mesh: Float64Array, angle: number, azimuth = 0): void {
+  const c = Math.cos(angle), s = Math.sin(angle), u = Math.cos(azimuth), v = Math.sin(azimuth);
+  const tilted = tilt(mesh, c, s);
+  const rotated = tilted.map((x, i) => i % 3 === 0 ? x * u - at(tilted, i + 1) * v : i % 3 === 1 ? at(tilted, i - 1) * v + x * u : x);
+  const found = must(fastenerFact(rotated)?.axis, 'turned part axis');
+  const alignment = at(found, 0) * s * v - at(found, 1) * s * u + at(found, 2) * c;
+  assert.ok(Math.abs(alignment) > 0.999999, `axis ${String(found)} at tilt ${angle} and azimuth ${azimuth}`);
+}
+
+test('chamfered spacers follow their bores on a diagonal and about one axis', () => {
+  for (const [radius, height, bevel] of [[4, 6.5, 0.8], [5, 8, 1]] as const) {
+    const spacer = turned([[0, radius - bevel], [bevel, radius], [height - bevel, radius], [height, radius - bevel], [0, 2], [height, 2]], 32);
+    checkTurnedAxis(spacer, Math.acos(1 / Math.sqrt(3)), 3 * Math.PI / 4);
+    checkTurnedAxis(spacer, Math.PI / 4);
+  }
+});
+
+test('a double-flanged hub follows its bore even when all three outlines look round', () => {
+  const hub = turned([[0, 3.5], [2, 3.5], [2, 5], [3, 5], [3, 3.5], [5, 3.5], [5, 5], [6, 5], [6, 3.5], [8, 3.5], [0, 2], [8, 2]], 32);
+  for (let i = 1; i < 12; i++) for (let j = 0; j < 12; j++) checkTurnedAxis(hub, i * Math.PI / 24, j * Math.PI / 24);
+});
+
+test('a bearing ring with a spherical rim follows its bore', () => {
+  const profile: [number, number][] = Array.from({ length: 19 }, (_, i) => {
+    const z = i / 2 - 4.5;
+    return [z, Math.sqrt(25 - z * z)];
+  });
+  const bearing = turned([...profile, [-4.5, 1.5], [4.5, 1.5]], 32);
+  for (let degrees = 15; degrees <= 45; degrees += 5) checkTurnedAxis(bearing, degrees * Math.PI / 180);
+});
+
 test('a bearing ball keeps its best round projection without flat ends', () => {
   const ball = turned(Array.from({ length: 9 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]), 12);
   assert.deepEqual(fastenerFact(ball)?.axis, [1, 0, 0]);
@@ -322,6 +372,20 @@ test('a T-bolt says that its axis is not found, a T-nut has one', () => {
   assert.deepEqual(fastenerFact(nut)?.axis, [0, 0, 1]);
   const angle = 0.1 * Math.PI / 180;
   assert.equal(fastenerFact(tilt(nut, Math.cos(angle), Math.sin(angle))), null, 'a tilted T-nut has no supported main axis');
+});
+
+const nutBody = Float64Array.from([...box([13, 7.7, 4.3]).vertices.flat(), ...turned([[-2.15, 2.5], [2.15, 2.5]])]);
+
+test('a quantized T-nut and its flush clip can land on different grids', () => {
+  const step = 13 / 65534;
+  const body = nutBody.map(x => Math.round(x / step) * step);
+  const split = Float64Array.from([...body, -1, 3, 2.15, 1, 3, 2.15]);
+  assert.deepEqual(fastenerFact(split)?.axis, axis);
+});
+
+test('rounding a flat T-nut face by 1e-7 mm preserves its axis', () => {
+  const jitter = nutBody.map((v, i) => i % 3 === 2 ? v + Math.sin(i) * 1e-7 : v);
+  assert.deepEqual(fastenerFact(jitter)?.axis, axis);
 });
 
 test('parts that share a short name are shown and answered by their full names', () => {
