@@ -5,6 +5,11 @@ export const DATASET_ID_RE = /^[a-z0-9][a-z0-9-]*$/, RECIPE_VERSION_RE = /^[A-Za
 export const REQUIRED_PATH_FIELDS = ['manifest', 'base', 'lib', 'appearances', 'derivedDir'] as const;
 export const OPTIONAL_PATH_FIELDS = ['matrix', 'form'] as const;
 export const LIBRARY_PART_NAMES = 'variants/_components/part_names.json';
+export const PART_STEP_DIR = 'files/STEP-parts/';
+export function projectStepDir(id: string): string {
+  if (!DATASET_ID_RE.test(id)) throw new Error(`invalid dataset id: ${id}`);
+  return PART_STEP_DIR + id + '/';
+}
 export const SITE_REGISTRY = 'variants/_registry/datasets.json';
 export const DERIVED_FILES = { bom: 'bom.json', provenance: 'provenance.json' } as const;
 export type DerivedKey = keyof typeof DERIVED_FILES;

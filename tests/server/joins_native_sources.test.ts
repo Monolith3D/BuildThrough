@@ -322,12 +322,12 @@ test('standard-component collision proxies substitute exact checks by sha256, fi
     assert.equal(resolved.source.get('occ_bad')?.file, origBadBox);
     assert.deepEqual(resolved.files, [proxyStep, origBadBox].sort());
 
-    const downloadEntries = partLibraryStepEntries(projectDir, true);
+    const downloadEntries = partLibraryStepEntries(projectDir, project.dataset, true);
     assert.deepEqual(downloadEntries.map(e => e.relative), [
-      'files/STEP-parts/bad.step',
-      'files/STEP-parts/fp.step',
-      'files/STEP-parts/norm.step',
-      'files/STEP-parts/raw.step',
+      'files/STEP-parts/demo/bad.step',
+      'files/STEP-parts/demo/fp.step',
+      'files/STEP-parts/demo/norm.step',
+      'files/STEP-parts/demo/raw.step',
     ]);
 
     process.env['JOINS_CAD_SOURCE_KEY_ROOT'] = 'D:\\cad-sources';

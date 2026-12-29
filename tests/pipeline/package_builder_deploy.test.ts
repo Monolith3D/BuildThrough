@@ -1042,3 +1042,10 @@ test('shared bundle lock wait falls back to polling when fs.watch throws EMFILE 
   await waitErr;
   assert.equal(closed, 1);
 }));
+
+test('a path-enabled site cannot hide a project or a former name behind a site folder', () => {
+  for (const name of ['assets', 'builder', 'home', 'core', 'variants', 'plugins', 'files', 'vendor', 'texts', '_runtime', '_gate', '_cad', '_private']) {
+    assert.throws(() => packager.checkProjectPaths(['sample', name]), /conflicts with a site path/);
+  }
+  packager.checkProjectPaths(['sample', 'home-frame', 'assets-stand']);
+});
