@@ -38,7 +38,7 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
       if(fact) fasteners.set(comp,fact);
     }
   }
-  buildGeometry(Object.fromEntries(Object.entries(map).map(([comp,obj])=>[present(names.get(comp),'required scene asset value'),obj])),null,{root:work,log:()=>{}});
+  buildGeometry(map,null,{root:work,names,log:()=>{}});
   if(hash(fs.readFileSync(input.step))!==before) throw new Error('STEP changed during library intake');
   const folder=`${BUILDER_FILES.library}${input.id}`;
   const geometry=fs.readFileSync(path.join(work,'shared.glb'));

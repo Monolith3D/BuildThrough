@@ -373,12 +373,12 @@ function writeMtl(target: string, materials: string[], mtlColors: Map<string, Rg
   fs.writeFileSync(target, lines.join('\n'), 'utf8');
 }
 
-function normalMaterial(value: unknown, fallback = UNKNOWN_MATERIAL, appearanceSource: Dict | null = null): string {
-  const raw = cleanName(value, fallback);
+function normalMaterial(value: string, appearanceSource: Dict | null = null): string {
+  const raw = cleanName(value, UNKNOWN_MATERIAL);
   if (raw === UNKNOWN_MATERIAL) return raw;
   const resolved = fas.resolveName(raw, appearanceSource), key = canonicalMaterialKey(raw);
   if (resolved !== displayMaterialName(raw)) return resolved;
-  return [...APPEARANCE_RGB_255.keys()].find(known => canonicalMaterialKey(known) === key) ?? (resolved || fallback);
+  return [...APPEARANCE_RGB_255.keys()].find(known => canonicalMaterialKey(known) === key) ?? (resolved || UNKNOWN_MATERIAL);
 }
 
 const g9 = (value: number): string => formatSignificant(value, 9);
@@ -397,9 +397,9 @@ export interface Body {
 }
 const bodyMaterials = (body: Body): string[] => (body.face_materials.length ? body.face_materials : [body.material || UNKNOWN_MATERIAL]);
 
-function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlColors: Map<string, Rgb> | null, appearanceSource: Dict | null): Map<string, number> {
+function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlColors: Map<string, Rgb> | null, nameOf: (value: string) => string): Map<string, number> {
   if (!bodies.length) throw new OperationError(`empty OBJ bodies for ${objectName}`);
-  const names = new Map([...new Set(bodies.flatMap(bodyMaterials))].map(value => [value, normalMaterial(value, UNKNOWN_MATERIAL, appearanceSource)]));
+  const names = new Map([...new Set(bodies.flatMap(bodyMaterials))].map(value => [value, nameOf(value)]));
   const counts = new Map<string, number>();
   const materials = [...new Set(names.values())].sort(compareCodePoints);
   const out: string[] = [`mtllib ${stemOf(target)}.mtl`, `o ${sani(objectName) || 'step_mesh'}`];
@@ -753,7 +753,7 @@ export function writeStepFallbackComponent(document: sx.StepDocument, comp: stri
   const mesh = ruleMesh(document.oc, product.shape, faceAppearances(document, product));
   const cm = mesh.vertices.map(v => v / 10);
   if (!mesh.faces.length) throw new OperationError(`empty tessellation for ${comp}`);
-  const counts = writeBodiesObj(objPath, [{ verts: cm, normals: mesh.normals, tris: Int32Array.from(mesh.faces, v => v - 1), face_materials: mesh.materials, material }], comp, null, null);
+  const counts = writeBodiesObj(objPath, [{ verts: cm, normals: mesh.normals, tris: Int32Array.from(mesh.faces, v => v - 1), face_materials: mesh.materials, material }], comp, null, normalMaterial);
   return [cm, {
     source: 'step', source_name: product.source_name, rgb: rgb === null ? null : floats(rgb), appearance: material, materials: [...counts.keys()].sort(compareCodePoints),
     confidence: toFloat(confidence), triangles: mesh.tris, tolerance_mm: toFloat(mesh.toleranceMm), ...(mesh.invalidFaces ? { invalid_faces: mesh.invalidFaces } : {}), ...(mesh.looseFaces ? { loose_faces: mesh.looseFaces } : {})
@@ -808,8 +808,7 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
     }
     const pbr = { baseColorFactor: [1, 1, 1, 1], metallicFactor: 1, roughnessFactor: 1, ...look.pbrMetallicRoughness as Dict };
     finishes[displayMaterialName(look.name)] = { pbr };
-    const colour = pbr.baseColorFactor;
-    if (Array.isArray(colour)) colours.set(String(look.name), colour.slice(0, 3).map(Number) as Rgb);
+    colours.set(String(look.name), pbr.baseColorFactor.slice(0, 3).map(numberFrom) as Rgb);
   }
   const offsetMm = Math.abs(Math.abs(meshVolumeMm3({ positions: Float32Array.from(verts), indices: Uint32Array.from(tris), normals: new Float32Array(0), groups: [] })) - signature.volume) / signature.area;
   if (!(boxOff <= fidelity.BOUNDS_MM && offsetMm <= fidelity.BOUNDS_MM) || !tris.length || !normals.every(Number.isFinite)) return `the embedded ${comp} is not ${id} in its frame`;
@@ -819,7 +818,7 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
   const missing = record.appearances.filter(name => !looks.includes(name));
   if (missing.length) throw new OperationError(`${id}: library faces missing appearances ${missing.join(', ')}`);
   const faces = tris.length / 3;
-  writeBodiesObj(objPath, [{ verts: cm, normals: Float64Array.from(normals), tris: Int32Array.from(tris), face_materials: materials.filter((_, i) => i % 3 === 0), material: at(looks, 0) }], comp, colours, null);
+  writeBodiesObj(objPath, [{ verts: cm, normals: Float64Array.from(normals), tris: Int32Array.from(tris), face_materials: materials.filter((_, i) => i % 3 === 0), material: at(looks, 0) }], comp, colours, name => name);
   return [cm, {
     source: 'library', source_name: product.source_name, library: id, finishes, terms: record.terms.licence, appearance: at(looks, 0), materials: looks, triangles: faces,
     tolerance_mm: toFloat(chordToleranceMm(Math.hypot(...[0, 1, 2].map(k => numAt(bounds, k + 3) - numAt(bounds, k))))), box_offset_mm: toFloat(boxOff), volume_offset_mm: toFloat(offsetMm)
@@ -827,7 +826,7 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
 }
 
 export function writeObjComponent(comp: string, bodies: Body[], objPath: string, mtlColors: Map<string, Rgb>, product: Product | null, appearanceSource: Dict | null): [Float64Array, Dict, number, string] {
-  const counts = writeBodiesObj(objPath, bodies, comp, mtlColors, appearanceSource);
+  const counts = writeBodiesObj(objPath, bodies, comp, mtlColors, name => normalMaterial(name, appearanceSource));
   const materials = [...counts.keys()].sort(compareCodePoints);
   const [base, confidence, rgb] = materialForProduct(product);
   const mostUsed = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];

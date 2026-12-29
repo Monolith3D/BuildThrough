@@ -25,7 +25,7 @@ class NotSupportedError extends OperationError {}
 const notSupported = (what: string): never => {
   throw new NotSupportedError(`build_studio_assets.ts does not support ${what}`);
 };
-const toRgba = (colors: ColorInput): Uint8Array => toRgbaBytes(colors, { onNonNumeric: () => notSupported('a non-numeric colour value') });
+const toRgba = (colors: ColorInput, alwaysFloat = false): Uint8Array => toRgbaBytes(colors, { alwaysFloat, onNonNumeric: () => notSupported('a non-numeric colour value') });
 const hex = (data: Uint8Array): string => Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('hex');
 const joinPath = (directory: string, name: string): string => !directory || path.isAbsolute(name) ? name
   : (WINDOWS ? '\\/' : '/').includes(directory.charAt(directory.length - 1)) ? directory + name : directory + path.sep + name;
@@ -69,7 +69,7 @@ class PbrMaterial {
   readonly kind = 'pbr';
   readonly data = new Map<string, Uint8Array | number | boolean | string>();
   constructor(options: { name?: string | null; baseColorFactor?: ColorInput; metallicFactor?: unknown; roughnessFactor?: unknown }) {
-    if (options.baseColorFactor !== undefined && options.baseColorFactor !== null) this.data.set('baseColorFactor', toRgba(options.baseColorFactor));
+    if (options.baseColorFactor !== undefined && options.baseColorFactor !== null) this.data.set('baseColorFactor', toRgba(options.baseColorFactor, true));
     if (options.metallicFactor !== undefined && options.metallicFactor !== null) this.data.set('metallicFactor', numberFrom(options.metallicFactor));
     if (options.roughnessFactor !== undefined && options.roughnessFactor !== null) this.data.set('roughnessFactor', numberFrom(options.roughnessFactor));
     this.data.set('doubleSided', false);
@@ -412,7 +412,7 @@ interface GeometryReport {
 
 export function buildGeometry(
   objMap: Record<string, string>, appearanceSource: string | Dict | null = null,
-  options: { root?: string | null; log?: (line: string) => void } = {},
+  options: { root?: string | null; names?: ReadonlyMap<string, string>; log?: (line: string) => void } = {},
 ): GeometryReport {
   const directory = options.root ?? REBUILD;
   const sourceData = appearance.loadSource(appearanceSource), meta = joinPath(directory, 'export_meta.json');
@@ -420,9 +420,9 @@ export function buildGeometry(
   const geometryMap = new Map<string, BuilderMesh>(), sceneNodes = new Map<string, string>();
   const materialNames = new Set<string>(), componentFaceGroups = new Map<string, Dict[]>();
   let nodes = 0;
-  for (const component of Object.keys(objMap).sort(compareCodePoints)) {
-    const geometries = loadComponent(component, must(objMap[component], `OBJ name of ${component}`), { root: directory });
-    const base = sani(component), product = products?.[component];
+  for (const key of Object.keys(objMap).sort(compareCodePoints)) {
+    const geometries = loadComponent(key, must(objMap[key], `OBJ name of ${key}`), { root: directory });
+    const component = options.names?.get(key) ?? key, base = sani(component), product = products?.[key];
     const finishes = product?.library ? { materials: product.finishes } : sourceData;
     geometries.forEach(([, loaded], index) => {
       const geometry = applyScale(loaded, 10.0);

@@ -476,6 +476,7 @@ test('project aliases and PBR values apply only to project parts', () => withTem
   const nut = at(materials(), 1);
   assert.equal(nut.name, 'Steel');
   assert.equal((nut.pbrMetallicRoughness as Dict).roughnessFactor, 0.21);
+  assert.deepEqual(((nut.pbrMetallicRoughness as Dict).baseColorFactor as unknown[]).map(numberValueOf), [0, 0, 1, 1]);
 }));
 
 for (const single of [true, false]) test(single ? 'legacy parts keep even their only finish' : 'legacy finish names use the same spelling on both sides', () => withTemp('builder-legacy-', async root => {
