@@ -409,9 +409,19 @@ const trackerClearLanded = (list: HTMLElement): void => {
   }
 };
 
+function installedOn(page: BuildPage): string[] {
+  const parts = [...introducedOn(page), ...trackerLandings(page).flat()], { pages } = page.guide;
+  if (!parts.length || !pages[page.index + 1]?.follows) return parts;
+  const waiting = new Set<string>();
+  for (let i = page.index + 1; pages[i]?.follows; i++) {
+    for (const key of landingParts(at(pages, i))) waiting.add(key);
+  }
+  return parts.filter(key => !waiting.has(key));
+}
+
 export function trackerListed(page: BuildPage) {
   const done = pages().filter(other => other.stage === page.stage && other.index < page.index), units = trackerFittedOwners(cartsBefore(page)), inSight = trackerInSight(page);
-  const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...introducedOn(other), ...trackerLandings(other).flat(), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
+  const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...installedOn(other), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
   return { last: done.at(-1)?.index, ...stageTrackerState([...stepKeys.keys()], index => stepKeys.get(index) ?? [], trackerUnitName,
     index => trackerStepAssemblies(at(pages(), index)).filter(({ members }) => members.some(member => stepKeys.get(index)?.includes(member)))) };
 }
