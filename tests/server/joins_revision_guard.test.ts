@@ -16,6 +16,9 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-revision-guard-'));
 const builder = path.join(root, 'builder');
 const home = path.join(root, 'home');
 const machineMarks = path.join(home, '.local', 'state', 'Monolith', 'Studio', 'project-revisions');
+const xdg = path.join(home, 'xdg');
+process.env['XDG_STATE_HOME'] = xdg;
+process.env['USERPROFILE'] = home;
 const marks = path.join(root, 'project-revisions');
 process.env['HOME'] = home;
 delete process.env['LOCALAPPDATA'];
@@ -109,11 +112,16 @@ test('an authoring server skips a served fixture far above the mark, and a read-
 
 test("a test never writes the machine's marks, even when it points the mark directory there", () => {
   assert.ok(process.env['NODE_TEST_CONTEXT'], 'node:test runs this file');
-  process.env['MONOLITH_STUDIO_REVISION_DIR'] = machineMarks;
   try {
-    assert.throws(() => raiseRevisionMark('machine', 5, 'test', builder), /a test may not write this machine's project revision marks/);
-    assert.throws(() => write('machine'), /a test may not write this machine's project revision marks/);
-    assert.equal(fs.existsSync(machineMarks), false, 'nothing was created there');
+    fs.mkdirSync(xdg, { recursive: true });
+    const alias = path.join(root, 'alias');
+    fs.symlinkSync(xdg, alias, 'junction');
+    for (const dir of [machineMarks, ...[path.join(home, '.local', 'state'), xdg, alias].map(base => path.join(base, 'buildthrough', 'project-revisions'))]) {
+      process.env['MONOLITH_STUDIO_REVISION_DIR'] = dir;
+      assert.throws(() => raiseRevisionMark('machine', 5, 'test', builder), /a test may not write this machine's project revision marks/);
+      assert.throws(() => write('machine'), /a test may not write this machine's project revision marks/);
+      assert.equal(fs.existsSync(dir), false, 'nothing was created there');
+    }
   } finally {
     process.env['MONOLITH_STUDIO_REVISION_DIR'] = marks;
   }

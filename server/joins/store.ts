@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { withFileLock } from '../files.ts';
+import { resolvePath, samePath, withFileLock } from '../files.ts';
 import { projectFile, projectFileRel, projectFolders } from '../project_files.ts';
-import { defaultStateRoot } from '../studio_local_state.ts';
+import { defaultStateRoot, machineStateFolders } from '../studio_local_state.ts';
 import { type Receipt, abandonedTail, appendHistory, readReceipts, receiptRecordAt, reportsFile, shiftReportReceipts } from './history.ts';
 import { type Graph, GRAPH_FORMAT, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
 import { BUILDER_ROOT, fileStamp } from './project.ts';
@@ -310,8 +309,7 @@ export const revisionMarkDir = (root = BUILDER_ROOT): string => {
   return c ? path.resolve(c) : path.join(path.dirname(defaultStateRoot(root)), 'project-revisions');
 };
 const markFile = (dataset: string, root: string): string => path.join(revisionMarkDir(root), `${dataset}.json`);
-const MACHINE_MARK_DIRS = new Set([os.homedir() ? path.resolve(os.homedir(), '.local', 'state', 'Monolith', 'Studio', 'project-revisions') : '',
-String(process.env['LOCALAPPDATA'] ?? '').trim() ? path.resolve(String(process.env['LOCALAPPDATA']).trim(), 'Monolith', 'Studio', 'project-revisions') : ''].filter(Boolean));
+const MACHINE_MARK_DIRS = [...new Set(Object.values(machineStateFolders()))].map(dir => path.join(dir, 'project-revisions'));
 
 function refuseJump(dataset: string, mark: number, to: number, by: string, source: string, file: string): void {
   if (mark > 0 && to - mark > MAX_REVISION_JUMP) refuse('REVISION_JUMP', `${source} (${by}) would move the revision of ${dataset} from ${mark} to ${to}, ${to - mark} past the machine's mark in ${file}: a write moves the revision by its own count, at most ${MAX_REVISION_JUMP} past the mark, so nothing was written. A store copy, fixture, test or trial server runs against a mark of its own (${REVISION_DIR_ENV})`, { alternatives: [`run ${source} with ${REVISION_DIR_ENV} set to a directory of its own`, `remove the file or store naming revision ${to} from what this process reads`] });
@@ -326,7 +324,7 @@ export function revisionMark(dataset: string, root = BUILDER_ROOT): number {
 
 function updateRevisionMark(dataset: string, by: string, root: string, source: string, plan: (mark: number) => { check?: number; write?: number; result: number }): number {
   const file = markFile(dataset, root);
-  if (process.env['NODE_TEST_CONTEXT'] && MACHINE_MARK_DIRS.has(path.resolve(path.dirname(file)))) {
+  if (process.env['NODE_TEST_CONTEXT'] && MACHINE_MARK_DIRS.some(dir => samePath(resolvePath(dir), resolvePath(path.dirname(file))))) {
     throw new Error(`a test may not write this machine's project revision marks (${file}): set ${REVISION_DIR_ENV} to a directory of its own`);
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -7,6 +7,13 @@ import { test } from 'node:test';
 import { resolvePath } from '../../server/files.ts';
 import { STATE_ROOT_ENV, defaultStateRoot, stateLayout } from '../../server/studio_local_state.ts';
 
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-state-home-'));
+process.env['HOME'] = home;
+process.env['USERPROFILE'] = home;
+delete process.env['XDG_STATE_HOME'];
+delete process.env.LOCALAPPDATA;
+test.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
 function withEnv<T>(value: string, action: () => T): T {
   const previous = process.env[STATE_ROOT_ENV];
   process.env[STATE_ROOT_ENV] = value;
@@ -79,7 +86,7 @@ test('tilde expansion, nested checkout naming, default fallback, and layout guar
     const outer = withEnv('', () => defaultStateRoot(nestedApp)), own = withEnv('', () => defaultStateRoot(standalone));
     assert.equal(outer, withEnv('', () => defaultStateRoot(repo)));
     assert.match(path.basename(outer), /^OuterRepo-[a-f0-9]{16}$/);
-    assert.equal(path.dirname(own), resolvePath(path.join(os.homedir(), '.local', 'state', 'Monolith', 'Studio')));
+    assert.equal(path.dirname(own), resolvePath(path.join(os.homedir(), '.local', 'state', 'buildthrough')));
     assert.match(path.basename(own), /^StandaloneRepo-[a-f0-9]{16}$/);
 
     assert.equal(withEnv('  ~  ', () => defaultStateRoot(standalone)), resolvePath(os.homedir()));
@@ -107,6 +114,49 @@ test('tilde expansion, nested checkout naming, default fallback, and layout guar
     else process.env.LOCALAPPDATA = savedLocalAppData;
     fs.rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('only an absolute XDG state home moves the default, and an explicit checkout folder still wins', t => {
+  const app = path.join(home, 'checkout'), xdg = path.join(home, 'state');
+  t.after(() => { delete process.env['XDG_STATE_HOME']; });
+  const fallback = withEnv('', () => defaultStateRoot(app));
+  process.env['XDG_STATE_HOME'] = 'relative';
+  assert.equal(withEnv('', () => defaultStateRoot(app)), fallback);
+  process.env['XDG_STATE_HOME'] = xdg;
+  assert.equal(withEnv('', () => defaultStateRoot(app)), resolvePath(path.join(xdg, 'buildthrough', path.basename(fallback))));
+  assert.equal(withEnv('~/custom', () => defaultStateRoot(app)), resolvePath(path.join(home, 'custom')));
+  process.env['XDG_STATE_HOME'] = app;
+  assert.throws(() => withEnv('', () => defaultStateRoot(app)), /outside the application repository/);
+});
+
+test('an upgrade never splits a checkout history or its shared revisions and accepts a link to the moved folder', t => {
+  const app = path.join(home, 'upgrade'), state = path.join(home, '.local', 'state');
+  const old = path.join(state, 'Monolith', 'Studio');
+  t.after(() => {
+    delete process.env['XDG_STATE_HOME'];
+    fs.rmSync(state, { recursive: true, force: true });
+  });
+  withEnv('', () => {
+    const target = defaultStateRoot(app), prior = path.join(old, path.basename(target));
+    fs.mkdirSync(prior, { recursive: true });
+    fs.writeFileSync(path.join(prior, 'saved'), 'original');
+    assert.throws(() => defaultStateRoot(app), /Earlier Builder state remains/);
+    const xdg = path.join(home, 'custom-state');
+    process.env['XDG_STATE_HOME'] = xdg;
+    assert.throws(() => defaultStateRoot(app), /Earlier Builder state remains/);
+    assert.equal(fs.existsSync(xdg), false);
+    delete process.env['XDG_STATE_HOME'];
+    assert.equal(withEnv(prior, () => defaultStateRoot(app)), resolvePath(prior));
+    fs.mkdirSync(path.join(old, 'project-revisions'));
+    assert.throws(() => defaultStateRoot(path.join(home, 'another')), /Earlier Builder state remains/);
+    assert.equal(fs.existsSync(path.dirname(target)), false);
+    fs.renameSync(old, path.dirname(target));
+    fs.symlinkSync(path.dirname(target), old, 'junction');
+    assert.equal(defaultStateRoot(app), target);
+    assert.equal(fs.readFileSync(path.join(target, 'saved'), 'utf8'), 'original');
+    process.env['XDG_STATE_HOME'] = xdg;
+    assert.equal(defaultStateRoot(app), resolvePath(path.join(xdg, 'buildthrough', path.basename(target))));
+  });
 });
 
 test('same-name checkouts keep separate imports and an alias reopens the same state', t => {

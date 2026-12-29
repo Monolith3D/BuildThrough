@@ -37,6 +37,10 @@ Open http://127.0.0.1:8785/ and pick a project. To put your own name on it, pass
 
 A project folder is what BuildThrough creates when you import a project's CAD, which the next section does. Keep it wherever you keep the project. It is not part of this repository.
 
+On Linux, history lives in `buildthrough` under `XDG_STATE_HOME` (default ~/.local/state). To keep earlier history, stop BuildThrough and move ~/.local/state/Monolith/Studio there as `buildthrough`, including `project-revisions`.
+
+To select one checkout’s history folder outside the repository, set `MONOLITH_STUDIO_STATE_ROOT`.
+
 ## Author a guide
 
 The agent takes the assembled CAD apart one removal at a time, and BuildThrough reverses each removal to play the steps in assembly order.
