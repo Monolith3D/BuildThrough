@@ -1,3 +1,4 @@
+import { at } from '../../server/checked.ts';
 import assert from 'node:assert/strict';import {test} from 'node:test';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {cadSourceOccurrences,nativeCadLibraryIndexPath,readNativeCadLibrarySources,type NativeCadLibrarySource} from '../../server/cad_source_identity.ts';
 const fingerprint='a'.repeat(64),sha256='b'.repeat(64);
@@ -22,11 +23,11 @@ test('a compound source must match every native body rather than its first mater
  assert.equal(Object.keys(cadSourceOccurrences(identity,[{...library,bodies:[body,second]}])).length,2);
 });
 test('stale captured render bodies and stale qualified exports remain missing CAD',()=>{
- const changed=native();changed.components.render.bodies[0]!.geomFingerprint='d'.repeat(64);assert.deepEqual(cadSourceOccurrences(changed,[library]),{});
+ const changed=native();at(changed.components.render.bodies, 0).geomFingerprint='d'.repeat(64);assert.deepEqual(cadSourceOccurrences(changed,[library]),{});
  assert.deepEqual(cadSourceOccurrences(native(),[{...library,bodies:[{...body,fingerprint:'e'.repeat(64)}]}]),{});
 });
 test('conflicting native owners across configured rows remain ambiguous',()=>{
- const identity=native(['2WD','AWD']);identity.sources[1]!.parts[0]!.source.lineage='other-owner';
+ const identity=native(['2WD','AWD']);at(at(identity.sources, 1).parts, 0).source.lineage='other-owner';
  const resolved=cadSourceOccurrences(identity,[library]);assert.equal(resolved.one,undefined);assert.ok(resolved.two);
 });
 test('conflicting definitions cannot be restored by a third duplicate entry',()=>{

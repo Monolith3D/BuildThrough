@@ -35,7 +35,7 @@ type Json = Record<string, any>;
 async function write(op: Json): Promise<Json> {
   const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -48,7 +48,7 @@ test('a hinge pivot is carried relative to its hinge part, and is the absolute p
   // Hung on the rest of the machine, the frame staying in it.
   const hung = await write({ op: 'add', join: { id: 'hang', base: { result: 'rest' }, inputs: [{ result: 'door', how: { kind: 'place', dir: '+z', distance: 40, open: { axis: '+z', through: { name: '24mm_pivot_pin' }, angle: 90 } } }] } });
   assert.equal(hung.ok, true, why(hung));
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' } as never) as Json;
+  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
   assert.equal(compiled.ok, true, why(compiled));
   const guide = await compiledGuide(), turns = guide.pages.flatMap(page => page.moves ?? []).filter(move => move.turn);
   assert.ok(turns.length, 'the door turns');
@@ -60,7 +60,7 @@ test('a hinge pivot is carried relative to its hinge part, and is the absolute p
     assert.ok(op?.hinge, `a hinged arrival at ${sm.sample.label}`);
     const seat = sm.sample.seat(op.hinge.part);
     assert.ok(seat, `the hinge part is seated at ${sm.sample.label}`);
-    seats.set('occ|' + op.hinge.part, transformPoint(seat.world, op.hinge.local) as number[]);
+    seats.set('occ|' + op.hinge.part, transformPoint(seat.world, op.hinge.local));
   }
   for (const { about } of turns) {
     const part = guide.parts[about?.on ?? -1], key = typeof part === 'string' ? part : part?.[0] ?? '', resolved = seats.get(key);

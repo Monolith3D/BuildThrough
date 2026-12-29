@@ -1,3 +1,4 @@
+import { at, must } from '../../server/checked.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import type { SweepSpec } from '../../server/joins/sweep.ts';
 
 const python = process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? process.env['JOINS_OCCT_PYTHON'];
 test('native pocket read separates seated contact from a later lip of the same receiver', { skip: python ? false : 'needs the OCCT Python (STUDIO_NATIVE_OCCT_PYTHON or JOINS_OCCT_PYTHON), not configured here' }, () => {
-  const r = spawnSync(python!, ['-I', '-B', path.join(import.meta.dirname, 'joins_seated_contact_check.py')], { encoding: 'utf8', timeout: 120000, windowsHide: true });
+  const r = spawnSync(must(python, 'python'), ['-I', '-B', path.join(import.meta.dirname, 'joins_seated_contact_check.py')], { encoding: 'utf8', timeout: 120000, windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   const { clearPocket, lipPocket, drivenIntoFloor } = JSON.parse(r.stdout);
   assert.equal(clearPocket.seat.receiver.overlap, true);
@@ -38,7 +39,7 @@ test('join proof agrees: seated pocket is clear, a later lip is an obstruction a
   for (const [seat, hasLip] of [[floor, false], [floor, true], [wall, true]] as const) {
     const pieces = hasLip ? [seat, lip] : [seat];
     const posed = (poses: Map<string, Pose>) => shiftBox(cube, poses.get('mover')?.offset ?? [0, 0, 0]);
-    const overlap = (a: Box, b: Box): number[] => [0, 1, 2].map(i => Math.min(a.max[i]!, b.max[i]!) - Math.max(a.min[i]!, b.min[i]!));
+    const overlap = (a: Box, b: Box): number[] => [0, 1, 2].map(i => Math.min(at(a.max, i), at(b.max, i)) - Math.max(at(a.min, i), at(b.min, i)));
     const probe = {
       measure: async (poses: Map<string, Pose>) => new Map([['mover|receiver', Math.min(...pieces.map(b => boxDistance(posed(poses), b)))]]),
       depth: async (poses: Map<string, Pose>) => { const a = posed(poses); return new Map([['mover|receiver', Math.max(0, ...pieces.map(b => Math.min(...overlap(a, b))))]]); },
@@ -48,6 +49,6 @@ test('join proof agrees: seated pocket is clear, a later lip is an obstruction a
       phases: [{ kind: 'line', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [0, 0, 10] as Vec3, angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of pocket', weight: 1 }] };
     const result = await testing.sweepWith(spec, probe);
     assert.equal(result.status, hasLip ? 'collision' : 'clear', JSON.stringify(result));
-    if (hasLip) assert.ok(Math.abs(result.findings[0]!.at - 3) < 0.3, JSON.stringify(result));
+    if (hasLip) assert.ok(Math.abs(at(result.findings, 0).at - 3) < 0.3, JSON.stringify(result));
   }
 });

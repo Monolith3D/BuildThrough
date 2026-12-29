@@ -13,9 +13,7 @@ import { test } from 'node:test';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-review3-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
-const OCCT_PYTHON = process.env['JOINS_OCCT_PYTHON'] ?? process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? '';
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
-void OCCT_PYTHON;
 let rev = 0;
 function scenario(name: string): string {
   const dir = path.join(root, name);
@@ -39,7 +37,7 @@ type V = [number, number, number];
 async function write(op: Json): Promise<Json> {
   const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
@@ -55,7 +53,7 @@ test('N1: a graph with a standing problem compiles and is adopted with the probl
   const graph = JSON.parse(fs.readFileSync(file, 'utf8'));
   graph.joins[0].inputs[0].part.count = 99;
   fs.writeFileSync(file, JSON.stringify(graph, null, 2));
-  const report = await handle({ op: 'report', dataset: 'enclosure' } as never) as Json;
+  const report = await handle({ op: 'report', dataset: 'enclosure' }) as Json;
   assert.ok(codes(report).includes('COUNT_MISMATCH'), why(report));
   const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', write: false, report: 'full' });
   assert.equal(compiled['ok'], true, why(compiled));
@@ -63,7 +61,7 @@ test('N1: a graph with a standing problem compiles and is adopted with the probl
   assert.equal(found?.kind, 'graph', why(compiled));
   // Retired write-sequence redirects to build, and build auto-adopts and serves the guide with standing problems named.
   assert.deepEqual(codes(await handle({ op: 'write-sequence', dataset: 'enclosure', expectedRev: rev })), ['RENAMED_OP']);
-  const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as unknown as { ok: boolean; findings: { compiled: { byCode: Record<string, number> } } };
+  const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as unknown as { ok: boolean; findings: { compiled: { byCode: Record<string, number> } } };
   assert.equal(adopted.ok, true, why(adopted));
   assert.ok(adopted.findings.compiled.byCode['COUNT_MISMATCH'], why(adopted));
 });
@@ -138,12 +136,12 @@ test('N4 family: a seat partner is excused while it stays a fit, never while it 
   const into = cubeWorld({ mover: [{ c: [0, 0, 0], h: 0.5 }], block: [{ c: [1.4, 0, 0], h: 1 }] }, null);
   const line = (to: V) => [{ kind: 'line' as const, from: { offset: [0, 0, 0] as V, angle: 0 }, to: { offset: to, angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }];
   const spec = (world: Json, to: V) => ({ movers: ['mover'], present: ['block'], displaced: new Map(), phases: line(to), hinge: null, box: world.box, turnsInto: new Set<string>(), deflects: () => false });
-  const deeper = await testing.sweepWith(spec(into, [20, 0, 0]) as never, into.probe as never);
+  const deeper = await testing.sweepWith(spec(into, [20, 0, 0]), into.probe);
   assert.equal(deeper.status, 'collision', JSON.stringify(deeper));
   assert.ok((deeper.findings[0]?.at ?? 99) <= 1, `met once a press fit deeper than at its seat, at ${deeper.findings[0]?.at}`);
   // The same overlap kept along the way (a pin along its bore): a fit to the end, excused.
   const along = cubeWorld({ mover: [{ c: [0, 0, 0], h: 0.5 }], block: [{ c: [1.4, 0, 0], h: 1 }] }, null);
-  const fit = await testing.sweepWith(spec(along, [0, 0.8, 0]) as never, along.probe as never);
+  const fit = await testing.sweepWith(spec(along, [0, 0.8, 0]), along.probe);
   assert.equal(fit.status, 'clear', JSON.stringify(fit));
   assert.deepEqual(fit.seat, [['mover', 'block']]);
 });
@@ -155,7 +153,7 @@ test('N3: a turn at an offset is bounded in one frame: a partner the turn sweeps
   const world = cubeWorld({ mover: [{ c: [100, 0, 0], h: 0.5 }], partner: [{ c: [198.4807753012208, 17.364817766693033, 0], h: 0.5 }] }, hinge);
   const deg = Math.PI / 180;
   const phases = [{ kind: 'turn' as const, from: { offset: [100, 0, 0] as V, angle: 0 }, to: { offset: [100, 0, 0] as V, angle: 20 * deg }, permits: { seat: false, deflection: false, thread: false }, label: 'turned', weight: 1 }];
-  const r = await testing.sweepWith({ movers: ['mover'], present: ['partner'], displaced: new Map(), phases, hinge, box: world.box, turnsInto: new Set(), deflects: () => false }, world.probe as never);
+  const r = await testing.sweepWith({ movers: ['mover'], present: ['partner'], displaced: new Map(), phases, hinge, box: world.box, turnsInto: new Set(), deflects: () => false }, world.probe);
   assert.equal(r.status, 'collision', JSON.stringify(r));
   assert.ok(world.measured() > 0, 'the pair was measured, never discarded by an underestimated reach');
 });
@@ -165,7 +163,7 @@ test('N4: the first hair out of a seat does not hide a second obstruction of the
   // 0.1 to 0.2 mm on its way out. A hair (0.3 mm) out it is apart again.
   const world = cubeWorld({ mover: [{ c: [0.005, 0, 0], h: 0.005 }], part: [{ c: [-0.5, 0, 0], h: 0.5 }, { c: [0.15, 0, 0], h: 0.05 }] }, null);
   const phases = [{ kind: 'line' as const, from: { offset: [0, 0, 0] as V, angle: 0 }, to: { offset: [20, 0, 0] as V, angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }];
-  const r = await testing.sweepWith({ movers: ['mover'], present: ['part'], displaced: new Map(), phases, hinge: null, box: world.box, turnsInto: new Set(), deflects: () => false }, world.probe as never);
+  const r = await testing.sweepWith({ movers: ['mover'], present: ['part'], displaced: new Map(), phases, hinge: null, box: world.box, turnsInto: new Set(), deflects: () => false }, world.probe);
   assert.equal(r.status, 'collision', JSON.stringify(r));
   const at = r.findings[0]?.at ?? -1;
   assert.ok(at >= 0.07 && at <= 0.1, `met where the ledge is, at ${at} mm`);
@@ -192,13 +190,13 @@ test('N6: a build that fails puts every file back, and can be tried again', asyn
   const { background, occ } = await loadProject('enclosure');
   for (const id of occ.keys()) background.add(id);
   t.after(() => { background.clear(); });
-  const failed = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
+  const failed = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Json;
   assert.equal(failed.ok, false, why(failed));
   assert.ok(codes(failed).includes('SEQUENCE_WRITE_FAILED'), why(failed));
   const paths = storePaths('enclosure');
   assert.ok(!fs.existsSync(paths.report), 'nothing half written');
   fs.rmSync(path.join(dir, 'written', 'enclosure.json'), { recursive: true });
-  const retried = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
+  const retried = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Json;
   assert.equal(retried.ok, true, why(retried));
   assert.ok(fs.existsSync(path.join(dir, 'written', 'enclosure.json')));
 });

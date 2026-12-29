@@ -1,3 +1,4 @@
+import { at, got, must } from '../../server/checked.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,7 +32,7 @@ function fixture(depth: number, maxMm?: number): SweepSpec {
 }
 const probe = (depth: number) => ({
   measure: async () => new Map([['clip|receiver', 0]]),
-  depth: async (poses: Map<string, { offset: number[] }>) => new Map([['clip|receiver', Math.max(0, depth + poses.get('clip')!.offset[0]!)]])
+  depth: async (poses: Map<string, { offset: number[] }>) => new Map([['clip|receiver', Math.max(0, depth + at(got(poses, 'clip').offset, 0))]])
 });
 
 test('maxMm 1.5 permits a 1 mm snap and refuses a 10 mm pass-through', async () => {
@@ -40,7 +41,7 @@ test('maxMm 1.5 permits a 1 mm snap and refuses a 10 mm pass-through', async () 
   assert.deepEqual(small.deflection, [['clip', 'receiver']]);
   const deep = await testing.sweepWith(fixture(10, 1.5), probe(10));
   assert.equal(deep.status, 'collision', JSON.stringify(deep));
-  assert.match(deep.findings[0]!.reason!, /exceeding declared deflection.*10 mm.*1.5 mm/);
+  assert.match(must(at(deep.findings, 0).reason, 'reason'), /exceeding declared deflection.*10 mm.*1.5 mm/);
   assert.deepEqual(deep.deflection, []);
   const legacy = await testing.sweepWith(fixture(10), probe(10));
   assert.equal(legacy.status, 'clear');
@@ -49,10 +50,10 @@ test('maxMm 1.5 permits a 1 mm snap and refuses a 10 mm pass-through', async () 
 test('bounded deflection is checked beyond the seat, not waived for the pair', async () => {
   const spec = fixture(1, 1.5);
   const p = probe(1);
-  p.depth = async poses => new Map([['clip|receiver', Math.abs(poses.get('clip')!.offset[0]! + 5) < 1 ? 10 : 1]]);
+  p.depth = async poses => new Map([['clip|receiver', Math.abs(at(got(poses, 'clip').offset, 0) + 5) < 1 ? 10 : 1]]);
   const deep = await testing.sweepWith(spec, p);
   assert.equal(deep.status, 'collision');
-  assert.ok(deep.findings[0]!.at > 3);
+  assert.ok(at(deep.findings, 0).at > 3);
 });
 
 test('write validates maxMm and keeps the bound through a reload', () => {
@@ -61,37 +62,37 @@ test('write validates maxMm and keeps the bound through a reload', () => {
   for (const maxMm of [0, -1, NaN, Infinity, '1.5', null]) assert.throws(() => declareDeflection(project, { ...request, maxMm }), /maxMm/);
   declareDeflection(project, { ...request, maxMm: 1.5 });
   const authored = readDeclarations(declarationsFile('fixture'));
-  assert.equal(authored.declarations[0]!.maxMm, 1.5);
-  assert.equal(expandDeclarations(authored.declarations, ['clip', 'receiver']).facts.get('clip')!.maxMm, 1.5);
+  assert.equal(at(authored.declarations, 0).maxMm, 1.5);
+  assert.equal(got(expandDeclarations(authored.declarations, ['clip', 'receiver']).facts, 'clip').maxMm, 1.5);
 });
 
 test('the sweep uses the bound in either direction and its cache key changes with maxMm', async () => {
   const project = await loadProject('enclosure');
   const graph = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/joins_clip_route.json'), 'utf8'));
   const model = buildModel(project, graph);
-  const sm = model.samples.find(s => s.sample === project.checkSamples.get(s.sample.family) && s.sample.params['family'] === 'FL')!;
-  const op = sm.operations.get('p2_flap_rail_a_first_latches')![0]!;
-  const clip = op.movers[0]!, receiver = [...sm.sample.occIds].find(id => project.occ.get(id)!.name === '250mm_flap_rail_a_x2')!;
-  const catalog = { key: 'fixture', solids: new Map([...sm.sample.occIds].map(id => [id, [{ hash: id, box: sm.sample.seat(id)!.box, world: sm.sample.seat(id)!.world }]])), missing: new Map() };
-  const clipPart = project.occ.get(clip)!, receiverPart = project.occ.get(receiver)!;
+  const sm = must(model.samples.find(s => s.sample === project.checkSamples.get(s.sample.family) && s.sample.params['family'] === 'FL'), 'sm');
+  const op = at(got(sm.operations, 'p2_flap_rail_a_first_latches'), 0);
+  const clip = at(op.movers, 0), receiver = must([...sm.sample.occIds].find(id => got(project.occ, id).name === '250mm_flap_rail_a_x2'), 'receiver');
+  const catalog = { key: 'fixture', solids: new Map([...sm.sample.occIds].map(id => [id, [{ hash: id, box: must(sm.sample.seat(id), 'the answer of seat').box, world: must(sm.sample.seat(id), 'the answer of seat').world }]])), missing: new Map() };
+  const clipPart = got(project.occ, clip), receiverPart = got(project.occ, receiver);
   clipPart.deflection = { kind: 'flexure', into: [receiverPart.name], maxMm: 1.5 };
-  const first = testing.keyOf(project, sm, catalog, op, op.movers)!;
-  assert.equal(testing.specOf(project, catalog as never, op).deflectionMaxMm!(clip, receiver), 1.5);
+  const first = must(testing.keyOf(project, sm, catalog, op, op.movers), 'first');
+  assert.equal(must(testing.specOf(project, catalog as never, op).deflectionMaxMm, 'deflectionMaxMm')(clip, receiver), 1.5);
   clipPart.deflection.maxMm = 15;
-  const deeper = testing.keyOf(project, sm, catalog, op, op.movers)!;
+  const deeper = must(testing.keyOf(project, sm, catalog, op, op.movers), 'deeper');
   assert.notEqual(first.key, deeper.key);
   assert.notEqual(first.bare, deeper.bare);
   receiverPart.deflection = { kind: 'flexure', into: [clipPart.name], maxMm: 1 };
-  assert.equal(testing.specOf(project, catalog as never, op).deflectionMaxMm!(clip, receiver), 1);
+  assert.equal(must(testing.specOf(project, catalog as never, op).deflectionMaxMm, 'deflectionMaxMm')(clip, receiver), 1);
   clipPart.deflection.into = [{ pattern: receiverPart.name, maxMm: 0.75 }];
-  const perPartner = testing.keyOf(project, sm, catalog, op, op.movers)!;
+  const perPartner = must(testing.keyOf(project, sm, catalog, op, op.movers), 'perPartner');
   const spec = testing.specOf(project, catalog, op);
-  assert.equal(spec.deflectionMaxMm!(clip, receiver), 0.75);
-  assert.equal(spec.deflectionMaxMm!(receiver, clip), 0.75);
+  assert.equal(must(spec.deflectionMaxMm, 'deflectionMaxMm')(clip, receiver), 0.75);
+  assert.equal(must(spec.deflectionMaxMm, 'deflectionMaxMm')(receiver, clip), 0.75);
   assert.notEqual(perPartner.key, deeper.key);
   assert.notEqual(perPartner.bare, deeper.bare);
   clipPart.deflection.into = [{ pattern: receiverPart.name, maxMm: 0.9 }];
-  const changedPartner = testing.keyOf(project, sm, catalog, op, op.movers)!;
+  const changedPartner = must(testing.keyOf(project, sm, catalog, op, op.movers), 'changedPartner');
   assert.notEqual(changedPartner.key, perPartner.key);
   assert.notEqual(changedPartner.bare, perPartner.bare);
 });
@@ -105,10 +106,10 @@ test('one declaration retains two partner bounds and a plain partner default thr
   assert.deepEqual(answer.declaration.intoComponents, ['hinge_a', 'hinge_b', 'sheet', 'straight']);
   assert.deepEqual(listDeflections(project), [answer.declaration]);
   const authored = readDeclarations(declarationsFile(project.dataset));
-  assert.deepEqual(authored.declarations[0]!.into, request.into);
+  assert.deepEqual(at(authored.declarations, 0).into, request.into);
   const expanded = expandDeclarations(authored.declarations, names).facts;
-  assert.deepEqual(expanded.get('clip')!.into, [{ pattern: 'hinge_a', maxMm: 0.945 }, { pattern: 'hinge_b', maxMm: 0.945 }, 'sheet', { pattern: 'straight', maxMm: 1.94 }]);
-  const fact = deflectionFact(['clip'], expanded)!;
+  assert.deepEqual(got(expanded, 'clip').into, [{ pattern: 'hinge_a', maxMm: 0.945 }, { pattern: 'hinge_b', maxMm: 0.945 }, 'sheet', { pattern: 'straight', maxMm: 1.94 }]);
+  const fact = must(deflectionFact(['clip'], expanded), 'fact');
   assert.equal(deflectionMaxMm(fact, 'hinge_a'), 0.945);
   assert.equal(deflectionMaxMm(fact, 'straight'), 1.94, 'an entry may also raise the declaration default');
   assert.equal(deflectionMaxMm(fact, 'sheet'), 1.1);
@@ -117,15 +118,15 @@ test('one declaration retains two partner bounds and a plain partner default thr
 test('the checker allows one partner and refuses the other at the same overlap depth', async () => {
   const names = ['clip', 'hinge', 'straight'];
   const declaration: Authored = { component: 'clip', deflects: 'flexure', into: [{ pattern: 'hinge', maxMm: 0.945 }, { pattern: 'straight', maxMm: 1.94 }], reason: 'Different receiver depths.' };
-  const fact = deflectionFact(['clip'], expandDeclarations([declaration], names).facts)!;
+  const fact = must(deflectionFact(['clip'], expandDeclarations([declaration], names).facts), 'fact');
   const project = { occ: new Map(names.map(name => [name, { name, deflection: name === 'clip' ? fact : null }])) } as unknown as Project;
   // The operation adapter supplies the real declaration rules to the synthetic depth probe.
   const op = { movers: ['clip'], present: ['hinge', 'straight'], displaced: new Map(), phases: fixture(1.5).phases, screw: false, frame: [0, 0, 0], end: { offset: [0, 0, 0], angle: 0 } };
   const rules = testing.specOf(project, { solids: new Map() } as never, op as never);
-  const spec = { ...fixture(1.5), present: ['hinge', 'straight'], deflects: rules.deflects, deflectionMaxMm: rules.deflectionMaxMm! };
+  const spec = { ...fixture(1.5), present: ['hinge', 'straight'], deflects: rules.deflects, deflectionMaxMm: must(rules.deflectionMaxMm, 'deflectionMaxMm') };
   const pairProbe = {
     measure: async () => new Map(['hinge', 'straight'].map(p => [`clip|${p}`, 0])),
-    depth: async (poses: Map<string, { offset: number[] }>) => new Map(['hinge', 'straight'].map(p => [`clip|${p}`, Math.max(0, 1.5 + poses.get('clip')!.offset[0]!)])),
+    depth: async (poses: Map<string, { offset: number[] }>) => new Map(['hinge', 'straight'].map(p => [`clip|${p}`, Math.max(0, 1.5 + at(got(poses, 'clip').offset, 0))])),
   };
   const allowed = await testing.sweepWith({ ...spec, present: ['straight'] }, pairProbe);
   assert.equal(allowed.status, 'clear', JSON.stringify(allowed));
@@ -134,21 +135,21 @@ test('the checker allows one partner and refuses the other at the same overlap d
   assert.equal(result.status, 'collision', JSON.stringify(result));
   assert.deepEqual(result.deflection, []);
   assert.deepEqual(result.findings.map(f => f.partner), ['hinge']);
-  assert.match(result.findings[0]!.reason!, /1.5 mm overlap exceeds maxMm 0.945 mm/);
-  assert.equal(rules.deflectionMaxMm!('hinge', 'clip'), 0.945);
-  assert.equal(rules.deflectionMaxMm!('straight', 'clip'), 1.94);
+  assert.match(must(at(result.findings, 0).reason, 'reason'), /1.5 mm overlap exceeds maxMm 0.945 mm/);
+  assert.equal(must(rules.deflectionMaxMm, 'deflectionMaxMm')('hinge', 'clip'), 0.945);
+  assert.equal(must(rules.deflectionMaxMm, 'deflectionMaxMm')('straight', 'clip'), 1.94);
 });
 
 test('a plain partner inherits the declaration bound and overlapping entries keep explicit bounds', async () => {
   const declaration: Authored = { component: 'clip', deflects: 'flexure', into: ['receiver*', { pattern: 'receiver_a', maxMm: 1.5 }, { pattern: 'receiver_a', maxMm: 2 }], maxMm: 0.9, reason: 'One receiver needs more flexure.' };
-  const fact = deflectionFact(['clip'], expandDeclarations([declaration], ['clip', 'receiver_a', 'receiver_b']).facts)!;
+  const fact = must(deflectionFact(['clip'], expandDeclarations([declaration], ['clip', 'receiver_a', 'receiver_b']).facts), 'fact');
   assert.equal(deflectionMaxMm(fact, 'receiver_a'), 1.5);
   assert.equal(deflectionMaxMm(fact, 'receiver_b'), 0.9);
   const result = await testing.sweepWith(fixture(1, deflectionMaxMm(fact, 'receiver_b')), probe(1));
   assert.equal(result.status, 'collision');
-  assert.match(result.findings[0]!.reason!, /maxMm 0.9 mm/);
+  assert.match(must(at(result.findings, 0).reason, 'reason'), /maxMm 0.9 mm/);
   delete declaration.maxMm;
-  const noDefault = deflectionFact(['clip'], expandDeclarations([declaration], ['clip', 'receiver_a', 'receiver_b']).facts)!;
+  const noDefault = must(deflectionFact(['clip'], expandDeclarations([declaration], ['clip', 'receiver_a', 'receiver_b']).facts), 'noDefault');
   assert.equal(deflectionMaxMm(noDefault, 'receiver_a'), 1.5);
   assert.equal(deflectionMaxMm(noDefault, 'receiver_b'), undefined);
 });
@@ -170,7 +171,7 @@ test('a declaration without a bound stays unbounded', async () => {
   declareDeflection(project, request);
   const declarations = readDeclarations(declarationsFile(project.dataset)).declarations;
   assert.deepEqual(declarations, [{ component: 'clip', deflects: 'flexure', into: ['receiver'], reason: request.reason }]);
-  const fact = deflectionFact(['clip'], expandDeclarations(declarations, names).facts)!;
+  const fact = must(deflectionFact(['clip'], expandDeclarations(declarations, names).facts), 'fact');
   assert.deepEqual(fact, { kind: 'flexure', into: ['receiver'] });
   assert.equal(deflectionMaxMm(fact, 'receiver'), undefined);
   assert.equal((await testing.sweepWith(fixture(10, deflectionMaxMm(fact, 'receiver')), probe(10))).status, 'clear');
@@ -184,7 +185,7 @@ test('the API facts read and project content keys retain partner bounds after a 
   assert.equal(written.ok, true, JSON.stringify(written));
   const facts = await handle({ op: 'facts', dataset: 'enclosure' });
   assert.equal(facts.ok, true, JSON.stringify(facts));
-  assert.deepEqual((facts['deflections'] as { into: unknown }[])[0]!.into, into);
+  assert.deepEqual(at((facts['deflections'] as { into: unknown }[]), 0).into, into);
   const reloaded = await loadProject('enclosure');
   assert.notEqual(reloaded.contentHash, before.contentHash);
   assert.notEqual(reloaded.factsHash, before.factsHash);
