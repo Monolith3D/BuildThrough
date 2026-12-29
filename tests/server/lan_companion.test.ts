@@ -1,242 +1,119 @@
-// The authoring server keeps the read-only Wi-Fi companion alive when it is asked
-// for one: 8785 loopback writable + the given port on every interface, read-only.
-// The companion plan is a pure decision so it can be pinned without binding sockets.
+// Local authoring with `--lan-readonly-port`: one process, a writable loopback listener and a read-only one on every
+// interface (scripts/serve.ts, server/app_host.ts). What the network may read is tests/server/network_share.test.ts.
 import assert from 'node:assert/strict';
-import type { ChildProcess } from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import path from 'node:path';
-import { afterEach, test } from 'node:test';
-import { at, must } from '../../server/checked.ts';
-import { lanCompanionPlan } from '../../server/studio_app.ts';
-import net from 'node:net';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
+import type net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
 import { bind, host, loadApp } from '../../server/app_host.ts';
-import { LanCompanionKeeper, lanPortInUse, serveHooks, lanCompanionAvailable } from '../../scripts/serve.ts';
+import { must } from '../../server/checked.ts';
+import { WINDOWS } from '../../server/files.ts';
+import { lanPreviewPort, openLanPreview } from '../../scripts/serve.ts';
 
-const saved = { ...serveHooks };
-
-afterEach(() => { Object.assign(serveHooks, saved); });
-
-const local = { readonly: false, lanPort: 8790 };
-
-test('ordinary local authoring starts no network listener', () => {
-  assert.equal(lanCompanionPlan({ ...local, lanPort: null }), null);
+const ROOT = path.resolve(import.meta.dirname, '../..');
+const portOf = (server: http.Server): number => (server.address() as net.AddressInfo).port;
+const status = (port: number, target: string, init?: RequestInit): Promise<number> => fetch(`http://127.0.0.1:${port}${target}`, init).then(async reply => {
+  await reply.arrayBuffer();
+  return reply.status;
 });
+const POST: RequestInit = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
 
-test('an asked-for port starts the read-only companion, and zero disables', () => {
-  const plan = must(lanCompanionPlan(local), 'the companion plan');
-  assert.equal(plan[0], process.execPath);
-  assert.equal(path.basename(at(plan, 1)), 'serve.ts');
-  assert.deepEqual(plan.slice(2), ['--host', '0.0.0.0', '--port', '8790', '--readonly']);
-  assert.equal(lanCompanionPlan({ ...local, lanPort: 0 }), null);
-});
-
-test('only local authoring is a parent', () => {
-  // The companion itself is read-only: it spawns no LAN server.
-  assert.equal(lanCompanionPlan({ ...local, readonly: true }), null);
-});
-
-test('the companion is always read-only and bound to every interface', () => {
-  const plan = must(lanCompanionPlan(local), 'the companion plan');
-  assert.ok(plan.includes('--readonly'), 'every request counts as the local owner, so a LAN server must never write');
-  assert.equal(plan[plan.indexOf('--host') + 1], '0.0.0.0');
-});
-
-class FakeProcess extends EventEmitter {
-  exitCode: number | null = null;
-  signalCode: string | null = null;
-  terminated = false;
-
-  die(): void {
-    this.exitCode = 0;
-  }
-
-  kill(): boolean {
-    this.terminated = true;
-    this.exitCode = 0;
-    setImmediate(() => this.emit('exit', 0, null));
-    return true;
+async function closed(...servers: (http.Server | null)[]): Promise<void> {
+  for (const server of servers) {
+    server?.closeAllConnections();
+    await new Promise<void>(resolve => server ? server.close(() => resolve()) : resolve());
   }
 }
 
-function spawnInto(spawned: FakeProcess[]): typeof serveHooks.spawn {
-  return () => {
-    const child = new FakeProcess();
-    spawned.push(child);
-    // A stand-in with only the members the keeper reads.
-    return child as unknown as ChildProcess;
-  };
+/** A port nothing listens on, on any interface. */
+async function freePort(): Promise<number> {
+  const probe = http.createServer();
+  await new Promise<void>(resolve => probe.listen(0, '0.0.0.0', () => resolve()));
+  const port = portOf(probe);
+  await closed(probe);
+  return port;
 }
 
-const keeper = (): LanCompanionKeeper => new LanCompanionKeeper(['node', 'serve.ts'], 8790, '.', 0.01);
-
-test('it starts one, leaves it alone, and starts another when that one dies', async () => {
-  const spawned: FakeProcess[] = [];
-  serveHooks.portInUse = () => Promise.resolve(false);
-  serveHooks.spawn = spawnInto(spawned);
-  const kept = keeper();
-  assert.equal(await kept.ensure(), 'started');
-  assert.equal(await kept.ensure(), 'running', 'a live companion is left alone');
-  at(spawned, 0).die();
-  assert.equal(await kept.ensure(), 'restarted', 'one that died is started again');
-  assert.equal(spawned.length, 2);
-  await kept.close();
-});
-
-test('a companion somebody else runs is adopted and never killed', async () => {
-  serveHooks.portInUse = () => Promise.resolve(true);
-  serveHooks.companionAvailable = () => Promise.resolve(true);
-  serveHooks.spawn = () => { throw new Error('never spawn over a live port'); };
-  const kept = keeper();
-  assert.equal(await kept.ensure(), 'adopted');
-  await kept.close();
-  assert.equal(kept.process, null, 'nothing of ours to stop, and the other server is left running');
-});
-
-test('closing stops the one it started', async () => {
-  const spawned: FakeProcess[] = [];
-  serveHooks.portInUse = () => Promise.resolve(false);
-  serveHooks.spawn = spawnInto(spawned);
-  const kept = keeper();
-  await kept.ensure();
-  await kept.close();
-  assert.ok(at(spawned, 0).terminated);
-});
-
-test('a loopback-only listener is occupied even when the wildcard bind would succeed', async t => {
-  const server = net.createServer();
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-  // Keep the real loopback socket. Control only wildcard sharing, which differs
-  // across platforms, so deleting the loopback connect makes this test fail.
-  t.mock.method(net, 'createServer', () => Object.assign(new EventEmitter(), {
-    listen(_port: number, address: string, onListen: () => void) {
-      assert.equal(address, '0.0.0.0');
-      setImmediate(onListen);
-    },
-    close(onClose: () => void) { onClose(); },
-  }));
-  try { assert.equal(await lanPortInUse((server.address() as net.AddressInfo).port), true); }
-  finally { await new Promise<void>(resolve => server.close(() => resolve())); }
-});
-
-test('an available port reports unoccupied', async () => {
-  assert.equal(await lanPortInUse(0), false);
-});
-
-test('a wildcard listener reports occupied without proving companion identity', async () => {
-  const companion = net.createServer();
-  await new Promise<void>(resolve => companion.listen(0, '0.0.0.0', () => resolve()));
-  const port = (companion.address() as net.AddressInfo).port;
-  try {
-    assert.equal(await lanPortInUse(port), true);
-  } finally {
-    await new Promise<void>(resolve => companion.close(() => resolve()));
-  }
-});
-
-async function builderListener(address: string, readonly: boolean, action: (port: number) => Promise<void>): Promise<void> {
+test('the network listener is read-only beside a local one that writes, also after a reload', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-two-listeners-')), extension = path.join(folder, 'probe.mjs');
+  // One route under a folder the network may read, so only the mode of the request refuses it.
+  fs.writeFileSync(extension, `const answer = context => context.sendJson(200, { probe: true });
+export function register(host) { for (const method of ['GET', 'POST']) host.addRoute(method, '/builder/probe', answer); host.addClientModule('/ext/probe/client.js'); }
+`);
   const app = await loadApp();
-  app.configureServerMode({ readonly });
-  const server = await bind(address, 0);
+  app.configureServerMode({ readonly: false });
+  await app.startExtensions([extension]);
+  const local = await bind('127.0.0.1', 0), network = await bind('0.0.0.0', 0, true);
+  const check = async (when: string): Promise<void> => {
+    assert.equal(await status(portOf(network), '/builder.html'), 200, when);
+    for (const [target, init] of [['/builder/probe', {}], ['/builder/probe', POST], ['/package.json', {}], ['/admin/memory', {}], ['/ext/manifest', {}], ['/admin/reload', POST],
+      ['/catalogue-snapshot', POST], ['/variants/_sequence/alpha.json', { method: 'PUT', body: '{}' }], ['/builder.html', { method: 'DELETE' }]] as [string, RequestInit][]) {
+      assert.equal(await status(portOf(network), target, init), 403, `${when}: ${init.method ?? 'GET'} ${target} on the network`);
+    }
+    for (const [target, init] of [['/builder/probe', {}], ['/builder/probe', POST], ['/package.json', {}], ['/admin/memory', {}], ['/ext/manifest', {}]] as [string, RequestInit][]) {
+      assert.equal(await status(portOf(local), target, init), 200, `${when}: ${init.method ?? 'GET'} ${target} for the author`);
+    }
+  };
   try {
-    await action((server.address() as net.AddressInfo).port);
+    await check('first load');
+    assert.equal(await status(portOf(local), '/admin/reload', POST), 200);
+    assert.notEqual(host.app, app, 'a fresh app answers now');
+    await check('after a reload');
   } finally {
-    server.closeAllConnections();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    await closed(local, network);
+    await must(host.app, 'the app').close();
+    host.app = null;
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('only local authoring that asks for a port opens the network preview', () => {
+  assert.equal(lanPreviewPort(8790, false), 8790);
+  assert.equal(lanPreviewPort(null, false), 0, 'off unless given');
+  assert.equal(lanPreviewPort(0, false), 0);
+  assert.equal(lanPreviewPort(8790, true), 0, 'a read-only server and a network preview open no second one');
+});
+
+test('an occupied port is named, and what listens there is left alone', async () => {
+  const app = await loadApp(), other = http.createServer((_request, response) => response.end('another service'));
+  await new Promise<void>(resolve => other.listen(0, '0.0.0.0', () => resolve()));
+  const taken = portOf(other), line = (port: number): string => `  wifi    companion unavailable: port :${port} is occupied by another listener\n`;
+  try {
+    assert.deepEqual(await openLanPreview(taken, 0), { server: null, line: line(taken) });
+    assert.equal(await (await fetch(`http://127.0.0.1:${taken}/`)).text(), 'another service');
+    const own = await freePort();
+    assert.deepEqual(await openLanPreview(own, own), { server: null, line: line(own) }, 'the port of the local server itself, whatever its address');
+  } finally {
+    await closed(other);
     await app.close();
     host.app = null;
   }
-}
-
-for (const [address, readonly, expected] of [
-  ['127.0.0.1', true, 'blocked'],
-  ['0.0.0.0', false, 'blocked'],
-  ['0.0.0.0', true, 'adopted'],
-] as const) {
-  test(`a real Builder listener on ${address}, read-only ${readonly}, is ${expected}`, async () => {
-    await builderListener(address, readonly, async port => {
-      serveHooks.spawn = () => { throw new Error('never start over an occupied port'); };
-      const kept = new LanCompanionKeeper(['node', 'serve.ts'], port, '.');
-      assert.equal(await kept.ensure(), expected);
-      await kept.close();
-      assert.equal(kept.process, null, 'an external listener is never owned');
-      assert.equal((await fetch(`http://127.0.0.1:${port}/.well-known/studio-companion`)).status, 200);
-    });
-  });
-}
-
-for (const address of ['127.0.0.1', '0.0.0.0']) {
-  test(`an unrelated listener on ${address} blocks adoption and is never stopped`, async () => {
-    const server = http.createServer((_request, response) => response.end('another service'));
-    await new Promise<void>(resolve => server.listen(0, address, () => resolve()));
-    const port = (server.address() as net.AddressInfo).port;
-    const kept = new LanCompanionKeeper(['node', 'serve.ts'], port, '.');
-    serveHooks.spawn = () => { throw new Error('never spawn over another service'); };
-    try {
-      assert.equal(await kept.ensure(), 'blocked');
-      await kept.close();
-      assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), 'another service');
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>(resolve => server.close(() => resolve()));
-    }
-  });
-}
-
-const identity = JSON.stringify({ service: 'studio-lan-companion', version: 1, readonly: true, wildcard: true });
-
-for (const [name, reply] of [
-  ['malformed JSON', (_request: http.IncomingMessage, response: http.ServerResponse) => response.end('not JSON')],
-  ['oversized body', (_request: http.IncomingMessage, response: http.ServerResponse) => response.end(identity + ' '.repeat(2048))],
-  ['HTTP error', (_request: http.IncomingMessage, response: http.ServerResponse) => { response.statusCode = 503; response.end(identity); }],
-  ['hung response', (_request: http.IncomingMessage, _response: http.ServerResponse) => {}],
-] as const) {
-  test(`the identity probe refuses ${name} within its deadline`, { timeout: 5000 }, async () => {
-    const server = http.createServer(reply);
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-    try { assert.equal(await lanCompanionAvailable((server.address() as net.AddressInfo).port), false); }
-    finally {
-      server.closeAllConnections();
-      await new Promise<void>(resolve => server.close(() => resolve()));
-    }
-  });
-}
-
-test('the keeper retries a conflict and starts once the port becomes available', async () => {
-  const spawned: FakeProcess[] = [];
-  serveHooks.portInUse = () => Promise.resolve(true);
-  serveHooks.companionAvailable = () => Promise.resolve(false);
-  serveHooks.spawn = spawnInto(spawned);
-  const kept = keeper();
-  assert.equal(await kept.ensure(), 'blocked');
-  assert.equal(spawned.length, 0);
-  serveHooks.portInUse = () => Promise.resolve(false);
-  assert.equal(await kept.ensure(), 'started');
-  await kept.close();
-  assert.ok(at(spawned, 0).terminated);
 });
 
-test('the watcher logs once when a conflict clears and keeps its child until close', async t => {
-  const spawned: FakeProcess[] = [];
-  let occupied = true;
+test('serve.ts answers both ports from one process and closes both', { timeout: 170000 }, async t => {
+  const port = await freePort();
+  const child = spawn(process.execPath, ['scripts/serve.ts', '--port', '0', '--lan-readonly-port', String(port)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => child.kill('SIGKILL'));
+  const ended = new Promise<number | null>(resolve => child.once('close', code => resolve(code)));
   let output = '';
-  serveHooks.portInUse = () => Promise.resolve(occupied);
-  serveHooks.companionAvailable = () => Promise.resolve(false);
-  serveHooks.spawn = spawnInto(spawned);
-  serveHooks.log = text => { output += text; };
-  const kept = keeper();
-  const clock = t.mock.timers;
-  clock.enable({ apis: ['setInterval'] });
-  try {
-    assert.equal(await kept.start(), 'blocked');
-    occupied = false;
-    clock.tick(10);
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(spawned.length, 1);
-    assert.match(output, /port conflict cleared; companion started/);
-    clock.tick(10);
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(output.match(/port conflict cleared/g)?.length, 1);
-  } finally { await kept.close(); }
-  assert.ok(at(spawned, 0).terminated);
+  await new Promise<void>((resolve, reject) => {
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString('utf8');
+      if (/wifi .*\n/.test(output)) resolve();
+    });
+    void ended.then(code => reject(new Error(`serve.ts exited ${String(code)}: ${output}`)));
+  });
+  assert.match(output, /mode {4}LOCAL AUTHORING/);
+  assert.match(output, new RegExp(`wifi {4}read-only companion http://.+:${port}/builder\\.html`));
+  const local = Number(must(/open {4}http:\/\/\S+:(\d+)\//.exec(output), 'the local address')[1]);
+  assert.deepEqual([await status(local, '/admin/memory'), await status(port, '/builder.html'), await status(port, '/admin/memory')], [200, 200, 403]);
+  if (process.platform === 'linux') assert.equal(fs.readFileSync(`/proc/${String(child.pid)}/task/${String(child.pid)}/children`, 'utf8').trim(), '', 'no second server process');
+  child.kill();
+  const code = await ended;
+  // Windows ends a process without its signal handler.
+  if (!WINDOWS) assert.deepEqual([code, /stopped/.test(output)], [0, true]);
+  for (const gone of [local, port]) await assert.rejects(status(gone, '/builder.html'), `port ${gone} closes with the server`);
 });

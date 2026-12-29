@@ -12,7 +12,6 @@ type Dict = Record<string, unknown>;
 const APP_DIR = path.resolve(import.meta.dirname, '..');
 const APP_MODULE = path.join(APP_DIR, 'server', 'studio_app.ts');
 const PROCESS_STARTED_AT = runtime().time();
-export const COMPANION_PATH = '/.well-known/studio-companion';
 
 let generation = 0;
 let currentTag = '';
@@ -79,17 +78,9 @@ export function reloadApp(): Promise<ReloadReport> {
   return run;
 }
 
-export async function bind(hostName: string, port: number): Promise<http.Server> {
-  const server = http.createServer((request, response) => {
-    if (request.method === 'GET' && request.url === COMPANION_PATH) {
-      const address = server.address();
-      const wildcard = address !== null && typeof address === 'object' && (address.address === '0.0.0.0' || address.address === '::');
-      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      response.end(JSON.stringify({ service: 'studio-lan-companion', version: 1, readonly: loadedApp().appState.readonly, wildcard }));
-      return;
-    }
-    void loadedApp().handle(request, response);
-  });
+export async function bind(hostName: string, port: number, shared = false): Promise<http.Server> {
+  const { appState } = loadedApp();
+  const server = http.createServer((request, response) => void loadedApp().handle(request, response, shared));
   server.keepAliveTimeout = 5000;
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -98,7 +89,7 @@ export async function bind(hostName: string, port: number): Promise<http.Server>
       resolve();
     });
   });
-  loadedApp().appState.serverBound = true;
+  appState.serverBound = true;
   return server;
 }
 

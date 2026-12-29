@@ -184,13 +184,6 @@ export function adoptState(carried: CarriedState): Dict {
   return mount;
 }
 
-export function lanCompanionPlan(options: { readonly: boolean; lanPort: number | null }): string[] | null {
-  if (options.readonly || options.lanPort === null || Math.trunc(options.lanPort) <= 0) return null;
-  return [process.execPath, SERVE_SCRIPT, '--host', '0.0.0.0', '--port', String(Math.trunc(options.lanPort)), '--readonly',
-  ...(appState.theme ? ['--theme', appState.theme.dir] : []),
-  ...appState.plugins.flatMap(plugin => ['--plugins', plugin.dir])];
-}
-
 export function configureServerMode(options: { readonly?: boolean; shared?: boolean; theme?: string | null; plugins?: readonly string[] | null } = {}): void {
   appState.theme = options.theme ? loadTheme(APP_DIR, options.theme) : null;
   appState.plugins = options.plugins?.length ? loadPlugins(options.plugins) : [];
@@ -380,8 +373,10 @@ class Unanswered extends Error {
 
 class BuilderRequest {
   readonly method: string; readonly path: string; readonly rawHeaders: [string, string][]; readonly client: string;
-  private readonly body: BodyReader; private readonly res: ServerResponse;
-  constructor(request: IncomingMessage, response: ServerResponse) {
+  private readonly body: BodyReader; private readonly res: ServerResponse; private readonly shared: boolean; private readonly readonly: boolean;
+  constructor(request: IncomingMessage, response: ServerResponse, shared: boolean) {
+    this.shared = shared || appState.shared;
+    this.readonly = this.shared || appState.readonly;
     this.method = request.method ?? 'GET';
     this.path = request.url ?? '/';
     this.rawHeaders = [];
@@ -463,7 +458,7 @@ class BuilderRequest {
   }
 
   async handle(): Promise<void> {
-    if (appState.shared && !sharedRequest(this.method, this.route(), parseQs(queryOf(this.path)), this.relPath())) {
+    if (this.shared && !sharedRequest(this.method, this.route(), parseQs(queryOf(this.path)), this.relPath())) {
       this.sendJson(403, { ok: false, error: 'not shared with the network' });
       return;
     }
@@ -557,7 +552,7 @@ class BuilderRequest {
   }
 
   private async cataloguePost(): Promise<void> {
-    if (appState.readonly) {
+    if (this.readonly) {
       this.sendReadOnly();
       return;
     }
@@ -628,7 +623,7 @@ class BuilderRequest {
   private async extensionRoute(route: string): Promise<boolean> {
     const handler = extensions.extensionRoute(this.method, route);
     if (handler === undefined) return false;
-    if (appState.readonly) {
+    if (this.readonly) {
       this.sendAuthError(new AuthorizationError('extension routes are available only in local authoring mode'));
       return true;
     }
@@ -791,7 +786,7 @@ class BuilderRequest {
   }
 
   private async adminReload(): Promise<void> {
-    if (appState.readonly) {
+    if (this.readonly) {
       this.sendReadOnly();
       return;
     }
@@ -874,8 +869,8 @@ async function prepareBuilderCode(): Promise<void> {
   }
 }
 
-export async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const builder = new BuilderRequest(request, response);
+export async function handle(request: IncomingMessage, response: ServerResponse, shared = false): Promise<void> {
+  const builder = new BuilderRequest(request, response, shared);
   try { await builder.handle(); }
   catch (error) {
     const cause = error instanceof Unanswered ? error.cause : error;
