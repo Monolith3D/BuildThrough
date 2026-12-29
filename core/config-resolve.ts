@@ -4,8 +4,8 @@ import { MATRIX_STATE } from './state-matrix.js';
 import { PROJECT_STATE } from './state-project.js';
 import { routeConfigCode } from './builder-route.js';
 import { cfgCode } from './util.js';
-import { buildConfigLabel, configCode, defaultValue, matrixAxes, optionExclusions, resolveBuildConfig, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
-import { applySizeKeys, clampDimension, effectiveDimensionValues, matrixDimensions } from './dimensions.js';
+import { buildConfigLabel, configCode, defaultValue, matrixAxes, optionExclusions, resolveBuildConfig, sizeKeyed, type BuildConfig, type BuildMatrix } from './build-lanes.js';
+import { applySizeKeys, clampDimension, effectiveDimensionValues, matrixDimensions, usesProjectBuildKey } from './dimensions.js';
 
 export function defCfg(): BuildConfig {
   const config: BuildConfig = {};
@@ -74,4 +74,4 @@ export function cfgCodeHonoured(code: unknown) {
   const read = readInput(code), { treeCfg, cfgSize } = CONFIGURATION_STATE, shown = effectiveDimensionValues(MATRIX_STATE.MAT, cfgSize, treeCfg);
   return !!read?.exact && Object.entries(read.config).every(([id, value]) => treeCfg[id] === value) && Object.entries(read.size).every(([id, mm]) => shown[id] === Math.round(mm));
 }
-export const currentBuildId = () => (singleBuildMatrix(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.projKey;
+export const currentBuildId = () => (usesProjectBuildKey(MATRIX_STATE.MAT) ? '' : cfgCode() || routeConfigCode()) || PROJECT_STATE.projKey;
