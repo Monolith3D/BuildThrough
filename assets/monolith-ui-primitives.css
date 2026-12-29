@@ -280,7 +280,7 @@ button.m-ui-navigation__item { cursor: pointer; }
 .m-ui-dialog {
   width: min(520px, calc(100vw - 32px));
   max-width: none;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(var(--app-h, 100dvh) - 32px);
   padding: 0;
   overflow: auto;
   color: var(--m-ui-color-text);
@@ -288,6 +288,9 @@ button.m-ui-navigation__item { cursor: pointer; }
   border-radius: var(--m-ui-radius-surface);
   background: var(--m-ui-color-surface);
   font: 400 var(--m-ui-type-body)/20px var(--m-ui-type-family);
+}
+.m-ui-dialog:modal, .m-ui-dialog::backdrop {
+  inset-block: var(--app-top, 0px) calc(100% - var(--app-top, 0px) - var(--app-h, 100%));
 }
 .m-ui-dialog::backdrop { background: var(--m-ui-color-overlay); }
 .m-ui-dialog__header,

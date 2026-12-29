@@ -38,6 +38,21 @@ const dist=(a:number[],b:number[])=>Math.hypot(...a.map((v,i)=>v-b[i]!));
 /** A name with its size taken out: the same part in another tree. */
 const neutral=(name:string)=>name.replace(/_Cube/g,'').replace(/\d+/g,'#');
 
+test('only a sole ALL family works without a build choice',()=>{
+  const family=must(recipe.families['FL'],'FL');
+  const one={...recipe,axis:'build',families:{ALL:family},parts:{ALL:must(recipe.parts['FL'],'parts')},
+    stretch:{...recipe.stretch,box:{ALL:must(recipe.stretch.box['FL'],'box')}}};
+  const size={build_x:350};
+  for(const config of [{},null,{build:''},{build:'ALL'}]){
+    const scene=must(sizedScene(one,config,size),'single build');
+    assert.equal(scene.family,'ALL');
+    assert.equal(scene.bounds.max[0]-scene.bounds.min[0],scene.referenceBounds.max[0]-scene.referenceBounds.min[0]+100);
+  }
+  assert.equal(sizedScene(one,{build:'WRONG'},size),null);
+  assert.equal(sizedScene({...recipe,families:{FL:family}},{},size),null);
+  assert.equal(sizedScene({...one,families:{ALL:family,FL:family}},{},size),null);
+});
+
 test('the fixture recipe is a size recipe',()=>{
   assert.deepEqual(sizeRecipeProblems(recipe),[]);
   assert.deepEqual(sizeRecipeProblems({...recipe,format:'x'}),['format must be monolith-size-recipe-v1']);
