@@ -46,13 +46,20 @@ test('the configured state root wins, and unset it is the user application data 
   }
 });
 
-test('an explicit state root inside the repository is rejected', () => {
+test('a state root inside the repository is rejected before any migration warning', t => {
   const folder = temporary();
+  const saved = process.env.LOCALAPPDATA;
   try {
     const app = path.join(folder, 'Studio');
-    fs.mkdirSync(app);
+    fs.mkdirSync(path.join(app, 'Monolith', 'Studio', 'Studio'), { recursive: true });
     assert.throws(() => withEnv(path.join(app, 'runtime'), () => defaultStateRoot(app)), /outside the application repository/);
+    const warn = t.mock.method(console, 'warn', () => {});
+    process.env.LOCALAPPDATA = app;
+    assert.throws(() => withEnv('', () => defaultStateRoot(app)), /outside the application repository/);
+    assert.equal(warn.mock.calls.length, 0);
   } finally {
+    if (saved === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = saved;
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
@@ -104,7 +111,6 @@ test('tilde expansion, nested checkout naming, default fallback, and layout guar
 
 test('same-name checkouts keep separate imports and an alias reopens the same state', t => {
   const folder = temporary(), saved = process.env.LOCALAPPDATA;
-  process.env.LOCALAPPDATA = path.join(folder, 'data');
   t.after(() => {
     if (saved === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = saved;
@@ -113,7 +119,10 @@ test('same-name checkouts keep separate imports and an alias reopens the same st
   const a = path.join(folder, 'a', 'app'), b = path.join(folder, 'b', 'app'), alias = path.join(folder, 'alias');
   for (const dir of [a, b]) fs.mkdirSync(dir, { recursive: true });
   fs.symlinkSync(a, alias, 'junction');
-  const old = path.join(folder, 'data', 'Monolith', 'Studio', 'app');
+  const data = path.join(folder, 'data'), link = path.join(folder, 'data-link');
+  const old = path.join(link, 'Monolith', 'Studio', 'app');
+  fs.mkdirSync(data);
+  fs.symlinkSync(data, link, 'junction');
   const files = ['intake', 'transactions', 'history', 'registry-backups'].map(dir => path.join(old, dir, 'saved'));
   for (const file of files) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -121,12 +130,14 @@ test('same-name checkouts keep separate imports and an alias reopens the same st
   }
   const warn = t.mock.method(console, 'warn', () => {});
   withEnv('', () => {
+    process.env.LOCALAPPDATA = path.relative(process.cwd(), link);
     const first = stateLayout(a), second = stateLayout(b);
     assert.notEqual(first.root, second.root);
+    process.env.LOCALAPPDATA = data;
     assert.deepEqual(stateLayout(alias), first);
     assert.equal(warn.mock.calls.length, 2);
     const notice = String(warn.mock.calls[0]?.arguments[0]);
-    for (const value of [old, first.root, STATE_ROOT_ENV]) assert.ok(notice.includes(value), notice);
+    for (const value of [resolvePath(old), first.root, STATE_ROOT_ENV]) assert.ok(notice.includes(value), notice);
     for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'original');
   });
   withEnv(old, () => assert.equal(stateLayout(a).root, stateLayout(b).root));
