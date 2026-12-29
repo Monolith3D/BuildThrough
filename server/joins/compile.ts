@@ -238,7 +238,7 @@ class Compiler {
       for (const part of new Set(here.flatMap(own => [...own?.debut ?? []].filter(isStandIn)))) {
         const id = standInPatternId(part), known = this.copies.find(own => own.copy.id === id);
         if (!known) this.copies.push({ stage, copy: { id, of: book.list([realOf(part)]), page: this.rows.length, copies: 1, offset: [0, 0, 0] } });
-        else if (known.stage !== stage && !this.errors.some(p => p.code === 'TOOL_ACROSS_STAGES' && p.join === step.join)) this.errors.push({ code: 'TOOL_ACROSS_STAGES', join: step.join, message: `${occName(model.project, realOf(part))} is still in place as a tool when ${(this.stages[stage] as Stage).label} starts: a tool is taken out in the stage it is put in`, alternatives: ['take the tool out before the stage ends', 'put the steps that need it in the same chapter'] });
+        else if (known.stage !== stage && !this.errors.some(p => p.code === 'TOOL_ACROSS_STAGES' && p.join === step.join)) this.errors.push({ code: 'TOOL_ACROSS_STAGES', join: step.join, message: `${occName(model.project, realOf(part))} is still in place as a tool when ${(this.stages[stage] as Stage).label} starts: a tool is taken out in the stage it is put in`, alternatives: ['take the tool out before the stage ends', 'put the steps that need it in the same stage'] });
       }
       const page: GuidePage = {
         id, stage, title, ...(row === 0 && !copied && text.body ? { text: text.body } : {}), ...(chained ? { follows: true } : {}), ...(looks ? { look: true } : {}),

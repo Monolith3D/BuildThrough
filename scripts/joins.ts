@@ -118,7 +118,7 @@ async function viaWarm(text: string | null): Promise<{ body: unknown; failed: bo
 async function main(argv: string[]): Promise<number> {
   const arg = argv[0];
   if (!arg || arg === '--help' || arg === '-h') {
-    process.stderr.write('usage: node scripts/joins.ts \'<request json>\' | - | ops | serve\nAUTHORING.md owns the authoring loop. op:"camera" (joins_camera) is the single camera owner with mode:"data" (4:3 measures, ranked views, verdict), mode:"shots" (START and END diagnostic PNGs), mode:"appearance" (real materials), and mode:"motion" (single-join motion frames).\nDefault render files use OS temp and are removed on exit (shots folders auto-prune after 6h). STUDIO_RENDER_DIR retains explicit output for the caller to delete after use.\n');
+    process.stderr.write('usage: node scripts/joins.ts \'<request json>\' | - | ops | serve\n--projects <project-folder> (repeatable) adds a project that is not in this repository, before or after the request.\nAUTHORING.md owns the authoring loop. op:"camera" (joins_camera) is the single camera owner with mode:"data" (4:3 measures, ranked views, verdict), mode:"shots" (START and END diagnostic PNGs), mode:"appearance" (real materials), and mode:"motion" (single-join motion frames).\nDefault render files use OS temp and are removed on exit (shots folders auto-prune after 6h). STUDIO_RENDER_DIR retains explicit output for the caller to delete after use.\n');
     return arg ? 0 : 2;
   }
   if (arg === 'serve') {

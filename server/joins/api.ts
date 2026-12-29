@@ -297,7 +297,7 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
     }
     case 'set-presentation': {
       const value = op['presentation'];
-      if (!isRecord(value) || Object.keys(value).some(k => !['title', 'home', 'chapters', 'chapterOrder', 'steps'].includes(k))) refuse('BAD_SHAPE', 'set-presentation needs presentation: {title?, home?, chapters?, chapterOrder?: [chapter names], steps?: {join: {spacing?, layout?}}} (null removes one). A step\'s own presentation has its own operation: set-text for its titles, set-camera for its camera, set-teaching for its batches');
+      if (!isRecord(value) || Object.keys(value).some(k => !['title', 'home', 'chapters', 'chapterOrder', 'steps'].includes(k))) refuse('BAD_SHAPE', 'set-presentation needs presentation: {title?, home?, chapters?, chapterOrder?: [stage names], steps?: {join: {spacing?, layout?}}} (null removes one). A step\'s own presentation has its own operation: set-text for its titles, set-camera for its camera, set-teaching for its batches');
       const { steps, ...guide } = value, stepped: string[] = [];
       let graph2: Graph = next;
       const presentation = withProblems(problems => {
@@ -321,7 +321,7 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
         mergePatch(merged, guide, 'chapters');
         if (written === null) delete merged['chapters'];
         if (written !== undefined && written !== null) {
-          if (!isRecord(written)) refuse('BAD_SHAPE', 'presentation.chapters is {chapter name: {camera?, cover?} or null}: the chapters it names change, the rest stay, and null removes one (chapters: null removes them all)');
+          if (!isRecord(written)) refuse('BAD_SHAPE', 'presentation.chapters is {stage name: {camera?, cover?} or null}: the stages it names change, the rest stay, and null removes one (chapters: null removes them all)');
           const chapters: Json = { ...((graph2.presentation.chapters ?? {}) as Json) };
           for (const [name, pref] of Object.entries(written)) {
             if (pref === null) delete chapters[name];
@@ -530,12 +530,12 @@ function joinsNamed(graph: Graph, model: GraphModel | null, req: Request, op: st
   if (!single && typeof req['chapter'] === 'string') {
     const m = must(model, 'model');
     const ids = m.walk.filter(id => m.chapterOf.get(id) === req['chapter']);
-    if (!ids.length) refuse('UNKNOWN_CHAPTER', `no join is in chapter ${req['chapter']}`, { alternatives: [...new Set(m.chapterOf.values())].filter(c => c).map(String) });
+    if (!ids.length) refuse('UNKNOWN_CHAPTER', `no join is in stage ${req['chapter']}`, { alternatives: [...new Set(m.chapterOf.values())].filter(c => c).map(String) });
     return ids;
   }
-  if (single && req['chapter'] !== undefined && req['id'] === undefined && req['ids'] === undefined) refuse('BAD_SHAPE', `${op === 'camera' ? 'camera mode "motion"' : op} takes one join id, not chapter: use camera mode "shots" or "data" for a chapter`, { alternatives: ['{"op": "camera", "mode": "shots", "dataset": "<dataset>", "chapter": "<chapter>"}', '{"op": "camera", "mode": "data", "dataset": "<dataset>", "chapter": "<chapter>"}'] });
+  if (single && req['chapter'] !== undefined && req['id'] === undefined && req['ids'] === undefined) refuse('BAD_SHAPE', `${op === 'camera' ? 'camera mode "motion"' : op} takes one join id, not chapter: use camera mode "shots" or "data" for a stage`, { alternatives: ['{"op": "camera", "mode": "shots", "dataset": "<dataset>", "chapter": "<stage name>"}', '{"op": "camera", "mode": "data", "dataset": "<dataset>", "chapter": "<stage name>"}'] });
   const ids = Array.isArray(req['ids']) ? (req['ids'] as unknown[]).map(String) : req['id'] !== undefined ? [String(req['id'])] : [];
-  if (!ids.length) refuse('UNKNOWN_JOIN', single ? 'no join named' : `${op} names ids: [join ids], or chapter`);
+  if (!ids.length) refuse('UNKNOWN_JOIN', single ? 'no join named' : `${op} names ids: [join ids], or chapter: a stage name`);
   if (single && ids.length > 1) refuse('BAD_SHAPE', `${op} takes one join id, got ${ids.length} (${ids.slice(0, 6).join(', ')}): use camera mode "shots" or "data" for multiple joins`, { alternatives: ['{"op": "camera", "mode": "shots", "dataset": "<dataset>", "ids": [...]}', `call ${op} with one id at a time`] });
   const unknown = ids.filter(id => !graph.joins.some(j => j.id === id));
   if (unknown.length) throw new Refused(unknown.map(id => unknownJoin(graph, id, op)));
@@ -898,7 +898,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       case 'look':
       case 'render':
       case 'frame': return answer(await handleCamera(project, graph, op, req, timings, onProgress));
-      case 'brief': return answer({ ...await brief(project, graph, req, timings), ops: OPS, authoringLoop: 'AUTHORING.md, The loop: write a chapter in one batch, look, fix, measure.' });
+      case 'brief': return answer({ ...await brief(project, graph, req, timings), ops: OPS, authoringLoop: 'AUTHORING.md, Writing a stage: write a stage in one batch, look, fix, measure.' });
       case 'uses': {
         const join = req['join'] === undefined ? undefined : String(req['join']);
         const read = join !== undefined && restJoinOf(graph)?.id === join ? withRestWritten(graph) : graph;

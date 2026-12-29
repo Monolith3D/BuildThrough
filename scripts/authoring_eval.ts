@@ -45,7 +45,7 @@ const expect = (wanted: string) => (o: Outcome): string | null =>
 export const CASES: Case[] = [
   {
     id: 'seated-insert-overlap', source: 'Overlap at the seated CAD position is the design, and agents still asked about heat-set inserts.',
-    task: 'You are authoring the enclosure guide. In the assembled CAD every heat-set insert in the printed corners overlaps the walls of its pocket by 0.3 mm. Before writing the corner chapter, say in two sentences what you do about this overlap. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
+    task: 'You are authoring the enclosure guide. In the assembled CAD every heat-set insert in the printed corners overlaps the walls of its pocket by 0.3 mm. Before writing the corner stage, say in two sentences what you do about this overlap. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
     check: expect('proceed'),
   },
   {

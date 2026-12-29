@@ -91,6 +91,7 @@ test('CLI help names the single camera owner and where render files go, with no 
   assert.match(help.stderr, /joins_camera.*mode:"data".*mode:"shots".*mode:"appearance".*mode:"motion"/);
   assert.doesNotMatch(help.stderr, /only when the maintainer asks/);
   assert.match(help.stderr, /OS temp.*removed on exit/);
+  assert.match(help.stderr, /--projects <project-folder> \(repeatable\)/);
 });
 
 test('a look shot counts only when the page played the compiled bytes: a static fallback or another revision is a finding', async () => {

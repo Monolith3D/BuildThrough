@@ -131,7 +131,7 @@ export function renderJoin(project: Project, id: string, built: Compiled, cover 
 
 export function coverBuild(built: Compiled, id: string): Compiled {
   const { guide, steps } = built.made, selected = steps.filter(step => step.join === id && guide.pages.some(page => page.id === step.key && page.tile)), tiles = new Set(selected.map(step => step.key));
-  if (!selected.length) refuse('NO_RENDER_STEP', 'this join is not the selected chapter cover', { join: id });
+  if (!selected.length) refuse('NO_RENDER_STEP', 'this join is not the selected stage cover', { join: id });
   const pages = guide.pages.map((page, at) => {
     if (tiles.has(page.id)) { const { view: _view, focus: _focus, follows: _follows, ...rest } = page; return { ...rest, ...(page.cover ?? { ...(page.view ? { view: page.view } : {}), ...(page.focus === undefined ? {} : { focus: page.focus }) }), keyed: true as const }; }
     if (!page.follows || !tiles.has(guide.pages[at - 1]?.id ?? '')) return page;
