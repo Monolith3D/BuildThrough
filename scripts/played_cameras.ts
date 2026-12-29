@@ -11,9 +11,9 @@ import type { CameraProjection, CameraRig, CameraStop, MeshPlacements } from '..
 import { upOf } from '../server/frames/camera_frame.ts';
 export { upOf };
 import { PROJECTS_ENV, projectCheckFile, projectFile, projectFileRel, projectFolders } from '../server/project_files.ts';
-import { PLUGINS_ENV, configurePlugins, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
+import { PLUGINS_ENV, pluginsRoots, takePluginsOption } from '../server/plugins.ts';
 import { readGuide } from '../server/guide_file.ts';
-import { profilePluginFolders } from './site.ts';
+import { profileProjectFolders, withSiteProfileEnv } from './site_profile_env.ts';
 import { TRUNK_REF, gitText, withProjects } from './script_utils.ts';
 
 const FORMAT = 'monolith-played-cameras-v1';
@@ -331,15 +331,11 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     const cliProjects = args.projects as string[] | null;
-    return withProjects(cliProjects?.length ? cliProjects : null, () => {
+    const site = args.site ? path.resolve(String(args.site)) : null;
+    return withSiteProfileEnv(site, () => withProjects(cliProjects?.length ? cliProjects : site ? profileProjectFolders(site) : null, () => {
       const only = args.only as string | null;
       const dir = args.pins ? path.resolve(String(args.pins)) : null;
       const all = Boolean(args.all);
-      const site = args.site ? path.resolve(String(args.site)) : null;
-      if (site && !pluginsRoots().length) {
-        const sitePlugins = profilePluginFolders(site);
-        if (sitePlugins.length) configurePlugins(sitePlugins);
-      }
     const folders = projectFoldersAt(site);
     if (!folders.length && !only) {
       console.log('played cameras: skipped, no project folders given (pass --projects, --site or set BUILDER_RELEASED_PROJECTS)');
@@ -392,7 +388,7 @@ export async function main(argv: string[]): Promise<number> {
     } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
     console.log(`played cameras ${failed ? 'DIFFER' : 'identical'}`);
     return failed ? 1 : 0;
-    });
+    }));
   } finally {
     if (savedPlugins === undefined) delete process.env[PLUGINS_ENV];
     else process.env[PLUGINS_ENV] = savedPlugins;

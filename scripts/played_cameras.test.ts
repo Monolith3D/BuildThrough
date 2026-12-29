@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { at, must } from '../server/checked.ts';
 import { cameraOf, compareCameras, coverOf, differenceLines, inTurns, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
+import { LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PAIRS_ENV, PLUGINS_ENV, STANDARD_COMPONENTS_ENV, profilePluginFolders, profileProjectFolders, siteProfileEnv, withSiteProfileEnv } from './site_profile_env.ts';
 import { RELEASED_ENV } from '../tests/released.support.ts';
 import { PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
 import { combinationsOf, compare as comparePlayback, configurationDifferences, coverSample, SAMPLE_TIMES } from './compare-playback.ts';
@@ -217,4 +218,59 @@ test('releasedDatasets reads only caller-named projects and check with no projec
   assert.deepEqual(releasedDatasets(root), ['demo']);
   process.env[RELEASED_ENV] = '';
   assert.deepEqual(releasedDatasets(root), []);
+});
+
+test('siteProfileEnv and withSiteProfileEnv resolve site profile settings and restore env on exit', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-profile-env-'));
+  const siteFile = path.join(dir, 'sites', 'private.json');
+  const keys = [PAIRS_ENV, STANDARD_COMPONENTS_ENV, LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PLUGINS_ENV] as const;
+  const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+  try {
+    assert.deepEqual(profileProjectFolders(siteFile), []);
+    assert.deepEqual(profilePluginFolders(siteFile), []);
+    assert.deepEqual(siteProfileEnv(siteFile), {});
+    assert.equal(withSiteProfileEnv(null, () => 'plain'), 'plain');
+    fs.mkdirSync(path.join(dir, 'proj'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'proj', 'project.json'), '{}');
+    fs.mkdirSync(path.dirname(siteFile), { recursive: true });
+    fs.writeFileSync(siteFile, JSON.stringify({
+      format: 'builder-site-v1',
+      pairs: '../pairs',
+      standardComponents: '../standard-components',
+      libraryPartNames: true,
+      materials: '../materials/list.json',
+      plugins: ['./plugins/demo'],
+      projects: [{ path: '../proj' }],
+    }));
+    assert.deepEqual(profileProjectFolders(siteFile), [path.join(dir, 'proj')]);
+    assert.deepEqual(profilePluginFolders(siteFile), [path.join(dir, 'sites', 'plugins', 'demo')]);
+    for (const k of keys) delete process.env[k];
+    assert.deepEqual(siteProfileEnv(siteFile), {
+      [PAIRS_ENV]: path.join(dir, 'pairs'),
+      [STANDARD_COMPONENTS_ENV]: path.join(dir, 'standard-components'),
+      [LIBRARY_PART_NAMES_ENV]: '1',
+      [MATERIALS_ENV]: path.join(dir, 'materials', 'list.json'),
+      [PLUGINS_ENV]: path.join(dir, 'sites', 'plugins', 'demo'),
+    });
+    const seen = await withSiteProfileEnv(siteFile, async () => ({
+      pairs: process.env[PAIRS_ENV],
+      std: process.env[STANDARD_COMPONENTS_ENV],
+      lib: process.env[LIBRARY_PART_NAMES_ENV],
+      mat: process.env[MATERIALS_ENV],
+      plug: process.env[PLUGINS_ENV],
+    }));
+    assert.equal(seen.std, path.join(dir, 'standard-components'));
+    assert.equal(seen.pairs, path.join(dir, 'pairs'));
+    assert.equal(seen.lib, '1');
+    assert.equal(seen.mat, path.join(dir, 'materials', 'list.json'));
+    assert.equal(seen.plug, path.join(dir, 'sites', 'plugins', 'demo'));
+    for (const k of keys) assert.equal(process.env[k], undefined, `${k} restored after withSiteProfileEnv`);
+    process.env[STANDARD_COMPONENTS_ENV] = '/custom/std';
+    assert.equal(siteProfileEnv(siteFile)[STANDARD_COMPONENTS_ENV], undefined, 'caller env override is preserved');
+    assert.equal(withSiteProfileEnv(siteFile, () => process.env[STANDARD_COMPONENTS_ENV]), '/custom/std');
+    assert.equal(process.env[STANDARD_COMPONENTS_ENV], '/custom/std');
+  } finally {
+    for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
