@@ -320,6 +320,21 @@ function checkTurnedAxis(mesh: Float64Array, angle: number, azimuth = 0): void {
   assert.ok(Math.abs(alignment) > 0.999999, `axis ${String(found)} at tilt ${angle} and azimuth ${azimuth}`);
 }
 
+test('a tilted hex bore and an unevenly triangulated washer survive quantization', () => {
+  const nut = turnedMesh([[0, 4.6], [3.3, 4.6], [3.3, 2.5], [0, 2.5], [0, 4.6]], 6);
+  const washer = turnedMesh([[0, 5], [1, 5], [1, 2], [0, 2], [0, 5]], 32);
+  const seam = washer.vertices.push([5, 0, 0.25]) - 1;
+  washer.faces.splice(0, 1, [0, seam, 1], [seam, 32, 1]);
+  for (const [mesh, angle] of [[nut, 45], [washer, 20]] as const) {
+    const c = Math.cos(angle * Math.PI / 180), s = Math.sin(angle * Math.PI / 180);
+    const raw = tilt(Float64Array.from(mesh.vertices.flat()), c, s), step = 2 * Math.max(...raw) / 65534;
+    for (const points of [raw, raw.map(v => Math.round(v / step) * step)]) {
+      const found = must(fastenerFact(points, Int32Array.from(mesh.faces.flat()))?.axis, 'bore');
+      assert.ok(Math.hypot(at(found, 0), at(found, 1) * c + at(found, 2) * s) < 0.0001);
+    }
+  }
+});
+
 test('chamfered spacers follow their bores on a diagonal and about one axis', () => {
   for (const [radius, height, bevel] of [[4, 6.5, 0.8], [5, 8, 1]] as const) {
     const spacer = turned([[0, radius - bevel], [bevel, radius], [height - bevel, radius], [height, radius - bevel], [0, 2], [height, 2]], 32);
