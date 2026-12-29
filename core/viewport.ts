@@ -134,10 +134,15 @@ export function installAppHeight(onApply?: () => void) {
   let raf = 0;
   const apply = () => {
     raf = 0;
-    root.style.setProperty('--app-h', (vv ? vv.height : window.innerHeight) + 'px');
+    const height = (vv?.height ?? window.innerHeight) + 'px';
+    const resized = root.style.getPropertyValue('--app-h') !== height;
+    root.style.setProperty('--app-h', height);
+    root.style.setProperty('--app-top', (vv?.offsetTop ?? 0) + 'px');
     const framed = syncIslandFrame(), cornered = syncIslandCorner();
     if (syncSceneArea() || framed || cornered) ST._resizeDirty = true;
     if (SURFACES_STATE.configOn && onApply) onApply();
+    const field = document.activeElement;
+    if (resized && field?.matches('input, textarea, [contenteditable="true"]')) field.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
   const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
   vv?.addEventListener('resize', schedule);

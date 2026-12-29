@@ -3,7 +3,7 @@
   #c{ touch-action:none; }
   .lockup{ color:var(--primary-hi); font-weight:700; letter-spacing:.11em; }
   :root{ --timeline-float-gap:16px; --builder-page-max:1280px; --builder-page-pad-x:22px; --builder-page-pad-narrow:16px; --builder-page-head-top:20px; --builder-page-body-top:14px; --builder-page-body-bottom:40px; }
-  .app{ display:flex; height:100dvh; height:var(--app-h, 100dvh); }
+  .app{ position:relative; top:var(--app-top, 0px); display:flex; height:var(--app-h, 100dvh); }
   .err-banner{ position:fixed; left:14px; right:14px; top:calc(var(--header-h) + 8px); width:fit-content; margin-inline:auto; z-index:9999; max-width:560px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:rgba(40,28,28,.94); border:1px solid var(--bad-rest); border-radius:var(--r-surface); padding:10px 12px; box-shadow:var(--elev); backdrop-filter:blur(6px); font:var(--m-ui-type-body)/1.4 var(--font); color:var(--ink-strong); }
   .err-banner > div{ text-wrap:balance; }
   .err-banner.info{ background:rgba(var(--panel-rgb),.96); border-color:var(--line-strong); color:var(--txt); }
