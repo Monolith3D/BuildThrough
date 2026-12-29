@@ -19,11 +19,11 @@ const savedLoad = browserBuild.browserBuildHooks.loadTypeScript;
 let project = '';
 
 // The Builder's own compiler options, over a two-module project in a temp folder.
-function writeProject(root: string): void {
+function writeProject(root: string, include = ['src/**/*.ts']): void {
   const config = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'tsconfig.json'), 'utf8')) as { compilerOptions: Record<string, unknown> };
   // The Builder's path aliases point into its own types folder.
   const options = Object.fromEntries(Object.entries(config.compilerOptions).filter(([name]) => name !== 'paths'));
-  fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: options, include: ['src/**/*.ts'], exclude: ['**/*.test.ts'] }));
+  fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: options, include, exclude: ['**/*.test.ts'] }));
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src', 'a.ts'), "import { twice } from './b.js';\nexport const four: number = twice(2);\n");
   fs.writeFileSync(path.join(root, 'src', 'b.ts'), 'export function twice(value: number): number {\n  return value * 2;\n}\n');
@@ -229,6 +229,39 @@ test('ensureOutput removes orphaned .js and .js.map files whose .ts source was d
   assert.equal(browserBuild.ensureOutput(project, 'src/manual.js'), null);
   assert.ok(fs.existsSync(manualJs), 'hand-written .js without source map is preserved');
   fs.rmSync(manualJs, { force: true });
+});
+
+test('cold builds remove unrequested outputs only when both the map and script identify the deleted source', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-orphans-'));
+  try {
+    writeProject(root, ['**/*.ts']);
+    const dir = path.join(root, 'core', 'old');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(path.join(root, 'builder'));
+    fs.symlinkSync(path.join(root, 'src'), path.join(root, 'builder', 'linked'), 'dir');
+    for (const name of ['gone', 'live', 'manual', 'broken', 'other']) {
+      fs.writeFileSync(path.join(dir, name + '.ts'), 'export const value = 1;\n');
+    }
+    browserBuild.buildStrict(root);
+    for (const name of ['gone', 'manual', 'broken', 'other']) fs.unlinkSync(path.join(dir, name + '.ts'));
+    fs.writeFileSync(path.join(dir, 'manual.js'), 'const mine = 1;');
+    fs.writeFileSync(path.join(dir, 'broken.js.map'), '{');
+    fs.copyFileSync(path.join(dir, 'live.js.map'), path.join(dir, 'other.js.map'));
+    for (const ext of ['.js', '.js.map']) fs.copyFileSync(path.join(dir, 'gone' + ext), path.join(root, 'src', 'gone' + ext));
+    for (const run of [browserBuild.refresh, browserBuild.buildStrict]) {
+      browserBuild.forget(root);
+      for (const ext of ['.js', '.js.map']) fs.copyFileSync(path.join(root, 'src', 'gone' + ext), path.join(dir, 'gone' + ext));
+      assert.deepEqual(run(root).failed, {});
+      for (const ext of ['.js', '.js.map']) {
+        assert.ok(!fs.existsSync(path.join(dir, 'gone' + ext)));
+        assert.ok(fs.existsSync(path.join(root, 'src', 'gone' + ext)));
+        for (const kept of ['live', 'manual', 'broken', 'other']) assert.ok(fs.existsSync(path.join(dir, kept + ext)), kept);
+      }
+    }
+  } finally {
+    browserBuild.forget(root);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('warm ensureOutput reuses watched validation without re-statting every file and invalidates on edits', { timeout: 10000 }, async t => {
