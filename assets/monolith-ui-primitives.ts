@@ -31,7 +31,7 @@ interface Window {
     }
   }
 
-  interface RowSlide { raf: number; target: number; expected: number }
+  interface RowSlide { raf: number; target: number }
   const rowSlides = new WeakMap<HTMLElement, RowSlide>();
 
   function stopSlide(row: HTMLElement): void {
@@ -39,18 +39,6 @@ interface Window {
     if (!slide) return;
     global.cancelAnimationFrame(slide.raf);
     rowSlides.delete(row);
-  }
-
-  function activeSlide(row: HTMLElement): RowSlide | undefined {
-    const slide = rowSlides.get(row);
-    if (!slide) return undefined;
-    const limit = Math.max(0, row.scrollWidth - row.clientWidth);
-    if (slide.expected > limit && Math.abs(row.scrollLeft - limit) <= 1) slide.expected = row.scrollLeft;
-    if (row.scrollLeft !== slide.expected) {
-      stopSlide(row);
-      return undefined;
-    }
-    return slide;
   }
 
   function scrollRow(row: HTMLElement, left: number, smooth: boolean): void {
@@ -63,17 +51,15 @@ interface Window {
       return;
     }
     const start = performance.now(), duration = Math.min(380, Math.max(120, Math.sqrt(Math.abs(target - from)) * 19));
-    const slide: RowSlide = { raf: 0, target, expected: from };
+    const slide: RowSlide = { raf: 0, target };
     const step = (): void => {
       if (rowSlides.get(row) !== slide) return;
       if (!row.isConnected) { stopSlide(row); return; }
-      if (activeSlide(row) !== slide) return;
       const limit = Math.max(0, row.scrollWidth - row.clientWidth), goal = Math.min(target, limit);
       const progress = Math.min(1, (performance.now() - start) / duration);
       const next = Math.max(0, Math.min(limit, from + (target - from) * (1 - (1 - progress) ** 3)));
-      const done = progress >= 1 || Math.abs(goal - next) < 0.5;
+      const done = progress >= 1;
       row.scrollTo({ left: done ? goal : next, behavior: 'instant' });
-      slide.expected = row.scrollLeft;
       if (done) rowSlides.delete(row);
       else slide.raf = global.requestAnimationFrame(step);
     };
@@ -94,7 +80,7 @@ interface Window {
 
   function turnRow(row: HTMLElement, forward: boolean): void {
     const at = row.scrollLeft, limit = Math.max(0, row.scrollWidth - row.clientWidth);
-    const aim = Math.min(activeSlide(row)?.target ?? at, limit), shift = aim - at;
+    const aim = Math.min(rowSlides.get(row)?.target ?? at, limit), shift = aim - at;
     const view = row.getBoundingClientRect(), left = view.left + ROW_CLEARANCE_PX + shift, right = view.right - ROW_CLEARANCE_PX + shift;
     const boxes = Array.from(row.children, child => child.getBoundingClientRect()).filter(box => box.width);
     const next = forward ? boxes.find(box => box.right > right + 1) : boxes.reverse().find(box => box.left < left - 1);
@@ -128,7 +114,8 @@ interface Window {
         wrap.append(row, rowArrow(row, 'back'), rowArrow(row, 'forward'));
       }
       const child = (event: Event) => Array.from(row.children).find(item => event.target instanceof Node && item.contains(event.target));
-      row.addEventListener('scroll', () => { activeSlide(row); markRow(row); }, { passive: true });
+      row.addEventListener('scroll', () => { markRow(row); }, { passive: true });
+      row.addEventListener('pointerdown', () => { stopSlide(row); }, { passive: true });
       row.addEventListener('touchmove', () => { stopSlide(row); }, { passive: true });
       row.addEventListener('click', event => { const item = child(event); if (item) reveal(item, true); });
       row.addEventListener('focusin', event => { const item = child(event); if (item?.matches(':focus-visible')) reveal(item, true); });
