@@ -4,7 +4,7 @@ import path from 'node:path';
 import { meshFrameMatrix } from './placement.ts';
 import { InputError, WrongTypeError } from '../server/errors.ts';
 import { readText } from '../server/files.ts';
-import { compareCodePoints, filledText, integerFrom, isFilled, isObject, manifestParts, numberFrom, numberValueOf, show, storedText } from '../server/json_value.ts';
+import { OBJECTS_FIELD, compareCodePoints, filledText, integerFrom, isFilled, isObject, manifestParts, numberFrom, numberValueOf, show, storedText } from '../server/json_value.ts';
 import { roundHalfEven } from '../server/rounding.ts';
 import { deepCopy, dumps, isNumber, objectFrom, objectKeys, parse, setKey, toFloat } from '../server/storage_json.ts';
 import { trimText } from '../server/text.ts';
@@ -17,7 +17,6 @@ const TRANSLATION_DECIMALS = 9;
 const CENTROID_DECIMALS = 6;
 const ROTATION_INDEXES = new Set([0, 1, 2, 4, 5, 6, 8, 9, 10]);
 const TRANSLATION_INDEXES = new Set([3, 7, 11]);
-const OBJECTS_FIELD = 'objects';
 const MANIFEST_SEPARATORS = [',', ': '] as const;
 const CONTAINER_EXPLAINS = 0.5;
 const RENAMED_ROOT_DELTA = 2;
@@ -610,13 +609,5 @@ export function writeProjectManifest(outputDir: string, datasetId: string, optio
   return { ...report, faceGroups: Object.keys(faceGroups.groups as Dict).length };
 }
 
-export function componentObjects(manifest: unknown): Map<string, string> {
-  const objects = new Map<string, string>();
-  for (const entry of isObject(manifest) ? objectKeys(manifest).map(key => manifest[key]) : []) {
-    const listed = isObject(entry) ? entry[OBJECTS_FIELD] : null;
-    if (isObject(listed)) for (const comp of objectKeys(listed)) if (!objects.has(comp)) objects.set(comp, storedText(listed[comp]));
-  }
-  return objects;
-}
-
+export { componentObjects } from '../server/json_value.ts';
 export const dumpManifest = (document: unknown): string => dumps(document, { ensureAscii: false, separators: MANIFEST_SEPARATORS });

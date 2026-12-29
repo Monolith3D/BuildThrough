@@ -18,15 +18,15 @@ import * as extensions from './extensions.ts';
 import { AuthorizationError, LOCAL_ACTOR } from './studio_authz.ts';
 import * as localState from './studio_local_state.ts';
 import * as revisionHistory from './studio_revision_history.ts';
-import * as builderVersion from '../pipeline/builder_version.ts';
-import * as datasetRegistry from '../pipeline/dataset_registry.ts';
+import * as builderVersion from './builder_version.ts';
+import { registryConfig } from './dataset_documents.ts';
 import { BUILDER_FILES, DATA_DIR, PROJECTS_DIR, areaFolder, areaFolderRel, builderFile, dataArea, projectFileRel, projectFolders, projectSource, projectsRegistry, settingsWithProjects, type ProjectFileKind } from './project_files.ts';
 import { loadTheme, themePage, themeSettings, type SiteTheme } from './theme.ts';
 import { PLUGINS_DIR, loadPlugins, pluginBrowserFile, pluginsPage, type SitePlugin } from './plugins.ts';
 import { ensureNodePluginsLoaded } from './plugin_runtime.ts';
 import { siteGlobalLook } from './global_look.ts';
-import { threePackageFile } from '../pipeline/three_package.ts';
-import { PART_STEP_DIR, hardwarePackStepFile, libraryPartNames } from '../pipeline/standard_components.ts';
+import { threePackageFile } from './three_package.ts';
+import { PART_STEP_DIR, hardwarePackStepFile, libraryPartNames } from './standard_components.ts';
 
 type Dict = Record<string, unknown>;
 
@@ -208,7 +208,7 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
   const root = resolvePath(dataRoot || APP_DIR);
   if (root !== APP_DIR) throw new InputError('this server mounts only its own Builder app root');
   Object.assign(appState, rootDirs(root));
-  datasetRegistry.registryConfig.BUILDER_ROOT = root;
+  registryConfig.BUILDER_ROOT = root;
   const layout = localState.stateLayout(APP_DIR);
   revisionHistory.historyConfig.HERE = root;
   revisionHistory.historyConfig.HISTORY_DIR = layout.history;

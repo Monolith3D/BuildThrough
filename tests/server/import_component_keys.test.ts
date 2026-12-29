@@ -14,7 +14,7 @@ import { resolvePath } from '../../server/files.ts';
 import { emptyGraph } from '../../server/joins/model.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects, projectFolders, projectsRegistry } from '../../server/project_files.ts';
 import { parse } from '../../server/storage_json.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 import { storePlan } from './stored_plan.support.ts';
 import { STATE_ROOT_ENV } from '../../server/studio_local_state.ts';
 import { CleanRoom, kernelSkip, runGreenImport, writeBoxStep } from './import_clean_room.support.ts';

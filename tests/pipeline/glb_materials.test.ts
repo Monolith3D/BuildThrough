@@ -1,5 +1,5 @@
 // The materials of a binary glTF, per geometry, as trimesh loaded them for the
-// import's material discovery (server/studio_import.ts discoverGlbMaterials).
+// import's material discovery (pipeline/studio_import.ts discoverGlbMaterials).
 //
 // The expected values are what trimesh 4.12 gave for the same file: uint8 RGBA
 // colours rounded half to even, an opaque alpha added to an RGB triple, the
@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { glbMaterials } from '../../pipeline/glb_materials.ts';
 import { glbBytes } from '../../pipeline/quantize_glb.ts';
 import { plain } from '../../server/storage_json.ts';
-import { discoverImportMaterials } from '../../server/studio_import.ts';
+import { discoverImportMaterials } from '../../pipeline/studio_import.ts';
 
 type Dict = Record<string, unknown>;
 

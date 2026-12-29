@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 import { StaleRevError } from '../../server/errors.ts';
 import { prepareMatrixDoc } from '../../server/studio_file_transaction.ts';
 import { runGreenImport } from './import_clean_room.support.ts';

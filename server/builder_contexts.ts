@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { registerHooks, type ResolveFnOutput, type ResolveHookContext } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { THREE_PACKAGE_DIR } from '../pipeline/three_package.ts';
+import { THREE_PACKAGE_DIR } from './three_package.ts';
 
 const ROOT_URL = pathToFileURL(path.resolve(import.meta.dirname, '..') + path.sep).href;
 const THREE_PACKAGE_URL = pathToFileURL(THREE_PACKAGE_DIR + path.sep).href;

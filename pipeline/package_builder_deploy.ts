@@ -17,7 +17,7 @@ import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, do
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
 import { DATA_SUFFIXES } from '../core/data-files.ts';
-import * as builderVersion from './builder_version.ts';
+import * as builderVersion from '../server/builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
 import * as builderRuntimeAssets from './builder_runtime_assets.ts';
 import { computeRuntimeClosure } from './builder_runtime_closure.ts';

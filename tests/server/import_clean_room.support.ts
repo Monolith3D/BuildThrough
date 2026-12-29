@@ -10,7 +10,7 @@ import path from 'node:path';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
 import { resolvePath } from '../../server/files.ts';
 import { PROJECT_DOCUMENT, configureProjects, projectsRoots } from '../../server/project_files.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 
 export { kernelSkip, writeBoxStep } from '../pipeline/step_kernel.support.ts';
 

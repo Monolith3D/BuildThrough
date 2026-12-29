@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { projectBase } from '../core/dataset-schema.ts';
 import { projectAddress, projectFolders, projectSource, readerRow, sourceFile } from './project_files.ts';
+import { resolvePath } from './files.ts';
+
+export const registryConfig = { BUILDER_ROOT: resolvePath(path.join(import.meta.dirname, '..')) };
 
 export class DatasetPathError extends Error {}
 

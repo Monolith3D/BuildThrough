@@ -10,7 +10,7 @@ import { afterEach, test } from 'node:test';
 import { got } from '../../server/checked.ts';
 import { resolvePath } from '../../server/files.ts';
 import { dumps, plain } from '../../server/storage_json.ts';
-import { discoverImportMaterials, importConfig, rel, storedPath } from '../../server/studio_import.ts';
+import { discoverImportMaterials, importConfig, rel, storedPath } from '../../pipeline/studio_import.ts';
 
 const savedImport = { ...importConfig };
 
