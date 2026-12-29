@@ -974,7 +974,7 @@ body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size
   .bomcat > .flagpanel, .primer-plain > .flagpanel{ width:auto; margin:4px var(--card-pad-x) 12px; }
   .pkglist .pkgrow:has(> .flagbtn), .pkgrow span:has(> .flagbtn){ position:relative; }
   .pkglist .pkgrow.pkgitem > .flagbtn{ position:absolute; right:var(--card-pad-x); top:8px; }
-  .pkglist .pkgrow.pkgitem:has(> .flagbtn) > code{ margin-right:30px; }
+  .pkglist .pkgrow.pkgitem:has(> .flagbtn) > :is(code, a){ margin-right:30px; }
   .partdlg .flagline{ margin-top:14px; }
   .partdlg .flagline > .flagpanel{ order:0; margin:6px 0 0; }
   .err-banner > .flagpanel{ flex:1 0 100%; margin:0; }
