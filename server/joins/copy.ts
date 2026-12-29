@@ -47,9 +47,11 @@ function partTypeMismatch(label: string, parts: string[], action: string): boole
   return !!named && !normalized(action).includes(named) && structural.includes(named) && structural.some(n => type(n) !== type(named));
 }
 
+const ARTICLE_BEFORE = /\b(?:on|in|of|to|for|with|as|at|by|from|into|onto|over|under|near|like)\s+$/i;
+
 function isLowerPartLetter(text: string, letter: string, offset: number): boolean {
   if (letter === 'x' && /\d\s+$/.test(text.slice(0, offset)) && /^\s+\d/.test(text.slice(offset + 1))) return false;
-  if (letter === 'a' && offset > 0 && /\s$/.test(text.slice(0, offset)) && /^\s+[A-Za-z]/.test(text.slice(offset + 1))) return false;
+  if (letter === 'a' && ARTICLE_BEFORE.test(text.slice(0, offset)) && /^\s+[A-Za-z]{2,}/.test(text.slice(offset + 1))) return false;
   return true;
 }
 

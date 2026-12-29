@@ -283,13 +283,15 @@ test('imported part identities keep their physical specification, authored copy 
   assert.deepEqual(found.map(o => `${o.rule} ${o.where.path}`), ['CONFIGURATION_CODE pages[0].title']);
 });
 
-test('DISPLAY_CASE allows dimension separators and English articles while still catching part letters', () => {
+test('DISPLAY_CASE allows dimension separators and prepositional articles while still catching part letters', () => {
   for (const ok of ['M5 shim, 8 x 1 mm', '5 x 3 mm latex (3050)', 'O-ring 29.6 x 3.55 mm (36.7 mm OD)', '100W PTC heater core (98 x 32 mm)', 'Daylight on a Matchstick']) {
     assert.deepEqual(validateCopyString(ok, { path: 'partNames' }, {}, true, 'callout', true), [], ok);
   }
-  for (const bad of ['flap rail a', 'Knuckle c', 'Printed 6mm AWD XY joint right a', 'Bracket a (left)', 'Housing x', 'a bolt']) {
+  for (const bad of ['flap rail a', 'Knuckle c', 'Printed 6mm AWD XY joint right a', 'Printed 6mm AWD XY joint left a no live shaft', 'Bracket a left', 'Bracket a (left)', 'Housing x', 'a bolt']) {
     assert.ok(rules(validateCopyString(bad, { path: 'partNames' }, {}, true, 'callout', true)).includes('DISPLAY_CASE'), bad);
   }
+  assert.equal(readerName('bracket_a_left'), 'Bracket A left');
+  assert.equal(readerName('knuckle_c_left'), 'Knuckle C left');
 });
 
 test('REPEATED_TITLE allows consecutive steps moving disjoint parts of the same type without explicit move labels', () => {

@@ -178,4 +178,17 @@ test('a configuration without optional rest parts finishes cleanly on the comple
   const unconnected = modelOf(withMount, [{ id: 'rest', verb: 'given' }, lid]);
   assert.ok(blocking(unconnected).includes('REST_EMPTY rest'));
   assert.ok(looseInstanceProblems(unconnected).some(p => p.join === 'lid'));
+  // An always-empty rest where the consuming rest-chain join exists in no configuration is still an authoring error.
+  const allOnLid: Json = { id: 'lid', chapter: 'Prepare the lid', base: { part: { occ: ['lid'] } }, inputs: [{ part: { occ: ['screw'] }, how: place('+z', 10) }, { part: { occ: ['base'] }, how: place('-z', 10) }] };
+  const alwaysEmpty = modelOf(design(machine), [{ id: 'rest', verb: 'given' }, allOnLid, offRest({ result: 'lid' })]);
+  assert.ok(blocking(alwaysEmpty).includes('REST_EMPTY rest'));
+  assert.ok(looseInstanceProblems(alwaysEmpty).some(p => p.join === 'lid'));
+  // Editing the consuming rest-chain join input on the same project invalidates loose-instance memoization in both directions.
+  const shared = design(machine, [
+    { params: { mount: 'adapter' }, parts: ['base', 'lid', 'screw'] },
+    { params: { mount: 'direct' }, parts: ['lid', 'screw'] },
+  ]);
+  assert.ok(looseInstanceProblems(modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ part: { occ: ['base'] } })])).some(p => p.join === 'lid'));
+  assert.deepEqual(looseInstanceProblems(modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ result: 'lid' })])), []);
+  assert.ok(looseInstanceProblems(modelOf(shared, [{ id: 'rest', verb: 'given' }, lid, offRest({ part: { occ: ['base'] } })])).some(p => p.join === 'lid'));
 });
