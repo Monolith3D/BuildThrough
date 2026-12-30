@@ -164,5 +164,8 @@ test('a row that repeats another one elsewhere places its file a second time, an
   assert.deepEqual(seatsOf({ one: pair, two: [...pair].reverse() }), [[[...IDENTITY]]], 'the same screws in another order');
   assert.deepEqual(seatsOf({ one: pair, two: shifted }), [[[...IDENTITY], [1, 0, 0, 320, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]], 'shifted screws in another order');
   assert.deepEqual(seatsOf({ one: [plate], two: mirrored }), [[[...IDENTITY]]], 'a mirrored part');
-  assert.deepEqual(seatsOf({ one: [plate], two: [...mirrored, { ...plate, occId: 'unknown' }] }), [[[...IDENTITY]]], 'a part the model does not have');
+  assert.deepEqual(seatsOf({ one: first, two: [...second, { ...plate, occId: 'unknown' }] }), [[[...IDENTITY]]], 'a part the model does not have');
+  const turnedPair = [screw('up-3', 32, -1, -1), screw('down-3', 32, 1, 1)];
+  parts.push(...turnedPair);
+  assert.deepEqual(seatsOf({ one: first, pair, two: second, turnedPair }), [[[...IDENTITY], mm]], 'symmetric screws in a row of their own follow the seat the file has');
 });

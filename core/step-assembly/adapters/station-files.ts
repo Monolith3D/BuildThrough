@@ -18,22 +18,27 @@ const sameMatrix = (a: Matrix16, b: Matrix16): boolean => a.every((v, i) => Math
 const trace = (m: Matrix16): number => (m[0] as number) + (m[5] as number) + (m[10] as number);
 
 /** The rigid move that puts every part of one row on a part of the other, or null when the rows are not copies.
-    Parts placed symmetrically allow several moves. The one that turns the least is taken. */
-function moveBetween(from: readonly ManifestPart[], to: readonly ManifestPart[]): Matrix16 | null {
+    Parts placed symmetrically allow several moves. A seat the file already has goes first, then the move that turns the least. */
+function moveBetween(from: readonly ManifestPart[], to: readonly ManifestPart[], known: readonly Matrix16[]): Matrix16 | null {
   const seats = (parts: readonly ManifestPart[]) => parts.flatMap(part => part.m?.length === 16 ? [{ comp: part.comp, at: part.m.map((v, i) => i % 4 === 3 && i < 12 ? v * 10 : v) }] : []);
   const own = seats(from), other = seats(to), first = own[0];
   if (!first || own.length !== from.length || other.length !== to.length || own.length !== other.length) return null;
+  const fits = (move: Matrix16): boolean => {
+    const left = [...other];
+    return own.every(part => {
+      const at = multiply(move, part.at), found = left.findIndex(o => o.comp === part.comp && sameMatrix(o.at, at));
+      if (found >= 0) left.splice(found, 1);
+      return found >= 0;
+    });
+  };
+  const seat = known.find(fits);
+  if (seat) return seat;
   const back = invertRigid(first.at);
   let best: Matrix16 | null = null;
   for (const target of other) {
     if (target.comp !== first.comp) continue;
-    const move = multiply(target.at, back), left = [...other];
-    if (determinant(move) < 0 || best && trace(move) <= trace(best)) continue;
-    if (own.every(part => {
-      const at = multiply(move, part.at), found = left.findIndex(o => o.comp === part.comp && sameMatrix(o.at, at));
-      if (found >= 0) left.splice(found, 1);
-      return found >= 0;
-    })) best = move;
+    const move = multiply(target.at, back);
+    if (determinant(move) > 0 && (!best || trace(move) > trace(best)) && fits(move)) best = move;
   }
   return best;
 }
@@ -73,7 +78,7 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
     if (known) {
       const { seats, seatIds } = known.entry;
       // A row that repeats another row of this file in a second place is a second copy of the file. Any other row is more of the same file.
-      const move = known.rows.map(row => moveBetween(row, rowParts)).find(m => m && !sameMatrix(m, IDENTITY));
+      const move = known.rows.map(row => moveBetween(row, rowParts, seats)).find(m => m && !sameMatrix(m, IDENTITY));
       if (!move) known.rows.push(rowParts);
       let seat = move ? seats.findIndex(at => sameMatrix(at, move)) : 0;
       if (move && seat < 0) seat = seats.push(move) - 1;
