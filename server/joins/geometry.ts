@@ -409,6 +409,12 @@ function keptOf(dataset: string, force = false): Kept {
     }
   };
 }
+function keepSwept(answers: Kept, k: Pick<SweepKey, 'key' | 'bare'>, own: StoredAnswer): StoredAnswer {
+  const stands = answers.keep(k.key, own);
+  if (stands.status !== 'clear' || own.deflection.length || k.bare === k.key) return stands;
+  const bare = answers.keep(k.bare, own);
+  return bare.status === 'collision' ? answers.keep(k.key, bare) : stands;
+}
 
 const SEATED_STARTS: ReadonlySet<Operation['kind']> = new Set(['actuate', 'unscrew', 'retighten', 'leave', 'push']);
 function startSpecOf(sm: SampleModel, piece: Piece, spec: SweepSpec): StartSpec | null {
@@ -613,7 +619,7 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
         seat: toIdx(answer.seat), deflection: toIdx(answer.deflection), thread: toIdx(answer.thread),
         excusedNames: answer.deflection.map(([m, c]) => `${nameOf(project, m)} x ${nameOf(project, c)}`),
       };
-      const own = { ...stored, order: k.order }, same = stored.status === 'clear' && !stored.deflection.length && k.bare !== k.key ? answers.keep(k.bare, own) : own, stands = answers.keep(k.key, same);
+      const own = { ...stored, order: k.order }, stands = keepSwept(answers, k, own);
       if (stands !== own) return { ...fromStored(project, k, stands, piece.phases), reused: false };
     }
     return pieceResultFrom(project, piece.phases, answer, false);
@@ -1143,7 +1149,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
 }
 
 export const testing = {
-  absentParts, phasePairs, readWorkingBoxes, sweepWith, startInside, startPairs, startReason, poseBox, sweptBoxOver, turnReach, distances, piecesOf, keptAnswer, keptOf, answerFile, guidedPieces,
+  absentParts, phasePairs, readWorkingBoxes, sweepWith, startInside, startPairs, startReason, poseBox, sweptBoxOver, turnReach, distances, piecesOf, keptAnswer, keptOf, keepSwept, answerFile, guidedPieces,
   specOf: (project: Project, catalog: Catalog, op: Operation) => specOf(project, catalog, { op, movers: op.movers, phases: checkPhases(op) }),
   mover: (g: BuildGeometry, hinge: HingeFrame | null, rotations?: Map<string, FrameRotation>) => createMover(g, hinge, rotations),
   keyOf: (project: Project, sm: SampleModel, catalog: Catalog, op: Operation, movers: string[]) => situationOf(project, sm, catalog, { op, movers, phases: checkPhases(op) }).key,

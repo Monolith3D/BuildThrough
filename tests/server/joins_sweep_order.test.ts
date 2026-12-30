@@ -123,6 +123,12 @@ test('a clear answer is read whatever order a sweep takes its pairs in, a collis
     // What another order met is no reason to take the clear of the same motion without its declared deflections.
     writeAnswer(one.dataset, 'ab-bare', { ...clear });
     assert.equal(testing.keptAnswer(one.dataset, { key: 'ab-two-processes', order: 'fourth', bare: 'ab-bare' }), null);
+    // The same motion without its declared deflections gets a clear only when no order has met a collision with them.
+    here.keep('ab-declared', met);
+    assert.deepEqual([testing.keepSwept(here, { key: 'ab-declared', bare: 'ab-undeclared' }, clear).status, here.read('ab-undeclared')], ['collision', null]);
+    here.keep('ab-undeclared', met);
+    assert.deepEqual([testing.keepSwept(here, { key: 'ab-declared-later', bare: 'ab-undeclared' }, clear).status, here.read('ab-declared-later')?.status], ['collision', 'collision']);
+    assert.deepEqual([testing.keepSwept(here, { key: 'ab-free', bare: 'ab-free-undeclared' }, clear).status, here.read('ab-free')?.status, here.read('ab-free-undeclared')?.status], ['clear', 'clear', 'clear']);
   } finally { Object.assign(boxes, aside); }
   // A collision kept by the content key alone, as answers were kept before: it is not read, the sweep is made again.
   const p = project('order-legacy', { ab: ['plate', 'insert', 'stopA', 'stopB'] });
