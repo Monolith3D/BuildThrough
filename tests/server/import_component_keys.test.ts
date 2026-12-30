@@ -255,6 +255,10 @@ test('--step imports a file from where it lies, and --promote installs that resu
     assert.throws(() => builderImport.promote(DATASET, id, { unchanged: true }), /the project changed after this import read it/);
     fs.rmSync(projectDir, { recursive: true });
     const stored = builderImport.importInternals.jobs.get(id) as Dict, { live_hashes: live } = stored;
+    const meta = path.join(builderImport.storedPath(String(looked.job.work_dir)), 'export_meta.json'), written = fs.readFileSync(meta);
+    fs.writeFileSync(meta, 'not json');
+    assert.equal(await current(), null, 'a result that no longer reads is not used');
+    fs.writeFileSync(meta, written);
     delete stored['live_hashes'];
     assert.equal(await current(), null, 'an import from before the project was recorded is not used');
     stored['live_hashes'] = live;
@@ -266,6 +270,13 @@ test('--step imports a file from where it lies, and --promote installs that resu
     const over = await run('--promote');
     assert.deepEqual([over.reused, over.job.job_id === looked.job.job_id], [false, false]);
     const again = await run();
+    const saved = { ...builderImport.importPipeline }, manifest = path.join(projectDir, 'model', 'manifest.json'), before = fs.readFileSync(manifest);
+    builderImport.importPipeline.checkDataset = paths => { fs.appendFileSync(manifest, '\n'); return saved.checkDataset(paths); };
+    try {
+      const { job_id: during } = builderImport.runImport(DATASET, { projectDir, step });
+      await builderImport.runningJobs.get(String(during));
+      assert.match(String(builderImport.importStatus(String(during)).error), /the project changed during the import/);
+    } finally { Object.assign(builderImport.importPipeline, saved); fs.writeFileSync(manifest, before); }
     fs.appendFileSync(step, '\n');
     const changed = await run('--promote');
     assert.deepEqual([changed.reused, changed.job.job_id === again.job.job_id], [false, false]);

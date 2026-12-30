@@ -112,7 +112,7 @@ export async function main(argv: string[], write: (text: string) => void = text 
     const intake = path.join(layout.intake, dataset);
     Object.assign(builderImport.importConfig, { INTAKE_ROOT: layout.intake, TRANSACTION_ROOT: layout.transactions, TRANSACTION_INDEX: path.join(layout.transactions, 'index.json') });
     if (step !== undefined) {
-      if (!/[^/\\]\.(step|stp)$/i.test(step) || !fs.statSync(step, { throwIfNoEntry: false })?.isFile()) {
+      if (!/[^.].*\.(step|stp)$/i.test(path.basename(resolvePath(step))) || !fs.statSync(step, { throwIfNoEntry: false })?.isFile()) {
         process.stderr.write(`no STEP file at ${step}\n`);
         return 2;
       }

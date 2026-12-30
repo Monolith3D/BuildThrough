@@ -431,18 +431,20 @@ function inputHashes(item: Dict): Dict {
   return Object.fromEntries([...paths].map(([key, target]) => [key, sha256(target)]));
 }
 
+const LIVE_INPUTS: ProjectFileKind[] = ['manifest', 'fusionIdentity', 'sourceContract', 'materialBindings'];
 const liveHashes = (projectDir: string): Dict => {
-  const manifest = inProjectDir(projectDir, 'manifest'), read = [manifest, path.join(path.dirname(manifest), 'fusion_identity.json'), inProjectDir(projectDir, 'sourceContract'), inProjectDir(projectDir, 'materialBindings')];
+  const read = LIVE_INPUTS.map(kind => inProjectDir(projectDir, kind));
   return Object.fromEntries(read.map(file => [path.basename(file), fs.existsSync(file) ? sha256(file) : null]));
 };
 
-const libraryHashes = (workDir: string): Dict => {
+const libraryHashes = (names: readonly string[]): Dict => Object.fromEntries(names.map(name => {
+  const bytes = catalogueFile(name);
+  return [name, bytes && sha256Buf(bytes)];
+}));
+const libraryFiles = (workDir: string): string[] => {
   const { product_materials: products } = readJson(path.join(workDir, 'export_meta.json'), {}) as { product_materials?: Record<string, { library?: string; library_candidate?: { ids: string[] } }> };
   const used = new Set(Object.values(products ?? {}).flatMap(({ library, library_candidate: named }) => [...(library ? [library] : []), ...(named?.ids ?? [])])), catalogue = readCatalogue();
-  return Object.fromEntries(['catalogue.json', ...[...used].sort().flatMap(id => catalogue[id]?.glb ?? [])].map(name => {
-    const bytes = catalogueFile(name);
-    return [name, bytes && sha256Buf(bytes)];
-  }));
+  return ['catalogue.json', ...[...used].sort().flatMap(id => catalogue[id]?.glb ?? [])];
 };
 const pathsOf = ({ step, steps, obj, appearances, occurrences, confirmations }: Dict): unknown[] => [step, steps, obj, appearances, occurrences ?? null, confirmations ?? null];
 
@@ -536,7 +538,7 @@ async function runJob(jobId: string, dataset: string): Promise<void> {
     patchJob(job, { work_dir: rel(workDir), item, input_hashes: inputHashes(item), live_hashes: liveHashes(projectDirOf(job)), source_fidelity_version: importPipeline.sourceFidelity.VERSION }, true);
     const ok = await stage(job, 'intake', async print => {
       const result = await runIntakeStage(item, workDir, print);
-      patchJob(job, { library_hashes: libraryHashes(workDir) }, true);
+      patchJob(job, { library_hashes: libraryHashes(libraryFiles(workDir)) }, true);
       return result;
     })
       && await stage(job, 'identity', () => runGate0Stage(workDir))
@@ -548,7 +550,9 @@ async function runJob(jobId: string, dataset: string): Promise<void> {
     patchJob(job, { ok, gates_green: ok });
     if (ok) {
       if (!jsonEquals(job.input_hashes, inputHashes(item))) throw new StageFailed('CAD inputs changed during import');
-      patchJob(job, { materials: discoverImportMaterials(workDir), existing_material_bindings: existingMaterialBindings(projectDirOf(job)), output_hashes: jobOutputHashes(workDir) });
+      const bindings = existingMaterialBindings(projectDirOf(job));
+      if (!jsonEquals(job.live_hashes, liveHashes(projectDirOf(job)))) throw new StageFailed('the project changed during the import');
+      patchJob(job, { materials: discoverImportMaterials(workDir), existing_material_bindings: bindings, output_hashes: jobOutputHashes(workDir) });
     }
     patchJob(job, { finished_at: now(), state: ok ? 'done' : 'failed' }, true);
   } catch (error) { failJob(job, 'failed', errorText(error), true); }
@@ -563,7 +567,7 @@ const importOptions = (opts: ImportOptions): ImportOptions => ({ ...opts, projec
 export function currentImport(dataset: string, opts: ImportOptions): string | null {
   loadPersistedJobs();
   const datasetId = safeId(dataset), options = importOptions(opts), item = itemForDataset(datasetId, options.step), live = liveHashes(options.projectDir);
-  const job = [...JOBS.values()].reverse().find(each => each.dataset === datasetId && each.state === 'done' && jsonEquals(each.opts, options) && jsonEquals(pathsOf(each.item as Dict), pathsOf(item)) && jsonEquals(each.live_hashes, live) && jsonEquals(each.library_hashes, libraryHashes(storedPath(storedText(each.work_dir)))));
+  const job = [...JOBS.values()].reverse().find(each => each.dataset === datasetId && each.state === 'done' && jsonEquals(each.opts, options) && jsonEquals(pathsOf(each.item as Dict), pathsOf(item)) && jsonEquals(each.live_hashes, live) && isObject(each.library_hashes) && jsonEquals(each.library_hashes, libraryHashes(objectKeys(each.library_hashes))));
   if (job === undefined) return null;
   try { importInternals.greenJobSteps(datasetId, storedText(job.job_id)); } catch (error) {
     if (error instanceof ImportRefusedError || error instanceof ImportNotFoundError || error instanceof StageFailed) return null;
@@ -761,7 +765,7 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
 
   const expectedTargets = fileTransaction.captureTargets([
     builderFile(importConfig.BUILDER_DIR, 'globalLook'), liveMatrixPath, liveManifestPath, liveGlbPath, liveAppearancesPath, liveFactsPath, liveDirectionalPath,
-    ...PROMOTED_RECORDS.map(inProject), ...[...Object.values(dsreg.DERIVED_FILES), BBOX_INDEX_FILE].map(derivedTarget),
+    ...PROMOTED_RECORDS.map(inProject), inProject('fusionIdentity'), ...[...Object.values(dsreg.DERIVED_FILES), BBOX_INDEX_FILE].map(derivedTarget),
   ]);
   for (const [k, v] of documentSnapshot) expectedTargets.set(k, v);
   if (options.unchanged && !jsonEquals(job.live_hashes, liveHashes(projectDir))) throw new ImportRefusedError('the project changed after this import read it: run the import again');
