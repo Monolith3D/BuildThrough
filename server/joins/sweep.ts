@@ -511,21 +511,28 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
       const bare = new Set<string>();
       const advance = async (p: Probe, keys: string[]): Promise<{ events: Map<string, AdvanceEvent>; calls: number }> =>
         (p.advance as NonNullable<Probe['advance']>)(at(from), at(to), keys.map(k => live.get(k) as [string, string]), keys.map(k => (pending.get(k) ?? 0) / span), keys.map(k => continuing.get(k) ?? null), turnOf);
+      const gone = new Set<Probe>();
       let first = true;
       while (pending.size) {
         if (checkLate()) break;
         const keys = [...pending.keys()];
-        const pool = [probe, ...(first ? [] : probe.others?.() ?? []).filter(p => typeof p.advance === 'function')].slice(0, keys.length), events = new Map<string, AdvanceEvent>();
+        const pool = [probe, ...(first ? [] : probe.others?.() ?? []).filter(p => typeof p.advance === 'function' && !gone.has(p))].slice(0, keys.length), events = new Map<string, AdvanceEvent>();
         first = false;
         const shares = pool.map((p, n) => ({ p, own: keys.filter((_, i) => i % pool.length === n) }));
-        const answers = await Promise.all(shares.map(({ p, own }) => advance(p, own).catch((error: unknown) => { if (p === probe) throw error; return null; })));
-        for (const [n, { own }] of shares.entries()) {
-          const got = answers[n] ?? await advance(probe, own);
-          for (const [k, event] of got.events) events.set(k, event);
-          sweptCalls += got.calls;
+        const calls = shares.map(({ p, own }) => p === probe ? advance(p, own) : advance(p, own).catch(() => { gone.add(p); return null; }));
+        let answers: Awaited<(typeof calls)[number]>[];
+        try { answers = await Promise.all(calls); } catch (error) { for (const call of calls) unread(call); throw error; }
+        const missed = shares.flatMap(({ own }, n) => answers[n] ? [] : own);
+        if (missed.length) {
+          if (checkLate()) break;
+          answers.push(await advance(probe, missed));
+        }
+        for (const got of answers) {
+          for (const [k, event] of got?.events ?? []) events.set(k, event);
+          sweptCalls += got?.calls ?? 0;
         }
         const next = new Map<string, number>();
-        const exactAt = new Map<number, [string, [string, string]][]>();
+        const meetAt = new Map<number, [string, [string, string], boolean][]>();
         const schedule = (k: string, nu: number): void => { if (nu > span) live.delete(k); else next.set(k, nu); };
         continuing = new Map();
         for (const k of keys) {
@@ -534,20 +541,19 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
           if (TRACE_SWEEP) traceSweep({ what: 'advance', phase: phase.label, pair: pr, from: pending.get(k), event: ev });
           const uk = Math.min(span, ev.at * span);
           if (ev.kind === 'apart') live.delete(k);
-          else if (ev.kind === 'within') { if (!await onGraze(k, pr, uk, nu => schedule(k, nu))) break; }
           else if (ev.kind === 'paused') {
             next.set(k, uk);
             if (ev.continuation) continuing.set(k, ev.continuation);
           }
           else if (ev.kind === 'bare') bare.add(k);
-          else into(exactAt, uk, () => []).push([k, pr]);
+          else into(meetAt, uk, () => []).push([k, pr, ev.kind === 'within']);
         }
-        if (unchecked) break;
-        for (const [uk, ks] of exactAt) {
-          if (probeOver(ks)) break;
-          const exact = await measureExact(atU(uk), ks.map(([, pr]) => pr), TOUCH_MM);
-          for (const [k, pr] of ks) {
-            const d = exact.get(k) as number;
+        for (const [uk, ks] of [...meetAt].sort(([a], [b]) => a - b)) {
+          const open = ks.flatMap(([k, pr, within]): [string, [string, string]][] => within ? [] : [[k, pr]]);
+          if (probeOver(open)) break;
+          const exact = open.length ? await measureExact(atU(uk), open.map(([, pr]) => pr), TOUCH_MM) : null;
+          for (const [k, pr, within] of ks) {
+            const d = within ? 0 : exact?.get(k) as number;
             if (d <= TOUCH_MM) { if (!await onGraze(k, pr, uk, nu => schedule(k, nu))) break; }
             else schedule(k, resume(pr, uk, d));
           }

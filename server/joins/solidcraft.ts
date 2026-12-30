@@ -812,7 +812,7 @@ async function askPairs(project: Project, build: Sample, g: BuildGeometry, pairs
   return answer;
 }
 export async function distanceAdvance(project: Project, build: Sample, g: BuildGeometry, pairs: [string, string][], starts: number[], continues: (Json | null)[], from: Record<string, number[]>, to: Record<string, number[]>, touch: number, cap: number, turn?: SourceTurn, timeoutMs = 600000): Promise<{ events: { kind: 'apart' | 'within' | 'undecided' | 'paused' | 'bare'; at: number; continuation?: Json }[]; calls: number }> {
-  const answer = await askPairs(project, build, g, pairs, null, 'advancing along a phase', timeoutMs, () => ({ advance: true, starts, continues, from: pairPoses(pairs, from), to: pairPoses(pairs, to), touch, cap, minLength: 1.0, depth: 12, maxMs: 15000, ...(turn ? { turn } : {}) }));
+  const answer = await askPairs(project, build, g, pairs, null, 'advancing along a phase', timeoutMs, left => ({ advance: true, starts, continues, from: pairPoses(pairs, from), to: pairPoses(pairs, to), touch, cap, minLength: 1.0, depth: 12, maxMs: Math.min(15000, left()), ...(turn ? { turn } : {}) }));
   const raw = Array.isArray(answer['events']) ? answer['events'] as Json[] : [];
   const events = pairs.map((_, i) => {
     const e = raw[i] ?? {};

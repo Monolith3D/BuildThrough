@@ -558,11 +558,14 @@ function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePo
 }
 function laneProbe(project: Project, sm: SampleModel, g: BuildGeometry, lane: GeometryLane, involved: ReadonlySet<string>, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number): Probe {
   const own: BuildGeometry = { ...g, meshed: new Set(), meshGen: -1 };
-  const there = <T>(work: () => Promise<T>): Promise<T> => inLane(lane, work);
+  const there = <T>(work: () => Promise<T>): Promise<T> => inLane(lane, work), asked = meshProbe(project, sm, own, sourcePoses, requestDeadline, there);
   return {
     measure: () => Promise.reject(new GeometryUnavailable('an exact distance is measured in the sweep\'s own session')), warm: () => {
       unread(there(() => ensureMeshes(project, sm.sample, own, involved, remainingMs(requestDeadline, 600000))));
-    }, ...meshProbe(project, sm, own, sourcePoses, requestDeadline, there)
+    }, ...asked, advance: async (...route) => {
+      claimedLanes.add(lane.id);
+      try { return await asked.advance(...route); } finally { claimedLanes.delete(lane.id); }
+    }
   };
 }
 
@@ -643,11 +646,10 @@ async function checkOne(project: Project, sm: SampleModel, catalog: Catalog, joi
   const open: OpenJoin = { left: () => jobs.length - next, run: runJob, helping: [] };
   openJoins.add(open);
   try {
-    if (lanes.length > 1) await Promise.all(lanes.map((lane, i) => i === 0 ? runJob() : inLane(lane, () => laneNow.run(lane, runJob))));
+    if (lanes.length > 1) await Promise.all(lanes.map((lane, i) => i === 0 ? runJob() : inLane(lane, () => laneNow.run(lane, runJob)).finally(() => claimedLanes.delete(lane.id))));
     else await runJob();
   } finally {
     openJoins.delete(open);
-    for (const lane of lanes.slice(1)) claimedLanes.delete(lane.id);
   }
   await Promise.all(open.helping);
   for (const [at, { op, pieces }] of work.entries()) {
