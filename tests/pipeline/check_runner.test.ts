@@ -135,6 +135,7 @@ test('the JS runner compiles the browser modules first, stops on one that does n
   try {
     for (const directory of ['core', 'scripts', 'server']) fs.mkdirSync(path.join(root, directory));
     fs.copyFileSync(path.join(BUILDER, 'scripts/run_js_tests.ts'), path.join(root, 'scripts/run_js_tests.ts'));
+    fs.copyFileSync(path.join(BUILDER, 'scripts/site_profile_env.ts'), path.join(root, 'scripts/site_profile_env.ts'));
     fs.writeFileSync(path.join(root, 'server/browser_build.ts'),
       `export * from ${JSON.stringify(pathToFileURL(path.join(BUILDER, 'server/browser_build.ts')).href)};\n`);
     fs.writeFileSync(path.join(root, 'package.json'), '{"private": true, "type": "module"}\n');
@@ -202,6 +203,7 @@ test('the JS runner fails a file over its time limit when the processors were id
     // A partial checkout: no browser project, so the runner compiles nothing. One file that takes a second and a half.
     fs.mkdirSync(path.join(root, 'scripts'));
     fs.copyFileSync(path.join(BUILDER, 'scripts/run_js_tests.ts'), path.join(root, 'scripts/run_js_tests.ts'));
+    fs.copyFileSync(path.join(BUILDER, 'scripts/site_profile_env.ts'), path.join(root, 'scripts/site_profile_env.ts'));
     fs.writeFileSync(path.join(root, 'package.json'), '{"private": true, "type": "module"}\n');
     fs.mkdirSync(path.join(root, 'core'));
     fs.writeFileSync(path.join(root, 'core/slow.test.ts'), "import { test } from 'node:test';\ntest('slow', async () => { await new Promise(done => setTimeout(done, 1500)); });\n");

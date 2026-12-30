@@ -14,8 +14,8 @@ import { canonicalMaterialKey, displayMaterialName } from '../core/material-iden
 import * as oms from './obj_master_split.ts';
 import * as fidelity from './source_fidelity.ts';
 import { catalogueFile, designFromPart, readCatalogue, type CataloguePart } from './standard_components.ts';
-import { chordToleranceMm, MESH_METHOD, partGlbProblems } from './mesh_rules.ts';
-import { accessorData, accessorValues, readGlbBytes } from './quantize_glb.ts';
+import { chordToleranceMm, isAppearanceName, MESH_METHOD, partGlbProblems } from './mesh_rules.ts';
+import { accessorData, accessorValues, pointsBounds, readGlbBytes } from './quantize_glb.ts';
 import { meshVolumeMm3 } from '../core/profile-sweep.ts';
 import { pathSegments, type BrepSignature } from './project_manifest.ts';
 import * as sx from './step_structure_extract.ts';
@@ -373,12 +373,12 @@ function writeMtl(target: string, materials: string[], mtlColors: Map<string, Rg
   fs.writeFileSync(target, lines.join('\n'), 'utf8');
 }
 
-function normalMaterial(value: unknown, fallback = UNKNOWN_MATERIAL, appearanceSource: Dict | null = null): string {
-  const raw = cleanName(value, fallback);
+function normalMaterial(value: string, appearanceSource: Dict | null = null): string {
+  const raw = cleanName(value, UNKNOWN_MATERIAL);
   if (raw === UNKNOWN_MATERIAL) return raw;
   const resolved = fas.resolveName(raw, appearanceSource), key = canonicalMaterialKey(raw);
   if (resolved !== displayMaterialName(raw)) return resolved;
-  return [...APPEARANCE_RGB_255.keys()].find(known => canonicalMaterialKey(known) === key) ?? (resolved || fallback);
+  return [...APPEARANCE_RGB_255.keys()].find(known => canonicalMaterialKey(known) === key) ?? (resolved || UNKNOWN_MATERIAL);
 }
 
 const g9 = (value: number): string => formatSignificant(value, 9);
@@ -397,9 +397,11 @@ export interface Body {
 }
 const bodyMaterials = (body: Body): string[] => (body.face_materials.length ? body.face_materials : [body.material || UNKNOWN_MATERIAL]);
 
-function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlColors: Map<string, Rgb> | null, appearanceSource: Dict | null): void {
+function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlColors: Map<string, Rgb> | null, nameOf: (value: string) => string): Map<string, number> {
   if (!bodies.length) throw new OperationError(`empty OBJ bodies for ${objectName}`);
-  const materials = [...new Set(bodies.flatMap(b => bodyMaterials(b).map(m => normalMaterial(m, UNKNOWN_MATERIAL, appearanceSource))))].sort(compareCodePoints);
+  const names = new Map([...new Set(bodies.flatMap(bodyMaterials))].map(value => [value, nameOf(value)]));
+  const counts = new Map<string, number>();
+  const materials = [...new Set(names.values())].sort(compareCodePoints);
   const out: string[] = [`mtllib ${stemOf(target)}.mtl`, `o ${sani(objectName) || 'step_mesh'}`];
   const emitTriples = (prefix: string, arr: Float64Array): void => {
     for (let i = 0; i < arr.length; i += 3) out.push(`${prefix} ${g9(f64At(arr, i))} ${g9(f64At(arr, i + 1))} ${g9(f64At(arr, i + 2))}`);
@@ -413,8 +415,12 @@ function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlC
     const triangles = body.tris.length / 3;
     const faceMats = body.face_materials.length ? body.face_materials : new Array<string>(triangles).fill(body.material || UNKNOWN_MATERIAL);
     let current: string | null = null;
-    for (let t = 0; t < Math.min(triangles, faceMats.length); t += 1) {
-      const mat = faceMats[t] || UNKNOWN_MATERIAL;
+    if (faceMats.length !== triangles) throw new OperationError(`${objectName} body ${bi}: ${triangles} faces but ${faceMats.length} appearance assignments`);
+    for (let t = 0; t < triangles; t += 1) {
+      const mat = names.get(at(faceMats, t));
+      const unbound = !mat || mat === UNKNOWN_MATERIAL || !isAppearanceName(mat);
+      if (!mat || (mtlColors && unbound) || (mat === UNKNOWN_MATERIAL && materials.length > 1)) throw new OperationError(`${objectName} body ${bi} face ${t + 1}: unbound appearance`);
+      counts.set(mat, (counts.get(mat) ?? 0) + 1);
       if (mat !== current) {
         out.push(`usemtl ${mat}`);
         current = mat;
@@ -429,16 +435,7 @@ function writeBodiesObj(target: string, bodies: Body[], objectName: string, mtlC
   });
   fs.writeFileSync(target, out.join('\n') + '\n', 'utf8');
   writeMtl(mtlPath(target), materials, mtlColors);
-}
-
-function pointsBounds(points: Float64Array): [number[], number[]] {
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i + 2 < points.length; i += 3) for (const a of AXES) {
-    const v = f64At(points, i + a);
-    if (v < numAt(lo, a)) lo[a] = v;
-    if (v > numAt(hi, a)) hi[a] = v;
-  }
-  return [lo, hi];
+  return counts;
 }
 
 const meshWorldC = (verticesCm: Float64Array, m: readonly number[]): number[] => {
@@ -582,19 +579,6 @@ export function assignObjUnits(
   return [assignments, misses];
 }
 
-const fallbackMaterial = (product: Product | null | undefined): string => (product ? materialForProduct(product)[0] || UNKNOWN_MATERIAL : UNKNOWN_MATERIAL);
-
-function unitFaceMaterials(unit: oms.ObjUnit, fallback: string, appearanceSource: Dict | null): string[] {
-  const materials = unit.face_materials.map(mat => normalMaterial(mat, fallback, appearanceSource));
-  const triCount = unit.tris.length / 3;
-  if (!materials.length) {
-    const candidates = unit.materials.filter(Boolean);
-    return new Array<string>(triCount).fill(normalMaterial(candidates.length ? candidates[0] : fallback, fallback, appearanceSource));
-  }
-  while (materials.length < triCount) materials.push(fallback);
-  return materials;
-}
-
 function unbakeNormals(normals: Float64Array, m: readonly number[]): Float64Array {
   if (!normals.length) return new Float64Array(0);
   const local = oms.unbakeVertices(normals, [numAt(m, 0), numAt(m, 1), numAt(m, 2), 0, numAt(m, 4), numAt(m, 5), numAt(m, 6), 0, numAt(m, 8), numAt(m, 9), numAt(m, 10), 0]);
@@ -660,17 +644,7 @@ function bodySetsRigidlyEqual(left: Map<string, Body>, right: Map<string, Body>)
   return !unpaired.length;
 }
 
-function dominantStableMaterialFromBodies(bodies: Body[]): string {
-  const counts = new Map<string, number>();
-  for (const body of bodies) for (const raw of bodyMaterials(body)) {
-    const mat = normalMaterial(raw, UNKNOWN_MATERIAL);
-    if (mat !== UNKNOWN_MATERIAL) counts.set(mat, (counts.get(mat) ?? 0) + 1);
-  }
-  if (!counts.size) return UNKNOWN_MATERIAL;
-  return at([...counts].map(([material, count], index) => ({ material, count, index })).sort((a, b) => b.count - a.count || a.index - b.index || compareCodePoints(a.material, b.material)), 0).material;
-}
-
-function bodiesFromObj(objPath: string, leaves: Leaf[], products: Map<string, Product>, appearanceSource: Dict | null, tracePath: string | null): [Map<string, Body[]>, Dict] {
+function bodiesFromObj(objPath: string, leaves: Leaf[], tracePath: string | null): [Map<string, Body[]>, Dict] {
   const units = oms.split(objPath);
   const unitsMeta = detectObjUnits(leaves, units);
   const assignmentTrace: Dict[] = [];
@@ -692,12 +666,11 @@ function bodiesFromObj(objPath: string, leaves: Leaf[], products: Map<string, Pr
     if (leafIndex === undefined) continue;
     const leaf = at(leaves, leafIndex);
     const comp = leaf.comp;
-    const fallback = fallbackMaterial(products.get(comp));
-    const faceMaterials = unitFaceMaterials(unit, fallback, appearanceSource);
+    const faceMaterials = unit.face_materials.map(mat => mat || UNKNOWN_MATERIAL);
     const local = oms.unbakeVertices(unit.verts, leaf.m, unitsMeta.obj_to_cm);
     const normals = unbakeNormals(unit.normals, leaf.m);
     const hash = geomHash(local, unit.tris);
-    const body: Body = { verts: local, normals: normals.length === local.length ? normals : new Float64Array(0), tris: unit.tris, face_materials: faceMaterials, material: fallback, source_unit: unit.name, source_index: unit.index, triangles: unit.tris.length / 3 };
+    const body: Body = { verts: local, normals: normals.length === local.length ? normals : new Float64Array(0), tris: unit.tris, face_materials: faceMaterials, material: UNKNOWN_MATERIAL, source_unit: unit.name, source_index: unit.index, triangles: unit.tris.length / 3 };
     let leafBodies = byLeafHash.get(leaf.source_path);
     if (leafBodies === undefined) byLeafHash.set(leaf.source_path, leafBodies = new Map<string, Body>());
     const old = leafBodies.get(hash);
@@ -780,9 +753,9 @@ export function writeStepFallbackComponent(document: sx.StepDocument, comp: stri
   const mesh = ruleMesh(document.oc, product.shape, faceAppearances(document, product));
   const cm = mesh.vertices.map(v => v / 10);
   if (!mesh.faces.length) throw new OperationError(`empty tessellation for ${comp}`);
-  writeBodiesObj(objPath, [{ verts: cm, normals: mesh.normals, tris: Int32Array.from(mesh.faces, v => v - 1), face_materials: mesh.materials, material }], comp, null, null);
+  const counts = writeBodiesObj(objPath, [{ verts: cm, normals: mesh.normals, tris: Int32Array.from(mesh.faces, v => v - 1), face_materials: mesh.materials, material }], comp, null, normalMaterial);
   return [cm, {
-    source: 'step', source_name: product.source_name, rgb: rgb === null ? null : floats(rgb), appearance: material, materials: [...new Set(mesh.materials)].sort(compareCodePoints),
+    source: 'step', source_name: product.source_name, rgb: rgb === null ? null : floats(rgb), appearance: material, materials: [...counts.keys()].sort(compareCodePoints),
     confidence: toFloat(confidence), triangles: mesh.tris, tolerance_mm: toFloat(mesh.toleranceMm), ...(mesh.invalidFaces ? { invalid_faces: mesh.invalidFaces } : {}), ...(mesh.looseFaces ? { loose_faces: mesh.looseFaces } : {})
   }, mesh.tris, material];
 }
@@ -795,7 +768,8 @@ function libraryClaims(products: Map<string, Product>, compByPath: Map<string, s
   const byPath = new Map([...compByPath].map(([route, comp]) => [pathSegments(route).slice(1).join('+'), comp]));
   for (const row of (isObject(sidecar) && Array.isArray(sidecar.occurrences) ? sidecar.occurrences : []) as Dict[]) {
     const lineage = row.lineage ? Object.keys(catalogue).filter(id => bare(catalogue[id]?.source?.lineage) === bare(row.lineage)) : [];
-    claim(byPath.get(String(row.path)), typeof row.library === 'string' ? row.library : lineage.length === 1 ? lineage[0] : undefined);
+    const inferred = lineage.length === 1 ? lineage[0] : undefined;
+    claim(byPath.get(String(row.path)), typeof row.library === 'string' ? row.library : inferred && catalogue[inferred]?.terms?.licence ? inferred : undefined);
   }
   return claims;
 }
@@ -816,13 +790,14 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
   const normals: number[] = [];
   const tris: number[] = [];
   const materials: string[] = [];
-  const colours = new Map<string, Rgb>();
+  const colours = new Map<string, Rgb>(), finishes: Dict = {};
   for (const prim of (partGlbProblems(doc, id).length ? [] : ((doc.meshes as Dict[])[0] as Dict).primitives) as Dict[]) {
     const base = verts.length / 3;
     const attributes = prim.attributes as Dict;
     const pos = read(attributes.POSITION);
     const nor = read(attributes.NORMAL);
-    const look = (doc.materials as Dict[])[Number(prim.material)] as Dict;
+    const look = (doc.materials as Dict[] | undefined)?.[Number(prim.material)];
+    if (!look?.name) throw new OperationError(`${id}: unbound library appearance at face ${tris.length / 3 + 1}`);
     for (let i = 0; i < pos.length; i += 3) {
       verts.push(...move([0, 1, 2].map(k => (pos[i + k] ?? NaN) * 10), 1));
       normals.push(...move([0, 1, 2].map(k => nor[i + k] ?? NaN), 0));
@@ -831,33 +806,32 @@ function libraryPart(oc: Oc, comp: string, product: Product, id: string, record:
       tris.push(index + base);
       materials.push(String(look.name));
     }
-    const colour = (look.pbrMetallicRoughness as Dict | undefined)?.baseColorFactor;
-    if (Array.isArray(colour)) colours.set(String(look.name), colour.slice(0, 3).map(Number) as Rgb);
+    const pbr = { baseColorFactor: [1, 1, 1, 1], metallicFactor: 1, roughnessFactor: 1, ...look.pbrMetallicRoughness as Dict };
+    finishes[displayMaterialName(look.name)] = { pbr };
+    colours.set(String(look.name), pbr.baseColorFactor.slice(0, 3).map(numberFrom) as Rgb);
   }
   const offsetMm = Math.abs(Math.abs(meshVolumeMm3({ positions: Float32Array.from(verts), indices: Uint32Array.from(tris), normals: new Float32Array(0), groups: [] })) - signature.volume) / signature.area;
   if (!(boxOff <= fidelity.BOUNDS_MM && offsetMm <= fidelity.BOUNDS_MM) || !tris.length || !normals.every(Number.isFinite)) return `the embedded ${comp} is not ${id} in its frame`;
   const cm = Float64Array.from(verts, v => v / 10);
   const looks = [...new Set(materials)].sort(compareCodePoints);
+  if (!record.appearances?.length) throw new OperationError(`${id}: library faces have no source appearances`);
+  const missing = record.appearances.filter(name => !looks.includes(name));
+  if (missing.length) throw new OperationError(`${id}: library faces missing appearances ${missing.join(', ')}`);
   const faces = tris.length / 3;
-  writeBodiesObj(objPath, [{ verts: cm, normals: Float64Array.from(normals), tris: Int32Array.from(tris), face_materials: materials.filter((_, i) => i % 3 === 0), material: at(looks, 0) }], comp, colours, null);
+  writeBodiesObj(objPath, [{ verts: cm, normals: Float64Array.from(normals), tris: Int32Array.from(tris), face_materials: materials.filter((_, i) => i % 3 === 0), material: at(looks, 0) }], comp, colours, name => name);
   return [cm, {
-    source: 'library', source_name: product.source_name, library: id, terms: record.terms.licence, appearance: at(looks, 0), materials: looks, triangles: faces,
+    source: 'library', source_name: product.source_name, library: id, finishes, terms: record.terms.licence, appearance: at(looks, 0), materials: looks, triangles: faces,
     tolerance_mm: toFloat(chordToleranceMm(Math.hypot(...[0, 1, 2].map(k => numAt(bounds, k + 3) - numAt(bounds, k))))), box_offset_mm: toFloat(boxOff), volume_offset_mm: toFloat(offsetMm)
   }, faces, at(looks, 0)];
 }
 
 export function writeObjComponent(comp: string, bodies: Body[], objPath: string, mtlColors: Map<string, Rgb>, product: Product | null, appearanceSource: Dict | null): [Float64Array, Dict, number, string] {
-  writeBodiesObj(objPath, bodies, comp, mtlColors, appearanceSource);
-  let [material, confidence, rgb] = materialForProduct(product);
-  let fallbackSource = 'product_rgb';
-  if (material === UNKNOWN_MATERIAL) {
-    const slotMaterial = dominantStableMaterialFromBodies(bodies);
-    if (slotMaterial !== UNKNOWN_MATERIAL) {
-      material = slotMaterial;
-      fallbackSource = 'obj_material';
-    }
-  }
-  const materials = [...new Set(bodies.flatMap(b => bodyMaterials(b).map(m => normalMaterial(m))))].sort(compareCodePoints);
+  const counts = writeBodiesObj(objPath, bodies, comp, mtlColors, name => normalMaterial(name, appearanceSource));
+  const materials = [...counts.keys()].sort(compareCodePoints);
+  const [base, confidence, rgb] = materialForProduct(product);
+  const mostUsed = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const material = base === UNKNOWN_MATERIAL && mostUsed ? mostUsed : base;
+  const fallbackSource = material === base ? 'product_rgb' : 'obj_material';
   const triTotal = bodies.reduce((sum, b) => sum + b.tris.length / 3, 0);
   return [allVerticesCm(bodies), { source: 'obj', source_name: product?.source_name ?? null, rgb: rgb === null ? null : floats(rgb), fallback_appearance: material, fallback_source: fallbackSource, confidence: toFloat(confidence), materials, bodies: bodies.length, triangles: triTotal }, triTotal, material];
 }
@@ -948,7 +922,7 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
   if (masterObjPath) {
     mtlColors = readMtlColors(masterObjPath);
     for (const [name, color] of Object.entries(fas.materialColors(appearanceSource))) mtlColors.set(name, color);
-    [objBodies, objMeta] = bodiesFromObj(masterObjPath, leaves, products, appearanceSource, path.join(outDir, 'obj_assignment.json'));
+    [objBodies, objMeta] = bodiesFromObj(masterObjPath, leaves, path.join(outDir, 'obj_assignment.json'));
   }
   const catalogue = readCatalogue();
   const nameKey = (v: string): string => (lower(v).match(/[a-z0-9]+/g) ?? []).join('-');
@@ -962,12 +936,13 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
     const target = path.join(componentsDir, got(compObjMap, comp)), id = claims.get(comp), sourceName = nameKey(product?.source_name ?? comp);
     const named = Object.keys(catalogue).filter(key => key === sourceName || nameKey(catalogue[key]?.name ?? '') === sourceName);
     let result: [Float64Array, Dict, number, string];
-    if (compBodies !== undefined) result = writeObjComponent(comp, compBodies, target, mtlColors, product, appearanceSource);
+    if (compBodies !== undefined && id === undefined) result = writeObjComponent(comp, compBodies, target, mtlColors, product, appearanceSource);
     else {
       const prod = must(product, 'STEP product');
       const placed = id ? libraryPart(document.oc, comp, prod, id, catalogue[id], target) : id === null ? 'its occurrences name different library entries' : 'only its name matches: the source names no library id or Fusion lineage';
+      if (typeof placed === 'string' && id !== undefined) throw new OperationError(`${comp}: library appearances unavailable: ${placed}`);
       result = typeof placed === 'string' ? importHooks.writeStepFallbackComponent(document, comp, prod, target) : placed;
-      if (typeof placed === 'string' && (id !== undefined || named.length)) result[1].library_candidate = { ids: id ? [id] : named, reason: placed };
+      if (typeof placed === 'string' && named.length) result[1].library_candidate = { ids: named, reason: placed };
       tessellationMm[comp] = result[1].tolerance_mm;
     }
     const kinds = new Set((id ? [id] : named).map(key => catalogue[key]?.kind));
@@ -1001,7 +976,8 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
   for (const [comp, meshes] of intakeLibrary) {
     const product = products.get(comp);
     const brep = product ? brepSignature(document.oc, product.shape) : null;
-    components[comp] = { intakeMeshHash: fidelity.geometrySignature(meshes), ...(brep ? { brep } : {}) };
+    for (const mesh of meshes) mesh.appearance = fas.resolveName(mesh.appearance, claims.has(comp) ? null : appearanceSource);
+    components[comp] = { intakeMeshHash: fidelity.geometrySignature(meshes), appearances: fidelity.faceAppearances(meshes), ...(brep ? { brep } : {}) };
   }
   sourceContract.components = components;
   for (const [role, target] of sourcePaths) if (fidelity.sha256(target) !== (inputHashes[role] as Dict).sha256) throw new OperationError('CAD inputs changed during import; rerun from a stable export');

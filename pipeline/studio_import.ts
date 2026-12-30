@@ -10,6 +10,7 @@ import * as dsreg from './dataset_registry.ts';
 import { glbMaterials } from './glb_materials.ts';
 import * as projectManifest from './project_manifest.ts';
 import * as quantizeGlb from './quantize_glb.ts';
+import { requireSameAppearances } from './mesh_rules.ts';
 import * as sourceFidelity from './source_fidelity.ts';
 import * as stepUnion from './step_union.ts';
 import * as refreshDerivedData from './refresh_derived_data.ts';
@@ -441,6 +442,7 @@ function promotionGeometry(args: {
     if (fs.existsSync(from)) copyWithTimes(from, path.join(beside, name));
   }
   const quantization = quantizeGlb.quantizeFile(args.promotedGlb);
+  requireSameAppearances(path.join(args.workDir, 'shared.glb'), args.promotedGlb);
   const generated = refreshDerivedData.generateDatasetArtifacts(args.dataset, {
     row: args.row, manifestPath, glbPath: args.promotedGlb, outputDir: args.generatedDir,
     provenanceSourcePaths: new Map([['manifest', args.provenanceManifestPath ?? args.liveManifestPath], ['geometry', args.provenanceGlbPath ?? args.liveGlbPath], ['faceGroups', args.provenanceFaceGroupsPath ?? args.liveFaceGroupsPath]]),
