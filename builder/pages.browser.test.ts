@@ -556,7 +556,7 @@ test('only combined sourcing shows one selected project and keeps all choices in
     await checkLayout(1194, 834, true);
     await root.evaluate(el => { el.classList.remove('dev-touch'); el.classList.add('dev-pointer'); });
     await checkLayout(1194, 834);
-  } finally { await root.evaluate((el, original) => { el.className = original ?? ''; }, mode); }
+  } finally { await root.evaluate((el, original) => original === null ? el.removeAttribute('class') : el.setAttribute('class', original), mode); }
   await checkLayout(390, 844);
   const option = select.locator('option').last();
   await option.evaluate(el => { el.textContent = 'Other'.repeat(20); });
