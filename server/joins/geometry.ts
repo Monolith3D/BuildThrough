@@ -493,6 +493,7 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
       } finally {
         working(waiting.id, 1);
       }
+      await lentLanes.get(waiting.id);
     }
     else await running;
     for (const key of [k.key, k.ordered, k.bare]) forgetAnswer(answerFile(project.dataset, key));
@@ -523,22 +524,38 @@ const sweeping = new Map<string, Promise<void>>();
 const sweepKey = (project: Project, key: string): string => `${project.dataset}|${key}`;
 const laneNow = new AsyncLocalStorage<GeometryLane>();
 const sweepingLanes = new Set<number>();
-const claimedLanes = new Set<number>();
+const claimedLanes = new Map<number, number>();
 const taskLanes = new Map<number, number>();
-const working = (id: number, by: number): void => { taskLanes.set(id, (taskLanes.get(id) ?? 0) + by); };
-const spareLanes = (here: GeometryLane): GeometryLane[] => lanesFor(laneCount()).filter(lane => lane.id !== here.id && !(taskLanes.get(lane.id) ?? 0) && !sweepingLanes.has(lane.id) && !claimedLanes.has(lane.id));
+const lentLanes = new Map<number, Promise<unknown>>();
+const joinLanes = new Map<number, Promise<unknown>>();
+const working = (id: number, by: number, lanes = taskLanes): void => { lanes.set(id, (lanes.get(id) ?? 0) + by); };
+const claim = (id: number, by: number): void => working(id, by, claimedLanes);
+const spareLanes = (here: GeometryLane): GeometryLane[] => lanesFor(laneCount()).filter(lane => lane.id !== here.id && !(taskLanes.get(lane.id) ?? 0) && !sweepingLanes.has(lane.id) && !claimedLanes.get(lane.id));
 
 interface OpenJoin { left: () => number; run: () => Promise<void>; helping: Promise<void>[] }
 const openJoins = new Set<OpenJoin>();
 async function helpJoins(lane: GeometryLane): Promise<void> {
   for (; ;) {
-    let best: OpenJoin | null = null;
-    for (const j of openJoins) if (j.left() > 0 && (!best || j.left() > best.left())) best = j;
-    if (!best) return;
-    claimedLanes.add(lane.id);
-    const running = best.run();
-    best.helping.push(running.catch(() => undefined));
-    try { await running; } finally { claimedLanes.delete(lane.id); }
+    claim(lane.id, 1);
+    try {
+      await Promise.all([lentLanes.get(lane.id), joinLanes.get(lane.id)]);
+      let best: OpenJoin | null = null;
+      for (const j of openJoins) if (j.left() > 0 && (!best || j.left() > best.left())) best = j;
+      if (!best) return;
+      const running = best.run();
+      best.helping.push(running.catch(() => undefined));
+      await running;
+    } finally { claim(lane.id, -1); }
+  }
+}
+
+async function borrowed<T>(lane: GeometryLane, by: Map<number, Promise<unknown>>, work: () => Promise<T>): Promise<T> {
+  claim(lane.id, 1);
+  const running = work();
+  by.set(lane.id, running.catch(() => undefined));
+  try { return await running; } finally {
+    by.delete(lane.id);
+    claim(lane.id, -1);
   }
 }
 
@@ -562,10 +579,7 @@ function laneProbe(project: Project, sm: SampleModel, g: BuildGeometry, lane: Ge
   return {
     measure: () => Promise.reject(new GeometryUnavailable('an exact distance is measured in the sweep\'s own session')), warm: () => {
       unread(there(() => ensureMeshes(project, sm.sample, own, involved, remainingMs(requestDeadline, 600000))));
-    }, ...asked, advance: async (...route) => {
-      claimedLanes.add(lane.id);
-      try { return await asked.advance(...route); } finally { claimedLanes.delete(lane.id); }
-    }
+    }, ...asked, advance: (...route) => borrowed(lane, lentLanes, () => asked.advance(...route))
   };
 }
 
@@ -627,7 +641,7 @@ async function checkOne(project: Project, sm: SampleModel, catalog: Catalog, joi
   const done: ({ ok: PieceResult } | { error: unknown })[] = [];
   const here = laneNow.getStore();
   const lanes = here ? [here, ...spareLanes(here).slice(0, Math.max(0, jobs.length - 1))] : [];
-  for (const lane of lanes.slice(1)) claimedLanes.add(lane.id);
+  for (const lane of lanes.slice(1)) claim(lane.id, 1);
   let next = 0;
   const runJob = async (): Promise<void> => {
     while (next < jobs.length) {
@@ -646,7 +660,10 @@ async function checkOne(project: Project, sm: SampleModel, catalog: Catalog, joi
   const open: OpenJoin = { left: () => jobs.length - next, run: runJob, helping: [] };
   openJoins.add(open);
   try {
-    if (lanes.length > 1) await Promise.all(lanes.map((lane, i) => i === 0 ? runJob() : inLane(lane, () => laneNow.run(lane, runJob)).finally(() => claimedLanes.delete(lane.id))));
+    if (lanes.length > 1) await Promise.all(lanes.map((lane, i) => i === 0 ? runJob() : borrowed(lane, joinLanes, () => {
+      claim(lane.id, -1);
+      return inLane(lane, () => laneNow.run(lane, runJob));
+    })));
     else await runJob();
   } finally {
     openJoins.delete(open);
@@ -831,15 +848,15 @@ export function checkJoins(project: Project, model: GraphModel, joins: string[],
     };
     const lanes = lanesFor(Math.min(laneCount(), Math.max(1, tasks.length)));
     let nextTask = 0;
+    for (const lane of lanes) working(lane.id, 1);
     await Promise.all(lanes.map(lane => inLane(lane, () => laneNow.run(lane, async () => {
-      while (nextTask < tasks.length) {
-        working(lane.id, 1);
-        try {
+      try {
+        while (nextTask < tasks.length) {
           const task = tasks[nextTask++] as Task;
           await withProofScope(() => runTask(task), { fresh: true });
-        } finally {
-          working(lane.id, -1);
         }
+      } finally {
+        working(lane.id, -1);
       }
       await helpJoins(lane);
     }))));
