@@ -182,7 +182,7 @@ export function browserSource(ts: TypeScript, source: string): string {
 function program(state: RootState, root: string): TS.Program {
   const { ts } = state;
   const host = ts.createCompilerHost(state.options);
-  const read = host.readFile
+  const read = host.readFile.bind(host)
   // A new dependency can be read before the next config scan adds it to the root files.
   host.readFile = file => {
     const source = read(file)

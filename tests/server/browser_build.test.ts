@@ -129,11 +129,12 @@ test('a source added later joins the program, and refresh builds what is out of 
 test('deleting a source drops both outputs and ignores stale siblings', () => {
   const script = path.join(project, 'src/c.js')
   fs.writeFileSync(script, 'stale')
+  const modified = fs.statSync(script, { bigint: true }).mtimeNs
   fs.rmSync(path.join(project, 'src/c.ts'))
   assert.equal(browserBuild.ensureOutput(project, 'src/c.js'), null)
   assert.equal(browserBuild.browserOutput(project, 'src/c.js'), undefined)
   assert.equal(browserBuild.browserOutput(project, 'src/c.js.map'), undefined)
-  assert.equal(fs.readFileSync(script, 'utf8'), 'stale')
+  assert.equal(fs.statSync(script, { bigint: true }).mtimeNs, modified)
 })
 
 test('the dev server serves a browser module and its map exactly as tsc emits them', async () => {
