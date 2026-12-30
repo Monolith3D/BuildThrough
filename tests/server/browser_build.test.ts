@@ -138,9 +138,14 @@ test('deleting a source drops both outputs and ignores stale siblings', () => {
 })
 
 test('the dev server serves a browser module and its map exactly as tsc emits them', async () => {
-  const emitted = browserBuild.emitProgram(APP_DIR);
-  const served = await serveApp();
+  browserBuild.forget(APP_DIR)
+  const served = await serveApp()
   try {
+    const first = 'assets/monolith-ui-primitives.js'
+    const cold = await served.request('GET', '/' + first)
+    assert.equal(cold.status, 200, first)
+    const emitted = browserBuild.emitProgram(APP_DIR)
+    assert.equal(cold.body.toString('utf8'), emitted.get(path.join(APP_DIR, first)))
     for (const rel of ['core/state.js', 'core/state.js.map', 'assets/monolith-ui-primitives.js', 'builder/app.js']) {
       const reply = await served.request('GET', '/' + rel);
       assert.equal(reply.status, 200, rel);
