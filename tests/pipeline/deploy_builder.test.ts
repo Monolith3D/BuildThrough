@@ -565,7 +565,7 @@ test('an old page first lazy runtime reads survive two staged releases', tempora
     assert.equal(fs.readFileSync(path.join(staging, runtimeAssets.prefix(held) + logical), 'utf8'), expected);
   }
   assert.equal(rglobSuffix(staging, '.glb').length, MODEL_FILES, 'runtime history must not duplicate shared geometry');
-  assert.equal(fs.readFileSync(path.join(staging, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('/')).length, 4, 'geometry, the sequence, the project list and the runtime');
+  assert.equal(fs.readFileSync(path.join(staging, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('/')).length, 6, 'geometry, the sequence, the project list and one for each runtime');
   const repeat = await deploy.copyBundleToStaging(out, staging, { dryRun: false });
   assert.equal(repeat.retainedRuntime.length, 2);
 }));
@@ -591,6 +591,27 @@ for (const failure of ['copy', 'verify', 'readback']) {
     assert.deepEqual(stagingEntries(root), []);
   }));
 }
+
+test('a release sealed with one rule for every runtime still supplies retained files', temporary(async root => {
+  const old = path.join(root, 'old'), current = path.join(root, 'current');
+  const before = runtimeArtifact(old, 1);
+  fs.mkdirSync(path.join(old, '.git'));
+  const headers = path.join(old, '_headers'), text = fs.readFileSync(headers, 'utf8');
+  assert.ok(text.includes(`/_runtime/${before.id}/*\n`) && !text.includes('/_runtime/*\n'));
+  fs.writeFileSync(headers, text.replace(`/_runtime/${before.id}/*`, '/_runtime/*'));
+  packager.stampStaticBundle(old);
+  const document = JSON.parse(fs.readFileSync(path.join(old, packager.MANIFEST_NAME), 'utf8')) as Dict;
+  document.files = packager.manifest(old);
+  packager.writeJson(path.join(old, packager.MANIFEST_NAME), document);
+  const now = runtimeArtifact(current, 2);
+  deploy.deployHooks.verifyBundle = verifyRuntimeArtifact;
+  const result = await deploy.copyBundleToStaging(current, old, { dryRun: false });
+  assert.deepEqual(result.retainedRuntime.map(row => row.identity.id), [before.id]);
+  const released = fs.readFileSync(headers, 'utf8');
+  for (const id of [before.id, now.id]) assert.ok(released.includes(`/_runtime/${id}/*\n`));
+  assert.ok(!released.includes('/_runtime/*\n'));
+  assert.ok((await verifyRuntimeArtifact(old)).ok);
+}));
 
 test('the first sealed release accepts the predecessor exact cache rules', temporary(async root => {
   const old = path.join(root, 'old'), current = path.join(root, 'current');

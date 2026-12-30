@@ -1107,9 +1107,14 @@ const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)
 const ADDRESSED_NAME = new RegExp(`^[^/]+\\.[a-f0-9]{64}\\.(glb|${DATA_SUFFIXES.join('|')})$`, 'i');
 const CONTENT_ADDRESS = /(?:^|[/.])[a-f0-9]{64}(?=[/.])/i;
 
-export function geometryCacheHeaders(paths: string[]): string {
+// One rule per runtime in the package. A wildcard over every runtime would also mark the host's fallback page as
+// immutable when a browser asks for the runtime of a release this server does not have yet.
+const ownRuntime = (item: string): string => `${item.split('/', 2).join('/')}/*`;
+const anyRuntime = (): string => '_runtime/*';
+
+export function geometryCacheHeaders(paths: string[], runtimeRule: (item: string) => string = ownRuntime): string {
   const rules = new Set(paths.map(item => {
-    if (item.startsWith('_runtime/')) return '_runtime/*';
+    if (item.startsWith('_runtime/')) return runtimeRule(item);
     const folder = item.slice(0, item.lastIndexOf('/') + 1), addressed = ADDRESSED_NAME.exec(item.slice(folder.length));
     if (!addressed) return item;
     return `${folder.replace(LIBRARY_ASSET, `${BUILDER_FILES.library}:asset/`).replace(PROJECT_FOLDER, `${PROJECTS_DIR}:project/`)}:name.:hash.${at(addressed, 1)}`;
@@ -1213,7 +1218,9 @@ export function verifyGeometryCache(outDir: string, violations: string[], scan?:
     const expectedAddressed = new Set([...paths, ...retained]);
     if (addressed.size !== expectedAddressed.size || [...addressed].some(item => !expectedAddressed.has(item))) throw new InputError('addressed mesh libraries differ from registry and retention receipt');
     const dataPaths = builderDataAssets.paths(outDir);
-    const accepted = new Set([geometryCacheHeaders([...paths, ...retained, ...dataPaths, ...builderRuntimeAssets.paths(outDir)])]);
+    const cached = [...paths, ...retained, ...dataPaths, ...builderRuntimeAssets.paths(outDir)];
+    // Releases sealed before the per-runtime rule stay valid as a retention source and for a rollback.
+    const accepted = new Set([geometryCacheHeaders(cached), geometryCacheHeaders(cached, anyRuntime)]);
     if (builderRuntimeAssets.identity(outDir) === null) accepted.add(cacheHeaderLines([...paths, ...retained, ...dataPaths]));
     const headers = fs.readFileSync(path.join(outDir, '_headers'), 'utf8').replace(/\r\n?/g, '\n');
     if (!accepted.has(headers)) throw new InputError('immutable cache rules differ from addressed mesh libraries');
