@@ -182,10 +182,11 @@ const firstFile = (paths: string[]): string | null => paths.length ? at(paths.ma
 const largestFile = (paths: string[]): string | null => paths.length ? at(paths.map(item => ({ item, size: fs.statSync(item).size, name: foldCase(path.basename(item)) })).sort((a, b) => b.size - a.size || compareCodePoints(a.name, b.name)), 0).item : null;
 const fileInfo = (target: string): Dict => ({ path: rel(target), size: fs.statSync(target).size, mtime: toFloat(mtimeSeconds(target)) });
 
-function intakeItem(datasetDir: string): Dict | null {
+function intakeItem(datasetDir: string, given: string | null): Dict | null {
   if (!isDir(datasetDir) || path.basename(datasetDir).startsWith('.')) return null;
-  const files = fs.readdirSync(datasetDir).map(name => path.join(datasetDir, name)).filter(isFile);
   const nameOf = (item: string): string => foldCase(path.basename(item));
+  const lying = fs.readdirSync(datasetDir).map(name => path.join(datasetDir, name)).filter(isFile);
+  const files = given === null ? lying : [given, ...lying.filter(item => nameOf(item) === projectManifest.CONFIRMATIONS_FILE)];
   const steps = files.filter(item => ['.step', '.stp'].includes(foldCase(suffixOf(path.basename(item))))).sort((a, b) => compareCodePoints(nameOf(a), nameOf(b)));
   const step = firstFile(steps);
   if (step === null) return null;
@@ -215,8 +216,8 @@ function intakeItem(datasetDir: string): Dict | null {
   };
 }
 
-function itemForDataset(dataset: string): Dict {
-  const item = intakeItem(intakeDir(dataset));
+function itemForDataset(dataset: string, step: unknown): Dict {
+  const item = intakeItem(intakeDir(dataset), isFilled(step) ? storedText(step) : null);
   if (item === null) throw new ImportNotFoundError(`dataset has no STEP file: ${dataset}`);
   return item;
 }
@@ -428,6 +429,11 @@ function inputHashes(item: Dict): Dict {
   return Object.fromEntries([...paths].map(([key, target]) => [key, sha256(target)]));
 }
 
+const liveHashes = (projectDir: string): Dict => {
+  const manifest = inProjectDir(projectDir, 'manifest'), read = [manifest, path.join(path.dirname(manifest), 'fusion_identity.json'), inProjectDir(projectDir, 'sourceContract'), inProjectDir(projectDir, 'materialBindings')];
+  return Object.fromEntries(read.map(file => [path.basename(file), fs.existsSync(file) ? sha256(file) : null]));
+};
+
 const BBOX_INDEX_FILE = folderName('boundingBoxes');
 const PROMOTED_RECORDS: ProjectFileKind[] = ['faceGroups', 'materialBindings', 'importMeta', 'identities', 'identityReport', 'sourceContract', 'sourceFidelity', 'objAssignment', 'cadSources'];
 
@@ -511,11 +517,11 @@ async function runJob(jobId: string, dataset: string): Promise<void> {
   const job = got(JOBS, jobId);
   patchJob(job, { state: 'running' }, true);
   try {
-    const item = itemForDataset(dataset);
+    const item = itemForDataset(dataset, (job.opts as Dict).step);
     const workDir = path.join(intakeDir(dataset), '.out', jobId);
     makeFolders(path.dirname(workDir));
     fs.mkdirSync(workDir);
-    patchJob(job, { work_dir: rel(workDir), item, input_hashes: inputHashes(item), source_fidelity_version: importPipeline.sourceFidelity.VERSION }, true);
+    patchJob(job, { work_dir: rel(workDir), item, input_hashes: inputHashes(item), live_hashes: liveHashes(projectDirOf(job)), source_fidelity_version: importPipeline.sourceFidelity.VERSION }, true);
     const ok = await stage(job, 'intake', print => runIntakeStage(item, workDir, print))
       && await stage(job, 'identity', () => runGate0Stage(workDir))
       && await stage(job, 'build', () => runBuildStage(workDir, dataset, projectDirOf(job)))
@@ -535,10 +541,25 @@ async function runJob(jobId: string, dataset: string): Promise<void> {
 
 export const runningJobs = new Map<string, Promise<void>>();
 
-export function runImport(dataset: string, opts: Dict & { projectDir: string }): Dict {
+export interface ImportOptions extends Dict { projectDir: string; step?: string; engine?: string }
+const importOptions = (opts: ImportOptions): ImportOptions => ({ ...opts, projectDir: resolvePath(opts.projectDir), ...(opts.step === undefined ? {} : { step: resolvePath(opts.step) }) });
+
+export function currentImport(dataset: string, opts: ImportOptions): string | null {
+  loadPersistedJobs();
+  const datasetId = safeId(dataset), options = importOptions(opts), item = itemForDataset(datasetId, options.step), live = liveHashes(options.projectDir);
+  const job = [...JOBS.values()].reverse().find(each => each.dataset === datasetId && each.state === 'done' && jsonEquals(each.opts, options) && jsonEquals(each.item, item) && jsonEquals(each.live_hashes, live));
+  if (job === undefined) return null;
+  try { importInternals.greenJobSteps(datasetId, storedText(job.job_id)); } catch (error) {
+    if (error instanceof ImportRefusedError || error instanceof ImportNotFoundError || error instanceof StageFailed) return null;
+    throw error;
+  }
+  return storedText(job.job_id);
+}
+
+export function runImport(dataset: string, opts: ImportOptions): Dict {
   const datasetId = safeId(dataset);
-  const options = { ...opts, projectDir: resolvePath(opts.projectDir) };
-  itemForDataset(datasetId);
+  const options = importOptions(opts);
+  itemForDataset(datasetId, options.step);
   loadPersistedJobs();
   if (activeJobId && JOBS.get(activeJobId)?.state === 'running') throw new ImportBusyError(`import already running: ${activeJobId}`);
   const jobId = 'imp-' + strftime(runtime().utcNow(), '%Y%m%d-%H%M%S') + '-' + runtime().uuid4Hex().slice(0, 8);

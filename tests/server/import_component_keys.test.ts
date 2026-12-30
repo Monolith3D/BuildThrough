@@ -222,6 +222,43 @@ test('re-import --promote into an existing external project folder preserves set
   }
 });
 
+test('--step imports a file from where it lies, and --promote installs that result until something it was made from changes', { skip }, async () => {
+  const state = path.join(room.root, 'state'), outside = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-step-'))), projectDir = path.join(outside, 'demo', 'Builder');
+  const downloads = path.join(outside, 'downloads'), step = path.join(downloads, 'Lid.step');
+  fs.mkdirSync(downloads);
+  await writeBoxStep(step);
+  fs.writeFileSync(path.join(downloads, 'other.obj'), 'not of this export');
+  const run = async (...more: string[]): Promise<{ job: Dict; reused: boolean; promoted: Dict | null }> => {
+    builderImport.resetForTests();
+    let output = '';
+    const code = await withEnv({ [STATE_ROOT_ENV]: state, [PROJECTS_ENV]: undefined }, () => main([DATASET, '--project-dir', projectDir, '--step', step, ...more, '--json'], text => { output += text; }));
+    assert.equal(code, 0, output);
+    return JSON.parse(output) as { job: Dict; reused: boolean; promoted: Dict | null };
+  };
+  try {
+    const looked = await run();
+    assert.equal(looked.reused, false);
+    assert.deepEqual(Object.keys(looked.job.input_hashes as Dict), ['step'], 'a file beside the named one is not read');
+    assert.deepEqual(fs.readdirSync(path.join(state, 'intake', DATASET)), ['.out'], 'the file is not copied');
+    const installed = await run('--promote');
+    assert.deepEqual([installed.reused, installed.job.job_id], [true, looked.job.job_id]);
+    assert.ok(installed.promoted);
+    assert.ok(fs.existsSync(path.join(projectDir, PROJECT_DOCUMENT)));
+    // The project's own model decides which parts keep their ids, so an import from before it is not used again.
+    const over = await run('--promote');
+    assert.deepEqual([over.reused, over.job.job_id === looked.job.job_id], [false, false]);
+    const again = await run();
+    fs.appendFileSync(step, '\n');
+    const changed = await run('--promote');
+    assert.deepEqual([changed.reused, changed.job.job_id === again.job.job_id], [false, false]);
+    const last = await run();
+    fs.appendFileSync(path.join(builderImport.storedPath(String(last.job.work_dir)), 'identities.json'), '\n');
+    assert.equal((await run('--promote')).reused, false, 'a result that was edited is not used');
+  } finally {
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
 test('an import whose guide draws a part of another project opens the guide with that project', { skip }, async () => {
   const state = path.join(room.root, 'state'), other = 'other-fixture';
   const externalRoot = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-ext-partner-')));

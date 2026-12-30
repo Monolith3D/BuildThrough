@@ -41,11 +41,11 @@ const flags = (fields: Json, names: readonly string[]): string[] => names.flatMa
   return value === undefined || value === false ? [] : value === true ? [`--${name}`] : (Array.isArray(value) ? value : [value]).flatMap(one => [`--${name}`, String(one)]);
 });
 
-export const importProject = async (project: string, fields: Json): Promise<Json> => askScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir']), '--json']);
+export const importProject = async (project: string, fields: Json): Promise<Json> => askScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir', 'step']), '--json']);
 export async function applyImport(project: string, fields: Json): Promise<Json> {
   const facts = flags(fields, ['fastener', 'press-in', 'neither']);
   if (!facts.length && fields['promote'] !== true) refuse('BAD_SHAPE', 'apply takes --promote, or --fastener, --press-in or --neither with a part name');
-  const promoted = fields['promote'] === true ? await askScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir', 'promote']), '--json']) : null;
+  const promoted = fields['promote'] === true ? await askScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir', 'step', 'promote']), '--json']) : null;
   const named = facts.length && promoted?.['ok'] !== false ? await askScript(['scripts/part_facts.ts', project, ...facts, ...(fields['projectDir'] === undefined ? [] : ['--projects', String(fields['projectDir'])])]) : null;
   return { ok: promoted?.['ok'] !== false && named?.['ok'] !== false, ...(promoted ? { promoted } : {}), ...(named ? { facts: named } : {}) };
 }
