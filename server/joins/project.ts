@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { effectiveMatrixMm } from '../../pipeline/placement.ts';
+import { effectiveMatrixMm } from '../placement.ts';
 import { numAt, present } from '../checked.ts';
 import { requireDatasetRow } from '../dataset_documents.ts';
 import type { Mat } from '../numeric.ts';

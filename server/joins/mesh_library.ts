@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import { readGlb } from '../glb.ts';
-import { componentObjects } from '../../pipeline/project_manifest.ts';
-import { manifestParts } from '../json_value.ts';
+import { componentObjects, manifestParts } from '../json_value.ts';
 import { objectMesh } from '../studio_geometry_meshes.ts';
 import type { Guide } from '../../core/guide.ts';
 import type { CameraRig } from '../frames/camera_path.ts';

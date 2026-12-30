@@ -12,7 +12,7 @@ import * as fidelity from '../../pipeline/source_fidelity.ts';
 import { at, got } from '../../server/checked.ts';
 import { numberValueOf } from '../../server/json_value.ts';
 import { dumps, parse, toFloat } from '../../server/storage_json.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 import { CleanRoom, kernelSkip, runGreenImport, writeBoxStep } from './import_clean_room.support.ts';
 import type { ImportJob } from './import_clean_room.support.ts';
 

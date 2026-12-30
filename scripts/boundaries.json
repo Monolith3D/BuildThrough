@@ -4,5 +4,5 @@
   "core": ["assets", "types"],
   "pipeline": ["assets", "core", "server", "types"],
   "scripts": ["assets", "core", "pipeline", "server", "types"],
-  "server": ["assets", "core", "pipeline", "types"]
+  "server": ["assets", "core", "types"]
 }

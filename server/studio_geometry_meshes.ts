@@ -1,10 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { geomHash } from '../pipeline/asset_identity.ts';
-import { componentObjects } from '../pipeline/project_manifest.ts';
+import { geomHash } from './geometry_hash.ts';
 import { readGlb, type GlbScene } from './glb.ts';
-import { compareCodePoints, filledText, jsonEquals, manifestParts, show, storedText } from './json_value.ts';
+import { compareCodePoints, componentObjects, filledText, jsonEquals, manifestParts, show, storedText } from './json_value.ts';
 import { foldCase } from './text.ts';
 import { roundHalfEven } from './rounding.ts';
 import { FileSystemError, InputError } from './errors.ts';

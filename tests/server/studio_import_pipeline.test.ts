@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { at } from '../../server/checked.ts';
 import { resolvePath } from '../../server/files.ts';
 import { parse } from '../../server/storage_json.ts';
-import { importPipeline, runGate0Stage, runIntakeStage } from '../../server/studio_import.ts';
+import { importPipeline, runGate0Stage, runIntakeStage } from '../../pipeline/studio_import.ts';
 import { kernelSkip, writeBoxStep } from '../pipeline/step_kernel.support.ts';
 
 const skip = kernelSkip();

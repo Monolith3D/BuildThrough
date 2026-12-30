@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach } from 'node:test';
 import { parse } from '../../server/storage_json.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 import { CleanRoom, kernelSkip, runGreenImport, writeBoxStep, type ImportJob } from './import_clean_room.support.ts';
 
 export const skip = kernelSkip();

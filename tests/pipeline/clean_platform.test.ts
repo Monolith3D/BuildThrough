@@ -21,7 +21,7 @@ import { FileSystemError } from '../../server/errors.ts';
 import { resolvePath } from '../../server/files.ts';
 import { dumps, parse } from '../../server/storage_json.ts';
 import * as fileTransaction from '../../server/studio_file_transaction.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 import { CleanRoom, runGreenImport, writeBoxStep } from '../server/import_clean_room.support.ts';
 import { must } from '../../server/checked.ts';
 
