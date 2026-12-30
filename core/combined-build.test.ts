@@ -168,6 +168,11 @@ test('the choices of a combined build stand once, in the order of Configure, on 
   const pairs: PairMatrix[] = [{ projects: ['door', 'frame'], align: [{ project: 'door', points: [{ at: [0, 0, 0] }] }], rows: ['RED', 'BLUE'].map(colour => ({ when: { 'frame.colour': [colour] }, cells: { 'door.colour': { [colour]: 'need' }, 'door.kind': { HIGH: 'need' } }, reason: 'The frame decides it.' })) }];
   const [blocks, alone] = inEvery({ sides, pairs, size: { length: 200, depth: 100, hood: 5, vent: 5 } }, () => [choiceBlocks().map(({ label, rows }) => [label, rows.map(row => row.label)]), projectChoiceRows('door').map(({ label }) => label)]);
   assert.deepEqual(blocks, [['frame', ['Build size', 'colour', 'kind']], ['door', ['kind', 'hinge', 'hood', 'vent']]], 'the colour and the shared sizes stand on the frame, another kind and one the frame does not use now stay on the door');
+  const compact = (members: typeof sides) => inEvery({ sides: members, pairs, size: { length: 200, depth: 100 } }, () =>
+    choiceBlocks(true).map(({ label, rows }) => [label, rows.map(row => row.id === 'size' ? row.value : row.label)]));
+  assert.deepEqual(compact(sides), [['Shared', ['200 × 100', 'colour']], ['frame', ['kind']], ['door', ['kind', 'hinge', 'hood', 'vent']]]);
+  assert.deepEqual(compact({ ...sides, door: { ...sides.door, matrix: { ...sides.door.matrix, dimensions: [] } } }),
+    [['Shared', ['colour']], ['frame', ['200 × 100', 'kind']], ['door', ['kind', 'hinge']]], 'a project can be the only one with a size');
   assert.deepEqual(alone, ['colour', 'kind', 'hinge', 'length', 'depth', 'hood', 'vent'], 'the stages of a project still tell all of its own');
 });
 
@@ -184,6 +189,11 @@ test('a decided choice that reads the same as one above it stands once, whatever
   const pairs = [under('frame', 'door', [['BK', 'N'], ['CL', 'C']].map(([on = '', to = '']) => ({ when: { 'frame.finish': [on] }, cells: { 'door.finish': { [to]: 'need' } } })))];
   assert.deepEqual(toldIn(sides, pairs), { frame: ['Finish: Black'], door: ['Hinge: Left'] });
   assert.deepEqual(toldIn(sides, pairs, true), { Shared: ['Finish: Black'], door: ['Hinge: Left'] });
+  const heater = asking({ finish: asks('Finish', { B: 'Black', C: 'Clear' }) }, { finish: 'B' });
+  assert.deepEqual(toldIn({ ...sides, heater }, [...pairs, under('frame', 'heater', []), under('heater', 'door', [])], true),
+    { Shared: ['Finish: Black'], heater: ['Finish: Black'], door: ['Hinge: Left'] }, 'the middle project chose the same finish independently');
+  assert.deepEqual(toldIn({ ...sides, heater }, [...pairs, under('heater', 'frame', [])], true),
+    { heater: ['Finish: Black'], Shared: ['Finish: Black'], door: ['Hinge: Left'] }, 'the first project may also have an independent answer');
   assert.deepEqual(toldIn({ ...sides, door: { ...sides.door, choices: { finish: 'N', hinge: 'R' } } }, pairs), { frame: ['Finish: Black'], door: ['finish: Dark', 'Hinge: Right'] }, 'another name for it in this build is another answer');
 });
 

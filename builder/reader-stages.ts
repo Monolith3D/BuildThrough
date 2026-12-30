@@ -132,52 +132,51 @@ export function projectChoiceRows(project = '', index?: ChoiceIndex): BuildChoic
   const cfg = c && member ? memberConfig(c, member, CONFIGURATION_STATE.treeCfg ?? {}) : { ...CONFIGURATION_STATE.treeCfg };
   const own = appliedDimensions().filter(dim => !member || matrixDimensions(member.matrix).some(one => one.id === dim.id && dimensionApplies(one, cfg)));
   const size = effectiveDimensionValues(MATRIX_STATE.MAT, CONFIGURATION_STATE.cfgSize, CONFIGURATION_STATE.treeCfg);
-  const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, size, own).filter(row => {
-    if (!index) return true;
-    const id = String(row.id), label = String(row.label).toLowerCase(), value = String(row.value);
-    const dimension = own.some(dim => dim.id === id);
-    const by = !dimension && c && member ? MATRIX_STATE.MAT?.axes.find(axis => axis.id === c.field(project + '.' + id))?.inherited : undefined;
-    const key = dimension ? '\n' + id : label + '|' + value.toLowerCase(), codeIn = (owner: string) => [owner, label, cfg[id]].join('\n');
-    const owner = by?.map(id => index.first.get(codeIn(id))).find(Boolean);
-    const first = owner ?? (dimension || by ? index.first.get(key) : undefined);
-    index.first.set(key, first ?? row);
-    if (!dimension) index.first.set(codeIn(project), first ?? row);
-    if (!first) return true;
-    if (index.shared) {
-      const names = index.shared.get(first) ?? new Set([String(first.value)]);
-      if (![...names].some(name => name.toLowerCase() === value.toLowerCase())) names.add(value);
-      index.shared.set(first, names);
-    }
-    return false;
+  const rows = buildChoiceRows(configChoiceRows(matrix, cfg), cfg, size, own).flatMap(row => {
+    if (!index) return row;
+    const id = String(row.id), label = String(row.label).toLowerCase(), value = String(row.value), dimension = own.some(dim => dim.id === id);
+    const by = dimension ? [project] : c && member ? MATRIX_STATE.MAT?.axes.find(axis => axis.id === c.field(project + '.' + id))?.inherited : undefined;
+    const code = (owner: string) => [owner, label, cfg[id]].join('\n');
+    const answer = (owner: string) => dimension ? '\n' + id : [owner, label, value.toLowerCase()].join('|');
+    const first = by && [...by.map(code), ...(index.shared ? by : ['']).map(answer)].map(key => index.first.get(key)).find(Boolean);
+    index.first.set(answer(index.shared ? project : ''), first ?? row);
+    if (!dimension) index.first.set(code(project), first ?? row);
+    if (!first) return row;
+    if (!index.shared) return [];
+    const names = index.shared.get(first) ?? new Set([String(first.value)]);
+    if (![...names].some(name => name.toLowerCase() === value.toLowerCase())) names.add(value);
+    index.shared.set(first, names);
+    return first;
   });
   if (!index?.shared && own.length === 2) combineSize(rows, own);
   return selectOverviewChoiceRows(rows, ['size'], rows.length);
 }
 
 function combineSize(rows: BuildChoiceRow[], dims: MatrixDimension[]) {
-  const unit = dims[0]?.unit;
-  if (dims.length < 2 || !dims.every(d => (d.unit || '') === (unit || ''))) return;
-  const cells = dims.map(dim => rows.find(row => row.id === dim.id)).filter((cell): cell is BuildChoiceRow => !!cell);
-  if (cells.length !== dims.length) return;
+  const unit = dims[0]?.unit || '', cells = dims.map(dim => rows.find(row => row.id === dim.id)).filter(cell => !!cell);
+  if (cells.length < 2 || cells.length !== dims.length || dims.some(d => (d.unit || '') !== unit)) return;
   const lengths = cells.map(cell => String(cell.mobileValue)), value = lengths.join(' × ') + (unit ? ' ' + unit : '');
   for (const cell of cells) rows.splice(rows.indexOf(cell), 1);
   rows.unshift({ id: 'size', label: 'Build size', shortLabel: 'Size', value, shortValue: value, mobileValue: lengths.join('×'), titleValue: value });
 }
 
 export function choiceBlocks(compact = false): ChoiceBlock[] {
-  const index: ChoiceIndex = { first: new Map(), ...compact && { shared: new Map() } };
+  const common = new Map<BuildChoiceRow, Set<string>>(), index: ChoiceIndex = { first: new Map(), ...compact && { shared: common } };
   const groups: ChoiceBlock[] = (orderedParts() ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, index) }));
-  const common = index.shared;
-  if (common?.size) {
-    const rows = groups.flatMap(group => group.rows.filter(row => common.has(row)));
-    for (const group of groups) group.rows = group.rows.filter(row => !common.has(row));
-    for (const row of rows) {
-      const [name, ...aliases] = [...(common.get(row) ?? [])].sort((a, b) => b.length - a.length);
+  if (compact) {
+    const rows = [...new Set(groups.flatMap(group => group.rows.filter(row => common.has(row))))];
+    const dimensions = appliedDimensions(), dimsOf = (choices: BuildChoiceRow[]) => dimensions.filter(d => choices.some(row => row === index.first.get('\n' + d.id)));
+    for (const group of groups) {
+      const own = dimsOf(group.rows);
+      group.rows = group.rows.filter(row => !common.has(row));
+      if (own.length === 2) combineSize(group.rows, own);
+    }
+    for (const [row, names] of common) {
+      const [name, ...aliases] = [...names].sort((a, b) => b.length - a.length);
       if (aliases.length) row.value = name + ' (' + aliases.join(', ') + ')';
     }
-    const dims = appliedDimensions().filter(dim => rows.some(row => row.id === dim.id));
-    const [x, y, z] = ['X', 'Y', 'Z'].map(axis => dims.find(d => d.label === 'Build ' + axis));
-    if (x && y) combineSize(rows, z ? [x, y, z] : [x, y]);
+    const dims = dimsOf(rows), [x, y, z] = ['X', 'Y', 'Z'].map(axis => dims.find(d => d.label === 'Build ' + axis));
+    combineSize(rows, x && y ? (z ? [x, y, z] : [x, y]) : dims.length === 2 ? dims : []);
     groups.unshift({ label: 'Shared', shared: true, rows });
   }
   return groups.filter(group => group.rows.length);
@@ -186,9 +185,8 @@ export function choiceBlocks(compact = false): ChoiceBlock[] {
 function renderSourcePicker(body: HTMLElement, combined: boolean): void {
   body.querySelector('.source-picker')?.remove();
   if (!combined) return;
-  const groups = choiceBlocks(true), size = groups.find(g => g.shared)?.rows.find(r => r.id === 'size')?.value;
-  const picker = document.createElement('div');
-  picker.className = 'source-picker';
+  const groups = choiceBlocks(true), size = groups.flatMap(g => g.rows).find(r => r.id === 'size' && r.label === 'Build size')?.value;
+  const picker = Object.assign(document.createElement('div'), { className: 'source-picker' });
   picker.innerHTML = '<div><label><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>'
     + '<select aria-label="Configuration"><option hidden value="">Configuration</option>'
     + groups.map(({ label, shared }, i) => '<option value="' + i + '"' + (shared ? ' class="shared"' : '') + '>' + escHTML(label) + '</option>').join('')
