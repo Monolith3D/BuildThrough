@@ -151,6 +151,12 @@ test('packaging includes only pairs with both projects shipped', temporary(direc
   assert.deepEqual(packager.copyPairs(out,['alpha'],undefined,source),[]);
   assert.deepEqual(packager.copyPairs(out,['alpha','beta'],undefined,source),['variants/_pairs/index.json']);
   assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[pair]);
+  const waits = {...pair,rows:[{with:'delta',cells:{'delta.size':{large:'out'}}},{cells:{'beta.size':{large:'out'}}}]};
+  packager.writeJson(path.join(source,'alpha+beta.json'),waits);
+  packager.copyPairs(out,['alpha','beta'],undefined,source);
+  assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[{...waits,rows:waits.rows.slice(1)}],'a rule about a project that is not shipped stays out');
+  packager.copyPairs(out,['alpha','beta','delta'],undefined,source);
+  assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[waits]);
   packager.writeJson(path.join(source,'alpha+beta.json'),{...pair,projects:['alpha','gamma']});
   assert.throws(() => packager.copyPairs(out,['alpha','beta'],undefined,source),/Invalid project pair/);
 }));

@@ -152,3 +152,22 @@ test('repeated placement subtracts the chosen origin at each attachment point', 
   assert.throws(() => placements({project:'a',points:[{at:[0,0,{size:'height',times:-1}]}]},{},{width:120}),/height/,'a size that no project of the build has is not zero');
 });
 test('generated geometry keeps its own layer', () => { assert.notEqual(OVERLAY_LAYER,0); });
+
+test('a rule between two projects can wait for a third one, whose options it may also limit', () => {
+  const waits: PairMatrix = {projects:['box','knob'],rows:[
+    {with:'lamp',cells:{'lamp.power':{strong:'out'}},when:{'box.colour':['red']},reason:'The strong lamp hits the knob.'},
+    {with:'lamp',cells:{'knob.fit':{large:'out'}},reason:'The large knob hits the lamp.'},
+  ]}, rules = [waits,{projects:['box','lamp'],rows:[]}] as PairMatrix[];
+  const build = (ids: string[], cfg: Record<string,string>) => { const doc = combineMatrices(ids.map(id => members.find(m => m.id === id) as typeof members[0]),rules,ids[0] ?? ''); return resolveBuildConfig(doc,{platform:'low',...cfg}); };
+  for (const ids of [['box','knob','lamp'],['lamp','knob','box']]) {
+    const red = build(ids,{colour:'red',power:'strong',seat:'wall',fit:'large'});
+    assert.deepEqual([red.power,red.fit],['weak','small'],ids.join(' '));
+    assert.equal(build(ids,{colour:'blue',power:'strong',seat:'wall',fit:'small'}).power,'strong','only where the rule says so');
+  }
+  assert.equal(build(['box','knob'],{colour:'red',fit:'large'}).fit,'large','without the third project nothing is asked');
+  assert.equal(build(['box','lamp'],{colour:'red',power:'strong',seat:'wall'}).power,'strong','nor without the pair itself');
+  assert.doesNotThrow(() => checkPair(waits,'box+knob'));
+  for (const wrong of ['box','Lamp','a+b','']) assert.throws(() => checkPair({...waits,rows:[{with:wrong,cells:{}}]},'box+knob'),/invalid third project/,wrong);
+  for (const row of [{cells:{'lamp.power':{strong:'out' as const}}},{with:'lamp',cells:{'lamb.power':{strong:'out' as const}}},{with:'lamp',cells:{},when:{'door.hinge':['left']}}]) assert.throws(() => checkPair({...waits,rows:[row]},'box+knob'),/unknown field/);
+  assert.throws(() => checkPair({...waits,sizes:[{dim:'width',min:1,max:2,when:{'lamp.power':['weak']}}]},'box+knob'),/unknown field/);
+});

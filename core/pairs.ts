@@ -20,6 +20,7 @@ export interface Alignment {
   datum?: { occurrences: string[]; min: number[]; max: number[]; span?: 'x' | 'y' | 'z' };
 }
 interface PairRow {
+  with?: string;
   target?: { project: string; occurrences: string[] };
   cells: Record<string, Record<string, 'need' | 'out'>>;
   when?: When;
@@ -43,7 +44,7 @@ export const matches = (when: When | undefined, cfg: BuildConfig) =>
   Object.entries(when ?? {}).every(([axis, codes]) => codes.includes(cfg[axis] ?? ''));
 
 export const activePairs = (ids: string[], pairs: PairMatrix[]) =>
-  pairs.filter(p => p.projects.every(id => ids.includes(id))).sort((a,b) => a.projects.join('+').localeCompare(b.projects.join('+')));
+  pairs.filter(p => p.projects.every(id => ids.includes(id))).map(p => p.rows.some(row => row.with) ? {...p, rows:p.rows.filter(row => !row.with || ids.includes(row.with))} : p).sort((a,b) => a.projects.join('+').localeCompare(b.projects.join('+')));
 
 export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: (id: string) => string = id => id): string {
   const ids = [...new Set(picked)];
