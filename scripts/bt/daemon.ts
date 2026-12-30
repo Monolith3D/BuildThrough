@@ -167,11 +167,11 @@ function light({ command, words }: Request): Reply | null {
 
 function receive(connection: net.Socket, line: string): void {
   const request = JSON.parse(line) as Request, now = Date.now(), trace = process.env['BT_TRACE_FILE'];
-  if (trace) fs.appendFileSync(trace, `${request.command}\n`);
   if (now - checked > 1000) { checked = now; if (stampNow() !== stamp) retire(); }
   if (connection.destroyed) { schedule(); return; }
   if (request.command === 'daemon' && request.words[0] === 'stop') { answer(connection, { ok: true, text: halt() ? 'stopping after the write that runs\n' : 'stopped\n' }); schedule(); return; }
   if (leaving && request.command !== 'daemon') { held.push(connection); schedule(); return; }
+  if (trace) fs.appendFileSync(trace, `${JSON.stringify({ command: request.command, words: request.words, fields: request.fields, body: request.body })}\n`);
   const quick = light(request);
   if (quick) { answer(connection, quick); if (leaving) schedule(); return; }
   tell(connection, { accepted: true });

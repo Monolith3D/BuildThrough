@@ -6,16 +6,18 @@ import { parseArgs } from 'node:util';
 import { emptyGraph, type Graph } from '../server/joins/model.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
 import { PROJECTS_ENV } from '../server/project_files.ts';
+import type { Request } from './bt/surface.ts';
 import { TOOL_CASES } from './authoring_cases.ts';
 
 export const DATASET = 'enclosure';
+export type Call = Pick<Request, 'command' | 'words' | 'fields' | 'body'>;
 export interface Outcome {
   answer: string;
   decision: string | null;
   graph: Graph | null;
   initialGraph?: Graph;
   knowledge: string;
-  toolCalls?: string[];
+  toolCalls?: Call[];
 }
 export interface Case {
   id: string;
@@ -23,6 +25,7 @@ export interface Case {
   control?: true;
   graph?: Partial<Graph>;
   readOnly?: boolean;
+  notes?: Record<string, string>;
   task: string;
   check: (outcome: Outcome) => string | null;
 }
@@ -34,7 +37,7 @@ interface Row {
   decision: string | null;
   seconds: number;
   answer: string;
-  toolCalls: string[]
+  toolCalls: Call[]
 }
 
 const decide = (choices: string[]): string => `End your answer with one line \`DECISION: <${choices.join('|')}>\`.`;
@@ -115,16 +118,21 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   fs.mkdirSync(state);
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
-  const initialGraph = readPlan(graphFile);
+  const initialGraph = readPlan(graphFile), notes = path.join(state, 'knowledge', DATASET);
+  for (const [name, text] of Object.entries(c.notes ?? {})) {
+    const file = path.join(notes, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
   const tool = { command: process.execPath, args: [path.join(root, 'bin', 'bt.mjs'), ...(c.readOnly ? ['--marker', path.join(dir, 'no-checkout')] : [])], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'revisions'), BT_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
   const started = Date.now();
   let answer = '';
   let why: string | null;
   let outcome: Outcome | null = null;
-  let toolCalls: string[] = [];
+  let toolCalls: Call[] = [];
   try {
     answer = await ask(agent, `${c.task}\n\nThe project is \`${DATASET}\`. Read and write it with \`bt\`, run as \`${[tool.command, ...tool.args].join(' ')}\` with the environment in BT_EVAL. Start with \`bt guide\` and \`bt guide ${DATASET}\`.`, state, tool);
-    toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
+    toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line) as Call) : [];
     outcome = {
       answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z0-9-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
       graph: fs.existsSync(graphFile) ? readPlan(graphFile) : null,

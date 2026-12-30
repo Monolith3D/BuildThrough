@@ -19,7 +19,8 @@ Avoid internal jargon in the title and opening sentences.
 
 ## Verification
 
-<!-- What you ran on real data and what you saw. "Tests pass" is not evidence. Say what you could not check. -->
+<!-- What you ran on real data and what you saw. "Tests pass" is not evidence. Say what you could not check.
+A change to what a bt command says or takes comes with the authoring evaluation before and after it (scripts/authoring_eval.ts). -->
 
 ## Before and after
 

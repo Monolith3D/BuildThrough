@@ -131,16 +131,33 @@ test('a write waits for a save of its checkout, and lands in it alone', async ()
   fs.rmSync(marker);
 });
 
-test('a guide command names the notes of a project, and one that cannot be read', async () => {
+test('a guide command gives the entry note of a project, names the others with their size, and one that cannot be read', async () => {
   const notes = path.join(root, 'state', 'knowledge', 'enclosure');
   fs.mkdirSync(notes, { recursive: true });
   fs.writeFileSync(path.join(root, 'memory.md'), '# Memory\n');
   fs.symlinkSync(path.join(root, 'memory.md'), path.join(notes, 'memory.md'));
   fs.symlinkSync(path.join(root, 'gone.md'), path.join(notes, 'gone.md'));
+  fs.symlinkSync('loop.md', path.join(notes, 'loop.md'));
+  fs.symlinkSync(root, path.join(notes, 'all'));
+  spawnSync('mkfifo', [path.join(notes, 'a-pipe.md')]);
+  fs.mkdirSync(path.join(notes, 'closed'), { mode: 0 });
+  fs.mkdirSync(path.join(notes, 'below'));
+  fs.writeFileSync(path.join(notes, 'below', 'more.md'), 'y');
+  fs.writeFileSync(path.join(notes, 'aa-shut.md'), 'z', { mode: 0 });
   for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(notes, `note-${String(i).padStart(2, '0')}.md`), 'x');
-  const knowledge = (await ask('guide')).data?.['knowledge'] as { files: number; notes: { name: string; path: string }[]; warnings: string[] };
-  assert.deepEqual([knowledge.files, knowledge.notes.length, knowledge.notes[0]?.path], [31, 20, path.join(root, 'memory.md')]);
-  assert.match(knowledge.warnings.join('\n'), /11 more notes[\s\S]*cannot be read: gone\.md/);
+  try {
+    type Knowledge = { entry: { name: string; path: string; bytes: number; read: string; text: string }; files: number; notes: { name: string; path: string; bytes: number }[]; warnings: string[] };
+    const asked = async (): Promise<Knowledge> => (await ask('guide')).data?.['knowledge'] as Knowledge, knowledge = await asked();
+    assert.deepEqual([knowledge.files, knowledge.notes.length, knowledge.notes[0]], [32, 20, { name: 'memory.md', path: path.join(root, 'memory.md'), bytes: 9 }]);
+    assert.deepEqual([knowledge.entry.name, knowledge.entry.text], ['memory.md', '# Memory\n'], 'without an index the first note that can be read is the entry');
+    assert.match(knowledge.entry.read, /^Read this note, in the file where the text here stops early, and follow its links/);
+    fs.writeFileSync(path.join(notes, 'README.md'), `${'a'.repeat(2999)}\u{1F529}the end`);
+    const { entry } = await asked();
+    assert.deepEqual([entry.name, entry.bytes, entry.text.length], ['README.md', 3010, 2999]);
+    fs.writeFileSync(path.join(notes, 'Index.md'), 'Start here.');
+    assert.equal((await asked()).entry.text, 'Start here.');
+    assert.match(knowledge.warnings.join('\n'), /12 more notes[\s\S]*6 notes cannot be read: a-pipe\.md, gone\.md, loop\.md, all, closed/);
+  } finally { fs.chmodSync(path.join(notes, 'closed'), 0o700); }
 });
 
 test('an answer past the limit is shortened, and the whole of it is in a file', () => {
@@ -222,7 +239,7 @@ test('writes of a project go one after another, a dropped one never starts, and 
   const first = bt(env, 'edit', 'zero', '--wait', '1500', '--log', log);
   while (!fs.existsSync(log)) await turn();
   const dropped = bt(env, 'edit', 'zero', '--log', log);
-  while ((fs.readFileSync(path.join(root, 'trace.log'), 'utf8').match(/edit/g) ?? []).length < 2) await turn();
+  while (fs.readFileSync(path.join(root, 'trace.log'), 'utf8').trim().split('\n').length < 2) await turn();
   dropped.kill();
   await Promise.all([first, dropped]);
   await bt(env, 'edit', 'zero', '--log', log);

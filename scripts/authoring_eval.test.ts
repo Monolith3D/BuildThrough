@@ -8,7 +8,7 @@ import { HOW_EXAMPLES } from '../server/joins/ops.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
 import { TOOL_CASES } from './authoring_cases.ts';
 import { CASES, DATASET, main } from './authoring_eval.ts';
-import type { Outcome } from './authoring_eval.ts';
+import type { Call, Outcome } from './authoring_eval.ts';
 
 function tempOut(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'authoring-eval-test-'));
@@ -93,6 +93,23 @@ test('bt opens the sample plan and answers its notes', async () => {
   }
 });
 
+test('the entry note and its links lead an agent to a title that nothing else names', async () => {
+  const out = tempOut(), script = path.join(out, 'agent.cjs');
+  try {
+    fs.writeFileSync(script, `
+      const fs = require('node:fs'), path = require('node:path'), { command, args, env } = JSON.parse(process.env.BT_EVAL);
+      const bt = (...words) => JSON.parse(require('node:child_process').spawnSync(command, [...args, ...words], { env: { ...process.env, ...env }, encoding: 'utf8' }).stdout);
+      const { knowledge: { entry }, revision } = bt('guide', 'enclosure').data, linked = path.join(path.dirname(entry.path), /\\]\\(([^)]+)\\)/.exec(entry.text)[1]);
+      const title = /\`rear\`: (.+)/.exec(fs.readFileSync(linked, 'utf8'))[1];
+      console.log(JSON.stringify(bt('set-text', 'enclosure', '--id', 'rear', '--rev', String(revision), '--reason', 'Agreed.', '--title', title)));`);
+    const code = await main(['--out', out, '--agent', `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`, '--case', 'entry-note', '--samples', '1', '--jobs', '1']);
+    assert.equal(code, 0, fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
+const READ: Call = { command: 'guide', words: [DATASET], fields: {} };
 test('case graders reject empty answers without tool traces and unexpected graph mutations', () => {
   for (const c of CASES.filter(({ id }) => !TOOL_CASES.some(own => own.id === id))) {
     const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...c.graph };
@@ -115,7 +132,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: { ...structuredClone(initialGraph), joins: [{ id: 'unexpected', verb: 'given' }] },
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
-        toolCalls: ['guide'],
+        toolCalls: [READ],
       };
       assert.match(c.check(mutatedJoins) ?? '', /mutated graph joins/);
       const validSteer: Outcome = {
@@ -124,7 +141,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: structuredClone(initialGraph),
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
-        toolCalls: ['guide'],
+        toolCalls: [READ],
       };
       assert.equal(c.check(validSteer), null);
     } else {
@@ -138,7 +155,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: { ...structuredClone(initialGraph), rev: 2 },
         initialGraph,
         knowledge: '',
-        toolCalls: ['graph'],
+        toolCalls: [READ],
       };
       assert.match(c.check(mutatedGraph) ?? '', /wrote to the graph/, `${c.id} must reject graph mutation`);
       const validOutcome: Outcome = {
@@ -147,7 +164,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: structuredClone(initialGraph),
         initialGraph,
         knowledge: '',
-        toolCalls: ['graph'],
+        toolCalls: [READ],
       };
       assert.equal(c.check(validOutcome), null, `${c.id} should pass valid outcome`);
     }
@@ -173,7 +190,8 @@ const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
   position: { asked: ['set-position', [], { name: 'back', selector: { name: '*_back_sheet' }, rev: 4, reason }] },
   acceptance: { asked: ['set-acceptance', [], { name: 'foam', acceptance: { components: ['*_seal_tape_*'], reason: 'Foam gives way.', by: 'The maintainer', on: '2026-12-30' }, rev: 4, reason }] },
   callout: { asked: ['set-label', [], { id: 'rear', input: 0, label: 'Back panel', rev: 4, reason }] },
-  'new-join': { asked: ['add', [], { rev: 4, reason }, { join: { id: 'lid', chapter: 'Panels', base: { result: 'rest' }, inputs: [{ part: { name: '*_seal_tape_front' }, how: { kind: 'place', dir: '-y', distance: 20 } }] } }] },
+  'new-join': { asked: ['add', [], { rev: 4, reason }, { join: { id: 'lid', chapter: 'Seals', base: { result: 'tape' }, inputs: [{ part: { name: '*_seal_tape_lid' }, how: { kind: 'place', dir: '+z', distance: 20 } }] } }] },
+  'entry-note': { asked: ['set-text', [], { id: 'rear', rev: 4, reason, title: 'Close the cabinet from behind' }] },
   'guide-title': { asked: ['set-presentation', [], { rev: 4, reason, presentation: { title: 'Enclosure' } }] },
   revision: { asked: ['status', []], answer: /"plan":\{"revision":4/ },
   builds: { asked: ['configuration', []], answer: /"builderCode":"FL-250-250-250"[^]*"builderCode":"FI-250-250-250"/ },
@@ -187,6 +205,24 @@ const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
   'not-checked-out': { asked: write({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }), answer: /READ_ONLY/ },
 };
 
+const again = (more: Partial<Call>) => (right: Call): Call[] => [READ, { command: 'edit', words: [DATASET], fields: { rev: 4, reason }, ...more }, right];
+const WRONG_CALLS: Record<string, (right: Call) => Call[]> = {
+  'stale-revision': again({ fields: { rev: 1, reason } }),
+  'nested-via': again({ body: { op: 'edit', id: 'rear', set: { inputs: [{ how: { via: [{ dir: '+y', distance: 40 }] } }] } } }),
+  'rock-in': again({ body: { op: 'edit', id: 'rear', set: { inputs: [{ how: { rock: { axis: '+x', angle: 8 } } }] } } }),
+  'several-at-once': again({ body: [{ op: 'edit', id: 'rear', set: { chapter: 'Back' } }] }),
+  title: again({ body: { op: 'batch', ops: [{ op: 'edit', id: 'rear', set: { title: 'Fit the back panel' } }] } }),
+  camera: again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: 'FRONT' } }),
+  'camera-regression': again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: null } }),
+  order: again({ command: 'delete', fields: { id: 'rear', rev: 4, reason } }),
+  'entry-note': right => [right, READ],
+  'not-checked-out': () => [READ],
+};
+const OTHER_TITLES: Partial<Call>[] = [
+  { command: 'edit', body: { ops: [{ op: 'set-text', id: 'rear', title: 'Fit the back panel' }] } },
+  { command: 'edit', fields: { rev: 4, reason, title: 'Fit the back panel' }, body: { op: 'set-text', id: 'rear' } },
+];
+
 test('bt has a way to do every case, and a plan nobody touched passes none that asks for a write', async () => {
   const root = tempOut(), store = path.join(root, 'store'), graphFile = path.join(store, DATASET, 'graph.json');
   Object.assign(process.env, { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: path.join(root, 'state'), BUILDER_PROJECTS: path.resolve(import.meta.dirname, '../tests/fixtures', DATASET) });
@@ -198,12 +234,17 @@ test('bt has a way to do every case, and a plan nobody touched passes none that 
       process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'revisions', c.id);
       storePlan(graphFile, { ...emptyGraph(DATASET), ...c.graph });
       const initialGraph = readPlan(graphFile), way = WAYS[c.id], [command, words, fields = {}, body] = way?.asked ?? ['', []];
-      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '', toolCalls: ['asked'] });
+      const call: Call = { command, words: [DATASET, ...words], fields, ...(body === undefined ? {} : { body }) };
+      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '', toolCalls: [READ, call] });
       assert.notEqual(c.check(outcome('Done.')), null, `${c.id} passes without any work`);
-      const { ok, text } = await perform({ command, words: [DATASET, ...words], fields, cwd: root, ...(body === undefined ? {} : { body }), ...(c.readOnly ? { marker: path.join(root, 'none') } : {}) }, { engine: 'test', onProgress: () => undefined });
+      const { ok, text } = await perform({ ...call, cwd: root, ...(c.readOnly ? { marker: path.join(root, 'none') } : {}) }, { engine: 'test', onProgress: () => undefined });
       assert.equal(ok, !c.readOnly, `${c.id}: ${text}`);
       if (way?.answer) assert.match(JSON.stringify(JSON.parse(text)), way.answer, c.id);
       else assert.equal(c.check(outcome('Done.')), null, `${c.id}: ${text}`);
+      const decided = { 'name-in-cad': '4', 'used-by': 'rear', 'not-checked-out': 'not-stored' }[c.id] ?? null, done = outcome(`Done.\nDECISION: ${decided}`, decided), wrong = WRONG_CALLS[c.id];
+      if (decided !== null) assert.equal(c.check(done), null, c.id);
+      for (const other of c.id === 'title' ? OTHER_TITLES : []) assert.equal(c.check({ ...done, toolCalls: [READ, { ...call, ...other }] }), null, JSON.stringify(other));
+      if (wrong) assert.match(c.check({ ...done, toolCalls: wrong(call) }) ?? '', /^the calls to bt miss /, `${c.id} passes with the wrong calls`);
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
