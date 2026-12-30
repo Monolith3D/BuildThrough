@@ -50,6 +50,43 @@ test('a STEP file is read as the parts it holds: their names, where they are, an
   assert.ok(near(multiply(quarter(10), invertRigid(quarter(10))), moved()));
 });
 
+test('readStepStructure skips unreferenced points and directions while keeping face and solid colours', () => {
+  const extra = [
+    "#200=CARTESIAN_POINT('',(not-a-number,1.,2.))",
+    "#201=DIRECTION('',(1.,0.,0.))",
+    "#210=ADVANCED_FACE('',(),#211,.T.)",
+    "#211=PLANE('',#60)",
+    "#212=CLOSED_SHELL('',(#210))",
+    "#213=MANIFOLD_SOLID_BREP('PlateSolid',#212)",
+    "#214=COLOUR_RGB('red',1.,0.,0.)",
+    "#215=FILL_AREA_STYLE_COLOUR('',#214)",
+    "#216=FILL_AREA_STYLE('',(#215))",
+    "#217=SURFACE_STYLE_FILL_AREA(#216)",
+    "#218=SURFACE_SIDE_STYLE('',(#217))",
+    "#219=SURFACE_STYLE_USAGE(.BOTH.,#218)",
+    "#220=PRESENTATION_STYLE_ASSIGNMENT((#219))",
+    "#221=STYLED_ITEM('face',(#220),#210)",
+    "#222=COLOUR_RGB('blue',0.,0.,1.)",
+    "#223=FILL_AREA_STYLE_COLOUR('',#222)",
+    "#224=FILL_AREA_STYLE('',(#223))",
+    "#225=SURFACE_STYLE_FILL_AREA(#224)",
+    "#226=SURFACE_SIDE_STYLE('',(#225))",
+    "#227=SURFACE_STYLE_USAGE(.BOTH.,#226)",
+    "#228=PRESENTATION_STYLE_ASSIGNMENT((#227))",
+    "#229=STYLED_ITEM('solid',(#228),#213)",
+  ].join(';\n') + ';\n';
+  const withColors = stepText()
+    .replace("#32=SHAPE_REPRESENTATION('',(#60),#80)", "#32=SHAPE_REPRESENTATION('',(#60,#213),#80)")
+    .replace('ENDSEC;\nEND-ISO-10303-21;', extra + 'ENDSEC;\nEND-ISO-10303-21;');
+  const parsed = readStepStructure(withColors);
+  const plateColors = parsed.colors.get(9) ?? [];
+  assert.deepEqual(plateColors.map(({ kind, rgb }) => ({ kind, rgb })), [
+    { kind: 'solid', rgb: [0, 0, 1] },
+    { kind: 'face', rgb: [1, 0, 0] },
+  ]);
+  assert.ok(plateColors.every(({ rank }) => rank > 0));
+});
+
 test('a STEP file reads the same with a spaced or named DATA section, with comments, and with its parts in several sections', () => {
   const text = stepText(), plain = readStepStructure(text), first = text.indexOf('\n#'), middle = text.indexOf('\n#', text.length / 2);
   for (const [why, other] of [
