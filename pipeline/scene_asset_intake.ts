@@ -34,7 +34,9 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
     bounds.set(comp,[lo,hi]);
     if(said.has(comp)){
       const vertices=Float64Array.from(meshes.flatMap(([,mesh])=>Array.from(mesh.vertices,value=>value*10)));
-      const fact=fastenerFact(vertices);
+      let offset=0;
+      const faces=meshes.flatMap(([,mesh])=>{const base=offset;offset+=mesh.vertices.length/3;return Array.from(mesh.faces,i=>i+base);});
+      const fact=fastenerFact(vertices,Int32Array.from(faces));
       if(fact) fasteners.set(comp,fact);
     }
   }

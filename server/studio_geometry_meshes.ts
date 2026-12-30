@@ -10,6 +10,7 @@ import { roundHalfEven } from './rounding.ts';
 import { FileSystemError, InputError } from './errors.ts';
 import { commitLock, createTempFile, fileSystemError, makeFolders, pathText, readText, removeFile, replaceFile, resolvePath, writeBytes } from './files.ts';
 import { JsonFloat, dumps, parse, parseBytes, toFloat } from './storage_json.ts';
+import { add, cross, scale, sub as minus } from './joins/vec.ts';
 import { dot, eigh3, fma, mean1d, meanRows, norm, npRound, rowIds, transformPoints, type Mat } from './numeric.ts';
 import { at, f64At, got, i32At, must, numAt } from './checked.ts';
 
@@ -104,8 +105,8 @@ export function indexedSourceName(file: string, root: string = BUILDER_ROOT): st
 
 export const SCREW_AXIS_MIN_SCORE = 0.9;
 const HEXAGON_MIN_SCORE = 0.8;
-const FLAT_END_MM = 0.02;
 const FLAT_END_SHARE = 0.02;
+const POSITION_STEP = 1 / 65534;
 const T_NUT_THICKNESS_RATIO = 0.8;
 export const DIRECTIONAL_RADIUS_RATIO = 1.05;
 export const DIRECTIONAL_MINIMUM_MM = 0.15;
@@ -271,62 +272,86 @@ const roundnessScore = (plane: readonly Vec[]): number => {
   return r <= EPS ? 0 : hullArea(plane) / (Math.PI * r * r);
 };
 
-export function screwAxisCandidate(vertices: Float64Array): Dict | null {
+function moments(points: Point3[], faces?: Int32Array) {
+  const centre: Point3 = [0, 0, 0], sums = centre.map(() => [0, 0, 0]);
+  let weight = 0;
+  function sample(point: Point3, area: number): void {
+    weight += area;
+    point.forEach((v, i) => {
+      centre[i] = numAt(centre, i) + area * v;
+      const row = at(sums, i);
+      point.forEach((u, j) => { row[j] = numAt(row, j) + area * v * u; });
+    });
+  }
+  if (faces?.length) for (let i = 0; i < faces.length; i += 3) {
+    const a = at(points, i32At(faces, i)), b = at(points, i32At(faces, i + 1)), c = at(points, i32At(faces, i + 2));
+    const area = norm(cross(minus(b, a), minus(c, a)));
+    for (const edge of [add(a, b), add(b, c), add(c, a)]) sample(scale(edge, 0.5), area);
+  }
+  if (!weight) for (const point of points) sample(point, 1);
+  const mean = scale(centre, 1 / weight);
+  const { values, vectors } = eigh3(sums.map((row, i) => row.map((v, j) => v / weight - numAt(mean, i) * numAt(mean, j))));
+  const [a, b, c] = values as Point3, lower = b - a, upper = c - b;
+  const axis = lower > upper ? 0 : 2;
+  return { axis, vectors, mean, spread: c - a, gap: Math.max(lower, upper), noise: Math.min(lower, upper) };
+}
+
+export function screwAxisCandidate(vertices: Float64Array, faces?: Int32Array): Dict | null {
   if (vertices.length < 12 || !vertices.every(Number.isFinite)) return null;
-  const rows = vertexPoints(vertices);
-  const others: [number, number][] = [[1, 2], [0, 2], [0, 1]];
-  const scores = others.map(keep => roundnessScore(centered(projectPlane(rows, keep))));
-  let axis = 0;
-  for (let i = 1; i < 3; i++) if (numAt(scores, i) > numAt(scores, axis)) axis = i;
-  let score = numAt(scores, axis), direction: Vec = [0, 0, 0];
-  direction[axis] = 1;
-  let along = rows.map(row => numAt(row, axis));
-  let plane = centered(projectPlane(rows, at(others, axis)));
-  if (roundHalfEven(score, 6) < SCREW_AXIS_MIN_SCORE) {
-    const unique = [...new Map(rows.map(row => [row.join('|'), row] as const)).values()].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]));
+  const rows = vertexPoints(vertices), scores = CARDINAL_PLANES.map(keep => roundnessScore(centered(projectPlane(rows, keep))));
+  let score = Math.max(...scores);
+  const axis = scores.indexOf(score);
+  let direction = cardinal(axis), along = rows.map(row => numAt(row, axis)), plane = centered(projectPlane(rows, at(CARDINAL_PLANES, axis)));
+  const weak = roundHalfEven(score, 6) < SCREW_AXIS_MIN_SCORE;
+  const unique = weak || !faces?.length ? [...new Map(rows.map(row => [row.join('|'), row] as const)).values()].sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2])) : rows;
+  const surface = faces?.length ? moments(rows, faces) : moments(unique);
+  const normal = surface.vectors.map(row => numAt(row, surface.axis)) as Point3;
+  const alignment = Math.max(...normal.map(Math.abs)), extent = Math.max(...extentsOf(boundsOf(vertices)));
+  const tilted = surface.spread > extent ** 2 * POSITION_STEP && surface.gap * (1 - alignment ** 2) > surface.noise;
+  const measure = (shifted: Vec[], basis: Mat, candidate: number, prefer = false): void => {
+    const columns = at(CARDINAL_PLANES, candidate).map(col => basis.map(row => numAt(row, col)));
+    const projected = shifted.map(row => {
+      const r0 = numAt(row, 0);
+      const r1 = numAt(row, 1);
+      const r2 = numAt(row, 2);
+      return columns.map(col => fma(r2, numAt(col, 2), fma(r1, numAt(col, 1), r0 * numAt(col, 0))));
+    });
+    const measured = roundnessScore(projected);
+    if (prefer ? measured >= HEXAGON_MIN_SCORE : measured > score) {
+      score = measured;
+      direction = basis.map(row => numAt(row, candidate));
+      along = shifted.map(row => 0 + fma(numAt(row, 2), numAt(direction, 2), fma(numAt(row, 0), numAt(direction, 0), numAt(row, 1) * numAt(direction, 1))));
+      plane = projected;
+    }
+  };
+  if (weak) {
     const shifted = centered(unique);
     const spread = [0, 1, 2].map(col => shifted.map(row => numAt(row, col))), covariance = spread.map(a => spread.map(b => a.reduce((sum, v, i) => i ? fma(v, numAt(b, i), sum) : v * numAt(b, i), 0)));
     if (covariance.every(row => row.every(Number.isFinite))) {
       const basis = eigh3(covariance).vectors;
-      for (let candidate = 0; candidate < 3; candidate++) {
-        const columns = at(others, candidate).map(col => basis.map(row => numAt(row, col)));
-        const projected = shifted.map(row => {
-          const r0 = numAt(row, 0);
-          const r1 = numAt(row, 1);
-          const r2 = numAt(row, 2);
-          return columns.map(col => fma(r2, numAt(col, 2), fma(r1, numAt(col, 1), r0 * numAt(col, 0))));
-        });
-        const measured = roundnessScore(projected);
-        if (measured > score) {
-          score = measured;
-          direction = basis.map(row => numAt(row, candidate));
-          along = shifted.map(row => 0 + fma(numAt(row, 2), numAt(direction, 2), fma(numAt(row, 0), numAt(direction, 0), numAt(row, 1) * numAt(direction, 1))));
-          plane = projected;
-        }
-      }
+      for (let i = 0; i < 3; i++) measure(shifted, basis, i);
     }
+    if (!tilted && faces?.length) for (let i = 0; i < 3; i++) measure(shifted, surface.vectors, i);
   }
-  if (score <= 0) return null;
+  if (tilted && (!weak || norm(cross(direction as Point3, normal)) > POSITION_STEP)) {
+    measure(rows.map(row => minus(row, surface.mean)), surface.vectors, surface.axis, true);
+  }
   const [low, high] = rangeOf(along);
-  if (high - low <= EPS) return null;
+  if (score <= 0 || high - low <= EPS) return null;
   const middle = (high + low) / 2, radii = plane.map(row => norm(row));
   const lowRadii = radii.filter((_, i) => numAt(along, i) < middle);
   const highRadii = radii.filter((_, i) => numAt(along, i) > middle);
   if (!lowRadii.length || !highRadii.length) return null;
   const sign = mean1d(highRadii) >= mean1d(lowRadii) ? 1 : -1;
-  return {
-    local: direction.map(v => {
-      const r = roundHalfEven(v * sign, 9);
-      return pf(r === 0 ? 0 : r);
-    }), score: pf(roundHalfEven(score, 6))
-  };
+  return { local: direction.map(v => pf(roundHalfEven(v * sign, 9) || 0)), score: pf(roundHalfEven(score, 6)) };
 }
 
 const CARDINAL_PLANES: [number, number][] = [[1, 2], [0, 2], [0, 1]];
 const cardinal = (axis: number): Vec => [0, 1, 2].map(k => k === axis ? 1 : 0);
-function facesAcross(rows: readonly Vec[], axis: number): boolean {
+function facesAcross(rows: readonly Vec[], axis: number, vertices: Float64Array): boolean {
   const plane = projectPlane(rows, at(CARDINAL_PLANES, axis)), along = rows.map(row => numAt(row, axis)), least = FLAT_END_SHARE * hullArea(plane);
-  return rangeOf(along).every(end => hullArea(plane.filter((_, i) => Math.abs(numAt(along, i) - end) <= FLAT_END_MM)) > least);
+  const step = Math.max(...extentsOf(boundsOf(vertices))) * POSITION_STEP;
+  return rangeOf(along).every(end => hullArea(plane.filter((_, i) => Math.abs(numAt(along, i) - end) <= step)) > least);
 }
 
 function ownDirections(rows: readonly Vec[], axis: number): [Vec, Vec] {
@@ -338,7 +363,7 @@ function ownDirections(rows: readonly Vec[], axis: number): [Vec, Vec] {
 function nutAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
   const extents = extentsOf(boundsOf(vertices)), [axis, next] = [0, 1, 2].sort((a, b) => numAt(extents, a) - numAt(extents, b)) as [number, number, number];
   const thin = numAt(extents, axis), ratio = thin / numAt(extents, next);
-  if (!(thin > EPS) || ratio > T_NUT_THICKNESS_RATIO || !facesAcross(rows, axis)) return null;
+  if (!(thin > EPS) || ratio > T_NUT_THICKNESS_RATIO || !facesAcross(rows, axis, vertices)) return null;
   const across = ownDirections(rows, axis), widths = across.map(direction => rangeOf(rows.map(row => dot(row, direction)))).map(([low, high]) => high - low);
   if (widths.some(width => thin > T_NUT_THICKNESS_RATIO * width) || headDirection(vertices, at(across, numAt(widths, 0) >= numAt(widths, 1) ? 0 : 1))) return null;
   return { local: cardinal(axis).map(pf), score: pf(roundHalfEven(1 - ratio, 6)) };
@@ -347,11 +372,11 @@ function nutAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
 function hexAxis(rows: readonly Vec[], vertices: Float64Array): Dict | null {
   const [low, high] = boundsOf(vertices), middle = low.map((v, k) => (v + numAt(high, k)) / 2), moved = rows.map(point => sub(point, middle));
   const scores = CARDINAL_PLANES.map(keep => roundnessScore(projectPlane(moved, keep))), score = Math.max(...scores), axis = scores.indexOf(score);
-  return score < HEXAGON_MIN_SCORE || !facesAcross(rows, axis) ? null : { local: cardinal(axis).map(pf), score: pf(roundHalfEven(score, 6)) };
+  return score < HEXAGON_MIN_SCORE || !facesAcross(rows, axis, vertices) ? null : { local: cardinal(axis).map(pf), score: pf(roundHalfEven(score, 6)) };
 }
 
-export function partAxis(vertices: Float64Array): Dict | null {
-  const round = screwAxisCandidate(vertices);
+export function partAxis(vertices: Float64Array, faces?: Int32Array): Dict | null {
+  const round = screwAxisCandidate(vertices, faces);
   const score = round === null ? 0 : n(round.score as StoredNumber), rows = vertexPoints(vertices);
   if (round === null || score >= SCREW_AXIS_MIN_SCORE) return round;
   return nutAxis(rows, vertices) ?? hexAxis(rows, vertices) ?? (score >= HEXAGON_MIN_SCORE ? round : null);

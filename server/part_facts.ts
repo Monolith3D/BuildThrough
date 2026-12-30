@@ -29,15 +29,15 @@ const plainNum = (value: unknown): number => value instanceof JsonFloat ? value.
 const round6 = (value: number): number => Math.round(value * 1e6) / 1e6 + 0;
 const rounded = (v: readonly number[]): number[] => v.map(round6);
 
-export function fastenerFact(vertices: Float64Array): FastenerFact | null {
-  const measured = partAxis(vertices), local = ((measured?.local as unknown[] | undefined) ?? []).map(plainNum), axis = unit(local);
+export function fastenerFact(vertices: Float64Array, faces?: Int32Array): FastenerFact | null {
+  const measured = partAxis(vertices, faces), local = ((measured?.local as unknown[] | undefined) ?? []).map(plainNum), axis = unit(local);
   if (measured === null || axis === null) return null;
   const head = headDirection(vertices, axis);
   return { axis: rounded(local), score: round6(plainNum(measured.score)), head: head && rounded(head) };
 }
 
-function directionalEntry(vertices: Float64Array): DirectionalEntry | null {
-  const round = screwAxisCandidate(vertices);
+function directionalEntry(vertices: Float64Array, faces: Int32Array): DirectionalEntry | null {
+  const round = screwAxisCandidate(vertices, faces);
   if (!round || plainNum(round.score) < SCREW_AXIS_MIN_SCORE) return null;
   const axis = (round.local as unknown[]).map(plainNum), trailing = trailingEnd(vertices, axis), leading = trailing && leadingRadius(vertices, axis);
   return { axis: rounded(axis), trailing: trailing && rounded(trailing), ...(leading !== null ? { leadingRadius: round6(leading) } : {}) };
@@ -98,7 +98,7 @@ function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, know
   }
   const fasteners: Record<string, unknown> = {}, directional: Record<string, unknown> = {}, unmeasured: string[] = [], unsaid: string[] = [], sayable = namesToSay(catalog.parts);
   for (const geomId of [...partsOf.keys()].sort()) {
-    const { names: found, were } = got(partsOf, geomId), names = [...found].sort(), { vertices, bounds } = got(catalog.entries, geomId);
+    const { names: found, were } = got(partsOf, geomId), names = [...found].sort(), { vertices, faces, bounds } = got(catalog.entries, geomId);
     const said = options.say?.(names) ?? null;
     const isNew = known.facts === null || !were.size, kind = said ?? (isNew && names.some(name => options.libraryFasteners?.has(name)) ? 'fastener' : null);
     const kept = (entries: JsonRecord): boolean => said === null && [geomId, ...were].some(id => isRecord(entries[id]));
@@ -107,13 +107,13 @@ function readPartFacts(catalog: Pick<GeometryCatalog, 'entries' | 'parts'>, know
       return isRecord(entry) && (entry['axis'] || said === null) ? entry : null;
     };
     const fastens = kind === 'fastener' || kept(priorFasteners), pressesIn = kind === 'press-in' || kept(priorDirectional);
-    const fact = fastens ? measured(priorFasteners) ?? fastenerFact(vertices) ?? { axis: null, head: null } : null;
+    const fact = fastens ? measured(priorFasteners) ?? fastenerFact(vertices, faces) ?? { axis: null, head: null } : null;
     const insert = !!fact?.['axis'] && fact['head'] === null && (said === 'fastener' || !measured(priorFasteners));
-    const turned = pressesIn || insert ? measured(priorDirectional) ?? directionalEntry(vertices) ?? { axis: null, trailing: null } : null;
+    const turned = pressesIn || insert ? measured(priorDirectional) ?? directionalEntry(vertices, faces) ?? { axis: null, trailing: null } : null;
     if (fact) fasteners[geomId] = fact;
     if (turned && (pressesIn || turned['trailing'])) directional[geomId] = turned;
     if (fact ? !fact['axis'] : pressesIn && !turned?.['axis']) unmeasured.push(...got(sayable, geomId));
-    if ((isNew || options.say) && kind === null && !fact && !pressesIn && roundAcross(bounds) && directionalEntry(vertices)) unsaid.push(...got(sayable, geomId));
+    if ((isNew || options.say) && kind === null && !fact && !pressesIn && roundAcross(bounds) && directionalEntry(vertices, faces)) unsaid.push(...got(sayable, geomId));
   }
   return { fasteners, directional, unmeasured: unmeasured.sort(), unsaid: unsaid.sort() };
 }
