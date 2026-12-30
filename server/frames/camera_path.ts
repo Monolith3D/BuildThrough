@@ -72,7 +72,6 @@ const NOWHERE = {} as BuildPage;
 const drawnOn = (mesh: THREE.Mesh): boolean => !(mesh as THREE.InstancedMesh).isInstancedMesh && [mesh.material].flat().some(material => material.visible);
 
 export async function cameraRig(root: string, project: string, guide: Guide, onRead?: (file: string) => void): Promise<CameraRig> {
-  Object.assign(globalThis, { location: (globalThis as { location?: unknown }).location ?? { search: '?builder=1', pathname: '/builder.html' } });
   const model = await loadPlayerModel(root, project, guide, onRead), boot = bootHeadlessBuilder(project, { guide, root, projectDir: projectFolder(root, project), model, ...(onRead ? { onRead } : {}) });
   const saved = { camera: ST.camera, cameraP: ST.cameraP, pivot: ST.pivot, spreadRoot: ST.spreadRoot, fitAspect: ST.fitAspect, coverRender: ST.coverRender, controls: ST.controls, canvas: ST.canvas, fitPass: ST.fitPass };
   const camera = new THREE.PerspectiveCamera(FOV_DEGREES, REFERENCE_FRAME_ASPECT, NEAR, FAR), pivot = new THREE.Group(), spreadRoot = new THREE.Group(), cell = MODEL_STATE.cells[0]?.group;

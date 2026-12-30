@@ -22,7 +22,7 @@ interface LoaderPart {
   meshFrame?: MeshFrame;
 }
 
-export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, partner?: Map<string, BuilderRegistryEntry>): THREE.Group {
+export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, partner?: Map<string, BuilderRegistryEntry>, scene: Pick<typeof ST, 'spreadRoot' | '_m4'> = ST): THREE.Group {
   const pool = new Map<string, LoaderPart>(), cell = new ModelGroup(), missing = new Set<string>(), registry = partner ?? MODEL_STATE.registry;
   for (const part of parts) {
     const id = String(part.occId || occPosKey(part));
@@ -37,7 +37,7 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
     });
   });
   if (!partner) {
-    ST.spreadRoot.add(cell);
+    scene.spreadRoot.add(cell);
     indexOccurrenceSlots();
     setModel('cells', [{ group: cell, root: cell }]);
   }
@@ -48,11 +48,11 @@ export function buildShared(parts: readonly LoaderPart[], library: MeshLibrary, 
     }
     const partKey = occurrenceRegistryKey(id), component = sani(part.comp || part.componentId || part.geomId || ''), sources = library.get(component);
     if (!sources) { missing.add(component); return; }
-    ST._m4.fromArray(effectiveMatrixMm(part)).transpose();
+    scene._m4.fromArray(effectiveMatrixMm(part)).transpose();
     for (const source of sources) {
       const mesh = new PartMesh(source.geom, shareFinish(source.mat));
       if (part.narrationOnly) mesh.visible = false;
-      ST._m4.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      scene._m4.decompose(mesh.position, mesh.quaternion, mesh.scale);
       Object.assign(mesh.userData, { partKey, cellVi: 0, geometryMeshIndex: source.meshIndex ?? 0, seat: mesh.position.clone() });
       cell.add(mesh);
       registry.get(partKey)?.meshes.push(mesh);

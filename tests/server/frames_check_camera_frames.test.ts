@@ -17,6 +17,8 @@ import { configureProjects } from '../../server/project_files.ts';
 import { fixture } from './authoring_fixture.support.ts';
 import { box, writeGlb } from './glb.support.ts';
 
+const initialLocation = globalThis.location
+after(() => assert.equal(globalThis.location, initialLocation))
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'camera-check-'));
 process.env['JOINS_STORE_DIR'] = path.join(scratch, 'STORE_DIR');
 after(() => { fs.rmSync(scratch, { recursive: true, force: true }); });

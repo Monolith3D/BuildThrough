@@ -5,7 +5,6 @@ import { projectBase } from '../../core/dataset-schema.ts';
 import { BUILDER_FILES, folderName, projectFileRel, projectFolders, settingsWithProjects, sourceFile } from '../project_files.ts';
 import { sizeRecipeFile } from '../joins/project.ts';
 import * as THREE from 'three';
-import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
 import { setConfiguration } from '../../core/state-configuration.js';
 import { setBuilderDocs } from '../../core/state-builder-docs.js';
@@ -85,16 +84,10 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
   const geometry = new THREE.BufferGeometry();
   const stub = [{ geom: geometry, mat: new THREE.MeshBasicMaterial(), meshIndex: 0 }];
   const library = model?.library ?? { get: () => stub } as unknown as MeshLibrary;
-  const registry = setModel('registry', new Map()), prevSpread = ST.spreadRoot, prevM4 = ST._m4;
-  ST.spreadRoot = new THREE.Group();
-  ST._m4 = prevM4 ?? new THREE.Matrix4();
-  try {
-    buildShared(parts, library);
-    ST.spreadRoot.clear();
-  } finally {
-    ST.spreadRoot = prevSpread;
-    ST._m4 = prevM4;
-  }
+  const registry = setModel('registry', new Map())
+  const spreadRoot = new THREE.Group()
+  buildShared(parts, library, undefined, { spreadRoot, _m4: new THREE.Matrix4() })
+  spreadRoot.clear()
   for (const entry of registry.values()) if (entry.m === IDENTITY) entry.m = undefined;
 
   const reconciled = reconcileMatrixWithManifest(matrix, manifest);
