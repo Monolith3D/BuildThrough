@@ -114,6 +114,12 @@ test('a clear answer is read whatever order a sweep takes its pairs in, a collis
     assert.deepEqual([here.keep('ab-two-processes', clear).status, here.keep('ab-two-processes', { ...met, order: 'third' }).order], ['collision', 'third']);
     const all = here.read('ab-two-processes');
     assert.deepEqual([all?.order, all?.others?.map(({ order }) => order)], ['another', ['mine', 'third']]);
+    // What a record gives for one order holds nothing of the others, so it can be kept under another key.
+    const mine = here.keep('ab-two-processes', { ...met, order: 'another', probes: 1 });
+    here.keep('ab-of-another-motion', testing.keptAnswer(one.dataset, { key: 'ab-two-processes', order: 'another', bare: 'ab-bare' }) as never);
+    assert.deepEqual([mine.others, here.read('ab-of-another-motion')?.others, here.read('ab-two-processes')?.others?.length], [undefined, undefined, 2]);
+    fs.writeFileSync(testing.answerFile(one.dataset, 'ab-of-another-motion'), 'broken');
+    assert.deepEqual([here.keep('ab-of-another-motion', clear).status, testing.keptOf(one.dataset).read('ab-of-another-motion')?.status], ['clear', 'clear'], 'a file that cannot be read is replaced');
     // What another order met is no reason to take the clear of the same motion without its declared deflections.
     writeAnswer(one.dataset, 'ab-bare', { ...clear });
     assert.equal(testing.keptAnswer(one.dataset, { key: 'ab-two-processes', order: 'fourth', bare: 'ab-bare' }), null);

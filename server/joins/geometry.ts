@@ -57,7 +57,7 @@ function forgetAnswer(file: string): void {
   answers.delete(file);
   present.delete(file);
 }
-const ofOrder = (kept: StoredAnswer, order: string | undefined): StoredAnswer | undefined => [kept, ...(kept.others ?? [])].find(one => one.order === order);
+const ofOrder = ({ others = [], ...first }: StoredAnswer, order: string | undefined): StoredAnswer | undefined => [first, ...others].find(one => one.order === order);
 export function writeAnswer(dataset: string, key: string, answer: StoredAnswer, onlyNew = false): boolean {
   const file = answerFile(dataset, key);
   if (onlyNew) {
@@ -394,7 +394,7 @@ function keptOf(dataset: string, force = false): Kept {
     read, keep: (key, answer) => {
       const clear = answer.status === 'clear';
       if (!own) forgetAnswer(answerFile(dataset, key));
-      if (!own && clear && !read(key)) {
+      for (let tries = 0; tries < 2 && !own && clear && !read(key); tries++) {
         if (writeAnswer(dataset, key, answer, true)) return answer;
         forgetAnswer(answerFile(dataset, key));
       }
@@ -404,7 +404,7 @@ function keptOf(dataset: string, force = false): Kept {
         return answer;
       }
       const { others = [], ...first } = kept, stands = clear ? ofOrder(kept, answer.order) ?? { ...first, order: answer.order as string } : answer;
-      write(first.order === answer.order ? { ...stands, others } : { ...first, others: [...others.filter(one => one.order !== answer.order), stands] });
+      write(first.order === answer.order ? { ...stands, ...(others.length ? { others } : {}) } : { ...first, others: [...others.filter(one => one.order !== answer.order), stands] });
       return stands;
     }
   };

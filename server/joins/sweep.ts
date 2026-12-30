@@ -482,11 +482,11 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
                 unchecked = `${phase.label}: ${pr[0]} is deeper into ${pr[1]} than a press fit beyond its seat at one look (${phaseUnit(phase, u)} ${phaseUnitLabel(phase)} out) and not at the looks around it: not resolved, so not cleared`;
                 break;
               }
+              if (doubted) doubt ||= contradiction(phase.label, pr);
               if (r && !r.within) {
                 leaves(pr, u, r.d);
                 continue;
               }
-              if (doubted) doubt ||= contradiction(phase.label, pr);
               still.push(pr);
             }
             if (unchecked) return false;
