@@ -9,7 +9,7 @@ import readline from 'node:readline';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const START_MS = 60_000, AGAIN_MS = 3000, PROGRESS_MS = 10_000, LONGEST_FOLDER = 70;
-const SWITCHES = new Set(['all', 'appearance', 'arrivals', 'bench', 'changed', 'cover', 'exact', 'force', 'geometry', 'image', 'joined', 'promote', 'replace-intent', 'seated-fit', 'shots', 'sizes', 'svg', 'tint', 'write']);
+const SWITCHES = new Set(['all', 'appearance', 'arrivals', 'bench', 'changed', 'cover', 'exact', 'force', 'geometry', 'image', 'joined', 'promote', 'replaceIntent', 'seatedFit', 'shots', 'sizes', 'svg', 'tint', 'write']);
 
 /** @param {string} text @returns {unknown} */
 const value = text => { try { return JSON.parse(text); } catch { return text; } };
@@ -32,7 +32,7 @@ function read(argv) {
     if (!arg.startsWith('--')) { words.push(arg); continue; }
     const [, name = '', inline] = /^--([^=]+)(?:=(.*))?$/s.exec(arg) ?? [], next = argv[at + 1];
     if (['full', 'progress', 'help'].includes(name)) { own[name] = true; continue; }
-    const alone = next === undefined || (SWITCHES.has(name) ? !/^(true|false)$/.test(next) : next.startsWith('--') && next.length > 2), text = inline ?? (alone ? undefined : argv[++at]);
+    const alone = next === undefined || (SWITCHES.has(camel(name)) ? !/^(true|false)$/.test(next) : next.startsWith('--') && next.length > 2), text = inline ?? (alone ? undefined : argv[++at]);
     if (['projects', 'plugins', 'out', 'file', 'timeout', 'marker'].includes(name)) {
       if (text === undefined) throw new Error(`--${name} needs a value`);
       if (name === 'projects' || name === 'plugins') roots[name]?.push(path.resolve(text));

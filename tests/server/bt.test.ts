@@ -1,7 +1,9 @@
 // The bt command: its client, the daemon with its workers, and what every command answers on the enclosure.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -115,6 +117,8 @@ test('a write waits for a save of its checkout, and lands in it alone', async ()
   fs.symlinkSync(root, path.join(folder, 'out'));
   assert.deepEqual(codes(await ask('apply', [], { marker, fields: { projectDir: path.join(folder, 'out', 'new'), promote: true } })), ['READ_ONLY'], 'a link leads out of the checkout');
   fs.rmSync(path.join(folder, 'out'));
+  fs.symlinkSync(folder, path.join(root, 'same'));
+  assert.deepEqual(codes(await ask('apply', [], { fields: { projectDir: path.join(root, 'same') } })), ['BAD_SHAPE'], 'one folder by two names is locked once');
   const mixed = await ask('batch', [], { marker, body: [{ op: 'facts', dataset: 'elsewhere' }, { ...title, dataset: 'enclosure', expectedRev: revision + 1, reason: 'Read the one, write the other.', title: 'Mixed' }] });
   assert.deepEqual((mixed.data?.['written'] as Json[]).map(({ project }) => project), ['enclosure'], JSON.stringify(mixed));
   for (const command of ['apply', 'edit']) assert.deepEqual(codes(await ask(command, [], { marker, fields: { projectDir: ENCLOSURE, promote: true }, body: title })), ['READ_ONLY'], `${command} into a folder outside the checkout`);
@@ -224,11 +228,30 @@ test('writes that share a project never overlap, and a stop waits for the one th
   assert.match((await stuck).out, /STOPPED/);
 });
 
+test('a process whose engine files changed sends every client on, also while a read still runs', { timeout: 60000 }, async () => {
+  const plugins = path.join(root, 'plugins', 'one'), trace = path.join(root, 'trace-4.log');
+  fs.mkdirSync(plugins, { recursive: true });
+  fs.writeFileSync(path.join(plugins, 'plugin.json'), '{}');
+  const env = environment({ BT_WORKER: WORKER, BUILDER_PLUGINS: plugins, BT_TRACE_FILE: trace }), read = bt(env, 'walk', 'zero', '--wait', '6000');
+  while (!fs.existsSync(trace)) await turn();
+  const state = async (): Promise<{ pid: number; socket: string }> => (JSON.parse((await bt(env, 'daemon', 'status')).out) as { data: { pid: number; socket: string } }).data;
+  const { pid, socket } = await state(), late = net.createConnection(socket);
+  await once(late, 'connect');
+  fs.writeFileSync(path.join(plugins, 'plugin.json'), '{"changed": true}');
+  while (new RegExp(`"pid": ?${pid}\\b`).test((await bt(env, 'daemon', 'status')).out)) await turn();
+  late.write(JSON.stringify({ command: 'status', words: ['zero'], fields: {}, cwd: root }) + '\n');
+  assert.equal(String((await once(late, 'data'))[0]), '{"moved":true}\n');
+  assert.equal((await bt(env, 'graph', 'fans')).out, 'fans\n');
+  assert.notEqual((await state()).pid, pid);
+  assert.deepEqual([(await read).code, (await read).out], [0, 'zero\n'], 'the read that ran is answered');
+});
+
 test('a switch takes no word after it', { timeout: 60000 }, async () => {
   const seen = path.join(root, 'echo.mjs');
   fs.writeFileSync(seen, "process.on('disconnect', () => process.exit(0)); process.on('message', m => { if ('close' in m) process.exit(0); const { words, fields, body } = m.request; process.send({ id: m.id, reply: { ok: true, text: JSON.stringify([words, fields, body ?? null]) } }); });");
   const env = environment({ BT_WORKER: seen }), of = async (...args: string[]): Promise<unknown> => JSON.parse((await bt(env, ...args)).out);
   assert.deepEqual(await of('sync', '--write', 'zero'), [['zero'], { write: true }, null]);
+  assert.deepEqual(await of('edit', '--replaceIntent', 'zero', '--replace-intent'), [['zero'], { replaceIntent: [true, true] }, null]);
   assert.deepEqual(await of('catalog', 'zero', '--joined', '*_sheet'), [['zero', '*_sheet'], { joined: true }, null]);
   assert.deepEqual(await of('compile', 'zero', '--write', '{"arrivals":false}'), [['zero'], { write: true }, { arrivals: false }]);
   assert.deepEqual(await of('compile', 'zero', '--write', 'false', '--tint=false'), [['zero'], { write: false, tint: false }, null]);

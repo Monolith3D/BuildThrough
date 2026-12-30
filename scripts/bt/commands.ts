@@ -168,11 +168,11 @@ async function guarded(request: Request, work: () => Promise<Body>): Promise<Bod
   if (!writes(request)) return work();
   const { marker, fields: { projectDir } } = request, projects = writtenProjects(request), known = projectFolders();
   if (projectDir !== undefined && typeof projectDir !== 'string') refuse('BAD_SHAPE', '--project-dir is one folder');
-  const named = projectDir === undefined ? null : path.resolve(request.cwd, projectDir);
+  const named = projectDir === undefined ? null : resolvePath(path.resolve(request.cwd, projectDir));
   const folders = projects.flatMap(project => [...new Set([known.find(({ id }) => id === project)?.folder, named])].flatMap(folder => folder ? [{ project, folder }] : []));
   const closed = (names: readonly string[]): never => refuse('READ_ONLY', `${names.join(', ')} is open for reading only, so nothing was written`, { alternatives: ['check the guide out, then send the write again'] });
   if (marker !== undefined && !fs.existsSync(marker) && !fs.existsSync(`${marker}.lock`)) closed(projects);
-  const release = lockAll(marker === undefined ? folders.map(({ folder }) => folder).filter(folder => fs.existsSync(folder)).map(folderLock).sort() : [`${marker}.lock`]);
+  const release = lockAll(marker === undefined ? [...new Set(folders.map(({ folder }) => folder).filter(folder => fs.existsSync(folder)).map(folderLock))].sort() : [`${marker}.lock`]);
   try {
     const held = marker === undefined ? null : markerText(marker);
     if (marker !== undefined) {

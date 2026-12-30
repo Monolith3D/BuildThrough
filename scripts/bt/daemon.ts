@@ -131,11 +131,12 @@ function retire(): void {
   held.push(...queue.splice(0).map(({ connection }) => connection));
 }
 function handOver(): void {
-  if (handedOver) return;
-  handedOver = true;
-  server.close();
-  if (!WINDOWS) fs.rmSync(socket, { force: true });
-  release?.();
+  if (!handedOver) {
+    handedOver = true;
+    server.close();
+    if (!WINDOWS) fs.rmSync(socket, { force: true });
+    release?.();
+  }
   for (const connection of held.splice(0)) send(connection, { moved: true });
 }
 
@@ -170,7 +171,7 @@ function receive(connection: net.Socket, line: string): void {
   if (request.command === 'daemon' && request.words[0] === 'stop') { answer(connection, { ok: true, text: halt() ? 'stopping after the write that runs\n' : 'stopped\n' }); schedule(); return; }
   if (leaving && request.command !== 'daemon') { held.push(connection); schedule(); return; }
   const quick = light(request);
-  if (quick) { answer(connection, quick); return; }
+  if (quick) { answer(connection, quick); if (leaving) schedule(); return; }
   tell(connection, { accepted: true });
   const job: Job = { id: ++ids, request, lane: laneOf(request), projects: projectsOf(request), lookup: isLookup(request), write: writes(request), connection, seconds: deadlineSeconds(request), started: now };
   queue.push(job);
