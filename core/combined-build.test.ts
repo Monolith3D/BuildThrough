@@ -253,3 +253,14 @@ test('a project with nothing to list hides no other list', () => {
   const bill = inEvery(world({ sides: { carrier, slide: { ...slide, matrix: tree({ opt: ['O'] }, [], { rows: [{ id: 'all', section: 's', cells: {}, occurrences: ['left', 'right', 'stop'], duplicates: ['left', 'right', 'stop'] }] }) } } }), () => { const rows = listed(); assert.equal(bomNativeIssue(), null); return rows; });
   assert.deepEqual(bill.map(([label]) => label), ['carrier']);
 });
+
+test('a fastener count that follows a size merges into one line across combined projects', () => {
+  registerSupplyQuantity('sizedBolts', ({ build: { size: { length = 100 } } }) => ({ quantity: Math.floor(length / 25) }));
+  const first: Side = {
+    ...carrier, choices: { supply: 'S' },
+    bom: billOf({ beam: 'Beam', lid: 'Lid', bolt_1: 'Bolt', bolt_2: 'Bolt', gone: 'Old clamp' }, { sized: { at: { length: 100 }, counts: { Bolt: 'sizedBolts' } } }),
+  };
+  const second: Side = { ...slide, bom: billOf({ left: 'Bolt', right: 'End', stop: 'Stop' }) };
+  const merged = inEvery(world({ sides: { carrier: first, slide: second }, size: { length: 200 } }), () => configuredBom().flatMap(([, items]) => items.filter(item => item.name === 'Bolt').map(item => [item.quantity, item.uses?.map(({ project, quantity }) => [project, quantity])])));
+  assert.deepEqual(merged, [[9, [['carrier', 8], ['slide', 1]]]], '8 sized bolts from one project and 1 bolt from the other merge into one combined row');
+});

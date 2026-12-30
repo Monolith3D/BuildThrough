@@ -15,7 +15,7 @@ const { currentBuild } = await import('./build-projects.js');
 const { arrangePages } = await import('./build-scene.js');
 const { recipeSizer, sizeShapes } = await import('./recipe-sizer.js');
 const { forgetOpenGuide, openGuideOfBuild } = await import('./open-guide.js');
-const { boxAsLoaded, readSizes, registerSizer, sizedBoxKey, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
+const { boxAsLoaded, readSizes, registerSizer, sizedBoxKey, sizerFor, sizeUndrawn, SIZE_UNAVAILABLE_NOTICE } = await import('./sizing.js');
 const { ST } = await import('./state.js');
 const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
 const { setConfiguration } = await import('./state-configuration.js');
@@ -157,11 +157,14 @@ test('a part whose triangles come later takes the size that is chosen by then, w
 });
 
 test('the sizes of a project are read by the sizer of the file it names, and a missing or wrong file leaves the standard size', async t => {
-  const told = t.mock.method(console, 'warn', () => undefined), files: Record<string, unknown> = { 'p/good/own.json': { fits: true }, 'p/wrong/own.json': {} };
+  const told = t.mock.method(console, 'warn', () => undefined), files: Record<string, unknown> = { 'p/good/own.json': { fits: true, shapes: ['bar_long'] }, 'p/wrong/own.json': {} };
   t.mock.method(globalThis, 'fetch', (url: string) => Promise.resolve({ ok: url in files, status: url in files ? 200 : url.includes('/none/') ? 404 : 500, json: () => Promise.resolve(files[url]) }));
-  registerSizer({ file: 'own.json', onPages: false, problems: doc => (doc as { fits?: boolean }).fits ? [] : ['does not fit'], at: () => null });
+  const custom = { file: 'own.json', onPages: false, calculatesShapes: true, shapes: (doc: unknown) => (doc as { shapes?: string[] }).shapes ?? [], problems: (doc: unknown) => (doc as { fits?: boolean }).fits ? [] : ['does not fit'], at: () => null };
+  registerSizer(custom);
+  assert.deepEqual([sizerFor('own.json'), sizerFor(recipeSizer.file), sizerFor('other.json'), sizerFor(undefined)], [custom, recipeSizer, null, null]);
+  assert.deepEqual([...(recipeSizer.shapes?.(RECIPE) ?? [])], []);
   const read = async (folder: string, file = 'own.json') => { const sizes = await readSizes({ base: 'p/' + folder, sizes: file }); return sizes && [sizes.sizer.file, sizes.doc, !!sizes.failure]; };
-  assert.deepEqual([await read('good'), await read('none'), await read('good', 'other.json')], [['own.json', { fits: true }, false], ['own.json', null, false], null]);
+  assert.deepEqual([await read('good'), await read('none'), await read('good', 'other.json')], [['own.json', { fits: true, shapes: ['bar_long'] }, false], ['own.json', null, false], null]);
   assert.equal(await readSizes({ base: 'p/good' }), null, 'a project that names no file has none');
   assert.equal(told.mock.callCount(), 0);
   assert.deepEqual([await read('wrong'), await read('broken'), told.mock.callCount()], [['own.json', null, true], ['own.json', null, true], 2]);

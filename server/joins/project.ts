@@ -13,7 +13,7 @@ import { sceneOccurrences } from '../../core/placement.js';
 import type { Body } from '../../core/arrivals.ts';
 import { outlineBy, type Outline } from '../../core/outlines.ts';
 import { sceneTarget } from '../../core/scene-assets.ts';
-import { recipeFamily } from '../../core/size-recipe.ts';
+import { recipeFamily, SIZE_RECIPE_FORMAT } from '../../core/size-recipe.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, readDeclarations } from './declarations.ts';
@@ -183,7 +183,12 @@ interface RegistryRow {
 }
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 const readOptionalJson = (file: string): unknown => fs.existsSync(file) ? readJson(file) : null;
-export const sizeRecipeFile = (row: RegistryRow, root: string): string | null => row.sizes === folderName('sizeRecipe') ? path.join(rowFolder(row, root), row.sizes) : null;
+export const sizeRecipeFile = (row: RegistryRow, root: string): string | null => {
+  if (!row.sizes) return null;
+  const file = path.join(rowFolder(row, root), row.sizes);
+  if (row.sizes === folderName('sizeRecipe')) return file;
+  return fs.existsSync(file) && rec(readJson(file))['format'] === SIZE_RECIPE_FORMAT ? file : null;
+};
 export function readSizes(recipeFile: string): unknown {
   if (!fs.existsSync(recipeFile)) throw new Error(`${recipeFile} is missing, and the project names it for its sizes`);
   return readJson(recipeFile);

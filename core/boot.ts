@@ -16,8 +16,8 @@ import { applySizeKeys, configurableMatrix, effectiveDimensionValues } from './d
 import { MATRIX_DOCUMENT_LABEL, validateMatrixDocument, type MatrixDocument } from './matrix-document.js';
 import { reconcileMatrixWithManifest } from './matrix-seed.js';
 import { readSizes, SIZE_UNAVAILABLE_NOTICE, sizeUndrawn, type ProjectSizes } from './sizing.js';
-import { recipeSizer, sizeShapes } from './recipe-sizer.js';
-import { recipeShapes, SIZE_SHAPES_FILE, type SizeRecipe } from './size-recipe.js';
+import { sizeShapes } from './recipe-sizer.js';
+import { SIZE_SHAPES_FILE } from './size-recipe.js';
 import { allPartners, currentBuild, openProject, setPartners, type Build, type LoadedProject } from './build-projects.js';
 import './edge-fade.js';
 import { applyMaterials, loadLook, setupLight } from './appearance.js';
@@ -68,7 +68,7 @@ function projectModel(loader: ModelLoader, ds: DatasetRow): Promise<{ manifest: 
   return model;
 }
 async function openSizeShapes(loader: ModelLoader, ds: DatasetRow, sizes: ProjectSizes | null | undefined): Promise<void> {
-  if (sizes?.sizer !== recipeSizer || !sizes.doc || !recipeShapes(sizes.doc as SizeRecipe).size) return;
+  if (!sizes?.doc || !new Set(sizes.sizer.shapes?.(sizes.doc)).size) return;
   const { scene } = await openModel(loader, ds.id + '/' + SIZE_SHAPES_FILE, filesOf(ds, ds.base.replace(/\/?$/, '/') + SIZE_SHAPES_FILE), Promise.resolve([]));
   sizeShapes.set(ds.id, buildMeshLib(scene));
 }

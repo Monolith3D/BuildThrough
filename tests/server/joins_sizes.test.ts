@@ -207,6 +207,16 @@ test('each option is one build at the size its CAD is drawn at, without what the
     own('model/decision_matrix.json', { version: 1, axes: [], dimensions, sections: [], rows: [] });
     own('model/size_recipe.json', { axis: 'build', families: { ALL: { size: { len: 200 } } } });
     assert.deepEqual(await drawn(), [['len=200', []]], 'without a choice the sole ALL family still overrides the matrix default');
+    own('model/custom_recipe.json', { format: 'monolith-size-recipe-v1', axis: 'build', families: { ALL: { size: { len: 200 } } } });
+    project('custom_recipe.json');
+    assert.equal(sizeRecipeFile(registryRow(dataset), folder), path.join(folder, 'model/custom_recipe.json'), 'a project sizing file in the size-recipe format still feeds guide sizing');
+    own('model/custom_other.json', { schema: 1 });
+    project('custom_other.json');
+    assert.equal(sizeRecipeFile(registryRow(dataset), folder), null, 'a sizing file in another format is not read as a size recipe');
+    write(path.join(folder, 'model/custom_broken.json'), '{not json');
+    project('custom_broken.json');
+    assert.throws(() => sizeRecipeFile(registryRow(dataset), folder), SyntaxError, 'a custom sizing file with broken JSON fails loudly');
+    project('size_recipe.json');
     fs.rmSync(path.join(folder, 'model/size_recipe.json'));
     await assert.rejects(drawn(), /size_recipe\.json is missing, and the project names it for its sizes/);
   } finally {

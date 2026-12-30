@@ -460,3 +460,59 @@ test('a repeated project counts parts per copy and rounds its supply length afte
   assert.deepEqual(rows(1),[['Clip',1],['Tape',0.2]]);
   assert.deepEqual(rows(3),[['Clip',3],['Tape',0.5]],'three seats of 150 mm need 0.5 m, not three rounded 0.2 m');
 });
+
+test('a fastener count that follows a size updates the existing part row into one line, and a bought part can carry a size note', () => {
+  const source: BomDocument = {
+    schemaVersion: 2,
+    data: [
+      { name: 'M3x8 BHCS', category: 'Parts', quantity: 12, componentId: 'cmp_screw', geomId: 'geo_screw', kind: 'part' },
+      { name: 'Linear rail', category: 'Parts', quantity: 2, componentId: 'cmp_rail', geomId: 'geo_rail', kind: 'part' },
+    ],
+    occurrences: { occ_s1: { item: 'cmp_screw' }, occ_s2: { item: 'cmp_screw' }, occ_r1: { item: 'cmp_rail' }, occ_r2: { item: 'cmp_rail' } },
+    rules: {
+      sized: {
+        at: { length: 250 },
+        counts: { 'M3x8 BHCS': 'railScrews' },
+        bought: { 'Linear rail': { mm: 300, per: { length: 1 }, name: 'Linear rail {mm} mm', descriptionFrom: 'railNote' } },
+      },
+    },
+  };
+  assert.deepEqual(validateBomDocument(source), []);
+  assert.ok(validateBomDocument({ schemaVersion: 2, data: [], rules: { sized: { at: { length: 250 }, counts: { 'M3x8 BHCS': '' } } } }).some(p => p.includes('counts')));
+  assert.ok(validateBomDocument({ schemaVersion: 2, data: [], rules: { sized: { at: { length: 250 }, bought: { Rail: { mm: 'length', name: 'Rail {mm}', descriptionFrom: '' } } } } }).some(p => p.includes('descriptionFrom')));
+
+  let screwAnswer: SupplyAnswer = { quantity: 18 };
+  let railNote: SupplyAnswer = {};
+  registerSupplyQuantity('railScrews', () => screwAnswer);
+  registerSupplyQuantity('railNote', () => railNote);
+
+  build({
+    bom: source, config: { size: 'small' }, parts: { size: { small: ['occ_s1', 'occ_s2', 'occ_r1', 'occ_r2'] } },
+    names: names({ shops: [{ id: 'f', name: 'Fasteners' }], ordering: { 'M3x8 BHCS': { shop: 'f', pack: 10 } } }),
+  });
+
+  const screws = () => aggregateBom().flatMap(([, items]) => items).filter(item => item.name === 'M3x8 BHCS');
+  setConfiguration('cfgSize', { length: 300 });
+  assert.deepEqual(screws().map(({ componentId, quantity }) => [componentId, quantity]), [['cmp_screw', 18]], 'more screws than CAD still yields one row keeping its component identity');
+  assert.match(bomCsv(), /M3x8 BHCS,18,Parts,,,,Fasteners,Order 2 packs of 10/);
+
+  screwAnswer = { quantity: 8 };
+  railNote = { description: 'Cut to length' };
+  setConfiguration('cfgSize', { length: 177 });
+  assert.deepEqual(screws().map(({ componentId, quantity }) => [componentId, quantity]), [['cmp_screw', 8]], 'fewer screws than CAD shrinks cleanly into one row');
+  const rail = must(currentBomRows().find(row => row.name === 'Linear rail 227 mm'), 'the sized rail');
+  assert.equal(rail.description, 'Cut to length');
+  assert.match(bomCsv(), /Linear rail 227 mm,2,Parts,,,,,,,Cut to length/);
+
+  const repeated = memberBomRows({ project: 'addon', source, manifest: null, occurrences: ['occ_s1', 'occ_s2'], geometryMeta: {}, material: '', size: { length: 300 }, sets: 2, supply: name => name === 'railScrews' ? { quantity: 18 } : {} });
+  assert.deepEqual(repeated.map(({ name, quantity }) => [name, quantity]), [['M3x8 BHCS', 36]]);
+
+  for (const [i, bad] of ([{}, { quantity: 0 }, { quantity: -2 }, { quantity: Number.NaN }, { quantity: 10, unavailable: 'Not valid at this size.' }] as SupplyAnswer[]).entries()) {
+    screwAnswer = bad;
+    setConfiguration('cfgSize', { length: 160 + i });
+    const [row] = screws();
+    assert.deepEqual([row?.quantity, row?.note], [undefined, bad.unavailable ?? SUPPLY_QUANTITY_UNAVAILABLE], 'a missing, zero or invalid count keeps the row without falling back to the CAD count');
+  }
+  registerSupplyQuantity('railScrews', () => ({}));
+  registerSupplyQuantity('railNote', () => ({}));
+});

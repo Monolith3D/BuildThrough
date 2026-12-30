@@ -36,7 +36,7 @@ import { compareCodePoints, isFilled, isObject, jsonEquals, manifestParts, show 
 import { toFixedHalfEven } from '../server/rounding.ts';
 import { sani } from '../server/text.ts';
 import { SIZE_SHAPES_FILE } from '../core/size-recipe.ts';
-import { sizeShapeProblems } from './size_shapes.ts';
+import { sizeShapeProblems, type ShapeSizer } from './size_shapes.ts';
 import { siteGlobalLook } from '../server/global_look.ts';
 import { JsonFloat, deepCopy, dumps, objectFrom, objectKeys, parse, parseBytes, setKey } from '../server/storage_json.ts';
 import { lockedTargets } from '../server/studio_file_transaction.ts';
@@ -911,12 +911,13 @@ export const writePayloadSidecars = (outDir: string, registry: Registry): string
 const derivedMap = (paths: dsreg.DatasetPaths, base?: (target: string) => string): Map<string, string> =>
   new Map(objectKeys(paths.derived).filter(n => paths.derived[n]).map(n => [n, base ? base(paths.derivedFile(n)) : paths.derivedFile(n)]));
 
-export function validateSourceProvenance(registry: Registry): SourceHashes {
+export function validateSourceProvenance(registry: Registry, sizerOf?: (file: string | undefined) => ShapeSizer | null): SourceHashes {
   const hashes: SourceHashes = new PathMap();
   for (const id of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(id, registry);
     const artifacts = derivedMap(paths);
-    const issues = [...refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts }), ...sizeShapeProblems(paths.root)];
+    const sizesFile = typeof paths.row.sizes === 'string' && paths.row.sizes ? paths.row.sizes : undefined;
+    const issues = [...refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts }), ...sizeShapeProblems(paths.root, sizesFile, sizerOf?.(sizesFile))];
     if (issues.length) throw new OperationError('invalid source provenance: ' + issues.join('; '));
     for (const [name, target] of artifacts) if (name !== 'provenance') hashes.set(target, refreshDerivedData.sha256(target));
     if (!paths.derived.provenance) continue;
@@ -1931,6 +1932,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
   buildBrowserRuntime();
   const plugins = loadPlugins(options.plugins ?? pluginsRoots());
   if (plugins.length) await ensureNodePluginsLoaded({ plugins });
+  const { sizerFor } = await import('../core/sizing.js');
   const browserPlugins = plugins.filter(plugin => plugin.browser !== null);
   const pluginStage = browserPlugins.length ? fs.mkdtempSync(path.join(os.tmpdir(), 'builder-plugins-stage-')) : null;
   try {
@@ -2000,7 +2002,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), pluginsPage(fs.readFileSync(path.join(outDir, name), 'utf8'), plugins));
     }
     writeJson(registryFile(outDir), registry);
-    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, everyStage: includeDisabled });
+    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry, sizerFor), bundleSettings, settings, flags, everyStage: includeDisabled });
     data.push(...copyPairs(outDir, projects, await buildsOf(registry), undefined, assembliesOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.cardFilms) data.push(...copyCardFilms(outDir, options.cardFilms, bundleSettings.cardFilms as Record<string, CardFilm>));
