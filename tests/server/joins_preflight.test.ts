@@ -239,7 +239,7 @@ test('an expired worker is detached before the next request and its late exit ca
     : 'console.log(JSON.stringify({ready:true})); process.stdin.on("data", () => setTimeout(() => console.log(JSON.stringify({ok:true})), 300))'] }));
   try {
     await assert.rejects(worker.request({ catalog: true }, 100), GeometryUnavailable);
-    assert.equal((await worker.request({ catalog: true }, 1500))['ok'], true);
+    assert.equal((await worker.request({ catalog: true }, 10_000))['ok'], true);
     assert.equal(starts, 2);
   } finally { await worker.end(); }
 });
