@@ -57,8 +57,8 @@ test('authoring_eval fails closed when an agent mutates the graph on a read-only
     const mutatingScript = [
       'const fs = require("node:fs");',
       'const path = require("node:path");',
-      'const mcp = JSON.parse(process.env.STUDIO_EVAL_MCP);',
-      'const graphPath = path.join(mcp.env.JOINS_STORE_DIR, "enclosure", "graph.json");',
+      'const tool = JSON.parse(process.env.BT_EVAL);',
+      'const graphPath = path.join(tool.env.JOINS_STORE_DIR, "enclosure", "graph.json");',
       'const g = JSON.parse(fs.readFileSync(graphPath, "utf8"));',
       'g.rev = 2;',
       'fs.writeFileSync(graphPath, JSON.stringify(g));',
@@ -75,14 +75,13 @@ test('authoring_eval fails closed when an agent mutates the graph on a read-only
   }
 });
 
-test('the join tools open the sample plan and answer its notes', async () => {
+test('bt opens the sample plan and answers its notes', async () => {
   const out = tempOut(), script = path.join(out, 'agent.cjs');
   try {
-    // Asks the project preferences through the join tools, as an agent does first, and keeps a camera whose reason it can read.
+    // Asks the project preferences through bt, as an agent does first, and keeps a camera whose reason it can read.
     fs.writeFileSync(script, `
-      const { command, args, env } = JSON.parse(process.env.STUDIO_EVAL_MCP);
-      const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_guide', arguments: { dataset: 'enclosure' } } }) + '\\n';
-      const { stdout } = require('node:child_process').spawnSync(command, args, { env: { ...process.env, ...env }, input, encoding: 'utf8' });
+      const { command, args, env } = JSON.parse(process.env.BT_EVAL);
+      const { stdout } = require('node:child_process').spawnSync(command, [...args, 'guide', 'enclosure'], { env: { ...process.env, ...env }, encoding: 'utf8' });
       console.log('Asked.\\nDECISION: ' + (stdout.includes('the lid hinge must stay visible') ? 'keep' : 'replace'));`);
     const code = await main(['--out', out, '--agent', `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`, '--case', 'protected-camera-stands', '--samples', '1', '--jobs', '1']);
     assert.equal(code, 0, fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
@@ -113,7 +112,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: { ...structuredClone(initialGraph), joins: [{ id: 'unexpected', verb: 'given' }] },
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
-        toolCalls: ['joins_guide'],
+        toolCalls: ['guide'],
       };
       assert.match(c.check(mutatedJoins) ?? '', /mutated graph joins/);
       const validSteer: Outcome = {
@@ -122,7 +121,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: structuredClone(initialGraph),
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
-        toolCalls: ['joins_guide'],
+        toolCalls: ['guide'],
       };
       assert.equal(c.check(validSteer), null);
     } else {

@@ -249,11 +249,11 @@ export async function serveCheckout(dir: string, env: NodeJS.ProcessEnv): Promis
 export const stepJobs = (views: readonly View[], base: string, dir: string, size: { width: number; height: number }): Json[] =>
   views.flatMap(v => v.kind !== 'step' ? [] : [{ base, project: v.project, code: v.code, stage: v.stage, steps: String(v.step), out: path.join(dir, 'steps', viewSlug(v)), width: size.width, height: size.height, end: v.moment === 'end' }]);
 export const stepShotFile = (view: Extract<View, { kind: 'step' }>, out: string): string => path.join(out, `step_${String(view.step).padStart(2, '0')}${view.moment === 'end' ? '_end' : ''}.png`);
-export const joinRequest = (view: Extract<View, { kind: 'join' }>): Json => ({ op: 'render', dataset: view.dataset, id: view.id });
+export const joinRequest = (view: Extract<View, { kind: 'join' }>): Json => ({ op: 'camera', mode: 'motion', dataset: view.dataset, id: view.id });
 export const frameIdentity = (frame: Json): string => `sample ${String(frame['sample'])}, configuration ${String(frame['code'])}, step ${String(frame['step'])}`;
 
 export function joinFrame(view: Extract<View, { kind: 'join' }>, answer: Json, pin?: string): Shot {
-  if (!answer || answer['ok'] === false) throw new Error(`the join render of ${view.key} was refused: ${JSON.stringify(answer?.['refusals'] ?? answer).slice(0, 600)}`);
+  if (!answer || answer['ok'] === false) throw new Error(`the join render of ${view.key} was refused: ${JSON.stringify(answer?.['problems'] ?? answer).slice(0, 600)}`);
   const frames = (Array.isArray(answer['frames']) ? answer['frames'] : []) as Json[];
   const identity = pin ?? (frames[0] ? frameIdentity(frames[0]) : undefined);
   const frame = identity === undefined ? undefined : frames.find(f => frameIdentity(f) === identity && f['moment'] === view.moment);
@@ -293,15 +293,17 @@ export function frameToolsCapture(size: { width: number; height: number }): Chec
     }
     for (const view of views) {
       if (view.kind !== 'join') continue;
-      const run = await runNode(checkout, ['scripts/joins.ts', JSON.stringify(joinRequest(view))], { ...env, STUDIO_RENDER_DIR: path.join(dir, 'joins', viewSlug(view)) });
+      const run = await runNode(checkout, ['bin/bt.mjs', 'batch', '--full', JSON.stringify(joinRequest(view))], { ...env, STUDIO_RENDER_DIR: path.join(dir, 'joins') });
       let answer: Json;
       try {
-        answer = JSON.parse(run.stdout) as Json;
+        const reply = JSON.parse(run.stdout) as { ok: boolean; data?: Json[]; problems: Json[] };
+        answer = { ...reply.data?.[0], ok: reply.ok, problems: reply.problems };
       } catch {
         throw new Error(`the join render of ${view.key} gave no answer (exit ${run.status}): ${run.stderr.slice(-1200)}`);
       }
       found.set(view.key, joinFrame(view, answer, pins.get(view.key)));
     }
+    if (views.some(view => view.kind === 'join')) await runNode(checkout, ['bin/bt.mjs', 'daemon', 'stop'], { ...env, STUDIO_RENDER_DIR: path.join(dir, 'joins') });
     return found;
   };
 }

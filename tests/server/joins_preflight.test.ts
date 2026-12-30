@@ -1,7 +1,6 @@
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +15,6 @@ import type { Catalog } from '../../server/joins/solidcraft.ts';
 import { writeAnswer } from '../../server/joins/geometry.ts';
 import { withLock, LockBusy } from '../../server/joins/locks.ts';
 import { takeLock } from '../../server/files.ts';
-import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-preflight-'));
 const turn = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -268,18 +266,6 @@ test('mesh preparation can exceed an arrival budget and remain available to the 
     await closeSession(); lane.worker = previousWorker; f.restore();
     if (previousLanes === undefined) delete process.env['JOINS_LANES']; else process.env['JOINS_LANES'] = previousLanes;
   }
-});
-
-test('MCP catalog and join notifications all advance the transport progress counter', () => {
-  const store = path.join(root, 'mcp-progress'), dir = path.join(store, 'enclosure'); fs.mkdirSync(dir, { recursive: true });
-  storePlan(path.join(dir, 'graph.json'), fixture().graph);
-  const request = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_verify', arguments: { mode: 'check', dataset: 'enclosure', config: 'FI', join: 'fit', timeoutMs: 1000 }, _meta: { progressToken: 'preflight' } } };
-  const proc = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { input: JSON.stringify(request) + '\n', encoding: 'utf8', timeout: 15000, env: { ...process.env, JOINS_STORE_DIR: store } });
-  assert.equal(proc.status, 0, proc.stderr);
-  const messages = proc.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line) as { method?: string; params?: { progress: number; total: number } });
-  const progress = messages.filter(message => message.method === 'notifications/progress').map(message => message.params);
-  assert.ok(progress.length >= 3, proc.stdout);
-  assert.ok(progress.every((p, i) => p && p.progress > (progress[i - 1]?.progress ?? 0) && p.total >= p.progress), JSON.stringify(progress));
 });
 
 test('the selected default engine forwards the request deadline before scene preparation', async () => {

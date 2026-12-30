@@ -105,7 +105,6 @@ async function start(): Promise<Runtime> {
 
 export async function closeRender(): Promise<void> {
   await serial.catch(() => {});
-  for (const directory of [...temporaryOutputs]) discardRenderOutput(directory);
   const pending = runtime;
   runtime = null;
   loadedSequence = '';
@@ -121,9 +120,14 @@ export async function closeRender(): Promise<void> {
 export function renderJoin(project: Project, id: string, built: Compiled, cover = false, options: { only?: readonly Sample[] | 'all'; tint?: boolean } = {}): Promise<Json> {
   return enqueue(async () => {
     const before = new Set(temporaryOutputs);
-    try { return await capture(project, id, cover ? coverBuild(built, id) : built, options); }
+    const made = (): string[] => [...temporaryOutputs].filter(dir => !before.has(dir));
+    try {
+      const rendered = await capture(project, id, cover ? coverBuild(built, id) : built, options);
+      for (const dir of made()) temporaryOutputs.delete(dir);
+      return rendered;
+    }
     catch (error) {
-      for (const dir of [...temporaryOutputs]) if (!before.has(dir)) discardRenderOutput(dir);
+      for (const dir of made()) discardRenderOutput(dir);
       throw error;
     }
   });
