@@ -136,7 +136,9 @@ test('the JS runner uses TypeScript directly and reports parallel files in order
     fs.copyFileSync(path.join(BUILDER, 'scripts/run_js_tests.ts'), path.join(root, 'scripts/run_js_tests.ts'));
     fs.copyFileSync(path.join(BUILDER, 'scripts/site_profile_env.ts'), path.join(root, 'scripts/site_profile_env.ts'));
     fs.writeFileSync(path.join(root, 'package.json'), '{"private": true, "type": "module"}\n');
-    fs.writeFileSync(path.join(root, 'core/answer.js'), 'throw Error(123)')
+    const stale = path.join(root, 'core/answer.js')
+    fs.writeFileSync(stale, 'throw Error(123)')
+    const before = fs.statSync(stale, { bigint: true }).mtimeNs
     fs.writeFileSync(path.join(root, 'core/answer.ts'), 'export const answer: number = 6 * 7;\n');
     fs.writeFileSync(path.join(root, 'core/answer.test.ts'), "import { test } from 'node:test';\n"
       + "import assert from 'node:assert/strict';\n"
@@ -146,7 +148,7 @@ test('the JS runner uses TypeScript directly and reports parallel files in order
     const runJs = (...flags: string[]) => spawnSync(process.execPath, ['scripts/run_js_tests.ts', ...flags], { cwd: root, encoding: 'utf8', timeout: 120_000, env });
     const clean = runJs();
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
-    assert.equal(fs.readFileSync(path.join(root, 'core/answer.js'), 'utf8'), 'throw Error(123)')
+    assert.equal(fs.statSync(stale, { bigint: true }).mtimeNs, before)
     assert.ok(!fs.existsSync(path.join(root, 'core/answer.js.map')))
     assert.ok(clean.stdout.includes('JS tests: 1 files, 1 tests: 1 passed, 0 failed, 0 skipped'), clean.stdout)
 

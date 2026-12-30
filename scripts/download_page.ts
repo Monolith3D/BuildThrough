@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { matrixBuildConfigs, type BuildMatrix } from '../core/build-lanes.ts'
+import type { BuildMatrix } from '../core/build-lanes.ts'
 import { selectedMatrixRows, partsLeftOut, duplicateParts } from '../core/matrix-selection-domain.ts'
 import { partNameKey } from '../core/part-names.ts'
 import { DOWNLOAD_PAGE_FORMAT, type DownloadPage } from '../core/download-page.ts';
@@ -59,6 +59,7 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
   const sizes = (matrix['dimensions'] as Row[] | undefined)?.map(size => size['bounds'] ? { ...when(size), bounds: allAllowed(size['bounds'], withheld) } : when(size));
   const tree = { ...matrix, axes: kept, rows: options, ...(sizes ? { dimensions: sizes } : {}) };
   const builds = tree as unknown as BuildMatrix & Required<Pick<BuildMatrix, 'axes'>>
+  const { matrixBuildConfigs } = await import('../core/build-lanes.ts')
   const configs = matrixBuildConfigs(builds)
   if (!configs.length) refuse('leave no build to choose');
   const selected = new Set<unknown>(), excluded = new Map<string, number>();

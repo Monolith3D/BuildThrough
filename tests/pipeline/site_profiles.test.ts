@@ -16,6 +16,7 @@ import { DOWNLOAD_PAGE_FORMAT, downloadPageProblems } from '../../core/download-
 import { sha256Bytes, sha256File } from '../../pipeline/builder_bundle_files.ts';
 import { copyCardFilms, copyDownloadPages, downloadPageFileProblem, selectCardFilms } from '../../pipeline/package_builder_deploy.ts';
 import { chromium, type Page } from 'playwright';
+import { browserFile } from '../browser_emit.support.ts'
 import { configuredPage, withholdFromProject, withholdOptions } from '../../scripts/download_page.ts';
 import { buildConfigState, matrixBuildConfigs, type BuildMatrix } from '../../core/build-lanes.ts';
 import { partsLeftOut } from '../../core/matrix-selection-domain.ts';
@@ -601,14 +602,15 @@ async function pageView(width: number, look: (tab: Page, asked: string[]) => Pro
     + '</head><body class="m-ui-root"><script type="module">const entry="/builder/downloads-entry.js";(await import(entry)).bootDownloads("demo");</script></body></html>';
   const asked: string[] = [];
   const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://localhost'), file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname));
+    const url = new URL(request.url ?? '/', 'http://localhost'), file = decodeURIComponent(url.pathname)
     asked.push(url.pathname);
     if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
     if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(document)); return; }
     if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
-    if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
+    const content = file.startsWith('/variants/') ? null : browserFile(file)
+    if (content === null) { response.writeHead(404); response.end(); return; }
     response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-    response.end(fs.readFileSync(file));
+    response.end(content)
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ headless: true });
@@ -718,14 +720,15 @@ test('a file-only page with a primer opens on Before you build and switches to t
     + '</script>' + sheets.map(file => `<link rel="stylesheet" href="/${file}">`).join('')
     + '</head><body class="m-ui-root"><script type="module">const entry="/builder/downloads-entry.js";(await import(entry)).bootDownloads("demo");</script></body></html>';
   const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://localhost'), file = path.resolve(ROOT, '.' + decodeURIComponent(url.pathname));
+    const url = new URL(request.url ?? '/', 'http://localhost'), file = decodeURIComponent(url.pathname)
     if (url.pathname === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); return; }
     if (url.pathname === '/variants/_downloads/demo.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(served)); return; }
     if (url.pathname === '/variants/_downloads/demo/demo.zip') { response.setHeader('Content-Type', 'application/zip'); response.end(zipBody); return; }
     if (url.pathname === '/variants/_registry/datasets.json') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ schemaVersion: 3, datasets: {} })); return; }
-    if (!file.startsWith(ROOT + path.sep) || url.pathname.startsWith('/variants/') || !fs.existsSync(file)) { response.writeHead(404); response.end(); return; }
+    const content = file.startsWith('/variants/') ? null : browserFile(file)
+    if (content === null) { response.writeHead(404); response.end(); return; }
     response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-    response.end(fs.readFileSync(file));
+    response.end(content)
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ headless: true });
