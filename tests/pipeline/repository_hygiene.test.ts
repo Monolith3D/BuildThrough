@@ -7,6 +7,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import * as policy from '../../scripts/check_repository.ts';
 
+test('no two areas of the code import each other, not even through a third', () => {
+  const areas = JSON.parse(fs.readFileSync(path.join(policy.ROOT, 'scripts/boundaries.json'), 'utf8')) as Record<string, string[]>;
+  const reached = (area: string, seen = new Set<string>()): Set<string> => {
+    for (const next of areas[area] ?? []) if (!seen.has(next)) { seen.add(next); reached(next, seen); }
+    return seen;
+  };
+  for (const area of Object.keys(areas)) assert.ok(!reached(area).has(area), `${area} imports itself through ${[...reached(area)].join(', ')}`);
+});
+
 test('unexpected control paths are rejected', () => {
   const cases: Record<string, string> = {
     '.workspace-local/cache.txt': 'local hidden control path present',
@@ -277,9 +286,9 @@ test('personal path check, boundary config shapes, pythonSyntaxErrors, and CLI m
   }
 });
 
-test('markdown files are a closed set of six paths across the whole tree', () => {
-  assert.equal(policy.ALLOWED_MARKDOWN_PATHS.size, 6);
-  for (const allowed of ['README.md', 'AGENTS.md', '.github/CONTRIBUTING.md', '.github/pull_request_template.md', '.github/SECURITY.md', 'docs/AUTHORING.md']) {
+test('markdown files are a closed set of seven paths across the whole tree', () => {
+  assert.equal(policy.ALLOWED_MARKDOWN_PATHS.size, 7);
+  for (const allowed of ['README.md', 'AGENTS.md', '.github/CONTRIBUTING.md', '.github/pull_request_template.md', '.github/SECURITY.md', 'docs/AUTHORING.md', 'docs/GOALS.md']) {
     assert.deepEqual(policy.relativePathFindings(allowed), [], allowed);
   }
   for (const extra of ['notes.md', 'readme.md', 'docs/notes.md', 'docs/guide.mdx', 'scripts/README.md', 'core/spec.md', '.github/NOTES.md', 'themes/demo/README.md']) {

@@ -15,7 +15,7 @@ import { DATA_DIR } from '../server/project_files.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const MAX_TEXT_SCAN = 25 * 1024 * 1024;
-export const ALLOWED_MARKDOWN_PATHS = new Set(['README.md', 'AGENTS.md', '.github/CONTRIBUTING.md', '.github/pull_request_template.md', '.github/SECURITY.md', 'docs/AUTHORING.md']);
+export const ALLOWED_MARKDOWN_PATHS = new Set(['README.md', 'AGENTS.md', '.github/CONTRIBUTING.md', '.github/pull_request_template.md', '.github/SECURITY.md', 'docs/AUTHORING.md', 'docs/GOALS.md']);
 export const REQUIRED_GITIGNORE_LINES = new Set(['**/.*', '/.githooks/*', '!/.githooks/pre-commit']);
 export const LOCAL_NOTES_NAMES = new Set(['graph.notes.json']);
 export const PROJECT_NAMES_ENV = 'BUILDER_PROJECT_NAMES';

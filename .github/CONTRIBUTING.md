@@ -6,7 +6,7 @@ Write every issue and PR for a human reader first: plain title and 1 to 2 plain-
 
 ## Issues
 
-- Report bugs with the bug form, one problem per issue, after searching open issues. Feature ideas start in [Ideas](https://github.com/Monolith3D/BuildThrough/discussions/categories/ideas).
+- Report bugs with the bug form, one problem per issue, after searching open issues. Feature ideas start in Ideas. [GOALS.md](../docs/GOALS.md) says what fits.
 - Link finished issues with `Fixes #n`. Small obvious fixes need no issue.
 
 ## Pull requests
