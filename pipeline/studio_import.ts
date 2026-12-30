@@ -28,6 +28,7 @@ import { foldCase, sani, splitLines, trimText } from '../server/text.ts';
 import * as fileTransaction from '../server/studio_file_transaction.ts';
 import type { TransactionFile } from '../server/studio_file_transaction.ts';
 import { BUILDER_FILES, DERIVED_DIR, PROJECT_DOCUMENT, PROJECT_FORMAT, builderFile, dataFolder, folderFile, folderName, projectFolders, projectsRegistry, type ProjectFileKind, type ProjectFolder } from '../server/project_files.ts';
+import { catalogueFile, readCatalogue, sha256Buf } from '../server/standard_components.ts';
 import { libraryFasteners, writePartFacts } from '../server/part_facts.ts';
 import { reconcileMatrixWithManifest, seedMatrixFromManifest } from '../server/studio_matrix_seed.ts';
 
@@ -91,7 +92,8 @@ export function rel(target: string): string {
     const ownerResolved = resolvePath(owner);
     if (isInside(resolved, ownerResolved) && !isInside(ownerResolved, builder)) return `state:${label}/${slashRelative(resolved, ownerResolved)}`;
   }
-  return isInside(resolved, builder) ? slashRelative(resolved, builder) : asPosix(resolved);
+  const within = isInside(resolved, builder) ? slashRelative(resolved, builder) : null;
+  return within !== null && samePath(storedPath(within), resolved) ? within : asPosix(resolved);
 }
 
 export function storedPath(value: string): string {
@@ -168,10 +170,10 @@ function loadPersistedJobs(): void {
   jobsLoaded = true;
 }
 
-function intakeDir(dataset: string): string {
+function intakeDir(dataset: string, mustExist = true): string {
   const datasetId = safeId(dataset);
   const target = resolvePath(path.join(importConfig.INTAKE_ROOT, datasetId));
-  if (!isInside(target, resolvePath(importConfig.INTAKE_ROOT)) || !isDir(target)) throw new ImportNotFoundError(`intake dataset not found: ${datasetId}`);
+  if (!isInside(target, resolvePath(importConfig.INTAKE_ROOT)) || (mustExist && !isDir(target))) throw new ImportNotFoundError(`intake dataset not found: ${datasetId}`);
   return target;
 }
 const suffixOf = (name: string): string => {
@@ -183,9 +185,9 @@ const largestFile = (paths: string[]): string | null => paths.length ? at(paths.
 const fileInfo = (target: string): Dict => ({ path: rel(target), size: fs.statSync(target).size, mtime: toFloat(mtimeSeconds(target)) });
 
 function intakeItem(datasetDir: string, given: string | null): Dict | null {
-  if (!isDir(datasetDir) || path.basename(datasetDir).startsWith('.')) return null;
+  if (path.basename(datasetDir).startsWith('.') || (given !== null && !isFile(given))) return null;
   const nameOf = (item: string): string => foldCase(path.basename(item));
-  const lying = fs.readdirSync(datasetDir).map(name => path.join(datasetDir, name)).filter(isFile);
+  const lying = !isDir(datasetDir) ? [] : fs.readdirSync(datasetDir).map(name => path.join(datasetDir, name)).filter(isFile);
   const files = given === null ? lying : [given, ...lying.filter(item => nameOf(item) === projectManifest.CONFIRMATIONS_FILE)];
   const steps = files.filter(item => ['.step', '.stp'].includes(foldCase(suffixOf(path.basename(item))))).sort((a, b) => compareCodePoints(nameOf(a), nameOf(b)));
   const step = firstFile(steps);
@@ -217,7 +219,7 @@ function intakeItem(datasetDir: string, given: string | null): Dict | null {
 }
 
 function itemForDataset(dataset: string, step: unknown): Dict {
-  const item = intakeItem(intakeDir(dataset), isFilled(step) ? storedText(step) : null);
+  const item = intakeItem(intakeDir(dataset, !isFilled(step)), isFilled(step) ? storedText(step) : null);
   if (item === null) throw new ImportNotFoundError(`dataset has no STEP file: ${dataset}`);
   return item;
 }
@@ -434,6 +436,16 @@ const liveHashes = (projectDir: string): Dict => {
   return Object.fromEntries(read.map(file => [path.basename(file), fs.existsSync(file) ? sha256(file) : null]));
 };
 
+const libraryHashes = (workDir: string): Dict => {
+  const { product_materials: products } = readJson(path.join(workDir, 'export_meta.json'), {}) as { product_materials?: Record<string, { library?: string; library_candidate?: { ids: string[] } }> };
+  const used = new Set(Object.values(products ?? {}).flatMap(({ library, library_candidate: named }) => [...(library ? [library] : []), ...(named?.ids ?? [])])), catalogue = readCatalogue();
+  return Object.fromEntries(['catalogue.json', ...[...used].sort().flatMap(id => catalogue[id]?.glb ?? [])].map(name => {
+    const bytes = catalogueFile(name);
+    return [name, bytes && sha256Buf(bytes)];
+  }));
+};
+const pathsOf = ({ step, steps, obj, appearances, occurrences, confirmations }: Dict): unknown[] => [step, steps, obj, appearances, occurrences ?? null, confirmations ?? null];
+
 const BBOX_INDEX_FILE = folderName('boundingBoxes');
 const PROMOTED_RECORDS: ProjectFileKind[] = ['faceGroups', 'materialBindings', 'importMeta', 'identities', 'identityReport', 'sourceContract', 'sourceFidelity', 'objAssignment', 'cadSources'];
 
@@ -518,11 +530,15 @@ async function runJob(jobId: string, dataset: string): Promise<void> {
   patchJob(job, { state: 'running' }, true);
   try {
     const item = itemForDataset(dataset, (job.opts as Dict).step);
-    const workDir = path.join(intakeDir(dataset), '.out', jobId);
+    const workDir = path.join(intakeDir(dataset, false), '.out', jobId);
     makeFolders(path.dirname(workDir));
     fs.mkdirSync(workDir);
     patchJob(job, { work_dir: rel(workDir), item, input_hashes: inputHashes(item), live_hashes: liveHashes(projectDirOf(job)), source_fidelity_version: importPipeline.sourceFidelity.VERSION }, true);
-    const ok = await stage(job, 'intake', print => runIntakeStage(item, workDir, print))
+    const ok = await stage(job, 'intake', async print => {
+      const result = await runIntakeStage(item, workDir, print);
+      patchJob(job, { library_hashes: libraryHashes(workDir) }, true);
+      return result;
+    })
       && await stage(job, 'identity', () => runGate0Stage(workDir))
       && await stage(job, 'build', () => runBuildStage(workDir, dataset, projectDirOf(job)))
       && await stage(job, 'placement', () => runGate1Stage(workDir))
@@ -547,7 +563,7 @@ const importOptions = (opts: ImportOptions): ImportOptions => ({ ...opts, projec
 export function currentImport(dataset: string, opts: ImportOptions): string | null {
   loadPersistedJobs();
   const datasetId = safeId(dataset), options = importOptions(opts), item = itemForDataset(datasetId, options.step), live = liveHashes(options.projectDir);
-  const job = [...JOBS.values()].reverse().find(each => each.dataset === datasetId && each.state === 'done' && jsonEquals(each.opts, options) && jsonEquals(each.item, item) && jsonEquals(each.live_hashes, live));
+  const job = [...JOBS.values()].reverse().find(each => each.dataset === datasetId && each.state === 'done' && jsonEquals(each.opts, options) && jsonEquals(pathsOf(each.item as Dict), pathsOf(item)) && jsonEquals(each.live_hashes, live) && jsonEquals(each.library_hashes, libraryHashes(storedPath(storedText(each.work_dir)))));
   if (job === undefined) return null;
   try { importInternals.greenJobSteps(datasetId, storedText(job.job_id)); } catch (error) {
     if (error instanceof ImportRefusedError || error instanceof ImportNotFoundError || error instanceof StageFailed) return null;
@@ -701,7 +717,7 @@ function promotionAppearanceSource(workDir: string, liveAppearancesPath: string)
   return isFilled(readJson(liveAppearancesPath, {})) ? liveAppearancesPath : candidate;
 }
 
-export interface PromoteOptions { label?: string | null; materialBindings?: unknown }
+export interface PromoteOptions { unchanged?: boolean; label?: string | null; materialBindings?: unknown }
 
 function importCadSources(dataset: string, job: Dict, workDir: string, manifestDoc: unknown): { doc: cadSources.CadSourcesDoc; steps: Map<string, string> } {
   const steps = new Map(stepsOf(job.item as Dict).map(step => [path.basename(step), step]));
@@ -748,6 +764,7 @@ export function promote(dataset: string, jobId: string, options: PromoteOptions 
     ...PROMOTED_RECORDS.map(inProject), ...[...Object.values(dsreg.DERIVED_FILES), BBOX_INDEX_FILE].map(derivedTarget),
   ]);
   for (const [k, v] of documentSnapshot) expectedTargets.set(k, v);
+  if (options.unchanged && !jsonEquals(job.live_hashes, liveHashes(projectDir))) throw new ImportRefusedError('the project changed after this import read it: run the import again');
 
   const recordId = transactionId('promote', `${datasetId}-${jobId.slice(-8)}`);
   const transactionDir = path.join(importConfig.TRANSACTION_ROOT, recordId);

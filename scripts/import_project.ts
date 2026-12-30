@@ -91,12 +91,12 @@ export async function main(argv: string[], write: (text: string) => void = text 
     let promote: boolean;
     let json: boolean;
     try {
-      const { values, positionals } = parseArgs({ args: takeProjectsOption(argv), options: { 'project-dir': { type: 'string' }, step: { type: 'string' }, promote: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } }, allowPositionals: true });
+      const { values, positionals } = parseArgs({ args: takeProjectsOption(argv), options: { 'project-dir': { type: 'string' }, step: { type: 'string', multiple: true }, promote: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } }, allowPositionals: true });
       const dir = values['project-dir'];
-      if (positionals.length !== 1 || (dir !== undefined && (!dir || dir.startsWith('--'))) || values.step === '' || values.step?.startsWith('--')) throw new Error();
+      if (positionals.length !== 1 || (dir !== undefined && (!dir || dir.startsWith('--'))) || (values.step ?? []).length > 1 || values.step?.some(file => !file || file.startsWith('--'))) throw new Error();
       [dataset] = positionals as [string];
       projectDirArg = dir ?? null;
-      step = values.step;
+      step = values.step?.[0];
       promote = values.promote;
       json = values.json;
     } catch {
@@ -112,11 +112,10 @@ export async function main(argv: string[], write: (text: string) => void = text 
     const intake = path.join(layout.intake, dataset);
     Object.assign(builderImport.importConfig, { INTAKE_ROOT: layout.intake, TRANSACTION_ROOT: layout.transactions, TRANSACTION_INDEX: path.join(layout.transactions, 'index.json') });
     if (step !== undefined) {
-      if (!/\.(step|stp)$/i.test(step) || !fs.statSync(step, { throwIfNoEntry: false })?.isFile()) {
+      if (!/[^/\\]\.(step|stp)$/i.test(step) || !fs.statSync(step, { throwIfNoEntry: false })?.isFile()) {
         process.stderr.write(`no STEP file at ${step}\n`);
         return 2;
       }
-      fs.mkdirSync(intake, { recursive: true });
     } else if (!fs.existsSync(intake) || !fs.readdirSync(intake).some(n => /\.(step|stp)$/i.test(n))) {
       process.stderr.write(`no STEP export for ${dataset}: put it in ${intake} or name it with --step <file>\n`);
       return 2;
@@ -140,7 +139,7 @@ export async function main(argv: string[], write: (text: string) => void = text 
       renames = renamesOf(candidate);
       meshSourceChanged = fs.existsSync(livePath) && !fs.existsSync(path.join(projectDir, folderFile('cadSources') as string));
       joins = await joinsForProject(dataset, reachingParts(changes, meshSourceChanged), projectDir);
-      if (promote && job.state === 'done' && job.gates_green) promoted = builderImport.promote(dataset, jobId);
+      if (promote && job.state === 'done' && job.gates_green) promoted = builderImport.promote(dataset, jobId, { unchanged: true });
     }
     write((json ? JSON.stringify({ job, reused: reused !== null, changes, renames, joins, promoted }, null, 2) : lines(dataset, job, changes, joins, promoted, meshSourceChanged, renames).join('\n')) + '\n');
     return job.state === 'done' && job.gates_green && (!promote || promoted) ? 0 : 1;

@@ -9,10 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
+import { engineStamp } from '../../scripts/bt/stamp.ts';
 import { main } from '../../scripts/import_project.ts';
 import { resolvePath } from '../../server/files.ts';
 import { emptyGraph } from '../../server/joins/model.ts';
-import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, configureProjects, projectFolders, projectsRegistry } from '../../server/project_files.ts';
+import { PROJECTS_ENV, PROJECT_DOCUMENT, PROJECT_FORMAT, STANDARD_COMPONENTS_ENV, configureProjects, projectFolders, projectsRegistry } from '../../server/project_files.ts';
 import { parse } from '../../server/storage_json.ts';
 import * as builderImport from '../../pipeline/studio_import.ts';
 import { storePlan } from './stored_plan.support.ts';
@@ -224,14 +225,15 @@ test('re-import --promote into an existing external project folder preserves set
 
 test('--step imports a file from where it lies, and --promote installs that result until something it was made from changes', { skip }, async () => {
   const state = path.join(room.root, 'state'), outside = resolvePath(fs.mkdtempSync(path.join(os.tmpdir(), 'builder-step-'))), projectDir = path.join(outside, 'demo', 'Builder');
-  const downloads = path.join(outside, 'downloads'), step = path.join(downloads, 'Lid.step');
-  fs.mkdirSync(downloads);
+  const downloads = path.join(outside, 'downloads'), step = path.join(downloads, 'Lid.step'), library = path.join(outside, 'library');
+  for (const dir of [downloads, library]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(library, 'catalogue.json'), '{"parts":{}}');
   await writeBoxStep(step);
   fs.writeFileSync(path.join(downloads, 'other.obj'), 'not of this export');
   const run = async (...more: string[]): Promise<{ job: Dict; reused: boolean; promoted: Dict | null }> => {
     builderImport.resetForTests();
     let output = '';
-    const code = await withEnv({ [STATE_ROOT_ENV]: state, [PROJECTS_ENV]: undefined }, () => main([DATASET, '--project-dir', projectDir, '--step', step, ...more, '--json'], text => { output += text; }));
+    const code = await withEnv({ [STATE_ROOT_ENV]: state, [PROJECTS_ENV]: undefined, [STANDARD_COMPONENTS_ENV]: library }, () => main([DATASET, '--project-dir', projectDir, '--step', step, ...more, '--json'], text => { output += text; }));
     assert.equal(code, 0, output);
     return JSON.parse(output) as { job: Dict; reused: boolean; promoted: Dict | null };
   };
@@ -240,6 +242,22 @@ test('--step imports a file from where it lies, and --promote installs that resu
     assert.equal(looked.reused, false);
     assert.deepEqual(Object.keys(looked.job.input_hashes as Dict), ['step'], 'a file beside the named one is not read');
     assert.deepEqual(fs.readdirSync(path.join(state, 'intake', DATASET)), ['.out'], 'the file is not copied');
+    const current = async (): Promise<string | null> => withEnv({ [STANDARD_COMPONENTS_ENV]: library }, () => builderImport.currentImport(DATASET, { projectDir, step, engine: engineStamp() })), id = String(looked.job.job_id);
+    assert.equal(await current(), id);
+    fs.utimesSync(step, 1, 1);
+    assert.equal(await current(), id, 'the same bytes with another time are the same file');
+    fs.writeFileSync(path.join(library, 'catalogue.json'), '{"parts":{"nut":{}}}');
+    assert.equal(await current(), null, 'the standard components changed');
+    fs.writeFileSync(path.join(library, 'catalogue.json'), '{"parts":{}}');
+    fs.mkdirSync(path.join(projectDir, 'model'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'model', 'manifest.json'), '{}');
+    assert.equal(await current(), null, 'the project changed');
+    assert.throws(() => builderImport.promote(DATASET, id, { unchanged: true }), /the project changed after this import read it/);
+    fs.rmSync(projectDir, { recursive: true });
+    const stored = builderImport.importInternals.jobs.get(id) as Dict, { live_hashes: live } = stored;
+    delete stored['live_hashes'];
+    assert.equal(await current(), null, 'an import from before the project was recorded is not used');
+    stored['live_hashes'] = live;
     const installed = await run('--promote');
     assert.deepEqual([installed.reused, installed.job.job_id], [true, looked.job.job_id]);
     assert.ok(installed.promoted);
@@ -257,6 +275,17 @@ test('--step imports a file from where it lies, and --promote installs that resu
   } finally {
     fs.rmSync(outside, { recursive: true, force: true });
   }
+});
+
+test('--step names one STEP file, and a refused one leaves nothing behind', async () => {
+  const state = path.join(room.root, 'refused'), step = path.join(room.root, 'one.step');
+  fs.writeFileSync(step, 'ISO-10303-21;');
+  fs.writeFileSync(path.join(room.root, '.step'), 'ISO-10303-21;');
+  for (const words of [['--step'], ['--step', ''], ['--step', step, '--step', step], ['--step', '--json'], ['--step', path.join(room.root, 'gone.step')], ['--step', path.join(room.root, '.step')], ['--step', room.root]]) {
+    assert.equal(await withEnv({ [STATE_ROOT_ENV]: state }, () => main([DATASET, '--project-dir', path.join(room.root, 'new'), ...words], () => undefined)), 2, words.join(' '));
+  }
+  assert.equal(await withEnv({ [STATE_ROOT_ENV]: state }, () => main(['../out', '--project-dir', path.join(room.root, 'new'), '--step', step], () => undefined)).catch(() => 1), 1);
+  assert.equal(fs.existsSync(state) || fs.existsSync(path.join(room.root, 'new')), false);
 });
 
 test('an import whose guide draws a part of another project opens the guide with that project', { skip }, async () => {
