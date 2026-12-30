@@ -25,4 +25,4 @@ An issue labelled `planned` is scheduled, and one labelled `accepted` is wanted.
 
 ## Cleanup
 
-Once a week a maintainer runs `node scripts/garden.ts census --out <folder>`. It lists the test cases that catch none of the faults it puts into the code. At most one pull request then deletes them and nothing else, with proof that the remaining cases catch the same faults.
+Once a week a maintainer runs `node scripts/garden.ts census --out <folder>`. It lists the test cases that catch none of the faults it puts into the code. At most one pull request then deletes them and nothing else, with proof that the remaining cases catch the same faults. `node scripts/garden.ts weeds` lists old branches and code that nothing uses.
