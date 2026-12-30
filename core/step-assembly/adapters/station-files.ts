@@ -1,14 +1,43 @@
 import { MATRIX_STATE } from '../../state-matrix.js';
 import type { MatrixConfig } from '../../matrix-selection.js';
 import type { MatrixRow } from '../../matrix-selection-domain.js';
+import { determinant, invertRigid, multiply, type Matrix16 } from '../../matrix.js';
 import { IDENTITY } from '../assembler.js';
 import type { AssemblyInput, StepSource } from '../assembler.js';
 import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowsInBuild, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
-import type { CadRecipe, HiddenPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
+import type { CadRecipe, HiddenPart, ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export interface StationFilesOptions extends StepAdapterOptionsBase {
   name: string;
   recipes?: ReadonlyMap<string, CadRecipe> | undefined;
+}
+
+const sameMatrix = (a: Matrix16, b: Matrix16): boolean => a.every((v, i) => Math.abs(v - (b[i] as number)) < (i % 4 === 3 ? 0.01 : 1e-4));
+
+const trace = (m: Matrix16): number => (m[0] as number) + (m[5] as number) + (m[10] as number);
+
+function rigidCopyMove(from: readonly ManifestPart[], to: readonly ManifestPart[], known: readonly Matrix16[]): Matrix16 | null {
+  const seats = (parts: readonly ManifestPart[]) => parts.flatMap(part => part.m?.length === 16 ? [{ comp: part.comp, at: part.m.map((v, i) => i % 4 === 3 && i < 12 ? v * 10 : v) }] : []);
+  const own = seats(from), other = seats(to), first = own[0];
+  if (!first || own.length !== from.length || other.length !== to.length || own.length !== other.length) return null;
+  const fits = (move: Matrix16): boolean => {
+    const left = [...other];
+    return own.every(part => {
+      const at = multiply(move, part.at), found = left.findIndex(o => o.comp === part.comp && sameMatrix(o.at, at));
+      if (found >= 0) left.splice(found, 1);
+      return found >= 0;
+    });
+  };
+  const seat = known.find(fits);
+  if (seat) return seat;
+  const back = invertRigid(first.at);
+  let best: Matrix16 | null = null;
+  for (const target of other) {
+    if (target.comp !== first.comp) continue;
+    const move = multiply(target.at, back);
+    if (determinant(move) > 0 && (!best || trace(move) > trace(best)) && fits(move)) best = move;
+  }
+  return best;
 }
 
 export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
@@ -21,7 +50,8 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
   const missing: MissingSource[] = [];
   const placedSections = new Set<string>();
   const seenRecipes = new Set<string>();
-  const urlSources = new Map<string, StepSource & { seatIds?: string[][] }>();
+  const partOf = new Map(o.parts.map(part => [part.occId, part]));
+  const urlSources = new Map<string, { entry: StepSource & { seats: Matrix16[]; seatIds: string[][] }; rows: ManifestPart[][] }>();
   rows.forEach(row => {
     const link = rowStepLink(row);
     const url = link ? o.sourceUrl(link) : null;
@@ -40,19 +70,22 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
       return;
     }
     const rowOccs = (row.occurrences || []).map(String).filter(Boolean);
+    const found = rowOccs.flatMap(occId => partOf.get(occId) ?? []), rowParts = found.length === rowOccs.length ? found : [];
     const known = urlSources.get(url);
     if (known) {
-      if (rowOccs.length) {
-        if (!known.seatIds) known.seatIds = [[]];
-        known.seatIds[0]?.push(...rowOccs);
-      }
+      const { seats, seatIds } = known.entry;
+      const move = known.rows.map(row => rigidCopyMove(row, rowParts, seats)).find(m => m && !sameMatrix(m, IDENTITY));
+      if (!move) known.rows.push(rowParts);
+      let seat = move ? seats.findIndex(at => sameMatrix(at, move)) : 0;
+      if (move && seat < 0) seat = seats.push(move) - 1;
+      (seatIds[seat] ??= []).push(...rowOccs);
       return;
     }
-    const entry: StepSource & { seatIds?: string[][] } = {
+    const entry = {
       url, folder: subassemblyFolderLabel(link), label: subassemblyFileLabel(link),
-      seats: [[...IDENTITY]], seatAt: [...IDENTITY], ...(rowOccs.length ? { seatIds: [rowOccs] } : {}),
+      seats: [[...IDENTITY]] as Matrix16[], seatAt: [...IDENTITY], seatIds: [rowOccs],
     };
-    urlSources.set(url, entry);
+    urlSources.set(url, { entry, rows: [rowParts] });
     sources.push(entry);
   });
 
