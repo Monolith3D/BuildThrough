@@ -15,7 +15,8 @@ Avoid internal jargon in the title and opening sentences.
 
 <!--
 Walk docs/capabilities.tsv on a deployed guide for reader changes. Add new capabilities
-with a test file and case name, or mark Unproven and explain the gap. A fixture alone
+with a test file and case name, or mark Unproven and explain the gap. Give each bt
+command one row and cite a test of the command or its handler. A fixture alone
 leaves shipped use Unknown. Keep Unused rows until explicitly retired.
 Run node --test scripts/ci/capabilities.test.ts. To retire a row or its proof, remove
 it visibly, explain the impact and ask a maintainer to approve the loss by applying
