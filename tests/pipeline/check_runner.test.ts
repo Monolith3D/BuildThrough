@@ -498,3 +498,104 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
     fs.rmSync(holder, { recursive: true, force: true });
   }
 });
+
+test('a lint report of the same files is reused by a check of another kind, so the baseline comes down without linting again', () => withTemp('builder-check-lint-cache-', async root => {
+  const file = path.join(root, 'baseline.json'), cache = path.join(root, 'eslint-cache.json'), linted: string[] = [];
+  fs.writeFileSync(file, check.lintBaselineText({ 'core/a.ts': { r1: 3 } }));
+  const eslint = (label: string, command: string[]): check.CheckRow => {
+    linted.push(label);
+    fs.writeFileSync(argument(command, '--output-file'), JSON.stringify(eslintReport({ 'core/a.ts': ['r1'] })));
+    return { label, command, ok: false, returnCode: 1, output: '' };
+  };
+  await withHooks({ run: eslint }, async () => {
+    assert.equal((await check.lintCheck('fixture-node', path.join(root, 'eslint.json'), file, [], cache)).ok, true);
+    assert.deepEqual(linted, ['ESLint'], 'the affected check lints once');
+    assert.ok(fs.existsSync(cache), 'and keeps the report of these files');
+    assert.equal(await check.lowerLintBaseline('fixture-node', file, [], cache), 0);
+  });
+  assert.deepEqual(linted, ['ESLint'], 'lowering the baseline reads that report');
+  assert.deepEqual(check.readLintBaseline(file)?.files, { 'core/a.ts': { r1: 1 } });
+}));
+
+test('--fail-fast stops at the first failing row and runs none of the rest', async () => {
+  const commands: string[][] = [];
+  const failing = (label: string, command: string[]): check.CheckRow => {
+    commands.push(command);
+    return { label, command, ok: label !== 'Repository packaging and privacy', returnCode: label === 'Repository packaging and privacy' ? 1 : 0, output: '' };
+  };
+  const printed: string[] = [];
+  const status = await withFixtureProject(() => withHooks({ run: failing, httpSmoke: async () => true, print: (text: string) => { printed.push(text); } },
+    () => check.main(['--quick', '--node', 'fixture-node', '--fail-fast'])));
+  assert.equal(status, 1);
+  assert.ok(!commands.some(command => command.includes('scripts/typecheck.ts')), 'the build after the failure never starts');
+  assert.ok(!commands.some(command => command.includes('scripts/run_js_tests.ts')), 'nor the tests that need it');
+  assert.ok(printed.some(line => line.includes('not run: an earlier row failed (--fail-fast)')));
+});
+
+async function endingSleeper<T>(marker: string, action: () => Promise<T>): Promise<T> {
+  try { return await action(); } finally {
+    const pid = fs.existsSync(marker) ? Number(fs.readFileSync(marker, 'utf8')) : 0;
+    if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ }
+  }
+}
+
+test('--fail-fast also stops a row that is still running when another fails', { timeout: 60_000 }, () => withTemp('builder-check-fail-fast-', async root => {
+  const marker = path.join(root, 'pid');
+  const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
+  const late: boolean[] = [];
+  const rows = async (label: string, command: string[]): Promise<check.CheckRow> => {
+    if (label === 'Current dataset integrity') {
+      const row = await original.run(label, sleeper);
+      late.push((await original.run('Late row', [process.execPath, '-e', ''])).ok, await original.httpSmoke(process.execPath));
+      return row;
+    }
+    if (label === 'Repository packaging and privacy') {
+      while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
+      return { label, command, ok: false, returnCode: 1, output: '' };
+    }
+    if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
+    return { label, command, ok: true, returnCode: 0, output: '' };
+  };
+  await endingSleeper(marker, async () => {
+    const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, () => check.main(['--quick', '--node', 'fixture-node', '--fail-fast'])));
+    assert.equal(status, 1);
+    const pid = Number(fs.readFileSync(marker, 'utf8'));
+    assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row was stopped, not waited for');
+    assert.deepEqual(late, [false, false], 'and nothing new starts after the failure, not even inside a row');
+  });
+}));
+
+test('a check that is told to stop ends the row it runs and starts none of the rest', { timeout: 60_000 }, () => withTemp('builder-check-stop-', async root => {
+  const marker = path.join(root, 'pid'), report = path.join(root, 'report.json'), started: string[] = [];
+  const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
+  let release = (): void => undefined;
+  const judged = new Promise<void>(resolve => { release = resolve; });
+  const rows = async (label: string, command: string[]): Promise<check.CheckRow> => {
+    started.push(label);
+    if (label === 'Current dataset integrity') {
+      const row = await original.run(label, sleeper);
+      await judged;
+      return row;
+    }
+    return { label, command, ok: true, returnCode: 0, output: '' };
+  };
+  await endingSleeper(marker, async () => {
+    const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, async () => {
+      const whole = check.main(['--quick', '--node', 'fixture-node', '--report', report]);
+      while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
+      check.stopChecks('SIGTERM');
+      try {
+        assert.equal(await original.httpSmoke(process.execPath), false, 'the boot smoke starts no server');
+        const late = await original.run('Late row', sleeper);
+        assert.equal(late.ok, false, 'a row that starts after the stop does not run');
+      } finally { release(); }
+      return whole;
+    }));
+    assert.equal(status, 1);
+    const pid = Number(fs.readFileSync(marker, 'utf8'));
+    assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row is gone and the late one never took its place');
+    assert.ok(!started.includes('Strict TypeScript'), 'the build that follows never starts');
+    assert.ok(!fs.existsSync(report), 'and a stopped check writes no receipt');
+    assert.equal((await original.run('Next row', [process.execPath, '-e', ''])).ok, true, 'the stop ends with that check');
+  });
+}));
