@@ -53,6 +53,7 @@ export interface BomItem {
   perKit?: number;
   donor?: string;
   cadNames?: string[];
+  sizedPurchase?: boolean
   orderingFiles?: ExternalLinkInput[];
   fileFolder?: string;
   cutOutline?: PlateOutline;
@@ -503,6 +504,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       const { cadNames: _c, ...rest } = item;
       const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
       rest.name = bought.name.replace(/\{mm\}/g, length);
+      if (!changed && item.componentId?.startsWith('part:')) rest.sizedPurchase = true
       if (changed) {
         delete rest.mergedFrom;
         if (item.componentId) rest.componentId = rest.geomId = `${item.componentId}@${length}`;

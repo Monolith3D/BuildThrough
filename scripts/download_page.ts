@@ -1,4 +1,4 @@
-import { partAliases, partKeys, partNameKey } from '../core/library-parts.ts'
+import { libraryKey, partAliases, partKeys, partNameKey } from '../core/library-parts.ts'
 import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -139,11 +139,21 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const manifest = manifestParts(source.manifest)
   const keys = partKeys(manifest)
   const visible = gone.size ? partKeys(manifest.filter(part => !gone.has(bare(part.occId)))) : keys
-  if (gone.size) for (const row of data) {
-    const id = String(row['componentId'] ?? ''), name = partNameKey(String(row['name'] ?? ''))
-    if (keys.owners.get(name) !== id || visible.owners.has(name)) continue
-    const kept = visible.byId.get(id)?.find(alias => visible.byName.has(alias))
-    if (kept) row['name'] = kept.split('__')[0]
+  if (gone.size) {
+    const kept = new Map<string, Set<string>>(), hidden = new Map<string, Set<string>>()
+    for (const part of manifest) {
+      const libraryId = String(part.libraryId ?? '').trim(), base = String(part.comp ?? '').split('__')[0]?.trim()
+      if (!libraryId || !base) continue
+      const group = gone.has(bare(part.occId)) ? hidden : kept
+      const id = libraryKey(libraryId), names = group.get(id) ?? new Set<string>()
+      names.add(base)
+      group.set(id, names)
+    }
+    for (const row of data) {
+      const id = String(row['componentId'] ?? ''), name = String(row['name'] ?? '')
+      const choices = kept.get(id)
+      if (choices?.size && !choices.has(name) && hidden.get(id)?.has(name)) row['name'] = choices.values().next().value
+    }
   }
   const items = new Set(data.flatMap(row => [row['componentId'], row['geomId']]).filter(Boolean).map(String));
   const twice = duplicateParts(matrix);
@@ -156,7 +166,7 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   }));
   const sections = Array.isArray(matrix['sections']) ? (matrix['sections'] as Row[]).map(section => ({ id: section['id'], label: section['id'] })) : undefined;
   const table = isRecord(source.partNames) ? source.partNames : null;
-  const key = source.partNameKey ?? ((name: string) => name);
+  const key = source.partNameKey ?? partNameKey
   const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
   const [parts, asked] = [data, supplies ?? []].map(list => new Set(list.map(row => String(row['name'] ?? '').trim()).filter(Boolean))) as [Set<string>, Set<string>];
   const raw = new Set([...parts, ...asked]);

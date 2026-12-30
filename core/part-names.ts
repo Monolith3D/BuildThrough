@@ -1,4 +1,4 @@
-import { partNameKey, partAliases, partKeys, partValue, type LibraryOccurrence, type PartKeys } from './library-parts.js'
+import { exactPartKey, partNameKey, partAliases, partKeys, partValue, type LibraryOccurrence, type PartKeys } from './library-parts.js'
 import { isRecord } from './doc-check.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { LIBRARY_PART_NAMES } from './dataset-schema.js';
@@ -33,9 +33,11 @@ interface PartDonor {
 }
 const bindings = Symbol('library part keys')
 const siteTexts = Symbol('site part texts')
+const purchaseName = Symbol('formatted purchase name')
 export interface PartNamesDocument {
   [bindings]?: PartKeys
   [siteTexts]?: PartTexts
+  [purchaseName]?: string
   libraryAliases?: Record<string, string[]>
   version: number;
   names: Record<string, string>;
@@ -132,13 +134,18 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
 export const setPartNames = (doc: unknown): void => { table = validPartNamesDocument(doc) ? doc : null; };
 export const partNamesDocument = (): PartNamesDocument | null => table;
 export const setLibraryPartNames = (doc: unknown): void => { library = validPartNamesDocument(doc) ? doc.names : null; };
-export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(partNameKey(comp), source, 'name') || bundledPartName(comp, source)
+function lookupKey(comp: string, source: PartNamesDocument | null): string {
+  const exact = exactPartKey(comp)
+  return source?.[bindings]?.byName.has(exact) ? exact : partNameKey(comp)
+}
+export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(lookupKey(comp, source), source, 'name') || bundledPartName(comp, source)
 export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
-  const key = partNameKey(comp);
+  const key = lookupKey(comp, source)
+  if (source?.[purchaseName] === key) return partValue(source.names, key) || null
   return partValue(library ?? undefined, key, source?.[bindings]) || partValue(source?.names, key, source?.[bindings]) || null
 }
 function partText(key: string, source: PartNamesDocument | null, field: keyof PartText): string {
-  const keys = source?.[bindings]?.byName.get(key) ?? [key]
+  const keys = field === 'name' && source?.[purchaseName] === key ? [key] : source?.[bindings]?.byName.get(key) ?? [key]
   for (const texts of [source?.[siteTexts], source?.texts]) {
     if (texts) for (const name of keys) {
       const value = Object.hasOwn(texts, name) && texts[name]?.[field]
@@ -147,16 +154,18 @@ function partText(key: string, source: PartNamesDocument | null, field: keyof Pa
   }
   return ''
 }
-export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source, 'description')
+export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(lookupKey(comp, source), source, 'description')
 export const hasLibraryBinding = (comp: string, source: PartNamesDocument | null = table): boolean =>
-  !!source?.[bindings]?.byName.has(partNameKey(comp))
+  !!source?.[bindings]?.byName.has(lookupKey(comp, source))
 
 export function calloutPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = String(comp || '').trim()
-  return partValue(source?.callouts, key, source?.[bindings]) || partValue(source?.callouts, partNameKey(key), source?.[bindings]) || null
+  const bound = lookupKey(comp, source)
+  if (source?.[bindings]?.byName.has(bound)) return partValue(source.callouts, bound, source[bindings]) || null
+  return partValue(source?.callouts, key) || partValue(source?.callouts, bound) || null
 }
 export function partOrdering(comp: string, source: PartNamesDocument | null = table): PartOrdering | null {
-  return partValue(source?.ordering, partNameKey(comp), source?.[bindings]) || null
+  return partValue(source?.ordering, lookupKey(comp, source), source?.[bindings]) || null
 }
 
 export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly LibraryOccurrence[]): PartNamesDocument | null {
@@ -164,22 +173,28 @@ export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly 
   return keys.byName.size || keys.byId.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
 }
 
-export function itemKeys(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): string[] {
+interface NamedItem {
+  name?: string
+  componentId?: string
+  sizedPurchase?: boolean
+}
+
+export function itemKeys(doc: PartNamesDocument | null, item: NamedItem): string[] {
   const name = item.name || '', id = item.componentId
   if (!id?.startsWith('part:')) return [name]
   const keys = doc?.[bindings]
   const aliases = doc?.libraryAliases?.[id] ?? (keys ? partAliases(keys, id, name) : [name])
-  return [id, ...aliases]
+  return item.sizedPurchase ? [...new Set([name, id, ...aliases])] : [id, ...aliases]
 }
 
-export function namesForItem(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): PartNamesDocument | null {
+export function namesForItem(doc: PartNamesDocument | null, item: NamedItem): PartNamesDocument | null {
   const id = item.componentId, name = partNameKey(item.name || '')
   if (!id?.startsWith('part:') || !name) return doc
   const keys = doc?.[bindings]
-  if (keys?.byName.get(name)?.[0] === id) return doc
+  if (!item.sizedPurchase && keys?.byName.get(name)?.[0] === id) return doc
   const scope = keys ?? partKeys([])
-  const byName = new Map([[name, itemKeys(doc, { name, componentId: id })]])
-  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { ...scope, byName } }
+  const byName = new Map([[name, itemKeys(doc, { ...item, name })]])
+  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { ...scope, byName }, ...(item.sizedPurchase ? { [purchaseName]: name } : {}) }
 }
 
 export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];

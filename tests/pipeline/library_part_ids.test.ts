@@ -16,8 +16,8 @@ import { byCadName, partKeys } from '../../core/library-parts.ts'
 
 Object.defineProperty(globalThis, 'location', { value: new URL('https://example.org/') })
 const { calloutPartName, partDescription, partOrdering, setLibraryPartNames, setPartNames, tablePartName, withLibraryParts } = await import('../../core/part-names.js')
-const { manualNameForComp } = await import('../../core/callout-name.js')
-const { bomItemLinks, bomOrdering, bomRowsForOccurrences, bomRowNames, bomWithKits, sizedBomRows } = await import('../../core/bom.js')
+const { manualNameForComp, manualPartName } = await import('../../core/callout-name.js')
+const { bomItemLinks, bomOrdering, bomRowsForOccurrences, bomRowNames, bomWithKits, itemDisplayName, sizedBomRows } = await import('../../core/bom.js')
 const { partStepLink } = await import('../../core/step-assembly/adapters/part-library.js')
 
 test('a shared part keeps its guide, order, BOM reference and STEP across two CAD reimports', t => {
@@ -298,4 +298,83 @@ test('withholding a variant removes its names even when another occurrence keeps
     names: { Cover__standard: 'Standard', Lid: 'Previous' }, callouts: { Cover__standard: 'Standard', Lid: 'Previous' },
     ordering: {}, texts: {},
   })
+})
+
+test('the reference length keeps its formatted name, order, kit and donor on both pages', t => {
+  t.after(() => {
+    setPartNames(null)
+    setLibraryPartNames(null)
+  })
+  const parts = [{ occId: 'r1', comp: 'Linear rail 300mm__Front_Right', libraryId: 'rail' }]
+  const sized = { at: { build_z: 250 }, bought: { 'Linear rail': { mm: 300, per: { build_z: 1 }, name: 'Linear rail {mm} mm' } } }
+  const bom = bomItemsDocument(parts, new BomRules({ aliases: { 'Linear rail 300mm': 'Linear rail' }, sized }))
+  const name = 'Linear rail 300 mm'
+  const doc = { version: 1, names: { 'part:rail': 'Rail', 'Linear rail 300mm': 'Linear rail' },
+    ordering: { [name]: { spec: '300 mm' }, 'Linear rail 350 mm': { spec: '350 mm' } },
+    kits: [{ id: 'k', name: { '*': 'Pack' }, contents: { '*': { [name]: 1 } } }],
+    donors: [{ id: 'd', label: 'Donor', parts: [{ name, quantity: 1 }] }] }
+  const manifest = { demo: { parts } }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix: { axes: [], rows: [] }, manifest, bom, partNames: doc })
+  const download = JSON.parse(JSON.stringify(page.configure?.partNames)) as PartNamesDocument
+  const rows = bomRowsForOccurrences(bom, manifest, ['r1']).rows
+  const rail = (build_z: number) => at(sizedBomRows(rows, sized, { build_z }).rows, 0)
+  const base = rail(250), longer = rail(300)
+  assert.equal(base.componentId, 'part:rail')
+  assert.equal(longer.componentId, 'part:rail@350')
+  setLibraryPartNames({ version: 1, names: { 'part:rail': 'Rail' } })
+  for (const table of [withLibraryParts(doc, parts), download]) {
+    setPartNames(table)
+    assert.equal(itemDisplayName('', name, bomRowNames(base)), name)
+    assert.equal(bomOrdering(base)?.spec, '300 mm')
+    assert.equal(bomOrdering(longer)?.spec, '350 mm')
+    const allocated = bomWithKits([['Parts', [{ ...base, quantity: 2 }]]], {}, { table, cfg: {}, project: '', source: null }, 'd').flatMap(([, group]) => group)
+    assert.equal(allocated.find(item => item.kit)?.kit?.items[0]?.quantity, 1)
+    assert.equal(allocated.find(item => item.donor)?.quantity, 1)
+    setPartNames({ ...table, names: { ...table?.names, [name]: '300 mm rail' } })
+    assert.equal(itemDisplayName('', name, bomRowNames(base)), '300 mm rail')
+  }
+})
+
+test('merged exports resolve exact geometry and variant keys before the common CAD name', async t => {
+  const { MODEL_STATE, setModel } = await import('../../core/state-model.js')
+  const before = MODEL_STATE.registry
+  t.after(() => {
+    setPartNames(null)
+    setModel('registry', before)
+  })
+  const parts = [
+    { occId: 'a', comp: 'Nut__geo_111111111111', libraryId: 'a' },
+    { occId: 'b', comp: 'Nut__geo_222222222222', libraryId: 'b' },
+    { occId: 'c', comp: 'Nut__variant_square', libraryId: 'c' },
+    { occId: 'd', comp: 'Nut' },
+  ]
+  setModel('registry', new Map(parts.map(part => ['occ|' + part.occId, { name: 'Nut', comp: part.comp, meshes: [] }])))
+  const names = { Nut: 'Plain', 'part:a': 'Hex', 'part:b': 'Lock', 'part:c': 'Square' }
+  const doc = { version: 1, names, callouts: names, ordering: { 'part:a': { spec: 'Hex' }, 'part:b': { spec: 'Lock' }, 'part:c': { spec: 'Square' } } }
+  setPartNames(withLibraryParts(doc, parts))
+  assert.deepEqual(parts.map(({ occId }) => manualPartName('occ|' + occId)), ['Hex', 'Lock', 'Square', 'Plain'])
+  for (const { comp, occId } of parts.slice(0, 3)) {
+    const expected = manualPartName('occ|' + occId)
+    assert.equal(tablePartName(comp + ':2'), expected)
+    assert.equal(calloutPartName(comp), expected)
+    assert.equal(partOrdering(comp)?.spec, expected)
+    assert.equal(byCadName(names, partKeys(parts))[comp], expected)
+  }
+})
+
+test('a shared hidden base never becomes the label of a surviving library purchase', () => {
+  const parts = [
+    { occId: 'one', comp: 'Cover__geo_111', libraryId: 'c' },
+    { occId: 'two', comp: 'Heater__v1', libraryId: 'c' },
+    { occId: 'three', comp: 'Heater__v1', libraryId: 'c' },
+    { occId: 'four', comp: 'Heater__v2', componentId: 'other' },
+    { occId: 'five', comp: 'Cover__geo_222', libraryId: 'b' },
+  ]
+  const matrix = { axes: [], rows: [] }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix, manifest: { demo: { parts } }, bom: bomItemsDocument(parts),
+    withholding: { matrix, scene: {}, occurrences: new Set(['two', 'three', 'four']) },
+    partNames: { version: 1, names: { Cover__geo_111: 'Standard', Heater: 'Heated' }, ordering: { Heater: { spec: 'Hidden' } } } })
+  const data = (page.configure?.bom as { data: Array<{ name: string }> }).data
+  assert.deepEqual(data.map(row => row.name), ['Cover', 'Cover'])
+  assert.doesNotMatch(JSON.stringify(page), /Heater|Hidden|Heated/)
 })

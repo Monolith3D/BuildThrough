@@ -45,7 +45,7 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 - `<project-folder>/project.json` holds `id`, `registry.label`, `settings`. Import with `--promote` creates it.
 - `<project-folder>/model/decision_matrix.json` defines options, sizes and parts per choice.
 - `<project-folder>/model/bom_rules.json` groups, names and filters parts.
-- `<project-folder>/model/part_names.json` takes `part:<catalogue ID>` for names, callouts, texts and orders. Assign each UUID once in the shared catalogue. Keep it on rename.
+- `<project-folder>/model/part_names.json` takes `part:<catalogue ID>` for names, callouts, texts, orders, kits and donors. Keep existing IDs on rename. Give new parts a UUID once.
 - `<project-folder>/guide/form.json` holds optional Guided setup questions.
 
 ## Two projects as one build

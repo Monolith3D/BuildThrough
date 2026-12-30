@@ -13,9 +13,11 @@ export interface PartKeys {
   byId: Map<string, string[]>
 }
 
+export const exactPartKey = (comp: string): string => String(comp || '').trim().replace(/:\d+$/, '').trim()
+
 function cadNames(comp: string): string[] {
   const name = partNameKey(comp), base = name.split('__')[0]?.trim()
-  return base && base !== name ? [name, base] : name ? [name] : []
+  return [...new Set([exactPartKey(comp), name, base || ''].filter(Boolean))]
 }
 
 export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
