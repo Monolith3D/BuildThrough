@@ -10,6 +10,7 @@ globalThis.localStorage = { getItem: (key: string) => kept.get(key) ?? null, set
 const { must } = await import('./checked.js');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { BuildGuide } = await import('./guide.js');
+const { keepPlace, lastPlace } = await import('./builder-route.js');
 const { PROG_KEY } = await import('./progress-constants.js');
 const { installProjectLinks } = await import('./project-links.js');
 const { setConfiguration } = await import('./state-configuration.js');
@@ -40,6 +41,33 @@ function play(steps: number[], place: number): void {
   recordReach(place);
 }
 const NOTHING = { keys: [], total: 0, groups: [] };
+
+test('returning through a project link counts the rest of the stage without a builder query', () => {
+  const previous = globalThis.location, doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const steps = [0, 1, 2, 3], entry = new URL('https://example.org/#gantry');
+  try {
+    open({ Assembly: [4, 'assembly'] });
+    play(steps, 1);
+    keepPlace(new URL('https://example.org/?builder=1#gantry/ALPHA-FAST/assembly/2'));
+    const resumed = new URL(must(lastPlace(entry), 'the saved stage'));
+    assert.equal(resumed.href, 'https://example.org/#gantry/ALPHA-FAST/assembly/2');
+    globalThis.location = resumed as unknown as Location;
+    const dataset = { builderBundle: 'invalid' };
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { dataset } } });
+    play(steps, 2);
+    assert.equal(resumeFrom('Assembly', 0, 3), 1, 'an unmarked preview leaves the saved step alone');
+    dataset.builderBundle = 'a'.repeat(64);
+    play(steps, 2);
+    assert.equal(resumeFrom('Assembly', 0, 3), 2);
+    play(steps, 3);
+    assert.equal(progForBuild().groups['Assembly']?.r, 3);
+  } finally {
+    globalThis.location = previous;
+    if (doc) Object.defineProperty(globalThis, 'document', doc);
+    else Reflect.deleteProperty(globalThis, 'document');
+    kept.clear();
+  }
+});
 
 test('another configuration names what would be lost, and after the switch it is gone, equal stages too', () => {
   const stages: Stages = { Frame: [2, 'frame'], 'Z joint': [5, 'z'] };
