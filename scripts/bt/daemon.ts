@@ -20,7 +20,7 @@ const IDLE_MS = setting('BT_IDLE_SECONDS', 900) * 1000, WORKER_FILE = process.en
 interface Job { id: number; request: Request; lane: string; projects: string[]; lookup: boolean; write: boolean; connection: net.Socket; seconds: number; started: number; timer?: NodeJS.Timeout }
 interface Worker { child: ChildProcess; lane: string; job: Job | null; proving: boolean; used: number }
 
-const [socket = '', beside = ''] = process.argv.slice(2);
+const [socket = '', beside = socket] = process.argv.slice(2);
 const release = takeLock(`${beside}.lock`);
 if (!release) process.exit(0);
 if (!WINDOWS) fs.rmSync(socket, { force: true });

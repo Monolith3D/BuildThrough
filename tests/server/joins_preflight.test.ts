@@ -1,5 +1,6 @@
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -101,16 +102,24 @@ test('catalog failures remain explicit and do not turn physical operations into 
   assert.match(rows[0]?.arrivals[0]?.reason ?? '', /source fixture is unavailable/);
 });
 
+/** Ends with its process, so its start timer never meets the timers a later test replaces. */
+class EndedWorker extends FlattenWorker {
+  async end(): Promise<void> {
+    const ended = Promise.all([...new Set([this.proc, ...this.closing])].flatMap(proc => proc ? [once(proc, 'exit')] : []));
+    this.kill();
+    await ended;
+  }
+}
 test('worker readiness consumes the request budget', async () => {
-  const worker = new FlattenWorker(() => ({ file: process.execPath, args: ['-e', 'setTimeout(() => console.log(JSON.stringify({ready:true})), 300); process.stdin.on("data", () => console.log(JSON.stringify({ok:true})))'] }));
+  const worker = new EndedWorker(() => ({ file: process.execPath, args: ['-e', 'setTimeout(() => console.log(JSON.stringify({ready:true})), 300); process.stdin.on("data", () => console.log(JSON.stringify({ok:true})))'] }));
   try { await assert.rejects(worker.request({ catalog: true }, 40), GeometryUnavailable); }
-  finally { worker.kill(); }
+  finally { await worker.end(); }
 });
 
 test('worker startup and reply share one budget', async () => {
-  const worker = new FlattenWorker(() => ({ file: process.execPath, args: ['-e', 'setTimeout(() => console.log(JSON.stringify({ready:true})), 100); process.stdin.on("data", () => setTimeout(() => console.log(JSON.stringify({ok:true})), 100))'] }));
+  const worker = new EndedWorker(() => ({ file: process.execPath, args: ['-e', 'setTimeout(() => console.log(JSON.stringify({ready:true})), 100); process.stdin.on("data", () => setTimeout(() => console.log(JSON.stringify({ok:true})), 100))'] }));
   try { await assert.rejects(worker.request({ catalog: true }, 150), GeometryUnavailable); }
-  finally { worker.kill(); }
+  finally { await worker.end(); }
 });
 
 test('cache lock waiting observes its remaining budget before an unrelated later release', { timeout: 5000 }, async t => {
@@ -225,14 +234,14 @@ test('a catalog that this request does not need is not described as a failed sou
 
 test('an expired worker is detached before the next request and its late exit cannot consume that reply', async () => {
   let starts = 0;
-  const worker = new FlattenWorker(() => ({ file: process.execPath, args: ['-e', ++starts === 1
+  const worker = new EndedWorker(() => ({ file: process.execPath, args: ['-e', ++starts === 1
     ? 'process.on("SIGTERM", () => setTimeout(() => process.exit(), 100)); console.log(JSON.stringify({ready:true})); process.stdin.resume()'
     : 'console.log(JSON.stringify({ready:true})); process.stdin.on("data", () => setTimeout(() => console.log(JSON.stringify({ok:true})), 300))'] }));
   try {
     await assert.rejects(worker.request({ catalog: true }, 100), GeometryUnavailable);
     assert.equal((await worker.request({ catalog: true }, 1500))['ok'], true);
     assert.equal(starts, 2);
-  } finally { worker.kill(); }
+  } finally { await worker.end(); }
 });
 
 test('mesh preparation can exceed an arrival budget and remain available to the next sweep', async t => {
