@@ -1,13 +1,41 @@
+import fs from 'node:fs';
 import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
 import type { DevToolsSocket } from './builder_step_shots.ts';
 
-const renderingArgs = (): string[] => process.platform === 'win32'
-  ? ['--use-angle=d3d11', '--ignore-gpu-blocklist']
-  : process.env['MONOLITH_FRAMES_GPU'] === '1'
-    ? ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu']
-    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const NVIDIA_DEVICE = '/dev/nvidia0', NVIDIA_VENDOR = '/usr/share/glvnd/egl_vendor.d/10_nvidia.json', MESA_VENDOR = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
+const GPU_ARGS = ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'];
+const MESA_ARGS = ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-gpu-compositing'];
+const SWIFTSHADER_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-export const launchFrameBrowser = (args: string[] = renderingArgs()): Promise<Browser> => chromium.launch({ headless: true, args });
+function hasNvidiaEgl(): boolean {
+  try {
+    if (!fs.existsSync(NVIDIA_VENDOR)) return false;
+    fs.accessSync(NVIDIA_DEVICE, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch { return false; }
+}
+
+export interface FrameLaunchProbe { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; hasGpu?: boolean; hasMesa?: boolean }
+
+export function frameLaunchOptions(probe: FrameLaunchProbe = {}): Parameters<typeof chromium.launch>[0] {
+  const platform = probe.platform ?? process.platform, env = probe.env ?? process.env;
+  if (platform === 'win32') return { headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] };
+  const forceGpu = env['MONOLITH_FRAMES_GPU'] === '1', forceSoftware = env['MONOLITH_FRAMES_SOFTWARE'] === '1' || env['MONOLITH_FRAMES_GPU'] === '0';
+  if (platform !== 'linux') return { headless: true, args: forceGpu ? GPU_ARGS : SWIFTSHADER_ARGS };
+  if (forceGpu || (!forceSoftware && (probe.hasGpu ?? hasNvidiaEgl()))) return { headless: true, args: GPU_ARGS };
+  if (probe.hasMesa ?? fs.existsSync(MESA_VENDOR)) {
+    const cleanEnv = Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined));
+    return {
+      headless: true,
+      args: MESA_ARGS,
+      env: { ...cleanEnv, LIBGL_ALWAYS_SOFTWARE: '1', GALLIUM_DRIVER: 'llvmpipe', EGL_PLATFORM: 'surfaceless', __EGL_VENDOR_LIBRARY_FILENAMES: MESA_VENDOR, __GLX_VENDOR_LIBRARY_NAME: 'mesa' },
+    };
+  }
+  return { headless: true, args: SWIFTSHADER_ARGS };
+}
+
+export const launchFrameBrowser = (args?: string[]): Promise<Browser> =>
+  chromium.launch(args ? { headless: true, args } : frameLaunchOptions());
 
 export async function openFramePage(browser: Browser, viewport: { width: number; height: number }): Promise<{ cdp: CDPSession; socket: DevToolsSocket; page: Page }> {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });

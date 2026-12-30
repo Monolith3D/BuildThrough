@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import type { Browser } from 'playwright';
 import { Cdp, expandJobs, runJobs } from '../../server/frames/builder_step_shots.ts';
-import { openFramePage } from '../../server/frames/browser.ts';
+import { frameLaunchOptions, openFramePage } from '../../server/frames/browser.ts';
 import { decodePng } from '../../server/frames/raster_image.ts';
 
 type CaptureJob = { out: string; width: number; height: number; steps: number[]; stage: string };
@@ -64,15 +64,42 @@ test('a rejected CDP command retains queued runtime events for diagnostics', asy
   }
 });
 
+test('frameLaunchOptions selects hardware EGL, then Mesa llvmpipe, then SwiftShader on Linux', () => {
+  const gpu = frameLaunchOptions({ platform: 'linux', env: {}, hasGpu: true, hasMesa: true });
+  assert.deepEqual(gpu?.args, ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu']);
+  assert.equal(gpu?.env, undefined);
+
+  const forcedGpu = frameLaunchOptions({ platform: 'linux', env: { MONOLITH_FRAMES_GPU: '1' }, hasGpu: false, hasMesa: true });
+  assert.deepEqual(forcedGpu?.args, ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu']);
+
+  const mesa = frameLaunchOptions({ platform: 'linux', env: {}, hasGpu: false, hasMesa: true });
+  assert.deepEqual(mesa?.args, ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-gpu-compositing']);
+  assert.equal(mesa?.env?.['GALLIUM_DRIVER'], 'llvmpipe');
+  assert.equal(mesa?.env?.['LIBGL_ALWAYS_SOFTWARE'], '1');
+
+  const forcedSoft = frameLaunchOptions({ platform: 'linux', env: { MONOLITH_FRAMES_SOFTWARE: '1' }, hasGpu: true, hasMesa: true });
+  assert.equal(forcedSoft?.env?.['GALLIUM_DRIVER'], 'llvmpipe');
+
+  const gpuZero = frameLaunchOptions({ platform: 'linux', env: { MONOLITH_FRAMES_GPU: '0' }, hasGpu: true, hasMesa: true });
+  assert.equal(gpuZero?.env?.['GALLIUM_DRIVER'], 'llvmpipe');
+
+  const swift = frameLaunchOptions({ platform: 'linux', env: {}, hasGpu: false, hasMesa: false });
+  assert.deepEqual(swift?.args, ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']);
+  assert.equal(swift?.env, undefined);
+
+  const win = frameLaunchOptions({ platform: 'win32', env: {}, hasGpu: false, hasMesa: false });
+  assert.deepEqual(win?.args, ['--use-angle=d3d11', '--ignore-gpu-blocklist']);
+});
+
 test('runJobs captures through Playwright and closes its browser on success and failure', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'frames-browser-'));
   const browsers: Browser[] = [];
   const launch = chromium.launch.bind(chromium);
+  const expected = frameLaunchOptions();
   t.mock.method(chromium, 'launch', async (options: Parameters<typeof chromium.launch>[0]) => {
     assert.equal(options?.headless, true);
-    assert.deepEqual(options.args, process.platform === 'win32'
-      ? ['--use-angle=d3d11', '--ignore-gpu-blocklist']
-      : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']);
+    assert.deepEqual(options?.args, expected?.args);
+    assert.deepEqual(options?.env, expected?.env);
     const browser = await launch(options);
     browsers.push(browser);
     return browser;
