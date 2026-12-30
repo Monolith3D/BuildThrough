@@ -151,8 +151,26 @@ test('packaging includes only pairs with both projects shipped', temporary(direc
   assert.deepEqual(packager.copyPairs(out,['alpha'],undefined,source),[]);
   assert.deepEqual(packager.copyPairs(out,['alpha','beta'],undefined,source),['variants/_pairs/index.json']);
   assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[pair]);
+  const waits = {...pair,rows:[{with:'delta',cells:{'delta.size':{large:'out'}}},{cells:{'beta.size':{large:'out'}}}]};
+  packager.writeJson(path.join(source,'alpha+beta.json'),waits);
+  packager.copyPairs(out,['alpha','beta'],undefined,source);
+  assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[{...waits,rows:waits.rows.slice(1)}],'a rule about a project that is not shipped stays out');
+  packager.copyPairs(out,['alpha','beta','delta'],undefined,source);
+  assert.deepEqual(readJson(path.join(out,'variants/_pairs/index.json')),[waits]);
   packager.writeJson(path.join(source,'alpha+beta.json'),{...pair,projects:['alpha','gamma']});
   assert.throws(() => packager.copyPairs(out,['alpha','beta'],undefined,source),/Invalid project pair/);
+}));
+
+test('the bundle check refuses a pair rule about a project that is not shipped', temporary(directory => {
+  const problems = (third: string) => {
+    packager.writeJson(path.join(directory,BUILDER_FILES.siteRegistry),{ datasets: Object.fromEntries(['alpha','beta'].map(id => [id,{ derivedDir: `variants/projects/${id}/derived` }])) });
+    packager.writeJson(path.join(directory,BUILDER_FILES.pairIndex),[{projects:['alpha','beta'],rows:[{with:third,cells:{}}]}]);
+    const violations: string[] = [];
+    packager.verifyScope(directory,violations);
+    return violations.filter(text => text.includes('pair data'));
+  };
+  assert.deepEqual(problems('delta'),['Unexpected project pair data: ' + BUILDER_FILES.pairIndex]);
+  assert.deepEqual(problems('alpha'),['Unreadable project pair data: ' + BUILDER_FILES.pairIndex]);
 }));
 
 test('packaging refuses a guide context build or assembly its partner no longer has', temporary(directory => {

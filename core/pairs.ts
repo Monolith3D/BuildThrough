@@ -20,6 +20,7 @@ export interface Alignment {
   datum?: { occurrences: string[]; min: number[]; max: number[]; span?: 'x' | 'y' | 'z' };
 }
 interface PairRow {
+  with?: string;
   target?: { project: string; occurrences: string[] };
   cells: Record<string, Record<string, 'need' | 'out'>>;
   when?: When;
@@ -43,7 +44,7 @@ export const matches = (when: When | undefined, cfg: BuildConfig) =>
   Object.entries(when ?? {}).every(([axis, codes]) => codes.includes(cfg[axis] ?? ''));
 
 export const activePairs = (ids: string[], pairs: PairMatrix[]) =>
-  pairs.filter(p => p.projects.every(id => ids.includes(id))).sort((a,b) => a.projects.join('+').localeCompare(b.projects.join('+')));
+  pairs.filter(p => p.projects.every(id => ids.includes(id))).map(p => p.rows.some(row => row.with) ? {...p, rows:p.rows.filter(row => !row.with || ids.includes(row.with))} : p).sort((a,b) => a.projects.join('+').localeCompare(b.projects.join('+')));
 
 export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: (id: string) => string = id => id): string {
   const ids = [...new Set(picked)];
@@ -69,7 +70,7 @@ export function evaluateSelection(picked: string[], pairs: PairMatrix[], label: 
   if (!missing) return refusal(activePairs(ids, pairs), label);
 
   const rules = pairs.filter(p => p.rows.length || p.sizes?.length);
-  const constrained = new Set(refusal(rules, id => id) ? rules.flatMap(p => p.projects) : []);
+  const constrained = new Set(refusal(rules, id => id) ? rules.flatMap(p => [...p.projects, ...p.rows.flatMap(row => row.with ?? [])]) : []);
   const prefixes = new Map<string, string[][]>();
   const ways: string[][] = [[]];
   for (const way of ways) {
@@ -132,7 +133,7 @@ const remap = <T>(record: Record<string,T>, key: (name: string) => string) =>
   Object.fromEntries(Object.entries(record).map(([name,value]) => [key(name),value]));
 
 const followerOf = ({projects,rows,align}: PairMatrix): string | undefined => {
-  const decided = projects.filter(id => rows.some(({target,cells}) => !target && Object.entries(cells).some(([name,marks]) => name.startsWith(id + '.') && Object.values(marks).includes('need'))));
+  const decided = projects.filter(id => rows.some(({target,cells,with:third}) => !target && !third && Object.entries(cells).some(([name,marks]) => name.startsWith(id + '.') && Object.values(marks).includes('need'))));
   return align?.[0]?.project ?? (decided.length === 1 ? decided[0] : undefined);
 };
 function rankMembers(members: MemberMatrix[], pairs: PairMatrix[]): MemberMatrix[] {
@@ -209,9 +210,10 @@ export function combineMatrices(members: MemberMatrix[], pairs: PairMatrix[], gu
         if (!axis || Object.keys(marks).some(c => !axis.values.some(v => v.code === c))) throw new Error('Unknown option in ' + name);
         cells[axis.id] = Object.fromEntries(axis.values.filter(v => !cellSelected(marks,v.code)).map(v => [v.code,'out']));
       }
-      rules.push({cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'});
+      const rule = {cells,when:remap(row.when ?? {},field),reason:row.reason || 'Unavailable with these projects.'};
+      constraints.push(rule);
+      if (!row.with) rules.push(rule);
     }
-    constraints.push(...rules);
     if (follower) above.push({by:pair.projects.find(id => id !== follower) ?? '',follower,rules});
     for (const s of pair.sizes ?? []) {
       const d = dims.get(s.dim);

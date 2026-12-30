@@ -713,7 +713,7 @@ export function copyPairs(outDir: string, projects: Iterable<string>, hasBuild: 
       if (alone && !hasBuild(partner,alone)) throw new OperationError(`${name}: ${partner} has no build ${alone}`);
       if (assembly && !hasAssembly(partner,assembly)) throw new OperationError(`${name}: ${partner} has no assembly ${assembly}`);
     }
-    pairs.push(pair);
+    pairs.push({ ...pair, rows: pair.rows.filter(row => !row.with || shipped.has(row.with)) });
   }
   if (!pairs.length) return [];
   writeJson(path.join(outDir,BUILDER_FILES.pairIndex),pairs);
@@ -724,7 +724,7 @@ function pairFileProblem(root: string, relative: string, projects: Set<string>) 
   try {
     if (/^variants\/_pairs\/index(?:\.[a-f0-9]{64})?\.json$/.test(relative)) {
       const pairs = readJsonText(path.join(root,relative)) as PairMatrix[];
-      if (pairs.every(pair => checkPair(pair,pair.projects.join('+')).projects.every(id => projects.has(id)))) return null;
+      if (pairs.every(pair => [...checkPair(pair,pair.projects.join('+')).projects, ...pair.rows.flatMap(row => row.with ?? [])].every(id => projects.has(id)))) return null;
     }
   } catch { return "Unreadable project pair data: " + relative; }
   return 'Unexpected project pair data: ' + relative;
