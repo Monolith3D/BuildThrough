@@ -57,8 +57,8 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
   const when = (row: Row): Row => allowed(row, withheld) ?? refuse(`leave ${String(row['id'])} with no value it allows`);
   const options = allAllowed(matrix['rows'], withheld).filter(row => !(row['kind'] === 'option' && out(row['optAxis'], row['optCode'])));
   const sizes = (matrix['dimensions'] as Row[] | undefined)?.map(size => size['bounds'] ? { ...when(size), bounds: allAllowed(size['bounds'], withheld) } : when(size));
-  const tree: Row = { ...matrix, axes: kept, rows: options, ...(sizes ? { dimensions: sizes } : {}) };
-  const builds = tree as BuildMatrix & Required<Pick<BuildMatrix, 'axes'>>
+  const tree = { ...matrix, axes: kept, rows: options, ...(sizes ? { dimensions: sizes } : {}) };
+  const builds = tree as unknown as BuildMatrix & Required<Pick<BuildMatrix, 'axes'>>
   const configs = matrixBuildConfigs(builds)
   if (!configs.length) refuse('leave no build to choose');
   const selected = new Set<unknown>(), excluded = new Map<string, number>();
