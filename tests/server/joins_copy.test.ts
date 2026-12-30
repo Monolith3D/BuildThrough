@@ -302,3 +302,10 @@ test('REPEATED_TITLE allows consecutive steps moving disjoint parts of the same 
   assert.deepEqual(validateCopy(sameParts, { occurrenceNames: { n1: 'M3 drop-in T-nut', n2: 'M3 drop-in T-nut' } }), []);
   assert.ok(rules(validateCopy(sameParts, { occurrenceNames: { n1: 'Left bracket', n2: 'Right bracket' } })).includes('REPEATED_TITLE'));
 });
+
+test('a unit can include unlabelled hardware and a structural part with a hardware word in its name', () => {
+  const unit = guide(['Install the unit'], { moves: [{ of: 1, start: 0, ms: 500, cart: 'unit', name: 'Bracket' }] }, ['occ|a', 'occ|b'])
+  const check = (name: string, hardware: string[]) => validateCopy(unit, { occurrenceNames: { a: 'Bracket', b: name }, hardware: new Set(hardware) }).map(p => p.rule)
+  assert.deepEqual(check('Round item', ['b']), [])
+  assert.deepEqual(check('Bolt housing', []), ['UNIT_LABEL'])
+})
