@@ -131,15 +131,24 @@ test('a write waits for a save of its checkout, and lands in it alone', async ()
   fs.rmSync(marker);
 });
 
-test('a guide command names the notes of a project, and one that cannot be read', async () => {
+test('a guide command gives the entry note of a project, names the others with their size, and one that cannot be read', async () => {
   const notes = path.join(root, 'state', 'knowledge', 'enclosure');
   fs.mkdirSync(notes, { recursive: true });
   fs.writeFileSync(path.join(root, 'memory.md'), '# Memory\n');
   fs.symlinkSync(path.join(root, 'memory.md'), path.join(notes, 'memory.md'));
   fs.symlinkSync(path.join(root, 'gone.md'), path.join(notes, 'gone.md'));
   for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(notes, `note-${String(i).padStart(2, '0')}.md`), 'x');
-  const knowledge = (await ask('guide')).data?.['knowledge'] as { files: number; notes: { name: string; path: string }[]; warnings: string[] };
-  assert.deepEqual([knowledge.files, knowledge.notes.length, knowledge.notes[0]?.path], [31, 20, path.join(root, 'memory.md')]);
+  type Knowledge = { entry: { name: string; path: string; bytes: number; read: string; text: string }; files: number; notes: { name: string; path: string; bytes: number }[]; warnings: string[] };
+  const asked = async (): Promise<Knowledge> => (await ask('guide')).data?.['knowledge'] as Knowledge, knowledge = await asked();
+  assert.deepEqual([knowledge.files, knowledge.notes.length, knowledge.notes[0]], [31, 20, { name: 'memory.md', path: path.join(root, 'memory.md'), bytes: 9 }]);
+  assert.deepEqual([knowledge.entry.name, knowledge.entry.text], ['memory.md', '# Memory\n'], 'without an index the first note is the entry');
+  assert.match(knowledge.entry.read, /^Read this note and follow its links before you write\.$/);
+  fs.writeFileSync(path.join(notes, 'README.md'), `${'a'.repeat(5000)}the end`);
+  const { entry } = await asked();
+  assert.deepEqual([entry.name, entry.bytes, entry.text.length], ['README.md', 5007, 3000]);
+  assert.match(entry.read, /to its end in the file/);
+  fs.writeFileSync(path.join(notes, 'Index.md'), 'Start here.');
+  assert.equal((await asked()).entry.text, 'Start here.');
   assert.match(knowledge.warnings.join('\n'), /11 more notes[\s\S]*cannot be read: gone\.md/);
 });
 

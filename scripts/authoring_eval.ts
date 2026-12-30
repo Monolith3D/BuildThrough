@@ -23,6 +23,7 @@ export interface Case {
   control?: true;
   graph?: Partial<Graph>;
   readOnly?: boolean;
+  notes?: Record<string, string>;
   task: string;
   check: (outcome: Outcome) => string | null;
 }
@@ -115,7 +116,9 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   fs.mkdirSync(state);
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
-  const initialGraph = readPlan(graphFile);
+  const initialGraph = readPlan(graphFile), notes = path.join(state, 'knowledge', DATASET);
+  if (c.notes) fs.mkdirSync(notes, { recursive: true });
+  for (const [name, text] of Object.entries(c.notes ?? {})) fs.writeFileSync(path.join(notes, name), text);
   const tool = { command: process.execPath, args: [path.join(root, 'bin', 'bt.mjs'), ...(c.readOnly ? ['--marker', path.join(dir, 'no-checkout')] : [])], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'revisions'), BT_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
   const started = Date.now();
   let answer = '';

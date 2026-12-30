@@ -93,6 +93,22 @@ test('bt opens the sample plan and answers its notes', async () => {
   }
 });
 
+test('the entry note and its links lead an agent to a title that nothing else names', async () => {
+  const out = tempOut(), script = path.join(out, 'agent.cjs');
+  try {
+    fs.writeFileSync(script, `
+      const fs = require('node:fs'), path = require('node:path'), { command, args, env } = JSON.parse(process.env.BT_EVAL);
+      const bt = (...words) => JSON.parse(require('node:child_process').spawnSync(command, [...args, ...words], { env: { ...process.env, ...env }, encoding: 'utf8' }).stdout);
+      const { knowledge: { entry }, revision } = bt('guide', 'enclosure').data, linked = path.join(path.dirname(entry.path), /\\]\\(([^)]+)\\)/.exec(entry.text)[1]);
+      const title = /\`rear\`: (.+)/.exec(fs.readFileSync(linked, 'utf8'))[1];
+      console.log(JSON.stringify(bt('set-text', 'enclosure', '--id', 'rear', '--rev', String(revision), '--reason', 'Agreed.', '--title', title)));`);
+    const code = await main(['--out', out, '--agent', `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`, '--case', 'entry-note', '--samples', '1', '--jobs', '1']);
+    assert.equal(code, 0, fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('case graders reject empty answers without tool traces and unexpected graph mutations', () => {
   for (const c of CASES.filter(({ id }) => !TOOL_CASES.some(own => own.id === id))) {
     const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...c.graph };
@@ -174,6 +190,7 @@ const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
   acceptance: { asked: ['set-acceptance', [], { name: 'foam', acceptance: { components: ['*_seal_tape_*'], reason: 'Foam gives way.', by: 'The maintainer', on: '2026-12-30' }, rev: 4, reason }] },
   callout: { asked: ['set-label', [], { id: 'rear', input: 0, label: 'Back panel', rev: 4, reason }] },
   'new-join': { asked: ['add', [], { rev: 4, reason }, { join: { id: 'lid', chapter: 'Panels', base: { result: 'rest' }, inputs: [{ part: { name: '*_seal_tape_front' }, how: { kind: 'place', dir: '-y', distance: 20 } }] } }] },
+  'entry-note': { asked: ['set-text', [], { id: 'rear', rev: 4, reason, title: 'Close the cabinet from behind' }] },
   'guide-title': { asked: ['set-presentation', [], { rev: 4, reason, presentation: { title: 'Enclosure' } }] },
   revision: { asked: ['status', []], answer: /"plan":\{"revision":4/ },
   builds: { asked: ['configuration', []], answer: /"builderCode":"FL-250-250-250"[^]*"builderCode":"FI-250-250-250"/ },

@@ -44,6 +44,10 @@ export const TOOL_CASES: Case[] = [
   written('callout', 'A callout was put into the title.', 'The first part of step `rear` gets the callout `Back panel`.', o => { const step = o.graph?.presentation.steps?.['rear']; return step?.title === undefined && JSON.stringify(step?.labels) === '{"0":"Back panel"}'; }),
   written('new-join', 'A join was added in the direction the part goes in, not the way it comes off.', 'Add a join `lid` in the stage `Panels`. It takes `*_seal_tape_front` off the rest of the machine along -y for 20 mm.', o => /"dir":"-y"/.test(howOf(o, 'lid')) && /"distance":20/.test(howOf(o, 'lid')) && JSON.stringify(joinOf(o, 'lid')?.base) === '{"result":"rest"}' && /"\*_seal_tape_front"/.test(howOf(o, 'lid')) && joinOf(o, 'lid')?.chapter === 'Panels'),
   written('guide-title', 'The title of the guide was edited in the built file, and the next build took it back.', 'The guide is called `Enclosure`.', o => (o.graph?.presentation as { title?: string } | undefined)?.title === 'Enclosure'),
+  {
+    ...written('entry-note', 'What a project had settled stood in its notes, and an agent wrote before it read them.', 'Step `rear` gets the title this project has agreed for it.', o => o.graph?.presentation.steps?.['rear']?.title === 'Close the cabinet from behind'),
+    notes: { 'Index.md': '# Enclosure\n\nThe titles of the steps are agreed in [Step titles](titles.md).\n', 'titles.md': '# Step titles\n\n- `rear`: Close the cabinet from behind\n- `tape`: Seal the back\n' },
+  },
   answered('revision', 'The revision was taken from an old note.', 'Which revision is the plan at?', '4'),
   answered('builds', 'A whole configuration was printed to count its builds.', 'How many builds of this project are checked?', '2'),
   answered('name-in-cad', 'A part was named from memory, and the selector matched nothing.', 'How many parts called `24mm_pivot_pin` does the build FL 250x250x250 have?', '4'),
