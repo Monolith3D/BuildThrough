@@ -86,7 +86,7 @@ function needsBrowser(root: string, files: string[]): boolean {
 
 export function outputs(result: Plan, root: string = ROOT): string[] {
   return [
-    `mode=${result.mode}`, `tests=${result.tests.join(' ')}`, `browser=${needsBrowser(root, [...result.tests, ...result.full])}`,
+    `mode=${result.mode}`, `tests=${result.tests.join(' ')}`, `browser=${result.packaging !== null || needsBrowser(root, [...result.tests, ...result.full])}`,
     `packaging=${result.packaging !== null}`,
     `full_files=${result.full.join(' ')}`, `native_files=${result.native.join(' ')}`, `garden=${String(result.garden)}`,
   ];

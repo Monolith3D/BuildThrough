@@ -12,6 +12,7 @@ import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { PROJECT_DOCUMENT } from '../../server/project_files.ts';
 import { guideOf } from '../../core/guide.support.ts';
 import { guideText } from '../../server/guide_file.ts';
+import { bomDocument, readJson, writeJson } from '../../pipeline/refresh_derived_data.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 const FIXTURE_ENCLOSURE = path.join(ROOT, 'tests', 'fixtures', 'enclosure', 'model');
@@ -77,6 +78,22 @@ export function stageWalkthroughProject(rootDir: string): string {
   };
   fs.writeFileSync(path.join(projectDir, PROJECT_DOCUMENT), JSON.stringify(projectDoc, null, 2) + '\n');
   return projectDir;
+}
+
+/** The walkthrough project as a release: with its parts list and download, and the guide of its second frame option withheld. */
+export function stageReleaseProject(rootDir: string): string {
+  const project = stageWalkthroughProject(rootDir), edit = (name: string, change: (doc: Record<string, unknown>) => void): void => {
+    const file = path.join(project, name), doc = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    change(doc);
+    fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+  };
+  edit(PROJECT_DOCUMENT, doc => {
+    Object.assign(doc.registry as object, { repo: 'example/enclosure', repoLicense: 'MIT', derived: { bom: true, provenance: false } });
+    Object.assign((doc.settings as { phaseSurfaces: object }).phaseSurfaces, { 'builder.download': true });
+  });
+  edit('model/decision_matrix.json', doc => { Object.assign((doc.rows as { id: string }[]).find(row => row.id === 'opt_family_fi') as object, { guide: false }); });
+  writeJson(path.join(project, 'model', 'derived', 'bom.json'), bomDocument(readJson(path.join(project, 'model', 'manifest.json'))));
+  return project;
 }
 
 async function waitForHttp(timeoutMs: number, exited: Promise<string>, listening: Promise<string>): Promise<string> {

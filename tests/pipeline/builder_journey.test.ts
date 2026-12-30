@@ -11,7 +11,7 @@ import {advanceAssemblyStep} from '../../scripts/builder-journey-navigation.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 function softwareRenderingSkip(): string | false {
-  if (process.platform !== 'linux') return 'Non-Linux software-rendering coverage is not set up'
+  if (process.platform !== 'linux') return 'The software-rendered browser tests are for Linux only (.github/CONTRIBUTING.md)'
   try { statSync('/usr/share/glvnd/egl_vendor.d/50_mesa.json') }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -55,6 +55,7 @@ function stalledJourney(html: string, timeoutMs = 15000, dataset = 'demo'): Reco
       '--software', '--timeout-ms', String(timeoutMs)], {cwd: root, encoding: 'utf8', timeout: timeoutMs + 15000})
     assert.equal(result.error, undefined, result.error?.message)
     assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.ok(readFileSync(join(dir, 'artifacts', 'failure.png')).length > 0, 'a failed journey keeps a picture of the page')
     return JSON.parse(readFileSync(report, 'utf8')) as Record<string, unknown>
   } finally {
     rmSync(dir, {recursive: true, force: true})
