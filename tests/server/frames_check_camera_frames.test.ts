@@ -123,6 +123,13 @@ test('a single headless build starts at the size drawn for ALL', () => {
   });
   fs.writeFileSync(path.join(scratch, String(made), 'model/size_recipe.json'), JSON.stringify({ axis: 'build', families: { ALL: { size: { width: 200 } } } }));
   assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '200' }]);
+  fs.rmSync(path.join(scratch, String(made), 'model/size_recipe.json'));
+  fs.writeFileSync(path.join(scratch, String(made), 'model/custom_recipe.json'), JSON.stringify({ format: 'monolith-size-recipe-v1', axis: 'build', families: { ALL: { size: { width: 200 } } } }));
+  fs.writeFileSync(path.join(scratch, String(made), 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: { label: 'Blocks', sizes: 'custom_recipe.json' }, settings: {} }));
+  assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '200' }], 'the headless builder finds a custom-named size recipe through sizeRecipeFile');
+  fs.writeFileSync(path.join(scratch, String(made), 'model/custom_other.json'), JSON.stringify({ schema: 1 }));
+  fs.writeFileSync(path.join(scratch, String(made), 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: { label: 'Blocks', sizes: 'custom_other.json' }, settings: {} }));
+  assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '100' }], 'a custom sizing file in another format falls back to the matrix default');
 });
 
 test('a drawn thing is still in the picture when its build is opened again', async () => {

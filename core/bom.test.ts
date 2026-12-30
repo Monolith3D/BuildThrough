@@ -507,15 +507,11 @@ test('a fastener count that follows a size updates the existing part row into on
   const repeated = memberBomRows({ project: 'addon', source, manifest: null, occurrences: ['occ_s1', 'occ_s2'], geometryMeta: {}, material: '', size: { length: 300 }, sets: 2, supply: name => name === 'railScrews' ? { quantity: 18 } : {} });
   assert.deepEqual(repeated.map(({ name, quantity }) => [name, quantity]), [['M3x8 BHCS', 36]]);
 
-  screwAnswer = { quantity: 0 };
-  setConfiguration('cfgSize', { length: 150 });
-  assert.deepEqual(screws(), [], 'zero needed screws drops the row');
-
-  for (const [i, bad] of ([{}, { quantity: -2 }, { quantity: Number.NaN }, { quantity: 10, unavailable: 'Not valid at this size.' }] as SupplyAnswer[]).entries()) {
+  for (const [i, bad] of ([{}, { quantity: 0 }, { quantity: -2 }, { quantity: Number.NaN }, { quantity: 10, unavailable: 'Not valid at this size.' }] as SupplyAnswer[]).entries()) {
     screwAnswer = bad;
     setConfiguration('cfgSize', { length: 160 + i });
     const [row] = screws();
-    assert.deepEqual([row?.quantity, row?.note], [undefined, bad.unavailable ?? SUPPLY_QUANTITY_UNAVAILABLE], 'a missing or invalid count refuses to fall back to the CAD count');
+    assert.deepEqual([row?.quantity, row?.note], [undefined, bad.unavailable ?? SUPPLY_QUANTITY_UNAVAILABLE], 'a missing, zero or invalid count keeps the row without falling back to the CAD count');
   }
   registerSupplyQuantity('railScrews', () => ({}));
   registerSupplyQuantity('railNote', () => ({}));

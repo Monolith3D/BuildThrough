@@ -459,8 +459,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
     const count = sized.counts?.[name];
     if (count) {
       const each = answer(count), qty = each.unavailable ? undefined : each.quantity;
-      if (qty !== undefined && Number.isFinite(qty) && qty >= 0) {
-        if (qty === 0) continue;
+      if (qty !== undefined && Number.isFinite(qty) && qty > 0) {
         item = { ...item, quantity: round3(qty), ...(each.description ? { description: each.description } : {}) };
       } else {
         const { quantity: _q, ...rest } = item;

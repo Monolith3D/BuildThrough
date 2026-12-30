@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve as pathResolve } from 'node:path';
 import { partnerModel } from '../scene_assets.ts';
 import { projectBase } from '../../core/dataset-schema.ts';
-import { BUILDER_FILES, folderName, projectFileRel, settingsWithProjects, sourceFile } from '../project_files.ts';
+import { BUILDER_FILES, folderName, projectFileRel, projectFolders, settingsWithProjects, sourceFile } from '../project_files.ts';
+import { sizeRecipeFile } from '../joins/project.ts';
 import * as THREE from 'three';
 import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
@@ -108,7 +109,10 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
 
   const axisIds = codePositions(MATRIX_STATE.MAT);
   const codeOf = (config: BuildConfig) => configCode(reconciled.document, config);
-  const recipeFile = `${projectDir}/${folderName('sizeRecipe')}`, recipe = existsSync(pathResolve(sourceFile(root, recipeFile))) ? JSON.parse(text(recipeFile)) as SizeRecipe : null;
+  const own = projectFolders().find(folder => folder.id === project);
+  const sizes = typeof own?.row['sizes'] === 'string' && own.row['sizes'] ? own.row['sizes'] : folderName('sizeRecipe');
+  const found = sizeRecipeFile({ base: projectDir, sizes }, root);
+  const recipe = found && existsSync(found) ? (options.onRead?.(pathResolve(found)), JSON.parse(readFileSync(found, 'utf8')) as SizeRecipe) : null;
   let byCode: Map<string, BuildConfig> | undefined;
   const codeIndex = () => byCode ??= new Map((singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document)).map(config => {
     const family = recipe && recipeFamily(recipe, config);

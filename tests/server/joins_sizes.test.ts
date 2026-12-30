@@ -213,6 +213,9 @@ test('each option is one build at the size its CAD is drawn at, without what the
     own('model/custom_other.json', { schema: 1 });
     project('custom_other.json');
     assert.equal(sizeRecipeFile(registryRow(dataset), folder), null, 'a sizing file in another format is not read as a size recipe');
+    write(path.join(folder, 'model/custom_broken.json'), '{not json');
+    project('custom_broken.json');
+    assert.throws(() => sizeRecipeFile(registryRow(dataset), folder), SyntaxError, 'a custom sizing file with broken JSON fails loudly');
     project('size_recipe.json');
     fs.rmSync(path.join(folder, 'model/size_recipe.json'));
     await assert.rejects(drawn(), /size_recipe\.json is missing, and the project names it for its sizes/);

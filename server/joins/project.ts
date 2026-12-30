@@ -187,8 +187,7 @@ export const sizeRecipeFile = (row: RegistryRow, root: string): string | null =>
   if (!row.sizes) return null;
   const file = path.join(rowFolder(row, root), row.sizes);
   if (row.sizes === folderName('sizeRecipe')) return file;
-  try { return fs.existsSync(file) && rec(readJson(file))['format'] === SIZE_RECIPE_FORMAT ? file : null; }
-  catch { return null; }
+  return fs.existsSync(file) && rec(readJson(file))['format'] === SIZE_RECIPE_FORMAT ? file : null;
 };
 export function readSizes(recipeFile: string): unknown {
   if (!fs.existsSync(recipeFile)) throw new Error(`${recipeFile} is missing, and the project names it for its sizes`);

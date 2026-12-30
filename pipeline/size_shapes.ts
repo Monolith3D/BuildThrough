@@ -11,6 +11,8 @@ import { InputError } from '../server/errors.ts';
 import { gltfNodeMatrix, readGlbChunks } from '../server/glb.ts';
 import { boxOf, boxSize, rowsOf, transformBox, type Box, type Vec3 } from '../server/joins/vec.ts';
 import { compareCodePoints, manifestParts } from '../server/json_value.ts';
+import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
+import { takePluginsOption } from '../server/plugins.ts';
 import { folderName, type ProjectFileKind } from '../server/project_files.ts';
 import { sani } from '../server/text.ts';
 import { quantizeFile } from './quantize_glb.ts';
@@ -45,7 +47,8 @@ export type ShapeSizer = Pick<Sizer, 'calculatesShapes' | 'shapes' | 'problems'>
 export function sizeShapeProblems(folder: string, sizesFile = folderName('sizeRecipe'), sizer: ShapeSizer | null = null): string[] {
   const file = (kind: ProjectFileKind): string => path.join(folder, folderName(kind)), read = (kind: ProjectFileKind): unknown => JSON.parse(fs.readFileSync(file(kind), 'utf8'));
   if (sizesFile !== folderName('sizeRecipe')) {
-    if (!sizer?.shapes) return [];
+    if (!sizer) return fs.existsSync(file('sizeShapes')) ? [`${SIZE_SHAPES_FILE} cannot be checked: no sizer is registered for ${sizesFile}`] : [];
+    if (!sizer.shapes) return [];
     const target = path.join(folder, sizesFile);
     if (!fs.existsSync(target)) return [`${sizesFile} is missing`];
     const doc: unknown = JSON.parse(fs.readFileSync(target, 'utf8')), issues = sizer.problems(doc);
@@ -65,8 +68,16 @@ export function sizeShapeProblems(folder: string, sizesFile = folderName('sizeRe
   return recipeShapeProblems(recipe, bodiesOf(file('sizeShapes')), file, read);
 }
 
-export async function main([steps, folder]: string[]): Promise<number> {
-  if (!steps || !folder) throw new InputError('usage: node pipeline/size_shapes.ts <folder with one STEP file per shape, named like the shape> <model folder of the project>');
+function projectSizesFile(folder: string): string | null {
+  const doc = path.join(path.dirname(path.resolve(folder)), 'project.json');
+  if (!fs.existsSync(doc)) return null;
+  const parsed = JSON.parse(fs.readFileSync(doc, 'utf8')) as { registry?: { sizes?: unknown } };
+  return typeof parsed?.registry?.sizes === 'string' && parsed.registry.sizes ? parsed.registry.sizes : null;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  const [steps, folder] = takePluginsOption(argv);
+  if (!steps || !folder) throw new InputError('usage: node pipeline/size_shapes.ts [--plugins <dir>] <folder with one STEP file per shape, named like the shape> <model folder of the project>');
   const { buildGeometry } = await import('./build_studio_assets.ts'), { importStep } = await import('./step_obj_import.ts');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'size-shapes-')), shapes: Record<string, string> = {};
   for (const file of fs.readdirSync(steps).filter(name => /\.(step|stp)$/i.test(name)).sort(compareCodePoints)) {
@@ -80,7 +91,17 @@ export async function main([steps, folder]: string[]): Promise<number> {
   quantizeFile(output);
   fs.copyFileSync(output, path.join(folder, SIZE_SHAPES_FILE));
   fs.rmSync(root, { recursive: true });
-  const problems = sizeShapeProblems(folder);
+  const sizesFile = projectSizesFile(folder) ?? folderName('sizeRecipe');
+  let problems: string[];
+  if (sizesFile !== folderName('sizeRecipe')) {
+    await ensureNodePluginsLoaded();
+    const sizer = fs.existsSync(new URL('../core/sizing.js', import.meta.url)) ? (await import('../core/sizing.js')).sizerFor(sizesFile) : null;
+    problems = sizeShapeProblems(folder, sizesFile, sizer);
+  } else if (!fs.existsSync(path.join(folder, sizesFile))) {
+    problems = [`${SIZE_SHAPES_FILE} was not checked: ${sizesFile} is missing`];
+  } else {
+    problems = sizeShapeProblems(folder, sizesFile);
+  }
   process.stdout.write([`${Object.keys(shapes).length} shapes in ${SIZE_SHAPES_FILE}`, ...problems].join('\n') + '\n');
   return problems.length ? 1 : 0;
 }
