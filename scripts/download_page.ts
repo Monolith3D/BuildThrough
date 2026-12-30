@@ -1,4 +1,4 @@
-import { partKeys } from '../core/library-parts.ts'
+import { partAliases, partKeys, partNameKey } from '../core/library-parts.ts'
 import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -136,6 +136,15 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const categories = isRecord(rules['categories']) ? rules['categories'] : {};
   const data = (bom['data'] as Row[]).filter(row => !lost.has(String(row['componentId'])) && !lost.has(String(row['geomId'])))
     .map(({ mergedFrom: _merged, url: _url, external_links: _links, fileLabel: _file, ...row }) => row);
+  const manifest = manifestParts(source.manifest)
+  const keys = partKeys(manifest)
+  const visible = gone.size ? partKeys(manifest.filter(part => !gone.has(bare(part.occId)))) : keys
+  if (gone.size) for (const row of data) {
+    const id = String(row['componentId'] ?? ''), name = partNameKey(String(row['name'] ?? ''))
+    if (keys.owners.get(name) !== id || visible.owners.has(name)) continue
+    const kept = visible.byId.get(id)?.find(alias => visible.byName.has(alias))
+    if (kept) row['name'] = kept.split('__')[0]
+  }
   const items = new Set(data.flatMap(row => [row['componentId'], row['geomId']]).filter(Boolean).map(String));
   const twice = duplicateParts(matrix);
   const occurrences = Object.fromEntries(sourceOccurrences.filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !twice.has(bare(id)) && !gone.has(bare(id))));
@@ -159,9 +168,15 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     const pieces = rule['name'].split('{mm}').map(piece => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return [new RegExp('^' + pieces.join('\\d+(?:\\.\\d+)?') + '$')];
   });
-  const keys = partKeys(manifestParts(source.manifest))
-  const aliases = [...keys.byId].filter(([id]) => items.has(id))
-  for (const [, names] of aliases) for (const name of names) named.add(name)
+  const aliases = new Map<string, string[]>()
+  for (const row of data) {
+    const id = String(row['componentId'] ?? '')
+    if (!id.startsWith('part:')) continue
+    const names = partAliases(keys, id, key(String(row['name'] ?? ''))).filter(name =>
+      !keys.owners.has(name) || visible.owners.get(name) === id)
+    aliases.set(id, names)
+    for (const name of names) named.add(name)
+  }
   const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) =>
     named.has(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value;
   const unlinked = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => {
@@ -169,7 +184,7 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     const { file: _file, fileLabel: _label, ...rest } = entry;
     return [name, rest];
   })) : value;
-  const partNames = table ? { ...table, ...(aliases.length ? { libraryAliases: Object.fromEntries(aliases) } : {}),
+  const partNames = table ? { ...table, ...(aliases.size ? { libraryAliases: Object.fromEntries(aliases) } : {}),
     ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ...(isRecord(table['texts']) ? { texts: keep(table['texts']) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined
   const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
     (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));

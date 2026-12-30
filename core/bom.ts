@@ -235,7 +235,7 @@ function orderingFileLinks(item: BomItem | null | undefined, source: PartNamesDo
   });
   if (item.componentId?.startsWith('part:')) {
     const order = partOrdering(item.name || '', namesForItem(source, item))
-    if (order || item.componentId.includes('@')) return order?.file ? [{ title: order.fileLabel || 'File', url: order.file }] : []
+    return order?.file ? [{ title: order.fileLabel || 'File', url: order.file }] : []
   }
   const selected = linksOf(item.cadNames || []);
   return selected.length ? selected : linksOf([String(item.name || '')]);

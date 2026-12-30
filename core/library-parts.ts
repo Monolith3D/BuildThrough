@@ -8,6 +8,7 @@ export interface LibraryOccurrence {
 }
 
 export interface PartKeys {
+  owners: Map<string, string | null>
   byName: Map<string, string[]>
   byId: Map<string, string[]>
 }
@@ -22,18 +23,18 @@ export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
   function claim(owners: Map<string, string | null>, name: string, key: string | null) {
     owners.set(name, owners.has(name) && owners.get(name) !== key ? null : key)
   }
+  const byId = new Map<string, string[]>()
   for (const part of parts) {
     const id = part.libraryId?.trim(), key = id ? libraryKey(id) : null
+    if (key && !byId.has(key)) byId.set(key, [])
     for (const name of cadNames(part.comp || '')) claim(current, name, key)
     if (key) for (const old of part.previousNames ?? []) {
       for (const name of cadNames(old)) claim(past, name, key)
     }
   }
-  const byName = new Map<string, string[]>(), byId = new Map<string, string[]>()
+  const byName = new Map<string, string[]>()
   function append(key: string, name: string) {
-    const names = byId.get(key) ?? []
-    names.push(name)
-    byId.set(key, names)
+    byId.get(key)?.push(name)
   }
   for (const [name, key] of current) if (key) append(key, name)
   for (const [name, key] of past) if (key && !current.has(name)) append(key, name)
@@ -42,7 +43,13 @@ export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
     const own = cadNames(name).filter(alias => current.get(alias) === key)
     byName.set(name, [...new Set([key, ...own, ...byId.get(key) ?? []])])
   }
-  return { byName, byId }
+  return { owners: new Map([...past, ...current]), byName, byId }
+}
+
+export function partAliases(keys: PartKeys, id: string, name: string): string[] {
+  const aliases = keys.byId.get(id) ?? []
+  const owner = keys.owners.get(partNameKey(name))
+  return name && (owner === undefined || owner === id) ? [...new Set([name, ...aliases])] : aliases
 }
 
 export function partValue<T>(values: Record<string, T> | undefined, name: string, keys?: PartKeys): T | undefined {

@@ -229,3 +229,73 @@ test('a standalone download keeps legacy kit, donor and order references for dis
   assert.equal(rows.find(row => !row.donor && row.componentId === 'part:a')?.quantity, 2)
   assert.equal(rows.find(row => row.componentId === 'part:b')?.quantity, 5)
 })
+
+test('a shared short name belongs to the plain part in guides, orders, kits and donor stock', t => {
+  t.after(() => setPartNames(null))
+  const parts = [
+    { occId: 'one', comp: 'Pin__left', libraryId: 'a', previousNames: ['Left'] },
+    { occId: 'two', comp: 'Pin__right', libraryId: 'b' },
+    { occId: 'three', comp: 'Pin', componentId: 'plain' },
+  ]
+  const manifest = { demo: { parts } }
+  const doc = { version: 1, names: { Pin: 'Plain pin', Left: 'Left pin' },
+    texts: { Pin: { description: 'Plain' }, Left: { description: 'Left' } },
+    callouts: { 'part:b': 'Right locator' },
+    ordering: { Pin: { file: 'plain.step', spec: 'P' }, Pin__left: { file: 'left.step', spec: 'L' } },
+    kits: [{ id: 'k', name: { '*': 'Pack' }, contents: { '*': { Pin: 1 } } }],
+    donors: [{ id: 'd', label: 'Donor', parts: [{ name: 'Pin', quantity: 1 }] }] }
+  const bom = bomItemsDocument(parts)
+  const rows = bomRowsForOccurrences(bom, manifest, parts.map(part => part.occId)).rows
+  const row = (id: string) => {
+    const found = rows.find(item => item.componentId === id)
+    assert.ok(found)
+    assert.equal(found.name, 'Pin')
+    return { ...found, quantity: 3 }
+  }
+  const left = row('part:a'), right = row('part:b'), plain = row('plain')
+  const project = withLibraryParts(doc, parts)
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix: { axes: [], rows: [] }, manifest, bom, partNames: doc })
+  const download = JSON.parse(JSON.stringify(page.configure?.partNames)) as PartNamesDocument
+  for (const table of [project, download]) {
+    setPartNames(table)
+    assert.equal(manualNameForComp('Pin', bomRowNames(left)), 'Left pin')
+    assert.equal(manualNameForComp('Pin', bomRowNames(right)), 'Right locator')
+    assert.equal(partDescription('Pin', bomRowNames(left)), 'Left')
+    assert.equal(partDescription('Pin', bomRowNames(right)), '')
+    assert.equal(bomOrdering(left)?.spec, 'L')
+    assert.equal(bomOrdering(right), null)
+    assert.equal(bomOrdering(plain)?.spec, 'P')
+    const allocated = bomWithKits([['Parts', [left, right, plain]]], {}, { table, cfg: {}, project: '', source: null }, 'd').flatMap(([, group]) => group)
+    assert.equal(allocated.find(item => item.kit)?.kit?.items[0]?.componentId, 'plain')
+    assert.equal(allocated.find(item => item.donor)?.componentId, 'plain')
+  }
+  setPartNames(project)
+  assert.equal(manualNameForComp('Pin__right'), 'Right locator')
+  assert.equal(manualNameForComp('Pin'), 'Plain pin')
+  assert.deepEqual(bomItemLinks(left), [{ title: 'File', url: 'left.step' }])
+  assert.deepEqual(bomItemLinks(right), [])
+  assert.deepEqual(bomItemLinks(plain), [{ title: 'File', url: 'plain.step' }])
+  setPartNames(withLibraryParts({ ...doc, callouts: {} }, parts))
+  assert.equal(manualNameForComp('Pin__right'), 'Pin')
+})
+
+test('withholding a variant removes its names even when another occurrence keeps the library ID', () => {
+  const parts = [
+    { occId: 'one', comp: 'Cover__standard', libraryId: 'c', previousNames: ['Lid'] },
+    { occId: 'occ|two', comp: 'Cover__heater', libraryId: 'c', previousNames: ['HeaterCap'] },
+    { occId: 'three', comp: 'ActiveCover', libraryId: 'c' },
+    { occId: 'four', comp: 'ActiveCover', libraryId: 'c' },
+    { occId: 'five', comp: 'ActiveCover', libraryId: 'c' },
+  ]
+  const names = { ActiveCover: 'Heated part', Cover__standard: 'Standard', Cover__heater: 'Heated', HeaterCap: 'Hidden', Lid: 'Previous' }
+  const matrix = { axes: [], rows: [] }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix, manifest: { demo: { parts } },
+    bom: bomItemsDocument(parts), withholding: { matrix, scene: {}, occurrences: new Set(['two', 'three', 'four', 'five']) },
+    partNames: { version: 1, names, callouts: names, ordering: { HeaterCap: { spec: 'Hidden' } }, texts: { Cover__heater: { name: 'Hidden' } } } })
+  assert.ok(!JSON.stringify(page).includes('ActiveCover'))
+  assert.deepEqual(page.configure?.partNames, {
+    version: 1, libraryAliases: { 'part:c': ['Cover', 'Cover__standard', 'Lid'] },
+    names: { Cover__standard: 'Standard', Lid: 'Previous' }, callouts: { Cover__standard: 'Standard', Lid: 'Previous' },
+    ordering: {}, texts: {},
+  })
+})

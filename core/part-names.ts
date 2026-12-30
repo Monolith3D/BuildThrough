@@ -1,4 +1,4 @@
-import { partNameKey, partKeys, partValue, type LibraryOccurrence, type PartKeys } from './library-parts.js'
+import { partNameKey, partAliases, partKeys, partValue, type LibraryOccurrence, type PartKeys } from './library-parts.js'
 import { isRecord } from './doc-check.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { LIBRARY_PART_NAMES } from './dataset-schema.js';
@@ -148,6 +148,9 @@ function partText(key: string, source: PartNamesDocument | null, field: keyof Pa
   return ''
 }
 export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source, 'description')
+export const hasLibraryBinding = (comp: string, source: PartNamesDocument | null = table): boolean =>
+  !!source?.[bindings]?.byName.has(partNameKey(comp))
+
 export function calloutPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = String(comp || '').trim()
   return partValue(source?.callouts, key, source?.[bindings]) || partValue(source?.callouts, partNameKey(key), source?.[bindings]) || null
@@ -164,8 +167,9 @@ export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly 
 export function itemKeys(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): string[] {
   const name = item.name || '', id = item.componentId
   if (!id?.startsWith('part:')) return [name]
-  const aliases = doc?.[bindings]?.byId.get(id) ?? doc?.libraryAliases?.[id] ?? []
-  return [...new Set([id, name, ...aliases])]
+  const keys = doc?.[bindings]
+  const aliases = doc?.libraryAliases?.[id] ?? (keys ? partAliases(keys, id, name) : [name])
+  return [id, ...aliases]
 }
 
 export function namesForItem(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): PartNamesDocument | null {
@@ -173,9 +177,9 @@ export function namesForItem(doc: PartNamesDocument | null, item: { name?: strin
   if (!id?.startsWith('part:') || !name) return doc
   const keys = doc?.[bindings]
   if (keys?.byName.get(name)?.[0] === id) return doc
-  const byId = keys?.byId ?? new Map<string, string[]>()
+  const scope = keys ?? partKeys([])
   const byName = new Map([[name, itemKeys(doc, { name, componentId: id })]])
-  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { byName, byId } }
+  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { ...scope, byName } }
 }
 
 export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];
