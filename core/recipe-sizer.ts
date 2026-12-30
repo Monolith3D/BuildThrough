@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BuildProject } from './build-projects.js';
 import { geometryBox, restTurn, type MeshLibrary } from './meshlib.js';
-import { regionMove, sizedBox, sizedScene, sizeRecipeProblems, stretchCut, type SizedPart, type SizedScene, type SizeRecipe } from './size-recipe.js';
+import { recipeShapes, regionMove, sizedBox, sizedScene, sizeRecipeProblems, stretchCut, type SizedPart, type SizedScene, type SizeRecipe } from './size-recipe.js';
 import type { Drawing, Sizer } from './sizing.js';
 import { refreshTransparentEdges } from './transparent-material.js';
 import { occurrenceRegistryKey } from './util.js';
@@ -64,7 +64,7 @@ function draw(scene: SizedScene, registry: BuildProject['registry'], shapes: Mes
 }
 
 export const recipeSizer: Sizer<SizeRecipe> = {
-  file: 'size_recipe.json', onPages: true, problems: sizeRecipeProblems,
+  file: 'size_recipe.json', onPages: true, shapes: recipeShapes, problems: sizeRecipeProblems,
   at(recipe, { build: { size }, project: { id, config, registry } }) {
     const scene = sizedScene(recipe, config, size);
     return scene && {

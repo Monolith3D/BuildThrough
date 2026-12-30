@@ -3,7 +3,6 @@
 import './enclosure_fixture.support.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -45,16 +44,15 @@ test('a reads worker keeps its generation when it first starts and takes a new o
   }
 });
 
-test('an array whose geometry engine cannot be loaded still answers each lookup on its own', () => {
-  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-lanes-'));
+test('an array whose geometry engine cannot be loaded still answers each lookup on its own', async () => {
+  const saved = process.env['STUDIO_GEOMETRY_ENGINE'];
+  process.env['STUDIO_GEOMETRY_ENGINE'] = path.join(os.tmpdir(), 'missing-engine.js') + '#create';
   try {
-    const run = spawnSync(process.execPath, ['scripts/joins.ts', '-'], { cwd: path.resolve(import.meta.dirname, '../..'), encoding: 'utf8',
-      input: JSON.stringify([{ op: 'facts', dataset: 'enclosure' }, { op: 'facts', dataset: 'enclosure' }]),
-      env: { ...process.env, JOINS_STORE_DIR: store, MONOLITH_STUDIO_REVISION_DIR: path.join(store, 'project-revisions'), STUDIO_GEOMETRY_ENGINE: path.join(store, 'missing-engine.js') + '#create' } });
-    const answers = JSON.parse(run.stdout) as { op: string; ok: boolean }[];
+    const { answerAll } = await import('../../scripts/bt/commands.ts');
+    const answers = await answerAll([{ op: 'facts', dataset: 'enclosure' }, { op: 'facts', dataset: 'enclosure' }], { onProgress: () => undefined });
     assert.deepEqual(answers.map(a => [a.op, a.ok]), [['facts', true], ['facts', true]]);
   } finally {
-    fs.rmSync(store, { recursive: true, force: true });
+    if (saved === undefined) delete process.env['STUDIO_GEOMETRY_ENGINE']; else process.env['STUDIO_GEOMETRY_ENGINE'] = saved;
   }
 });
 

@@ -17,7 +17,7 @@ import * as quantizeGlb from '../../pipeline/quantize_glb.ts';
 import { at, f64At, got, must, numAt } from '../../server/checked.ts';
 import { readGlb } from '../../server/glb.ts';
 import { numberValueOf } from '../../server/json_value.ts';
-import * as builderImport from '../../server/studio_import.ts';
+import * as builderImport from '../../pipeline/studio_import.ts';
 import { runGreenImport } from './import_clean_room.support.ts';
 import { DATASET, job, readJson, room, skip, work, type Dict } from './promotion.support.ts';
 import { loadGeometryCatalog, memberCachePath } from '../../server/studio_geometry_meshes.ts';

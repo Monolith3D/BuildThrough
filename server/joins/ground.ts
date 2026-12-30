@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { GIZMO_FACES, groundUp, type GizmoFace } from '../../core/gizmo-views.ts';
-import { BomRules } from '../../pipeline/bom_items.ts';
+import { BomRules } from '../bom_rules.ts';
 import type { Mat } from '../numeric.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import { folderName } from '../project_files.ts';

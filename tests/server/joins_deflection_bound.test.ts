@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { testing } from '../../server/joins/geometry.ts';
 import { declareDeflection, declarationsFile, listDeflections } from '../../server/joins/declarations.ts';
@@ -194,16 +193,4 @@ test('the API facts read and project content keys retain partner bounds after a 
   const next = await loadProject('enclosure');
   assert.notEqual(next.contentHash, reloaded.contentHash);
   assert.notEqual(next.factsHash, reloaded.factsHash);
-});
-
-test('the MCP schema advertises both partner strings and bounded partner objects', () => {
-  const run = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { cwd: path.resolve(import.meta.dirname, '../..'), input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n', encoding: 'utf8', timeout: 30000 });
-  assert.equal(run.status, 0, run.stderr);
-  type DeflectionTool = { name: string; inputSchema: { properties?: { into?: { items?: { oneOf?: [{ type?: string }, { required?: string[]; properties?: { maxMm?: { exclusiveMinimum?: number } } }] } } } } };
-  const reply = JSON.parse(run.stdout.trim()) as { result: { tools: DeflectionTool[] } };
-  const editTool = reply.result.tools.find(t => t.name === 'joins_edit');
-  const [plain, bounded] = editTool?.inputSchema.properties?.into?.items?.oneOf ?? [];
-  assert.equal(plain?.type, 'string');
-  assert.deepEqual(bounded?.required, ['pattern', 'maxMm']);
-  assert.equal(bounded?.properties?.maxMm?.exclusiveMinimum, 0);
 });

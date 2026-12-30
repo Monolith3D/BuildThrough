@@ -76,7 +76,7 @@ export interface ScenePlacementRule {
   matrix(placement: Readonly<ScenePlacement>, config: Readonly<Record<string, unknown>>): number[];
 }
 
-export interface SupplyAnswer { quantity?: number; unavailable?: string; preview?: readonly string[] }
+export interface SupplyAnswer { quantity?: number; unavailable?: string; description?: string; preview?: readonly string[] }
 type SupplyMeasure = (of: PluginContext) => SupplyAnswer;
 
 const generators = new Map<string, GeneratorPlugin>();

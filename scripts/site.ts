@@ -13,14 +13,16 @@ import { CliParser, runCli } from '../server/cli_args.ts';
 import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
 import { isObject } from '../server/json_value.ts';
-import { BUILDER_FILES, DATA_DIR, LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PROJECT_DOCUMENT, STANDARD_COMPONENTS_ENV, builderFile, configureProjects, folderFile, projectFolders, projectsRoots, settingsWithProjects } from '../server/project_files.ts';
+import { BUILDER_FILES, DATA_DIR, PROJECT_DOCUMENT, builderFile, configureProjects, folderFile, projectFolders, projectsRoots, settingsWithProjects } from '../server/project_files.ts';
 import { THEME_DOCUMENT, THEMES_ROOT, isThemeName, loadTheme } from '../server/theme.ts';
-import { PLUGINS_ENV, loadPlugins } from '../server/plugins.ts';
+import { loadPlugins } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { dumps, parse } from '../server/storage_json.ts';
 import { withholdFromProject, writeProjectPage, type WithheldOptions } from './download_page.ts';
 import type { WantedCard, WantedModelCard } from './frames/project_cards.ts';
 import { gitText } from './script_utils.ts';
+import { profilePluginFolders, profileProjectFolders, siteProfileEnv } from './site_profile_env.ts';
+export { profilePluginFolders, profileProjectFolders };
 
 type Row = Record<string, unknown>;
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -126,20 +128,6 @@ export function readProfile(file: string): Profile {
     ...(order ? { projectOrder: order } : {}),
     switches: { projectAvailability, phaseSurfaces, stageReleases, deployFlags, withheldOptions } as Profile['switches'],
   };
-}
-
-export function profilePluginFolders(file: string): string[] {
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return [];
-  const doc = readJson(file);
-  const plugins = isObject(doc) && Array.isArray(doc['plugins']) ? doc['plugins'] as unknown[] : [];
-  return plugins.filter(nonEmptyStr).map(entry => path.resolve(path.dirname(file), entry));
-}
-
-export function profileProjectFolders(file: string): string[] {
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return [];
-  const doc = readJson(file);
-  const projects = isObject(doc) && Array.isArray(doc['projects']) ? doc['projects'] as unknown[] : [];
-  return projects.flatMap(e => isObject(e) && typeof e['path'] === 'string' ? [path.resolve(path.dirname(file), e['path'])] : []).filter(f => fs.existsSync(path.join(f, PROJECT_DOCUMENT)));
 }
 
 export const releasedProjectFolders = (site?: string | null): string[] =>
@@ -335,14 +323,8 @@ export async function buildSite(profileFile: string, out: string, cache: string)
   const profile = readProfile(profileFile);
   const profileDir = path.dirname(path.resolve(profileFile));
   const site = path.basename(profileFile, '.json');
-  const standardDir = profile.standardComponents ? path.resolve(profileDir, profile.standardComponents) : null;
   const pluginDirs = (profile.plugins ?? []).map(item => path.resolve(profileDir, item));
-  const envOverrides: Record<string, string> = {};
-  if (profile.pairs) envOverrides.BUILDER_PAIRS = path.resolve(profileDir,profile.pairs);
-  if (standardDir && !process.env[STANDARD_COMPONENTS_ENV]) envOverrides[STANDARD_COMPONENTS_ENV] = standardDir;
-  if (profile.libraryPartNames && !process.env[LIBRARY_PART_NAMES_ENV]) envOverrides[LIBRARY_PART_NAMES_ENV] = '1';
-  if (profile.materials && !process.env[MATERIALS_ENV]) envOverrides[MATERIALS_ENV] = path.resolve(profileDir, profile.materials);
-  if (pluginDirs.length && !process.env[PLUGINS_ENV]) envOverrides[PLUGINS_ENV] = pluginDirs.join(path.delimiter);
+  const envOverrides = siteProfileEnv(profileFile);
   const packagerEnv = Object.keys(envOverrides).length ? { ...process.env, ...envOverrides } : undefined;
   const listed = resolveProjects(profile, profileDir, cache);
   const authored = listed.filter(f => fs.existsSync(path.join(f, PAGE_DOCUMENT)));

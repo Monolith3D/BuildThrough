@@ -1,4 +1,4 @@
-const SIZE_RECIPE_FORMAT='monolith-size-recipe-v1';
+export const SIZE_RECIPE_FORMAT='monolith-size-recipe-v1';
 export const SIZE_SHAPES_FILE='size_shapes.glb';
 export type Vec3=[number,number,number];
 export interface Box3 { min:Vec3;max:Vec3 }

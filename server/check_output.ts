@@ -81,7 +81,7 @@ export function writeCappedOutput(file: string, cap: number, produce: (write: (c
       const buffer = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
       if (bytes + buffer.length > cap) {
         throw new FullOutputCapExceeded(`full output passed its ${(cap / 1048576).toFixed(0)} MB cap after ${(bytes / 1048576).toFixed(1)} MB, so it was stopped and removed: `
-          + 'narrow the run (one chapter, one step or one configuration) or raise the cap deliberately');
+          + 'narrow the run (one stage, one step or one configuration) or raise the cap deliberately');
       }
       fs.writeSync(fd, buffer);
       bytes += buffer.length;

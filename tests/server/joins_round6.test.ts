@@ -4,7 +4,6 @@
 // Run from the repository root (after the browser build): node tests/server/joins_round6.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +13,6 @@ import { compileGraph, type CompileResult } from '../../server/joins/compile.ts'
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { openAt } from './opened_guide.support.ts';
 
-const REPO = path.resolve(import.meta.dirname, '../..');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-round6-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
@@ -51,32 +49,7 @@ async function compiled(): Promise<CompileResult & { model: GraphModel }> {
   return { ...compileGraph(model), model };
 }
 
-test('1a: the MCP server starts and lists the gate', async () => {
-  const proc = spawn(process.execPath, ['scripts/joins_mcp.ts'], { cwd: REPO, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env } });
-  let out = '', err = '';
-  proc.stdout.setEncoding('utf8').on('data', (d: string) => { out += d; });
-  proc.stderr.setEncoding('utf8').on('data', (d: string) => { err += d; });
-  proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n');
-  proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) + '\n');
-  proc.stdin.end();
-  const code = await new Promise<number | null>(resolve => proc.on('exit', resolve));
-  assert.equal(code, 0, err.slice(0, 800));
-  const replies = out.trim().split(/\r?\n/).map(l => JSON.parse(l) as Json);
-  assert.equal(replies[0]?.result?.serverInfo?.name, 'monolith-joins');
-  const tools: string[] = replies[1]?.result?.tools.map((t: Json) => t.name);
-  assert.ok(tools.includes('joins_verify'), tools.join(', '));
-  assert.ok(tools.includes('joins_read'), tools.join(', '));
-  assert.ok(tools.includes('joins_build'));
-  assert.ok(!tools.includes('joins_publish'));
-  const listed = replies[1] as { result: { tools: { name: string; description: string }[] } } | undefined;
-  const descriptions = Object.fromEntries(listed?.result.tools.map(t => [t.name, t.description]) ?? []);
-  assert.doesNotMatch(String(descriptions['joins_read']), /then move on|render it/);
-  assert.doesNotMatch(String(descriptions['joins_camera']), /only when the maintainer asks/);
-  assert.match(String(descriptions['joins_camera']), /START and END/);
-  assert.match(String(descriptions['joins_camera']), /OS temp.*deleted after use/);
-});
-
-test('1b: the gate op answers each rule for the graph as it is, on the API and the command line', async () => {
+test('1b: the gate op answers each rule for the graph as it is', async () => {
   scenario('gate');
   // The rear sheet comes off the rest of the machine, the frame staying in it.
   await add({ id: 'rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '+y', distance: 30 } }] });
@@ -89,27 +62,6 @@ test('1b: the gate op answers each rule for the graph as it is, on the API and t
   // Nothing is written by a gate.
   assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'compile-report.json')));
   assert.ok((await handle({ op: 'ops' }) as Json)['ops'].read.includes('gate'));
-  // The command line takes the same request.
-  const cli = spawnSync(process.execPath, ['scripts/joins.ts', JSON.stringify({ op: 'gate', dataset: 'enclosure', limit: 3 })], { cwd: REPO, encoding: 'utf8', env: { ...process.env } });
-  const parsed = JSON.parse(cli.stdout) as Json;
-  assert.equal(parsed['op'], 'gate', cli.stderr.slice(0, 400));
-  assert.equal(parsed['ok'], true, JSON.stringify(parsed).slice(0, 400));
-  assert.match(cli.stderr, /cold process/);
-  // A warm process started from this checkout and environment answers the same request for every later call.
-  const server = spawn(process.execPath, ['scripts/joins.ts', 'serve'], { cwd: REPO, env: { ...process.env }, stdio: ['ignore', 'ignore', 'pipe'] });
-  try {
-    await new Promise<void>((resolve, reject) => { server.stderr.on('data', (d: Buffer) => { if (String(d).includes('serving')) resolve(); }); server.once('exit', code => reject(new Error(`serve exited ${code}`))); });
-    const warm = spawnSync(process.execPath, ['scripts/joins.ts', JSON.stringify({ op: 'gate', dataset: 'enclosure', limit: 3 })], { cwd: REPO, encoding: 'utf8', env: { ...process.env } });
-    assert.doesNotMatch(warm.stderr, /cold process/);
-    const timeless = (a: Json): Json => { const { ms: _ms, ...rest } = a; return rest; };
-    assert.deepEqual(timeless(JSON.parse(warm.stdout) as Json), timeless(parsed));
-  } finally {
-    if (server.exitCode === null && server.signalCode === null) {
-      const exited = new Promise(resolve => server.once('exit', resolve));
-      server.kill('SIGTERM');
-      await exited;
-    }
-  }
   // A repeat join is retired: copies are instances of one join, derived and proven.
   const refused = await write({ op: 'add', join: { id: 'bad', chapter: 'Fit', repeat: true, base: { result: 'rear' }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] } });
   assert.equal(refused['ok'], false);

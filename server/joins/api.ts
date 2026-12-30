@@ -16,11 +16,12 @@ import { type CheckProgress, type PhysicalIssue, acceptanceLookup, acceptedPhysi
 import { hardwareLint } from './hardware_lint.ts';
 import { type InvariantReport, type Violation, asProblem, checkInvariants, violationKey } from './invariants.ts';
 import { type Acceptance, type ForwardIdentity, type Graph, type Join, type Problem, type Ref, type Selector, type StepPresentation, GRAPH_FORMAT, Refused, cameraOf, cameraOwnsView, continues, emptyGraph, forwardIdentities, globMatch, isRest, labelKey, nextJoinId, normalizeCamera, normalizeJoin, normalizePresentation, normalizeProjectAcceptance, normalizeSelector, normalizeStepPresentation, normalizeTeaching, normalizeVar, presentationOf, presentationReferences, refuse, resolvedCamera, restJoinOf, resultUses, reverseAuthoringProblems, withRestWritten } from './model.ts';
+import { LOOKUP_OPS, OPS, WRITE_OPS } from './ops.ts';
 import { type Project, type Sample, BUILDER_ROOT, familyLabel, hardwareOf, loadProject, modelsAt, pickSamples } from './project.ts';
 import { backgroundProofEnabled, proofQueue, runProof, scheduleProof } from './proof.ts';
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
 import { arrivalsUpTo, differences, instanceKey, windowKey } from './repeat.ts';
-import { type GraphModel, type SampleModel, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
+import { type GraphModel, type SampleModel, buildModel, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
 import { StaleRevision, commitGraph, preserveIntent, projectRevisionFloor, readGraphState, seedRevisionMark } from './store.ts';
 import { errMsg, into, isRecord, occName, pushTo } from './util.ts';
 import { localView, referenceProblems, referencesOf } from './vars.ts';
@@ -31,12 +32,7 @@ type Json = Record<string, unknown>;
 export interface Request extends Json { op: string; dataset?: string }
 export interface Answer extends Json { ok: boolean; op: string; ms: Record<string, number> }
 
-export const WRITE_OPS = new Set(['add', 'edit', 'delete', 'move', 'set-position', 'set-var', 'set-acceptance', 'set-text', 'set-camera', 'set-teaching', 'set-label', 'set-narration', 'set-presentation', 'batch']);
-export const LOOKUP_OPS = new Set(['part', 'catalog', 'uses', 'facts', 'inventory', 'motions']);
-export const OPS = {
-  read: ['graph', 'configuration', 'facts', 'catalog', 'brief', 'camera', 'walk', 'report', 'check', 'geometry-status', 'invariants', 'gate', 'uses', 'part', 'inventory', 'motions'],
-  write: [...WRITE_OPS, 'build', 'compile', 'renumber', 'seed', 'declare-deflection', 'remove-deflection'],
-};
+export { LOOKUP_OPS, OPS, WRITE_OPS };
 
 const clock = (): number => performance.now();
 const ms = (t0: number): number => Math.round((clock() - t0) * 10) / 10;
@@ -297,7 +293,7 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
     }
     case 'set-presentation': {
       const value = op['presentation'];
-      if (!isRecord(value) || Object.keys(value).some(k => !['title', 'home', 'chapters', 'chapterOrder', 'steps'].includes(k))) refuse('BAD_SHAPE', 'set-presentation needs presentation: {title?, home?, chapters?, chapterOrder?: [chapter names], steps?: {join: {spacing?, layout?}}} (null removes one). A step\'s own presentation has its own operation: set-text for its titles, set-camera for its camera, set-teaching for its batches');
+      if (!isRecord(value) || Object.keys(value).some(k => !['title', 'home', 'chapters', 'chapterOrder', 'steps'].includes(k))) refuse('BAD_SHAPE', 'set-presentation needs presentation: {title?, home?, chapters?, chapterOrder?: [stage names], steps?: {join: {spacing?, layout?}}} (null removes one). A step\'s own presentation has its own operation: set-text for its titles, set-camera for its camera, set-teaching for its batches');
       const { steps, ...guide } = value, stepped: string[] = [];
       let graph2: Graph = next;
       const presentation = withProblems(problems => {
@@ -321,7 +317,7 @@ function applyOp(graph: Graph, op: Request, model: GraphModel | null, copy?: Cop
         mergePatch(merged, guide, 'chapters');
         if (written === null) delete merged['chapters'];
         if (written !== undefined && written !== null) {
-          if (!isRecord(written)) refuse('BAD_SHAPE', 'presentation.chapters is {chapter name: {camera?, cover?} or null}: the chapters it names change, the rest stay, and null removes one (chapters: null removes them all)');
+          if (!isRecord(written)) refuse('BAD_SHAPE', 'presentation.chapters is {stage name: {camera?, cover?} or null}: the stages it names change, the rest stay, and null removes one (chapters: null removes them all)');
           const chapters: Json = { ...((graph2.presentation.chapters ?? {}) as Json) };
           for (const [name, pref] of Object.entries(written)) {
             if (pref === null) delete chapters[name];
@@ -530,12 +526,12 @@ function joinsNamed(graph: Graph, model: GraphModel | null, req: Request, op: st
   if (!single && typeof req['chapter'] === 'string') {
     const m = must(model, 'model');
     const ids = m.walk.filter(id => m.chapterOf.get(id) === req['chapter']);
-    if (!ids.length) refuse('UNKNOWN_CHAPTER', `no join is in chapter ${req['chapter']}`, { alternatives: [...new Set(m.chapterOf.values())].filter(c => c).map(String) });
+    if (!ids.length) refuse('UNKNOWN_CHAPTER', `no join is in stage ${req['chapter']}`, { alternatives: [...new Set(m.chapterOf.values())].filter(c => c).map(String) });
     return ids;
   }
-  if (single && req['chapter'] !== undefined && req['id'] === undefined && req['ids'] === undefined) refuse('BAD_SHAPE', `${op === 'camera' ? 'camera mode "motion"' : op} takes one join id, not chapter: use camera mode "shots" or "data" for a chapter`, { alternatives: ['{"op": "camera", "mode": "shots", "dataset": "<dataset>", "chapter": "<chapter>"}', '{"op": "camera", "mode": "data", "dataset": "<dataset>", "chapter": "<chapter>"}'] });
+  if (single && req['chapter'] !== undefined && req['id'] === undefined && req['ids'] === undefined) refuse('BAD_SHAPE', `${op === 'camera' ? 'camera mode "motion"' : op} takes one join id, not chapter: use camera mode "shots" or "data" for a stage`, { alternatives: ['{"op": "camera", "mode": "shots", "dataset": "<dataset>", "chapter": "<stage name>"}', '{"op": "camera", "mode": "data", "dataset": "<dataset>", "chapter": "<stage name>"}'] });
   const ids = Array.isArray(req['ids']) ? (req['ids'] as unknown[]).map(String) : req['id'] !== undefined ? [String(req['id'])] : [];
-  if (!ids.length) refuse('UNKNOWN_JOIN', single ? 'no join named' : `${op} names ids: [join ids], or chapter`);
+  if (!ids.length) refuse('UNKNOWN_JOIN', single ? 'no join named' : `${op} names ids: [join ids], or chapter: a stage name`);
   if (single && ids.length > 1) refuse('BAD_SHAPE', `${op} takes one join id, got ${ids.length} (${ids.slice(0, 6).join(', ')}): use camera mode "shots" or "data" for multiple joins`, { alternatives: ['{"op": "camera", "mode": "shots", "dataset": "<dataset>", "ids": [...]}', `call ${op} with one id at a time`] });
   const unknown = ids.filter(id => !graph.joins.some(j => j.id === id));
   if (unknown.length) throw new Refused(unknown.map(id => unknownJoin(graph, id, op)));
@@ -830,7 +826,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
   const op = String(req.op ?? '');
   const answer = (body: Json): Answer => ({ ok: true, op, ...body, ms: { ...timings, total: ms(t0) } });
   try {
-    if (['publish', 'adopt', 'write-sequence', 'install-preview'].includes(op)) refuse('RENAMED_OP', 'Use build (joins_build) to compile and write the Builder sequence', { alternatives: ['build'] });
+    if (['publish', 'adopt', 'write-sequence', 'install-preview'].includes(op)) refuse('RENAMED_OP', 'Use build to compile and write the Builder sequence', { alternatives: ['build'] });
     if (op === 'ops') return answer({ ops: OPS });
     if (req['scope'] !== undefined && req['scope'] !== 'full') refuse('BAD_SHAPE', 'every answer covers the whole guide: leave scope out, or give check with propose scope "full" to measure every join', { alternatives: ['full'] });
     const dataset = String(req.dataset ?? '');
@@ -876,7 +872,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         if (within !== undefined) sel.in = Array.isArray(within) ? within as string[] : [String(within)];
         if (typeof req['parent'] === 'string') sel.parent = req['parent'];
         const ids = resolveSelector(project, graph, b, sel);
-        const [bm] = modelsAt(checkGraph(project, graph).model.samples, [b]);
+        const bm = req['joined'] === true ? modelsAt(checkGraph(project, graph).model.samples, [b])[0] : undefined;
         const rows = new Map<string, { n: number; joined: number; example: string; size: Vec3 }>();
         for (const id of ids) {
           const occ = project.occ.get(id), at = b.seat(id);
@@ -885,7 +881,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
           r.n++;
           if (bm?.owner.has(id)) r.joined++;
         }
-        return answer({ sample: b.label, matches: ids.length, narrationSources: [...new Set([...project.occ.values()].flatMap(o => o.narration ? [o.narration.descriptor] : []))], rows: [...rows].map(([k, r]) => ({ part: k, count: r.n, joined: r.joined, example: r.example, size: r.size })) });
+        return answer({ sample: b.label, matches: ids.length, narrationSources: [...new Set([...project.occ.values()].flatMap(o => o.narration ? [o.narration.descriptor] : []))], rows: [...rows].map(([k, r]) => ({ part: k, count: r.n, ...(bm ? { joined: r.joined } : {}), example: r.example, size: r.size })) });
       }
       case 'inventory': return answer({ kinds: inventoryOf(project, req['config'] !== undefined ? samplesOf(project, req['config']) : project.samples, typeof req['filter'] === 'string' ? req['filter'] : undefined) });
       case 'motions': {
@@ -898,7 +894,7 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
       case 'look':
       case 'render':
       case 'frame': return answer(await handleCamera(project, graph, op, req, timings, onProgress));
-      case 'brief': return answer({ ...await brief(project, graph, req, timings), ops: OPS, authoringLoop: 'AUTHORING.md, The loop: write a chapter in one batch, look, fix, measure.' });
+      case 'brief': return answer({ ...await brief(project, graph, req, timings), ops: OPS, authoringLoop: 'AUTHORING.md, Writing a stage: write a stage in one batch, look, fix, measure.' });
       case 'uses': {
         const join = req['join'] === undefined ? undefined : String(req['join']);
         const read = join !== undefined && restJoinOf(graph)?.id === join ? withRestWritten(graph) : graph;
@@ -910,14 +906,14 @@ export async function handle(req: Request, hooks: { onProgress?: (p: Progress) =
         if (typeof req['part'] !== 'string' || !req['part']) refuse('BAD_SHAPE', 'part names a CAD name (a glob) or an occurrence id');
         const { partIds, partOf } = await import('./part.ts');
         const ids = partIds(project, req['part']);
-        if (!ids.length) refuse('UNKNOWN_PART', `${req['part']} names no part of ${dataset}`, { alternatives: ['joins_read mode:"catalog" lists the CAD names'] });
+        if (!ids.length) refuse('UNKNOWN_PART', `${req['part']} names no part of ${dataset}`, { alternatives: ['catalog lists the CAD names'] });
         const names = new Set(ids.map(id => project.occ.get(id)?.name));
         if (names.size > 1) refuse('AMBIGUOUS_PART', `${req['part']} names ${names.size} CAD names: name one part type or one occurrence`, { alternatives: [...names].slice(0, 8).map(String) });
         const placed = req['config'] !== undefined ? samplesOf(project, req['config']) : [...project.checkSamples.values()];
         return answer({ rev: graph.rev, ...partOf(checkGraph(project, graph).model, graph, ids, typeof req['limit'] === 'number' ? req['limit'] : undefined, placed) });
       }
       case 'walk': {
-        const compiled = compileGraph(checkGraph(project, graph).model);
+        const compiled = compileGraph(req['config'] === undefined ? checkGraph(project, graph).model : buildModel(project, graph, samplesOf(project, req['config'])));
         return answer({ rev: graph.rev, steps: compiled.steps, stats: compiled.stats });
       }
       case 'report': {

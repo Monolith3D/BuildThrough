@@ -3,6 +3,7 @@
 // changed .ts on the next request, keeps a broken file's last output, and the
 // packager builds strictly.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -19,11 +20,11 @@ const savedLoad = browserBuild.browserBuildHooks.loadTypeScript;
 let project = '';
 
 // The Builder's own compiler options, over a two-module project in a temp folder.
-function writeProject(root: string): void {
+function writeProject(root: string, include = ['src/**/*.ts']): void {
   const config = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'tsconfig.json'), 'utf8')) as { compilerOptions: Record<string, unknown> };
   // The Builder's path aliases point into its own types folder.
   const options = Object.fromEntries(Object.entries(config.compilerOptions).filter(([name]) => name !== 'paths'));
-  fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: options, include: ['src/**/*.ts'], exclude: ['**/*.test.ts'] }));
+  fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: options, include, exclude: ['**/*.test.ts'] }));
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src', 'a.ts'), "import { twice } from './b.js';\nexport const four: number = twice(2);\n");
   fs.writeFileSync(path.join(root, 'src', 'b.ts'), 'export function twice(value: number): number {\n  return value * 2;\n}\n');
@@ -229,6 +230,66 @@ test('ensureOutput removes orphaned .js and .js.map files whose .ts source was d
   assert.equal(browserBuild.ensureOutput(project, 'src/manual.js'), null);
   assert.ok(fs.existsSync(manualJs), 'hand-written .js without source map is preserved');
   fs.rmSync(manualJs, { force: true });
+});
+
+test('cold builds remove unrequested outputs only when both the map and script identify the deleted source', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-orphans-'));
+  try {
+    writeProject(root, ['assets/kept.ts', 'builder/**/*.ts', 'core/**/*.ts', 'src/**/*.ts']);
+    const dir = path.join(root, 'core', 'old'), saved = path.join(root, 'saved');
+    for (const folder of [dir, saved, path.join(root, 'builder'), path.join(root, 'assets', 'vendor')]) fs.mkdirSync(folder, { recursive: true });
+    fs.symlinkSync(saved, path.join(root, 'builder', 'linked'), 'dir');
+    fs.writeFileSync(path.join(root, 'assets', 'kept.ts'), 'export const value = 1;\n');
+    for (const name of ['gone', 'live', 'manual', 'broken', 'other']) {
+      fs.writeFileSync(path.join(dir, name + '.ts'), 'export const value = 1;\n');
+    }
+    browserBuild.buildStrict(root);
+    for (const name of ['gone', 'manual', 'broken', 'other']) fs.unlinkSync(path.join(dir, name + '.ts'));
+    fs.writeFileSync(path.join(dir, 'manual.js'), 'const mine = 1;');
+    fs.writeFileSync(path.join(dir, 'broken.js.map'), '{');
+    fs.copyFileSync(path.join(dir, 'live.js.map'), path.join(dir, 'other.js.map'));
+    const copyGone = (to: string): void => { for (const ext of ['.js', '.js.map']) fs.copyFileSync(path.join(saved, 'gone' + ext), path.join(root, to, 'gone' + ext)); };
+    const present = (folder: string, name = 'gone'): boolean[] => ['.js', '.js.map'].map(ext => fs.existsSync(path.join(root, folder, name + ext)));
+    for (const ext of ['.js', '.js.map']) fs.renameSync(path.join(dir, 'gone' + ext), path.join(saved, 'gone' + ext));
+    // A folder named by a single file is cleaned itself, not the folders below it.
+    copyGone('assets/vendor');
+    for (const run of [browserBuild.refresh, browserBuild.buildStrict]) {
+      browserBuild.forget(root);
+      for (const folder of ['assets', 'core/old', 'src']) copyGone(folder);
+      assert.deepEqual(run(root).failed, {});
+      for (const folder of ['assets', 'core/old', 'src']) assert.deepEqual(present(folder), [false, false], folder);
+      for (const folder of ['saved', 'assets/vendor']) assert.deepEqual(present(folder), [true, true], folder);
+      for (const kept of ['live', 'manual', 'broken', 'other']) assert.deepEqual(present('core/old', kept), [true, true], kept);
+      assert.deepEqual(present('assets', 'kept'), [true, true]);
+    }
+  } finally {
+    browserBuild.forget(root);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the typecheck command removes stale outputs only after a build that wrote its files', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-typecheck-'));
+  const typecheck = (...args: string[]): number | null => spawnSync(process.execPath, [path.join(APP_DIR, 'scripts', 'typecheck.ts'), ...args], { cwd: root }).status;
+  const stale = path.join(root, 'src', 'gone.js');
+  try {
+    writeProject(root);
+    fs.symlinkSync(path.join(APP_DIR, 'node_modules'), path.join(root, 'node_modules'), 'dir');
+    fs.writeFileSync(path.join(root, 'src', 'gone.ts'), 'export const value = 1;\n');
+    assert.equal(typecheck(), 0);
+    fs.unlinkSync(path.join(root, 'src', 'gone.ts'));
+    assert.equal(typecheck('--noEmit'), 0);
+    assert.ok(fs.existsSync(stale), 'a check that writes nothing removes nothing');
+    fs.writeFileSync(path.join(root, 'src', 'bad.ts'), "export const value: number = 'text';\n");
+    assert.notEqual(typecheck(), 0);
+    assert.ok(fs.existsSync(stale), 'a failed build removes nothing');
+    fs.unlinkSync(path.join(root, 'src', 'bad.ts'));
+    assert.equal(typecheck(), 0);
+    assert.ok(!fs.existsSync(stale) && !fs.existsSync(stale + '.map'));
+    assert.ok(fs.existsSync(path.join(root, 'src', 'a.js')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('warm ensureOutput reuses watched validation without re-statting every file and invalidates on edits', { timeout: 10000 }, async t => {

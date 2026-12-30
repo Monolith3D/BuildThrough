@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { collisionProxyStamp, STANDARD_COMPONENTS_ENV } from '../../pipeline/standard_components.ts';
+import { collisionProxyStamp, STANDARD_COMPONENTS_ENV } from '../standard_components.ts';
 import { NATIVE_LIBRARY_INDEX } from '../cad_source_identity.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
 import { projectFolder } from '../dataset_documents.ts';

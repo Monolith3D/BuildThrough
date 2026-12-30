@@ -99,7 +99,8 @@ export interface BomPrints {
 }
 export interface BomSizedRules {
   at: Record<string, number>;
-  bought?: Record<string, BomSizeLaw & { name: string }>;
+  bought?: Record<string, BomSizeLaw & { name: string; descriptionFrom?: string }>;
+  counts?: Record<string, string>;
   lengths?: Record<string, BomSizeLaw & { supply: string }>;
   sheets?: Record<string, { thicknessMm: number; cut: [BomSizeLaw, BomSizeLaw]; outline?: { cornerRadiusMm: number } }>;
   cuts?: Record<string, BomSizeLaw>;
@@ -442,7 +443,7 @@ function withPrintCount(row: BomItem, line: BomItem, split = false): BomItem {
 
 const validCut = (mm: number) => mm >= 1 && mm <= 1e6;
 export const NO_CUT_SIZE = 'Its size rule gives no cut length from 1 to 1,000,000 mm for this build.';
-export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView, links?: SizedLinks): { rows: BomItem[]; lengths: Map<string, number> } {
+export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView, links?: SizedLinks, answer: (name: string) => SupplyAnswer = () => ({})): { rows: BomItem[]; lengths: Map<string, number> } {
   const lengths = new Map<string, number>();
   if (!sized) return { rows, lengths };
   const out: BomItem[] = [], rowOf = new Map<string, string>();
@@ -454,65 +455,79 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
   const straights = sized.prints && view ? printedStraights(sized.prints, sized.at, size, { ids: [...view.ids], itemOf }) : null;
   for (const row of rows) {
     const name = String(row.name || '');
-    const made = straights?.get(String(row.componentId || ''));
+    let item = row;
+    const count = sized.counts?.[name];
+    if (count) {
+      const each = answer(count), qty = each.unavailable ? undefined : each.quantity;
+      if (qty !== undefined && Number.isFinite(qty) && qty > 0) {
+        item = { ...item, quantity: round3(qty), ...(each.description ? { description: each.description } : {}) };
+      } else {
+        const { quantity: _q, ...rest } = item;
+        out.push({ ...rest, note: each.unavailable || SUPPLY_QUANTITY_UNAVAILABLE });
+        continue;
+      }
+    }
+    const made = straights?.get(String(item.componentId || ''));
     if (made) {
       out.push(...made.map(({ line, ids }) => {
-        const { mergedFrom: _m, cadNames: _c, ...rest } = row;
-        const own = `${String(row.componentId || '')}@${String(line.name || line.url || '')}`;
+        const { mergedFrom: _m, cadNames: _c, ...rest } = item;
+        const own = `${String(item.componentId || '')}@${String(line.name || line.url || '')}`;
         if (links) for (const id of ids) links.prints.set(id, bomIdentity({ componentId: own }));
-        return withPrintCount(row, { ...rest, ...line, componentId: own, geomId: own }, made.length > 1);
+        return withPrintCount(item, { ...rest, ...line, componentId: own, geomId: own }, made.length > 1);
       }));
       continue;
     }
     const file = sized.prints?.files[name];
     if (sized.prints && file) {
       const url = sized.prints.root + file;
-      out.push(withPrintCount(row, { ...row, url, fileLabel: 'STL' }));
+      out.push(withPrintCount(item, { ...item, url, fileLabel: 'STL' }));
       continue;
     }
     const bought = sized.bought?.[name];
     if (bought) {
       const mm = sizeLawMm(bought, sized.at, size), refMm = sizeLawMm(bought, sized.at, sized.at);
       if (!validCut(mm)) {
-        out.push({ ...row, note: NO_CUT_SIZE });
+        out.push({ ...item, note: NO_CUT_SIZE });
         continue;
       }
       const length = String(round3(mm));
-      const { cadNames: _c, ...rest } = row;
+      const { cadNames: _c, ...rest } = item;
       const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
       rest.name = bought.name.replace(/\{mm\}/g, length);
       if (changed) {
         delete rest.mergedFrom;
-        if (row.componentId) rest.componentId = rest.geomId = `${row.componentId}@${length}`;
+        if (item.componentId) rest.componentId = rest.geomId = `${item.componentId}@${length}`;
       }
-      links?.supplies.set(bomIdentity(row), bomIdentity(rest));
+      const described = bought.descriptionFrom ? answer(bought.descriptionFrom).description : undefined;
+      if (described) rest.description = described;
+      links?.supplies.set(bomIdentity(item), bomIdentity(rest));
       out.push(rest);
       continue;
     }
     const strip = sized.lengths?.[name];
     if (strip) {
-      links?.supplies.set(bomIdentity(row), bomIdentity({ name: strip.supply }));
-      addCount(lengths, strip.supply, (Number(row.quantity) || 0) * sizeLawMm(strip, sized.at, size));
+      links?.supplies.set(bomIdentity(item), bomIdentity({ name: strip.supply }));
+      addCount(lengths, strip.supply, (Number(item.quantity) || 0) * sizeLawMm(strip, sized.at, size));
       continue;
     }
     const sheet = sized.sheets?.[name];
     if (sheet) {
       const [a = NaN, b = NaN] = sheet.cut.map(law => sizeLawMm(law, sized.at, size));
-      if (!validCut(a) || !validCut(b)) out.push({ ...row, note: NO_CUT_SIZE });
+      if (!validCut(a) || !validCut(b)) out.push({ ...item, note: NO_CUT_SIZE });
       else {
         const description = `${sheet.thicknessMm} mm sheet, cut to ${round3(a)} × ${round3(b)} mm (width × height)`;
         const tick = `${sheet.thicknessMm} mm sheet, cut to ${Math.round(Math.max(a, b))} × ${Math.round(Math.min(a, b))} mm`;
         const cut = sheet.outline ? { cutOutline: { widthMm: a, heightMm: b, cornerRadiusMm: sheet.outline.cornerRadiusMm, holeDiaMm: 0, holes: [] } } : {};
-        out.push({ ...row, ...cut, description, [selectedSize]: { tick } });
+        out.push({ ...item, ...cut, description, [selectedSize]: { tick } });
       }
       continue;
     }
     const cut = sized.cuts?.[name], mm = cut ? sizeLawMm(cut, sized.at, size) : NaN;
     if (cut) {
-      out.push(validCut(mm) ? { ...row, description: `Cut to ${String(round3(mm))} mm` } : { ...row, note: NO_CUT_SIZE });
+      out.push(validCut(mm) ? { ...item, description: `Cut to ${String(round3(mm))} mm` } : { ...item, note: NO_CUT_SIZE });
       continue;
     }
-    out.push(row);
+    out.push(item);
   }
   return { rows: out, lengths };
 }
@@ -533,7 +548,7 @@ export function supplyRows(source: BomDocument | null | undefined, leftOut: Read
     const from = supply.quantity === undefined ? supply.quantityFrom : undefined, measuredLength = from === 'sizedLength';
     const each = supply.quantity !== undefined ? { quantity: supply.quantity } : measuredLength ? sizedSupply(String(supply.name), measured, sized) : from ? answer(from) : {};
     const quantity = round3((each.quantity ?? 0) * (measuredLength ? 1 : sets));
-    const row: BomItem = { category: String(supply.category), name: String(supply.name), ...(each.preview ? { preview: each.preview } : {}) };
+    const row: BomItem = { category: String(supply.category), name: String(supply.name), ...(each.description ? { description: each.description } : {}), ...(each.preview ? { preview: each.preview } : {}) };
     if (quantity > 0) {
       row.quantity = quantity;
       if (supply.unit) row.unit = String(supply.unit);
@@ -566,7 +581,7 @@ export function memberBomRows(member: BomMember, links?: SizedLinks): BomItem[] 
   if (!configured.applied) return [];
   const occurrenceMap = bomOccurrences(member.source);
   const view: BomOccurrenceView = { ids: member.occurrences, itemOf: id => occurrenceMap?.[id]?.item };
-  const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, member.size, view, links);
+  const sized = sizedBomRows(configured.rows, bomRulesOf(member.source)?.sized, member.size, view, links, member.supply);
   const sets = member.sets ?? 1;
   const lengths = new Map([...sized.lengths].map(([name, mm]) => [name, mm * sets]));
   const counted = sets === 1 ? sized.rows : sized.rows.map(row => row.quantity == null ? row : { ...row, quantity: row.quantity * sets });
@@ -1073,8 +1088,10 @@ function validateSizedRules(sized: unknown, path: string): string[] {
       ...checkRecordEntries(rec.at, childPath(p, 'at'), requireFiniteNumber),
       ...checkOpt(rec, p, 'bought', (v, bp) => checkRecordItems(v, bp, (e, ep) => [
         ...validateSizeLaw(e, ep, axes),
-        ...(typeof e.name === 'string' && e.name.includes('{mm}') ? [] : [problemAt(childPath(ep, 'name'), 'must be a string containing {mm}')])
+        ...(typeof e.name === 'string' && e.name.includes('{mm}') ? [] : [problemAt(childPath(ep, 'name'), 'must be a string containing {mm}')]),
+        ...checkOpt(e, ep, 'descriptionFrom', reqNonEmptyStr)
       ])),
+      ...checkOpt(rec, p, 'counts', reqNonEmptyMap),
       ...checkOpt(rec, p, 'lengths', (v, lp) => checkRecordItems(v, lp, (e, ep) => [...validateSizeLaw(e, ep, axes), ...reqNonEmptyStr(e.supply, childPath(ep, 'supply'))])),
       ...checkOpt(rec, p, 'sheets', (v, sp) => checkRecordItems(v, sp, (e, ep) => {
         const out = [...requireFiniteNumber(e.thicknessMm, childPath(ep, 'thicknessMm')), ...checkOpt(e, ep, 'outline', (o, op) => isRecord(o) && typeof o.cornerRadiusMm === 'number' && o.cornerRadiusMm >= 0 ? [] : [problemAt(op, 'must give cornerRadiusMm, zero or more')])];

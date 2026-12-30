@@ -1,7 +1,5 @@
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +19,7 @@ process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(store, 'project-revision
 const { handle, OPS } = await import('../../server/joins/api.ts');
 after(() => fs.rmSync(store, { recursive: true, force: true }));
 
-test('default render folders are unique, temporary and removed after use or shutdown', async () => {
+test('default render folders are unique, and a finished picture outlives the process that drew it', async () => {
   const saved = process.env['STUDIO_RENDER_DIR'];
   delete process.env['STUDIO_RENDER_DIR'];
   try {
@@ -34,7 +32,8 @@ test('default render folders are unique, temporary and removed after use or shut
     assert.equal(fs.existsSync(first), false);
     assert.equal(fs.existsSync(second), true, 'another capture is untouched');
     await render.closeRender();
-    assert.equal(fs.existsSync(second), false);
+    assert.equal(fs.existsSync(second), true, 'the caller still reads it');
+    fs.rmSync(second, { recursive: true, force: true });
   } finally {
     await render.closeRender();
     if (saved === undefined) delete process.env['STUDIO_RENDER_DIR']; else process.env['STUDIO_RENDER_DIR'] = saved;
@@ -84,15 +83,6 @@ test('the brief response leaves the authoring loop to AUTHORING.md, one batch pe
   assert.doesNotMatch(String(answer['authoringLoop']), /then move on|only when the maintainer asks/);
 });
 
-test('CLI help names the single camera owner and where render files go, with no rule against reading pictures', () => {
-  const help = spawnSync(process.execPath, ['scripts/joins.ts', '--help'], { cwd: root, encoding: 'utf8' });
-  assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stderr, /AUTHORING\.md owns the authoring loop.*"camera".*START and END/);
-  assert.match(help.stderr, /joins_camera.*mode:"data".*mode:"shots".*mode:"appearance".*mode:"motion"/);
-  assert.doesNotMatch(help.stderr, /only when the maintainer asks/);
-  assert.match(help.stderr, /OS temp.*removed on exit/);
-});
-
 test('a look shot counts only when the page played the compiled bytes: a static fallback or another revision is a finding', async () => {
   const expected = { sequenceSha256: 'a'.repeat(64), graphRev: 1717 }, where = { join: 'fan', sample: 'A 250x250x250', step: 'js_fan' };
   assert.equal(render.staleShots(expected, { sourceHash: 'a'.repeat(64), staticFallback: false, rev: 1717 }, where), null);
@@ -107,53 +97,6 @@ test('a look shot counts only when the page played the compiled bytes: a static 
     assert.ok(render.LOADED_SEQUENCE_JS.includes(`./${file}`), file);
     assert.ok(name in (await import(pathToFileURL(path.join(root, file)).href) as object), name);
   }
-});
-
-test('MCP embeds pictures before deleting default files while the server stays open', { timeout: 15000 }, async t => {
-  const adapter = pathToFileURL(path.join(root, 'server', 'joins', 'render.ts')).href;
-  const fakeApi = `import fs from 'node:fs';
-    import { renderDirectory } from ${JSON.stringify(adapter)};
-    export const OPS = { read: ['camera'], write: [] }, WRITE_OPS = new Set();
-    export async function handle() {
-      const directory = renderDirectory('enclosure', 'test');
-      const png = directory + '/frame.png';
-      fs.writeFileSync(png, 'test image bytes');
-      return { ok: true, directory, frames: [{ png }] };
-    }`;
-  const loader = path.join(store, 'mcp-render-hook.mjs');
-  fs.writeFileSync(loader, `import { registerHooks } from 'node:module';
-    registerHooks({ resolve(specifier, context, next) {
-      if (specifier === '../server/joins/api.ts') return { url: ${JSON.stringify('data:text/javascript,' + encodeURIComponent(fakeApi))}, shortCircuit: true };
-      return next(specifier, context);
-    } });`);
-  const child = spawn(process.execPath, ['--import', loader, 'scripts/joins_mcp.ts'], {
-    cwd: root, env: { ...process.env, STUDIO_RENDER_DIR: '' }, stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  t.after(() => { child.kill(); fs.rmSync(loader, { force: true }); });
-  const exited = once(child, 'exit');
-  let output = '', errors = '';
-  child.stderr.setEncoding('utf8').on('data', (data: string) => { errors += data; });
-  type Reply = { id: number; result: { isError: boolean; content: { data?: string; text?: string }[] } };
-  const replies = new Promise<Reply[]>((resolve, reject) => {
-    child.on('error', reject);
-    child.stdout.setEncoding('utf8').on('data', (data: string) => {
-      output += data;
-      const lines = output.split('\n').slice(0, -1);
-      if (lines.length >= 2) resolve(lines.map(line => JSON.parse(line) as Reply));
-    });
-    child.on('exit', code => { reject(new Error(`MCP exited ${code}: ${errors}`)); });
-  });
-  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'joins_camera', arguments: { mode: 'motion' } } }) + '\n');
-  // A later reply proves the render request's finally block has completed.
-  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }) + '\n');
-  const [picture, ping] = await replies;
-  assert.equal(ping?.id, 2);
-  assert.equal(picture?.result.isError, false);
-  assert.equal(picture?.result.content[1]?.data, Buffer.from('test image bytes').toString('base64'));
-  const answer = JSON.parse(String(picture?.result.content[0]?.text)) as { directory: string };
-  assert.equal(fs.existsSync(answer.directory), false);
-  child.stdin.end();
-  assert.equal((await exited)[0], 0, errors);
 });
 
 test('camera is the single read owner and invalid modes or missing joins are refused before starting a browser', async () => {

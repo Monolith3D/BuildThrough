@@ -19,6 +19,7 @@ import { pathStem, which } from './check_repository.ts';
 import { loadRegistry } from '../pipeline/dataset_registry.ts';
 import { BUILDER_FILES, builderFile, projectFile, projectFolders, projectsRoots, settingsWithProjects } from '../server/project_files.ts';
 import { liveProjectFolders } from './site.ts';
+import { withSiteProfileEnv } from './site_profile_env.ts';
 import { externalTestDirs } from './run_js_tests.ts';
 import { withProjects } from './script_utils.ts';
 
@@ -557,7 +558,7 @@ export async function main(argv: string[]): Promise<number> {
   const cliProjects = (args['projects'] as string[] | null) ?? [];
   const cliTests = (args['tests'] as string[] | null) ?? [];
   const site = typeof args['site'] === 'string' && args['site'] ? path.resolve(args['site']) : null;
-  return withProjects(cliProjects.length ? cliProjects : null, async () => {
+  return withSiteProfileEnv(site, () => withProjects(cliProjects.length ? cliProjects : null, async () => {
     let externalTests: { projects: string[]; dirs: string[] };
     try {
       externalTests = externalTestDirs({ projects: cliProjects.length ? cliProjects : undefined, tests: cliTests, site });
@@ -724,7 +725,7 @@ export async function main(argv: string[]): Promise<number> {
     const passed = results.filter(r => r.ok).length;
     print(`\nBuilder checks: ${passed}/${results.length} passed`);
     return passed === results.length && !evidenceErrors.length ? 0 : 1;
-  });
+  }));
 }
 
 runCli(import.meta.url, main);

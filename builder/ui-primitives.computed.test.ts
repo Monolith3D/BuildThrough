@@ -51,7 +51,7 @@ function tileHTML(o: TileOptions): string {
 }
 const RAIL = '<span class="stage-thumb"></span><span class="bar"></span>';
 const stageTile = (state: string, ix = 1): string => tileHTML({ cls: 'stagetile' + (state ? ' ' + state : ''), coverCls: 'stagecover',
-  coverStyle: '--stage-progress:50%;--stage-segment:25.0000%', coverInner: RAIL, ix, name: 'Frame', chip: '4 step', meta: 'Square the frame', facts: '', pv: 'Play', attrs: 'tabindex="0"' });
+  coverStyle: '--stage-progress:50%;--stage-segment:25.0000%', coverInner: RAIL, ix, name: 'Frame', chip: '4 step', facts: '4 parts', pv: 'Play', attrs: 'tabindex="0"' });
 const entryTile = (cls: string, mark = ''): string => tileHTML({ cls, coverCls: 'cfgcover', name: 'Configure', meta: 'Pick your build', pv: 'Edit', mark });
 const STAGE_TILES = stageTile('done', 1) + stageTile('inprogress', 2) + stageTile('ready', 3) + stageTile('seqlocked', 4) + stageTile('', 5);
 const BUILD_TILES = '<div class="buildentry">' + entryTile('cfgtile', ENTRY_MARKS_HTML.configure) + entryTile('delivtile', ENTRY_MARKS_HTML.parts) + '</div>' + STAGE_TILES;
@@ -245,9 +245,11 @@ const ROWS: Row[] = [
     ['the 38px rail and the 30px figure belong to the stage TILE alone now', '#buildTiles .stagetile:not(.done):not(.inprogress):not(.seqlocked):not(.ready) .nm .ix',
       { width: '38px', 'margin-top': '-1px', color: 'rgba(255, 255, 255, 0.8)', 'font-weight': '500', 'font-size': '30px', 'line-height': '30px', 'font-family': BUILDER_MONO, 'letter-spacing': 'normal' }],
     ['the tile name typography stays on the tiles', '#buildTiles .stagetile.done .nm .gname', { color: C.txt, 'font-size': '15px', 'font-weight': '600', 'line-height': '19.5px', 'text-wrap-style': 'pretty' }],
-    ['stage metadata keeps its rhythm and wrapping', '#buildTiles .stagetile.done .meta', { 'margin-top': '7px', 'font-size': '12px', 'line-height': '16.8px', 'white-space-collapse': 'collapse', 'text-wrap-mode': 'wrap' }],
+    ['a stage card has no empty line for a description', '#buildTiles .stagetile.done .meta', { display: 'none' }],
+    ['the part count has the type of the description on a project card', '#buildTiles .stagetile.done .facts', { 'margin-top': '7px', color: C.muted, 'font-family': UI_FAMILY, 'font-size': '13px', 'line-height': '18.85px' }],
+    ['and is quiet on a locked stage', '#buildTiles .stagetile.seqlocked .facts', { color: C.low, 'font-size': '13px' }],
     ['stage tile bodies keep their rhythm', '#buildTiles .stagetile.done .body',
-      { 'min-height': '155px', 'padding-top': '13px', 'padding-right': '15px', 'padding-bottom': '0px', 'padding-left': '15px', display: 'grid', 'column-gap': '15px' }],
+      { height: /^115\.3\d*px$/, 'padding-top': '13px', 'padding-right': '15px', 'padding-bottom': '0px', 'padding-left': '15px', display: 'grid', 'column-gap': '15px' }],
     ['locked stage actions sit on the token rather than a literal that opts out of it', '#buildTiles .stagetile.seqlocked .pv', { 'background-color': C.code, color: C.low }],
     ['stage hover keeps the concept chrome and only lifts the tile, by an offset rather than a transform', '#buildTiles .stagetile.done', { top: '-2px', transform: 'none' }, { state: ['hover'] }],
     ['actionable stage tiles keep their rest chrome, with the accent-tinted second layer', '#buildTiles .stagetile.done',
@@ -260,7 +262,15 @@ const ROWS: Row[] = [
     ['the lit foot keeps the hairline above it, flush and framed on top only', '#buildTiles .stagetile.ready .pv',
       { ...hairline('top'), 'border-left-width': '0px', 'border-bottom-width': '0px', 'background-image': 'linear-gradient(rgb(224, 224, 224), rgb(208, 208, 208))', color: C.onPrimary }]),
   ...on({ body: STAGES, fixture: '<div style="width:320px">' + tileHTML({ cls: 'stagetile', coverCls: 'stagecover', coverInner: RAIL, name: 'Frame' }) + '</div>' },
-    ['the progress value is declared on the cover and the rail reads it from there', '.stagetile .cover', { '--stage-progress': '0%' }]),
+    ['the progress value is declared on the cover and the rail reads it from there', '.stagetile .cover', { '--stage-progress': '0%' }],
+    ['a card keeps the line of its part count free until the list is there', '.stagetile .body', { height: /^115\.3\d*px$/ }]),
+  ...on({ body: STAGES, fixture: '<div style="width:320px">' + tileHTML({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', name: 'Frame', meta: 'A frame', facts: 'Opens outside the Builder.', pv: 'Open' }) + '</div>' },
+    ['the reason on a project card keeps its size', '.projtile .facts', { 'font-size': '11px', 'line-height': '11px', 'letter-spacing': '0.11px', color: C.low }]),
+  ...on({ body: STAGES, fixture: '<div style="width:320px">' + tileHTML({ cls: 'stagetile projtile', coverCls: 'stagecover projectcover', name: 'Frame', facts: '', pv: 'Open' }) + '</div>' },
+    ['a project card without a text keeps its height', '.projtile .body', { height: '90.5px' }]),
+  ...on({ body: STAGES, fill: [['#buildTiles', stageTile('ready drawing', 1)]] },
+    ['the outline of the part count is thinner than the one of the name', '#buildTiles .stagetile .facts', { top: '4px', bottom: '4px', width: /^[\d.]+px$/ }, { pseudo: '::after' }],
+    ['and the outlines have the height of the card', '#buildTiles .stagetile .body', { height: /^115\.3\d*px$/ }]),
   ...on({ body: STAGES, fixture: '<div style="width:320px">' + stageTile('done') + '</div>' },
     ['stage progress spans the cover and remains proportional to watched steps', '.stagetile .cover .bar',
       { width: '318px', 'z-index': '3', 'box-shadow': 'rgba(0, 0, 0, 0.55) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.55) 0px -1px 3px 0px' }]),
@@ -465,7 +475,8 @@ const ROWS: Row[] = [
     ['the name is 15px/600, the section size', '#pvNext .btile .nm .gname', { 'font-size': '15px', 'font-weight': '600' }],
     ['the step count leaves the cover for the 11px tabular line under the name', '#pvNext .btile .chip',
       { position: 'static', 'font-size': '11px', 'font-weight': '400', 'font-variant-numeric': 'tabular-nums', 'text-transform': 'none', 'background-color': C.clear, 'border-top-width': '0px', color: C.low }],
-    ['and the parts count follows it after a middle dot', '#pvNext .btile .facts', { content: '"\u00a0\u00b7\u00a0"' }, { pseudo: '::before' }],
+    ['and the parts count follows it at its size', '#pvNext .btile .facts', { 'font-size': '11px', 'line-height': '11px', color: C.low }],
+    ['after a middle dot', '#pvNext .btile .facts', { content: '"\u00a0\u00b7\u00a0"' }, { pseudo: '::before' }],
     ['and the rail stays on the cover\'s foot in a row, as the picker tile has it', '#pvNext .btile .cover .bar', { bottom: '0px', 'box-shadow': 'rgba(0, 0, 0, 0.55) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.55) 0px -1px 3px 0px' }]),
   ...on({ body: ASSEMBLE, attrs: SIDEBAR, fill: [['#pvNext', stageTile('ready', 6)]], mark: [['#pvIsland', 'nextsmall']] },
     ['in a sidebar as in a bottom bar', '#pvNext .btile .cover', { width: '137px', height: /^102\.7\d*px$/ }]),

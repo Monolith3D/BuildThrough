@@ -8,7 +8,8 @@ export { FOUNDATION, globExpression, matches };
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const PACKAGING = ['pipeline/**', `${DATA_DIR}**`, 'scripts/*.ts'];
 
-const ENGINE = /STUDIO_NATIVE_OCCT_PYTHON|JOINS_OCCT_PYTHON|SOLIDCRAFT_CLI|nativePython|engines\.support|joins\/solidcraft/;
+const ENGINE_ENV = /STUDIO_NATIVE_OCCT_PYTHON|JOINS_OCCT_PYTHON|SOLIDCRAFT_CLI/;
+const ENGINE = /nativePython|engines\.support|joins\/solidcraft/;
 const FULL_ONLY = /^(?:const \w+\s*=\s*\{|[ \t]*(?:test|it|describe|suite)\([^\n]*\{)[^\n]*\?\s*[^:\n]+\s*:\s*['"]full only/m;
 
 export interface Plan {
@@ -38,7 +39,7 @@ export function plan(input: PlanInput, root: string = ROOT, hooks: { changedFile
   const fullOnly = testsMatching(root, all, FULL_ONLY);
   if (!['pull_request', 'merge_group'].includes(input.event) || !input.base) {
     const why = `a ${input.event} run checks everything`;
-    return { mode: 'full', reason: why, changed: [], selector: 'every test', tests: all, packaging: why, full: fullOnly, native: testsMatching(root, all, ENGINE), garden: false };
+    return { mode: 'full', reason: why, changed: [], selector: 'every test', tests: all, packaging: why, full: fullOnly, native: all.filter(file => needsEngine(root, file)), garden: false };
   }
   const changed = hooks.changedFiles(root, input.base);
   const first = (globs: string[]): string | undefined => changed.find(f => matches(f, globs));
@@ -52,6 +53,21 @@ export function plan(input: PlanInput, root: string = ROOT, hooks: { changedFile
   const fullCases = changed.find(f => fullOnly.includes(f)) ?? (affected.full === null ? tests.find(f => fullOnly.includes(f)) : undefined);
   const packaging = affected.full ?? (packaged ? `${packaged} is packaged` : fullCases ? `${fullCases} has full-only cases` : null);
   return { mode: 'selected', reason, changed, selector, tests, packaging, full: packaging ? fullOnly : [], native: [], garden: true };
+}
+
+function needsEngine(root: string, test: string): boolean {
+  const files = new Set([test]);
+  for (const file of files) {
+    const source = withoutComments(fs.readFileSync(path.join(root, file), 'utf8'));
+    const readsEngine = file === test ? ENGINE_ENV.test(source)
+      : [...source.matchAll(/process\.env(?:\.|\[['"])\w+/g)].some(([read]) => ENGINE_ENV.test(read));
+    if (readsEngine || ENGINE.test(source)) return true;
+    for (const spec of specifiersIn(source)) {
+      const helper = moduleCandidates(spec, file).find(c => c.endsWith('.support.ts') && fs.existsSync(path.join(root, c)));
+      if (helper) files.add(helper);
+    }
+  }
+  return false;
 }
 
 function needsBrowser(root: string, files: string[]): boolean {

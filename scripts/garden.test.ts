@@ -1,6 +1,6 @@
 // The garden check on fixture checkouts: the size ratchet on a growing and a shrinking change, and code growth against the base.
 //
-// The base fixture has two weeds: `twice`, which nothing names, and scripts/joins_mcp.ts, which no other file names.
+// The base fixture has two weeds: `twice`, which nothing names, and scripts/bt/docs.ts, which no other file names.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,12 +9,12 @@ import path from 'node:path';
 import test from 'node:test';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const SIZES = { commentLines: 0, testFiles: 1, mcpInstructionsBytes: 5, mcpToolListJsonBytes: 2, authoringGuideBytes: 2, rootDocumentsBytes: 6, weeds: 2 };
+const SIZES = { commentLines: 0, testFiles: 1, commandHelpBytes: 7, authoringGuideBytes: 2, rootDocumentsBytes: 6, weeds: 2 };
 const BASE = {
   'core/m.ts': `export const half = (n: number): number => n / 2;\nexport const twice = (n: number): number => n * 2;\n`,
   'core/m.test.ts': `import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { half } from './m.ts';\ntest('half', () => { assert.equal(half(8), 4); });\n`,
   'scripts/run_js_tests.ts': `const TEST_DIRS = ['core'];\nconst TEST_SUFFIXES = ['.test.ts'];\n`,
-  'scripts/joins_mcp.ts': `import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) {\n  const { id, method } = JSON.parse(line);\n  process.stdout.write(JSON.stringify({ id, result: method === 'initialize' ? { instructions: 'Read.' } : { tools: [] } }) + '\\n');\n}\n`,
+  'scripts/bt/docs.ts': `const texts = {\n  help: 'Hi',\n  ops: 'ops',\n};\nprocess.stdout.write(texts[process.argv[2]] + '\\n');\n`,
   ...Object.fromEntries(['docs/AUTHORING.md', 'README.md', 'AGENTS.md', '.github/CONTRIBUTING.md'].map(file => [file, 'x\n'])),
   'scripts/size-baseline.json': JSON.stringify(SIZES),
 };
@@ -85,7 +85,7 @@ test('the size ratchet fails growth beyond its allowance, passes one raised in t
 
 test('the size ratchet allows small growth without a raise, prints it, and never raises a number when it lowers', async () => {
   const { sizeAllowance } = await import('./garden.ts');
-  assert.deepEqual([['testFiles', 507], ['mcpToolListJsonBytes', 81431], ['mcpInstructionsBytes', 2558], ['somethingNew', 1000]]
+  assert.deepEqual([['testFiles', 507], ['authoringGuideBytes', 81431], ['commandHelpBytes', 2558], ['somethingNew', 1000]]
     .map(([key, baseline]) => sizeAllowance(String(key), Number(baseline))), [3, 814, 64, 0], '3 test files, 1% of a byte measure but at least 64');
   // 3 test files and 64 bytes over the committed numbers: each at its limit.
   const change = { 'core/n1.test.ts': aTest, 'core/n2.test.ts': aTest, 'core/n3.test.ts': aTest, 'docs/AUTHORING.md': 'x'.repeat(65) + '\n' };

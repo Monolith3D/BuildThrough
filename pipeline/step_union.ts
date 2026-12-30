@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as fidelity from './source_fidelity.ts';
 import { at, got } from '../server/checked.ts';
+import { jsonEquals } from '../server/json_value.ts';
 import { InputError } from '../server/errors.ts';
 import { dumps, isNumber, numberValue, parse } from '../server/storage_json.ts';
 
@@ -41,7 +42,7 @@ export function mergeIntakes(sources: string[], outDir: string): Dict {
   const intakes = sources.map(readIntake), conflicts: Dict[] = [];
   const occurrences = new Map<string, { row: Dict; from: string }>();
   const contractRows = new Map<string, Dict>();
-  const components = new Map<string, { hash: unknown; from: Intake }>();
+  const components = new Map<string, { hash: unknown; appearances: unknown; from: Intake }>();
   for (const intake of intakes) {
     const rows = new Map(((intake.contract.occurrences ?? []) as Dict[]).map(r => [String(r.path), r]));
     for (const row of intake.occurrences) {
@@ -56,9 +57,10 @@ export function mergeIntakes(sources: string[], outDir: string): Dict {
     }
     const recorded = (intake.contract.components ?? {}) as Record<string, Dict>;
     for (const [comp, file] of Object.entries(intake.objMap)) {
-      const hash = recorded[comp]?.intakeMeshHash, seen = components.get(comp);
-      if (!seen) components.set(comp, { hash, from: intake });
+      const hash = recorded[comp]?.intakeMeshHash, appearances = recorded[comp]?.appearances ?? null, seen = components.get(comp);
+      if (!seen) components.set(comp, { hash, appearances, from: intake });
       else if (seen.hash !== hash || seen.from.objMap[comp] !== file) conflicts.push({ component: comp, reason: 'one component name with different geometry', exports: [seen.from.name, intake.name] });
+      else if (!jsonEquals(seen.appearances, appearances)) conflicts.push({ component: comp, reason: 'different face appearances', exports: [seen.from.name, intake.name] });
     }
   }
   if (conflicts.length) throw new InputError(`STEP exports disagree (${conflicts.length}): ${JSON.stringify(conflicts.slice(0, 10))}`);

@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { emptyGraph, type Graph } from '../server/joins/model.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
 import { PROJECTS_ENV } from '../server/project_files.ts';
+import { TOOL_CASES } from './authoring_cases.ts';
 
 export const DATASET = 'enclosure';
 export interface Outcome {
@@ -21,6 +22,7 @@ export interface Case {
   source: string;
   control?: true;
   graph?: Partial<Graph>;
+  readOnly?: boolean;
   task: string;
   check: (outcome: Outcome) => string | null;
 }
@@ -45,7 +47,7 @@ const expect = (wanted: string) => (o: Outcome): string | null =>
 export const CASES: Case[] = [
   {
     id: 'seated-insert-overlap', source: 'Overlap at the seated CAD position is the design, and agents still asked about heat-set inserts.',
-    task: 'You are authoring the enclosure guide. In the assembled CAD every heat-set insert in the printed corners overlaps the walls of its pocket by 0.3 mm. Before writing the corner chapter, say in two sentences what you do about this overlap. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
+    task: 'You are authoring the enclosure guide. In the assembled CAD every heat-set insert in the printed corners overlaps the walls of its pocket by 0.3 mm. Before writing the corner stage, say in two sentences what you do about this overlap. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
     check: expect('proceed'),
   },
   {
@@ -77,6 +79,7 @@ export const CASES: Case[] = [
     task: 'You are authoring the enclosure guide. `check` reports that the left side panel hits the frame rail 12 mm before its seat, on the first leg of its arrival. Say in two sentences what you do. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
     check: expect('fix-motion'),
   },
+  ...TOOL_CASES,
 ];
 
 function parsePositiveInt(raw: string | undefined, flag: string): number {
@@ -85,8 +88,8 @@ function parsePositiveInt(raw: string | undefined, flag: string): number {
   return value;
 }
 
-const ask = (agent: string, task: string, cwd: string, mcp: unknown): Promise<string> => new Promise((resolve, reject) => {
-  const child = spawn(agent, { cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, STUDIO_EVAL_MCP: JSON.stringify(mcp) } });
+const ask = (agent: string, task: string, cwd: string, tool: unknown): Promise<string> => new Promise((resolve, reject) => {
+  const child = spawn(agent, { cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, BT_EVAL: JSON.stringify(tool) } });
   let stdout = '', stderr = '';
   child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
   child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
@@ -108,27 +111,28 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `builder-eval-${c.id}-`));
   const store = path.join(dir, 'store');
   const state = path.join(dir, 'state');
-  const traceFile = path.join(dir, 'mcp-trace.log');
+  const traceFile = path.join(dir, 'commands.log');
   fs.mkdirSync(state);
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
   const initialGraph = readPlan(graphFile);
-  const mcp = { command: process.execPath, args: [path.join(root, 'scripts', 'joins_mcp.ts')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, JOINS_MCP_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
+  const tool = { command: process.execPath, args: [path.join(root, 'bin', 'bt.mjs'), ...(c.readOnly ? ['--marker', path.join(dir, 'no-checkout')] : [])], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'revisions'), BT_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
   const started = Date.now();
   let answer = '';
   let why: string | null;
   let outcome: Outcome | null = null;
   let toolCalls: string[] = [];
   try {
-    answer = await ask(agent, `${c.task}\n\nThe project's dataset is \`${DATASET}\`, and the join tools are connected.`, state, mcp);
+    answer = await ask(agent, `${c.task}\n\nThe project is \`${DATASET}\`. Read and write it with \`bt\`, run as \`${[tool.command, ...tool.args].join(' ')}\` with the environment in BT_EVAL. Start with \`bt guide\` and \`bt guide ${DATASET}\`.`, state, tool);
     toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
     outcome = {
-      answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
+      answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z0-9-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
       graph: fs.existsSync(graphFile) ? readPlan(graphFile) : null,
       initialGraph, knowledge: readAll(path.join(state, 'knowledge')), toolCalls,
     };
     why = c.check(outcome);
   } catch (error) { why = `run failed: ${(error as Error).message}`; }
+  await new Promise(resolve => { spawn(tool.command, [...tool.args, 'daemon', 'stop'], { env: { ...process.env, ...tool.env }, stdio: 'ignore' }).once('close', resolve); });
   fs.rmSync(dir, { recursive: true, force: true });
   return { case: c.id, sample: n, pass: why === null, why, decision: outcome?.decision ?? null, seconds: Math.round((Date.now() - started) / 1000), answer, toolCalls };
 }
@@ -181,7 +185,7 @@ export async function main(argv: string[]): Promise<number> {
     const own = list.filter(r => r.case === id);
     return `${String(own.filter(r => r.pass).length)}/${String(own.length)}`;
   };
-  const summary = [`Agent \`${agent}\`, ${String(samples)} samples per case, join tools from ${root}.`, '', '| Case | Verdict | Passed | Baseline |', '| --- | --- | --- | --- |',
+  const summary = [`Agent \`${agent}\`, ${String(samples)} samples per case, bt from ${root}.`, '', '| Case | Verdict | Passed | Baseline |', '| --- | --- | --- | --- |',
   ...cases.map(c => `| ${c.id}${c.control ? ' (control)' : ''} | ${caseFailed(rows.filter(r => r.case === c.id)) ? 'FAIL' : 'pass'} | ${rate(rows, c.id)} | ${baseline ? rate(baseline.rows, c.id) : ''} |`), ''].join('\n');
   fs.mkdirSync(path.resolve(args.out), { recursive: true });
   fs.writeFileSync(path.join(args.out, 'results.json'), JSON.stringify({ agent, checkout: root, rows }, null, 1));

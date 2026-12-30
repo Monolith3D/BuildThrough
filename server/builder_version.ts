@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { at } from '../server/checked.ts';
-import { resolvePath } from '../server/files.ts';
-import { isObject } from '../server/json_value.ts';
-import { isoformat, runtime } from '../server/runtime.ts';
+import { at } from './checked.ts';
+import { resolvePath } from './files.ts';
+import { isObject } from './json_value.ts';
+import { isoformat, runtime } from './runtime.ts';
 
 export const ROOT = resolvePath(path.join(import.meta.dirname, '..'));
 export const FILE_NAME = 'builder-version.json';

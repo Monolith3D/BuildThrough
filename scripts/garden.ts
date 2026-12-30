@@ -57,11 +57,11 @@ const GROWTH_LIMIT = 100;
 const DAY = 86400;
 const NOT_MUTATED = /(^|\/)tests\/|\.test\.ts$|\.support\.ts$|^retired\/|^node_modules\//;
 const MUTATED = /\.(ts|js|mjs)$/;
-const CODE = /^(core|builder|server|pipeline|scripts)\/.+\.(ts|mjs|js|py|css)$/;
-const COMMENT_SOURCE = /^(core|builder|server|pipeline|scripts)\/.+\.(ts|mjs|js)$/;
+const CODE = /^(bin|core|builder|server|pipeline|scripts)\/.+\.(ts|mjs|js|py|css)$/;
+const COMMENT_SOURCE = /^(bin|core|builder|server|pipeline|scripts)\/.+\.(ts|mjs|js)$/;
 const TEST_CODE = /(^|\/)tests\/|\.(test|support)\.[cm]?[jt]s$|\.d\.[cm]?ts$/;
 const TEST_SOURCE = /(?<!\.d)\.[cm]?[jt]s$/;
-const SOURCE = /^(core|builder|server|pipeline|scripts)\/.+\.(ts|mjs)$/;
+const SOURCE = /^(bin|core|builder|server|pipeline|scripts)\/.+\.(ts|mjs)$/;
 const TEXT = /\.(ts|mjs|js|json|md|html|yml|css|py)$/;
 const ROOT_DOCUMENTS = ['README.md', 'AGENTS.md', '.github/CONTRIBUTING.md'];
 const ALLOWED_LINES: Record<string, number> = { commentLines: 0, testFiles: 3, weeds: 0 };
@@ -336,15 +336,11 @@ export async function measureSize(root = ROOT): Promise<Record<string, number>> 
   const ts = await typescript();
   const commentFiles = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], root).split('\0')
     .filter(file => !TEST_CODE.test(file) && COMMENT_SOURCE.test(file) && fs.existsSync(path.join(root, file)));
-  const requests = ['initialize', 'tools/list'].map((method, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, method, params: {} })).join('\n') + '\n';
-  const [init, list] = runText(process.execPath, ['scripts/joins_mcp.ts'], { cwd: root, input: requests, timeout: 60000, label: 'scripts/joins_mcp.ts' })
-    .trim().split('\n').map(line => (JSON.parse(line) as { result: Record<string, unknown> }).result);
   const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
   return {
     commentLines: commentFiles.reduce((sum, file) => sum + countCommentLines(ts, file, read(file)), 0),
     testFiles: (await import('./affected.ts')).jsTestFiles(root).length,
-    mcpInstructionsBytes: Buffer.byteLength(String(init?.['instructions'])),
-    mcpToolListJsonBytes: Buffer.byteLength(JSON.stringify(list?.['tools'])),
+    commandHelpBytes: ['help', 'ops'].reduce((sum, command) => sum + Buffer.byteLength(runText(process.execPath, ['scripts/bt/docs.ts', command], { cwd: root, timeout: 60000, label: 'scripts/bt/docs.ts' })), 0),
     authoringGuideBytes: Buffer.byteLength(read('docs/AUTHORING.md')),
     rootDocumentsBytes: ROOT_DOCUMENTS.reduce((sum, file) => sum + Buffer.byteLength(read(file)), 0),
     weeds: weeds(root, 0, false).length,
