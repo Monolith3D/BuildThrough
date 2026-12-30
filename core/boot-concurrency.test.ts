@@ -19,7 +19,7 @@ const executable=parsed.statements.filter(node=>!ts.isImportDeclaration(node))
   +'\n;({loadDataset})';
 function deferred(){let resolve:((value?:unknown)=>void)|undefined,reject:((reason?:unknown)=>void)|undefined;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve:must(resolve,'resolve'),reject:must(reject,'reject')};}
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
+function fixture({sceneAssets=false,generated='frame',smartDescriptors={},members=false}:{members?:boolean;sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
   const events:string[]=[],imports:string[]=[],docs=deferred(),mesh=deferred(),narration=deferred(),sections=deferred(),hardware=deferred(),gantry=deferred();
   const ds={base:'p/',manifest:'manifest',lib:'p/shared.glb',id:'fixture',materialBindings:'bindings',faceGroups:'faces',smartObjects:'smart',...(generated?{generated}:{})};
   const manifest={one:{parts:[]}};
@@ -58,13 +58,18 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     MANIFEST_DOCUMENT_LABEL:'manifest',
     manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],partDetailsProblems:()=>[],
     documentRefusal:(_label:string,_path:string,problems:string[])=>new Error(problems.join(',')),
-    fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async()=>{},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
+    fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async(_id:string,names:string[])=>{events.push('meshes:'+names.join(','));},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
     openModel:async(loader:{loadAsync:(path:string)=>unknown},_id:string,[index]:[string],parts:unknown)=>(await Promise.all([loader.loadAsync(index),parts]))[0],
     loadShapes:async(_files:unknown,_show:unknown,_others:unknown,beside:()=>Promise<unknown>)=>{events.push('shapes');await beside();},
     sizeShapes:new Map(),SIZE_SHAPES_FILE:'size_shapes.glb',
     readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},
-    buildMeshLib:()=>{events.push('mesh-library');return new Map();},
-    MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
+    buildMeshLib:()=>{events.push('mesh-library');return new Map(members ? [['screw', 'mesh']] : []);},
+    MEMBERS_FILE:'members.json',generatedMembersFor:()=>members?[{fasteners:[{library:'screw'}]}]:[],
+    clearMemberDrawingSources:note('clear-sources'),
+    loadMemberSections:()=>Promise.reject(new Error('section failed')),
+    overlayGeneratedMembers:(library:Map<string, string>,_specs:unknown,profiles:object)=>{
+      ST.sources={screw:library.get('screw'),profiles};return {missing:['rail'],replaced:[],fastenersMissing:[]};
+    },parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
     loadPartNames:note('names'),loadBuilderCopy:note('copy'),centerCells:note('center'),
     openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),loadLook:note('look'),
@@ -182,4 +187,13 @@ for(const stage of ['documents','assets','narration'] as const) test('a project 
   if(stage==='narration') assert.ok(!after.includes('build'),'no shared scene of the stale load is built');
   if(stage!=='assets') assert.ok(!after.includes('names')&&!after.includes('guide'),'no consumer runs for the stale load');
   assert.ok(!after.includes('faces'),'no picture is made for the stale load');
+});
+
+test('a failed section still leaves the fastener library for the STEP retry', async () => {
+  const f = fixture({ members: true });
+  f.settle();
+  await f.boot.loadDataset(f.loader, f.hooks);
+  assert.ok(f.events.includes('clear-sources'));
+  assert.ok(f.events.includes('meshes:screw'));
+  assert.deepEqual(JSON.parse(JSON.stringify(f.ST.sources)), { screw: 'mesh', profiles: {} });
 });

@@ -176,6 +176,7 @@ interface MemberOverlayReport {
 
 let drawnWith: { library: MeshLibrary; sections: Readonly<Record<string, SectionProfile>> } | null = null;
 export function memberDrawingSources() { return drawnWith; }
+export function clearMemberDrawingSources(): void { drawnWith = null; }
 
 export function overlayGeneratedMembers(library: MeshLibrary, specs: readonly MemberSpec[], sections: Readonly<Record<string, SectionProfile>>): MemberOverlayReport {
   const report: MemberOverlayReport = { drawn: [], missing: [], fastenersMissing: [], replaced: [] };

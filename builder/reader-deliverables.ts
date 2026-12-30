@@ -21,7 +21,7 @@ import { projectSurfacePhase } from '../core/phase-surfaces.js';
 import { thumbnailUrl } from '../core/project-thumbnail-sidecar.js';
 import { projectStatusLabel } from '../core/project-status.js';
 import { esc } from '../core/util.js';
-import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, sameSiteFile, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
+import { assembleBuildStep, buildDownloadStem, captureStepAssemblyContext, sameSiteFile, stepDownloadBytes, stepFailureReason, stepSourceUrl } from '../core/step-assembly/client.js';
 import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
@@ -733,7 +733,8 @@ export function createDeliverablesScreen(R: ReaderContext) {
       if (wholeBuild) {
         try {
           const made = await assembleBuildStep(p => setProg(p.text + '…', DL_LIB + (DL_STEP_TO - DL_LIB) * p.fraction), { fileName: snapshot.stepFileName, snapshot: snapshot.stepContext });
-          zip.folder(STEP_FOLDER).file(made.fileName, made.step.slice().buffer);
+          const bytes = stepDownloadBytes(made);
+          zip.folder(STEP_FOLDER).file(made.fileName, bytes);
           stepMade = true;
         } catch (error) {
           console.error('[package] the whole-build STEP could not be made', error);

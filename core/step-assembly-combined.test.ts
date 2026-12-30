@@ -10,7 +10,7 @@ const { hiddenParts } = await import('./configure-hidden.js');
 const { setSettings } = await import('./state-settings.js');
 const { registerGeneratedStepAdapter, registerStepAdapter } = await import('./step-assembly/adapters/index.js');
 const { fetchRowRecipes } = await import('./step-assembly/adapter.js');
-const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadOffered } = await import('./step-assembly/client.js');
+const { assembleBuildStep, captureStepAssemblyContext, STEP_DOWNLOAD_SURFACE, stepDownloadBytes, stepDownloadOffered } = await import('./step-assembly/client.js');
 const { IDENTITY16 } = await import('./matrix.js');
 const { patience } = await import('./patient-read.js');
 const { partial } = await import('./state-doubles.support.ts');
@@ -211,4 +211,18 @@ test('a document that did not load is missed even by an adapter that goes on wit
     assert.deepEqual([await make(503), await make(403), await make(broken), await make(hangs)], [[partly, 5], [partly, 1], [partly, 1], [partly, 5]], 'lost for good, whether or not it was worth another try');
     assert.deepEqual([await make(404), await make(page)], [['build.step', 1], ['build.step', 1]], 'a document the project does not have is no loss');
   } finally { Object.assign(patience, { wait, limit }); globalThis.fetch = answer; }
+});
+
+test('the zip gets no STEP bytes if the drawing lost rail hardware', async () => {
+  openBuild('foot', filed(only({ ...everyAlignment(200), pairs: [] }, 'foot')));
+  configure();
+  offer('foot');
+  const snapshot = must(captureStepAssemblyContext(), 'the build');
+  const adapter: StepAdapter = { ...boxes, manifest: async context => ({
+    ...await boxes.manifest(context), missing: [{ what: 'Rail screw', reason: 'fastener mesh not loaded' }],
+  }) };
+  const made = await assembleBuildStep(undefined, { snapshot: { ...snapshot, adapter } });
+  assert.throws(() => stepDownloadBytes(made), /parts are missing/);
+  const complete = { ...made, step: new Uint8Array([1, 2]), missing: [] };
+  assert.deepEqual(new Uint8Array(stepDownloadBytes(complete)), complete.step);
 });

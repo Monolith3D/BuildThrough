@@ -155,6 +155,11 @@ async function fetchSmartObjects(base: string, signal: AbortSignal): Promise<unk
 
 const DEVELOPER_DETAIL = /https?:\/\/|[\\/]|\b[\w.-]+\.(?:json|step|stp|glb|gltf|wasm|m?js|ts|hdr)\b/i;
 
+export function stepDownloadBytes(made: AssembledStep): ArrayBuffer {
+  if (made.missing.length) throw new Error('Some parts are missing.', { cause: made.missing });
+  return made.step.slice().buffer;
+}
+
 export function stepFailureReason(error: unknown): string {
   const raw = String(error instanceof Error ? error.message : error ?? '').replace(/\s+/g, ' ').trim();
   if (!raw) return 'The STEP file could not be made.';
