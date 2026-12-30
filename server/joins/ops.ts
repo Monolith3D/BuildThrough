@@ -51,7 +51,7 @@ export const OP_SPECS: Readonly<Record<string, OpSpec>> = {
   edit: write('Changes fields of a join. null removes one.', 'Join', ['id', 'set'], { id: 'rear', set: { chapter: 'Rear' } }),
   delete: write('Removes a join nothing uses.', undefined, ['id'], { id: 'rear' }),
   move: write('Puts a join after another one, or after rest.', undefined, ['id', 'after'], { id: 'rear', after: 'rest' }),
-  batch: write('Several writes in one, all or nothing. On any write, verdicts: true also compiles: findings new, fixed and carried since the last stored report, and cameras of the changed steps.', undefined, ['ops'], { ops: [{ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }] }),
+  batch: write('Several writes in one, all or nothing. On any write, verdicts: true also compiles: findings new, fixed and carried since the last stored report, which this one replaces, and cameras of the changed steps.', undefined, ['ops'], { ops: [{ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }] }),
   'set-var': write('A shared value. value: null removes it.', 'Var', ['name'], { name: 'lift', type: 'distance', value: 25, why: 'Clears the frame.' }),
   'set-position': write('A named place in the CAD, used as "@name".', 'Selector', ['name', 'selector'], { name: 'back', selector: { name: '*_back_sheet' } }),
   'set-acceptance': write('Contact accepted in the whole project.', 'ProjectAcceptance', ['name', 'acceptance'], { name: 'foam', acceptance: { components: ['*_seal_tape_*'], reason: 'Foam gives way.', by: 'The maintainer', on: '2026-12-30' } }),
