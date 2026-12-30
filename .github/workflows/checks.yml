@@ -118,13 +118,15 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the file list splits on spaces
           node scripts/ci/run-tests.ts --require-step-kernel $FILES
-      # The size check (scripts/garden.ts): code growth against the base, judged by the type in the pull request's title
-      # and its growth-approved label, which is why a title or label change runs the checks again. The merge queue
-      # has no title or label, so there it gets no base and judges no growth: the pull request's own run did.
+      # The size check (scripts/garden.ts): the pull request's own code growth, judged by the type in its title and its
+      # growth-approved label, which is why a title or label change runs the checks again. The checkout is GitHub's merge
+      # of the pull request into main, so its first parent is the main to compare with: the event's base.sha can be older
+      # and would count what others merged since. The merge queue has no title or label, so there it gets no base and
+      # judges no growth: the pull request's own run did.
       - if: steps.plan.outputs.garden == 'true'
         name: Garden
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           GARDEN_PR_TITLE: ${{ github.event.pull_request.title }}
           GARDEN_GROWTH_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'growth-approved') }}
           STEP_ASSEMBLER_WORK: ${{ runner.temp }}/step-kernel
