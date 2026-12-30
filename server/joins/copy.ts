@@ -1,4 +1,4 @@
-import { byCadName, type PartKeys } from '../../core/library-parts.ts'
+import { byCadName, partNameKey, type PartKeys } from '../../core/library-parts.ts'
 import fs from 'node:fs';
 import path from 'node:path';
 import { Refused, dimensionValues, presentationOf, type Graph, type Problem } from './model.ts';
@@ -165,10 +165,13 @@ export function validateCopy(guide: Guide, context: CopyContext = {}, builds: re
     if (value !== undefined || required) out.push(...validateCopyString(value ?? '', where, ctx, required, kind, imported));
   };
   const keysOf = (list: number): string[] => readList(guide.lists[list] ?? []).map(at => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; });
-  const scope = ctx.partNameScope === undefined ? null : new Set(ctx.partNameScope), names = new Map(Object.entries(ctx.occurrenceNames ?? {}).map(([id, name]) => ['occ|' + id.replace(/^occ\|/, ''), ctx.partNames?.[name] ?? name]));
+  const scope = ctx.partNameScope === undefined ? null : new Set(ctx.partNameScope)
+  const unaliased = (name: string) => ctx.libraryKeys?.byName.has(name) ? partNameKey(name) : name
+  const names = new Map(Object.entries(ctx.occurrenceNames ?? {}).map(([id, name]) =>
+    ['occ|' + id.replace(/^occ\|/, ''), ctx.partNames?.[name] ?? unaliased(name)]))
   guide.atoms.forEach(([, name], i) => { check(name, { path: `atoms[${i}].name` }, true, 'name', true); });
   for (const [raw, name] of Object.entries(ctx.partNames ?? {})) if (!scope || scope.has(raw)) check(name, { path: `partNames[${JSON.stringify(raw)}]` }, true, 'callout', true);
-  for (const name of new Set(Object.values(ctx.occurrenceNames ?? {}))) if ((!scope || scope.has(name)) && !Object.hasOwn(ctx.partNames ?? {}, name)) check(name, { path: `parts[${JSON.stringify(name)}].displayName` }, true, 'text', true);
+  for (const name of new Set(Object.values(ctx.occurrenceNames ?? {}))) if ((!scope || scope.has(name)) && !Object.hasOwn(ctx.partNames ?? {}, name)) check(unaliased(name), { path: `parts[${JSON.stringify(name)}].displayName` }, true, 'text', true)
   for (const { id, label } of guide.stages) check(label, { path: `stages[${JSON.stringify(id)}].label`, stage: label }, true);
   guide.pages.forEach((page, i) => {
     const where = { stage: guide.stages[page.stage]?.label ?? '', step: page.id }, path = `pages[${i}]`, carts = new Map<string, { label: string; cart: string; parts: string[] }>();

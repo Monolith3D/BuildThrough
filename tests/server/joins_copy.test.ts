@@ -315,3 +315,24 @@ test('copy validation keeps both library names in scope after STEP disambiguatio
   const effective = effectiveCopyContext('missing', { 'part:a': 'Hex nut', 'part:b': 'Lock nut' }, context)
   assert.deepEqual(validateCopy(guide(), { ...effective, partNameScope: context.partNameScope }), [])
 })
+
+test('unaliased components validate their readable name and keep legacy copy after a STEP merge', async () => {
+  const { partKeys } = await import('../../core/library-parts.ts')
+  const parts = [
+    { occId: 'one', comp: 'Nut', libraryId: 'n' },
+    { occId: 'two', comp: 'Nut__geo_111' },
+    { occId: 'three', comp: 'Metal_nut__geo_222', libraryId: 'a' },
+    { occId: 'four', comp: 'Metal_nut__geo_333', libraryId: 'b' },
+    { occId: 'five', comp: 'M3x8 SHCS__geo_444', libraryId: 's' },
+  ]
+  const occurrenceNames = Object.fromEntries(parts.map(({ occId, comp }) => [occId, comp]))
+  const context = { libraryKeys: partKeys(parts), occurrenceNames, partNameScope: Object.values(occurrenceNames) }
+  const names = { 'part:n': 'Hex nut', Metal_nut: 'Metal nut' }
+  const scoped = effectiveCopyContext('missing', names, context)
+  assert.equal(scoped.partNames?.['Nut__geo_111'], undefined)
+  assert.equal(scoped.partNames?.['Metal_nut__geo_222'], 'Metal nut')
+  assert.deepEqual(validateCopy(guide(), scoped), [])
+  assert.deepEqual(validateCopy(guide(), { ...scoped, partNameScope: context.partNameScope }), [])
+  const bad = effectiveCopyContext('missing', { ...names, 'part:a': 'Bad_label' }, context)
+  assert.ok(validateCopy(guide(), { ...bad, partNameScope: context.partNameScope }).some(item => item.rule === 'INTERNAL_ID' && item.value === 'Bad_label'))
+})

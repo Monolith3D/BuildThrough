@@ -182,7 +182,7 @@ interface NamedItem {
 export function itemKeys(doc: PartNamesDocument | null, item: NamedItem): string[] {
   const name = item.name || '', id = item.componentId
   if (!id?.startsWith('part:')) return [name]
-  if (id.includes('@')) return [id, name]
+  if (id.includes('@')) return item.sizedPurchase ? [name, id] : [id, name]
   const keys = doc?.[bindings]
   const saved = doc?.libraryAliases
   const aliases = (saved && Object.hasOwn(saved, id) ? saved[id] : undefined) ?? (keys ? partAliases(keys, id, name) : [name])

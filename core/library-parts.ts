@@ -51,7 +51,7 @@ export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
   for (const [name, key] of exact) {
     if (key) continue
     const aliases = cadNames(name)
-    if (aliases.some(alias => current.get(alias))) byName.set(name, aliases)
+    if (aliases.some(alias => current.get(alias))) byName.set(name, [...new Set([name, partNameKey(name)])])
   }
   return { owners: new Map([...past, ...current]), byName, byId }
 }
@@ -72,7 +72,7 @@ export function partValue<T>(values: Record<string, T> | undefined, name: string
 export function byCadName<T>(values: Record<string, T>, keys: PartKeys): Record<string, T> {
   const result = new Map(Object.entries(values))
   for (const name of keys.byName.keys()) {
-    const value = partValue(values, name, keys)
+    const value = partValue(values, name, keys) ?? partValue(values, partNameKey(name))
     if (value !== undefined) result.set(name, value)
   }
   return Object.fromEntries(result)

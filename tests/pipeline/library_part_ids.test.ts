@@ -502,3 +502,22 @@ test('download pages retain stable ordering and text for only the lengths of lis
     assert.equal(bomOrdering(row)?.spec, 'Long')
   }
 })
+
+test('a plain custom part never uses the catalogue entry or order of its exact sibling', t => {
+  t.after(() => {
+    setPartNames(null)
+    setLibraryPartNames(null)
+  })
+  const parts = [{ comp: 'Nut', libraryId: 'a' }, { comp: 'Nut__custom' }]
+  const names = { Nut: 'Hex nut' }
+  setPartNames(withLibraryParts({ version: 1, names, texts: { Nut: { description: 'Hexagonal' } },
+    callouts: { Nut: 'Hex' }, ordering: { Nut: { file: 'hex.step' } } }, parts))
+  setLibraryPartNames({ version: 1, names: { ...names, 'part:a': 'Hex nut' } })
+  assert.equal(tablePartName('Nut'), 'Hex nut')
+  assert.equal(tablePartName('Nut__custom'), null)
+  assert.equal(partDescription('Nut__custom'), '')
+  assert.equal(partOrdering('Nut__custom'), null)
+  assert.equal(calloutPartName('Nut__custom'), null)
+  assert.equal(manualNameForComp('Nut__custom'), 'Nut')
+  assert.equal(byCadName(names, partKeys(parts))['Nut__custom'], undefined)
+})
