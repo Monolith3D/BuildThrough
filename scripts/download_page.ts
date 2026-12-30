@@ -1,5 +1,5 @@
 import { libraryKey, partAliases, partKeys, partNameKey } from '../core/library-parts.ts'
-import { BomRules, displayName } from '../pipeline/bom_items.ts'
+import { BomRules, displayName, instanceBaseName } from '../pipeline/bom_items.ts'
 import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -150,7 +150,7 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     const naming = new BomRules({ aliases: isRecord(rules['aliases']) ? rules['aliases'] as Record<string, string> : {} })
     const labels = new Map<string, Set<string>>(), hidden = new Map<string, Set<string>>()
     for (const part of listed) {
-      const label = displayName(String(part.comp ?? ''), naming)
+      const label = displayName(String(part.comp || '') || instanceBaseName(part.name), naming)
       if (!label) continue
       const group = gone.has(bare(part.occId)) ? hidden : labels
       const id = libraryKey(String(part.libraryId).trim()), names = group.get(id) ?? new Set<string>()
@@ -190,17 +190,25 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     const pieces = rule['name'].split('{mm}').map(piece => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return [new RegExp('^' + pieces.join('\\d+(?:\\.\\d+)?') + '$')];
   });
+  const lengths = new Set<string>()
   const aliases = new Map<string, string[]>()
   for (const row of data) {
     const id = String(row['componentId'] ?? '')
-    if (!id.startsWith('part:') || id.includes('@')) continue
-    const names = partAliases(keys, id, key(String(row['name'] ?? ''))).filter(name =>
+    if (!id.startsWith('part:')) continue
+    const label = String(row['name'] ?? '')
+    if (sized && Object.hasOwn(sized.bought, label)) lengths.add(id)
+    if (id.includes('@')) continue
+    const names = partAliases(keys, id, key(label)).filter(name =>
       !keys.owners.has(name) || visible.owners.get(name) === id)
     aliases.set(id, names)
     for (const name of names) named.add(name)
   }
+  const sizedId = (name: string): boolean => {
+    const split = name.lastIndexOf('@')
+    return split > 0 && lengths.has(name.slice(0, split)) && /^\d+(?:\.\d+)?$/.test(name.slice(split + 1))
+  }
   const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) =>
-    named.has(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value;
+    named.has(name) || sizedId(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value
   const unlinked = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => {
     if (!isRecord(entry)) return [name, entry];
     const { file: _file, fileLabel: _label, ...rest } = entry;

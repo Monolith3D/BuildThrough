@@ -191,8 +191,13 @@ export function itemKeys(doc: PartNamesDocument | null, item: NamedItem): string
 
 export function namesForItem(doc: PartNamesDocument | null, item: NamedItem): PartNamesDocument | null {
   const id = item.componentId, name = partNameKey(item.name || '')
-  if (!id?.startsWith('part:') || !name) return doc
   const keys = doc?.[bindings]
+  if (!id?.startsWith('part:')) {
+    if (!doc || !keys) return doc
+    const { [bindings]: _bindings, ...plain } = doc
+    return plain
+  }
+  if (!name) return doc
   if (!item.sizedPurchase && keys?.byName.get(name)?.[0] === id) return doc
   const scope = keys ?? partKeys([])
   const byName = new Map([[name, itemKeys(doc, { ...item, name })]])

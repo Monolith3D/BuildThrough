@@ -230,15 +230,12 @@ function normalizeExternalLinks(links: ExternalLinkInput[] | null | undefined): 
 function orderingFileLinks(item: BomItem | null | undefined, source: PartNamesDocument | null = partNamesDocument()): ExternalLinkInput[] {
   if (!item || item.kit) return [];
   if (item.orderingFiles) return item.orderingFiles;
+  const scoped = namesForItem(source, item)
   const linksOf = (names: readonly string[]) => names.flatMap(n => {
-    const o = partOrdering(n, source);
+    const o = partOrdering(n, scoped)
     return o?.file ? [{ title: o.fileLabel || 'File', url: o.file }] : [];
   });
-  if (item.componentId?.startsWith('part:')) {
-    const order = partOrdering(item.name || '', namesForItem(source, item))
-    return order?.file ? [{ title: order.fileLabel || 'File', url: order.file }] : []
-  }
-  const selected = linksOf(item.cadNames || []);
+  const selected = item.componentId?.startsWith('part:') ? [] : linksOf(item.cadNames || [])
   return selected.length ? selected : linksOf([String(item.name || '')]);
 }
 export const bomItemLinks = (item: BomItem | null | undefined) => normalizeExternalLinks([

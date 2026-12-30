@@ -431,3 +431,74 @@ test('downloads take aliases only from visible BOM occurrences and exclude share
   assert.doesNotMatch(JSON.stringify(page), /Helper|Heater|Hidden|Secret/)
   assert.deepEqual((page.configure?.partNames as PartNamesDocument).names, { Cover: 'Standard', Pin__geo_111: 'Locator' })
 })
+
+test('an exact library name wins over a sibling base without lending its ID to the sibling', t => {
+  t.after(() => setPartNames(null))
+  const exact = { occId: 'one', comp: 'Nut', libraryId: 'a', previousNames: ['Old'] }
+  const variant = { occId: 'two', comp: 'Nut__geo_111', libraryId: 'b' }
+  const plain = { occId: 'three', comp: 'Nut__custom', componentId: 'other' }
+  const doc = { version: 1, names: { 'part:a': 'Hex nut', 'part:b': 'Lock nut' },
+    callouts: { 'part:a': 'Hex', 'part:b': 'Lock' }, texts: { 'part:a': { description: 'Hexagonal' } },
+    ordering: { 'part:a': { spec: 'Hex' }, 'part:b': { spec: 'Lock' } } }
+  for (const parts of [[exact, variant, plain], [plain, variant, exact]]) {
+    setPartNames(withLibraryParts(doc, parts))
+    assert.equal(manualNameForComp('Nut'), 'Hex nut')
+    assert.equal(manualNameForComp('Nut__geo_111'), 'Lock nut')
+    assert.equal(manualNameForComp('Nut__custom'), 'Nut')
+    assert.equal(partDescription('Nut'), 'Hexagonal')
+    assert.equal(partDescription('Nut__custom'), '')
+    assert.equal(calloutPartName('Nut'), 'Hex')
+    assert.equal(partOrdering('Nut')?.spec, 'Hex')
+    assert.equal(partOrdering('Nut__custom'), null)
+    assert.equal(byCadName(doc.names, partKeys(parts))['Nut'], 'Hex nut')
+  }
+  const parts = [exact, { ...plain, comp: 'Nut__geo_222' }]
+  setPartNames(withLibraryParts(doc, parts))
+  assert.equal(manualNameForComp('Nut__geo_222'), 'Nut')
+  const legacy = { version: 1, names: { Nut: 'Standard nut' }, ordering: { Nut: { spec: 'Standard' } } }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix: { axes: [], rows: [] }, manifest: { demo: { parts } },
+    bom: bomItemsDocument(parts), partNames: legacy })
+  for (const table of [withLibraryParts(legacy, parts), page.configure?.partNames]) {
+    setPartNames(table)
+    const row = { name: 'Nut', componentId: 'part:a' }
+    assert.equal(tablePartName('Nut', bomRowNames(row)), 'Standard nut')
+    assert.equal(bomOrdering(row)?.spec, 'Standard')
+  }
+})
+
+test('ordinary rows do not inherit an unrelated library order through their display name', t => {
+  t.after(() => setPartNames(null))
+  const parts = [{ comp: 'Motor', libraryId: 'm', previousNames: ['Old motor'] }]
+  const doc = { version: 1, names: { 'part:m': 'Library motor', Motor: 'Plain motor' },
+    texts: { 'part:m': { description: 'Library description' } },
+    ordering: { 'part:m': { spec: 'Library', file: 'motor.step' }, Motor: { spec: 'Plain' } } }
+  setPartNames(withLibraryParts(doc, parts))
+  for (const row of [{ componentId: 'asm:motor' }, { componentId: 'cmp_short@350' }, { componentId: 'plain', cadNames: ['Motor'] }, {}]) {
+    const item = { ...row, name: 'Motor' }
+    assert.equal(tablePartName('Motor', bomRowNames(item)), 'Plain motor')
+    assert.equal(partDescription('Motor', bomRowNames(item)), '')
+    assert.equal(bomOrdering(item)?.spec, 'Plain')
+    assert.deepEqual(bomItemLinks(item), [])
+  }
+  assert.equal(tablePartName('Motor'), 'Library motor')
+})
+
+test('download pages retain stable ordering and text for only the lengths of listed purchases', t => {
+  t.after(() => setPartNames(null))
+  const parts = [{ occId: 'm', comp: 'Motor', libraryId: 'm' }, { occId: 'n', comp: 'Nut', libraryId: 'n' }]
+  const sized = { at: { length: 300 }, bought: { Motor: { mm: 'length', name: 'Motor {mm}' } } }
+  const bom = bomItemsDocument(parts, new BomRules({ sized }))
+  const names = { 'part:m@350.5': 'Long motor', 'part:m@rear': 'Hidden rear', 'part:n@350': 'Hidden nut' }
+  const doc = { version: 1, names, callouts: names, ordering: { 'part:m@350.5': { spec: 'Long' } },
+    texts: { 'part:m@350.5': { description: '350.5 mm' } } }
+  const manifest = { demo: { parts } }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix: { axes: [], rows: [] }, manifest, bom, partNames: doc })
+  assert.doesNotMatch(JSON.stringify(page), /Hidden/)
+  const row = at(sizedBomRows(bomRowsForOccurrences(bom, manifest, ['m']).rows, sized, { length: 350.5 }).rows, 0)
+  for (const table of [withLibraryParts(doc, parts), page.configure?.partNames]) {
+    setPartNames(table)
+    assert.equal(tablePartName('Motor 350.5', bomRowNames(row)), 'Long motor')
+    assert.equal(partDescription('Motor 350.5', bomRowNames(row)), '350.5 mm')
+    assert.equal(bomOrdering(row)?.spec, 'Long')
+  }
+})

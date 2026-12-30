@@ -21,7 +21,7 @@ function cadNames(comp: string): string[] {
 }
 
 export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
-  const current = new Map<string, string | null>(), past = new Map<string, string | null>()
+  const exact = new Map<string, string | null>(), current = new Map<string, string | null>(), past = new Map<string, string | null>()
   function claim(owners: Map<string, string | null>, name: string, key: string | null) {
     owners.set(name, owners.has(name) && owners.get(name) !== key ? null : key)
   }
@@ -29,11 +29,14 @@ export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
   for (const part of parts) {
     const id = part.libraryId?.trim(), key = id ? libraryKey(id) : null
     if (key && !byId.has(key)) byId.set(key, [])
-    for (const name of cadNames(part.comp || '')) claim(current, name, key)
+    const comp = exactPartKey(part.comp || '')
+    if (comp) claim(exact, comp, key)
+    for (const name of cadNames(comp)) claim(current, name, key)
     if (key) for (const old of part.previousNames ?? []) {
       for (const name of cadNames(old)) claim(past, name, key)
     }
   }
+  for (const [name, key] of exact) current.set(name, key)
   const byName = new Map<string, string[]>()
   function append(key: string, name: string) {
     byId.get(key)?.push(name)
@@ -44,6 +47,11 @@ export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
     if (!key) continue
     const own = cadNames(name).filter(alias => current.get(alias) === key)
     byName.set(name, [...new Set([key, ...own, ...byId.get(key) ?? []])])
+  }
+  for (const [name, key] of exact) {
+    if (key) continue
+    const aliases = cadNames(name)
+    if (aliases.some(alias => current.get(alias))) byName.set(name, aliases)
   }
   return { owners: new Map([...past, ...current]), byName, byId }
 }
