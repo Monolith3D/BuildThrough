@@ -19,7 +19,7 @@ export function checkPair(pair: PairMatrix, name: string) {
     if (![...ids, ...third ? [third] : []].some(id => axis.startsWith(id + '.') && axis.length > id.length + 1)) throw new Error(name + ': unknown field ' + axis);
   };
   for (const row of pair.rows) {
-    if (row.with !== undefined && (parseMemberIds(row.with)?.length !== 1 || ids.includes(row.with))) throw new Error(name + ': invalid third project ' + row.with);
+    if (row.with !== undefined && (typeof row.with !== 'string' || !PROJECT_RE.test(row.with) || ids.includes(row.with))) throw new Error(name + ': invalid third project ' + String(row.with));
     if (row.target && (!ids.includes(row.target.project) || !Array.isArray(row.target.occurrences) || !row.target.occurrences.length)) throw new Error(name + ': unknown part target');
     for (const [axis, marks] of Object.entries(row.cells)) {
       if (axis !== 'pair') field(axis, row.with);

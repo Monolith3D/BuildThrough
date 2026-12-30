@@ -167,7 +167,21 @@ test('a rule between two projects can wait for a third one, whose options it may
   assert.equal(build(['box','knob'],{colour:'red',fit:'large'}).fit,'large','without the third project nothing is asked');
   assert.equal(build(['box','lamp'],{colour:'red',power:'strong',seat:'wall'}).power,'strong','nor without the pair itself');
   assert.doesNotThrow(() => checkPair(waits,'box+knob'));
-  for (const wrong of ['box','Lamp','a+b','']) assert.throws(() => checkPair({...waits,rows:[{with:wrong,cells:{}}]},'box+knob'),/invalid third project/,wrong);
+  for (const wrong of ['box','Lamp','a+b','',' box ',['box'],7] as string[]) assert.throws(() => checkPair({...waits,rows:[{with:wrong,cells:{}}]},'box+knob'),/invalid third project/,String(wrong));
   for (const row of [{cells:{'lamp.power':{strong:'out' as const}}},{with:'lamp',cells:{'lamb.power':{strong:'out' as const}}},{with:'lamp',cells:{},when:{'door.hinge':['left']}}]) assert.throws(() => checkPair({...waits,rows:[row]},'box+knob'),/unknown field/);
   assert.throws(() => checkPair({...waits,sizes:[{dim:'width',min:1,max:2,when:{'lamp.power':['weak']}}]},'box+knob'),/unknown field/);
+});
+test('a rule that waits for a third project closes the way through that project only', () => {
+  const pairs: PairMatrix[] = [{projects:['a','b'],rows:[{with:'c',cells:{pair:{both:'out'}},reason:'No c with a and b.'}]},...[['x','c'],['b','c'],['x','d'],['b','d']].map(ids => ({projects:ids as [string,string],rows:[]}))];
+  for (const order of [pairs,[...pairs].reverse()]) {
+    assert.equal(evaluateSelection(['a','b','c'],order),'No c with a and b.');
+    assert.equal(evaluateSelection(['a','x'],order),'x needs d to connect.');
+  }
+});
+test('a rule that waits for a third project neither moves the pages nor counts as an answer of the pair', () => {
+  const first = project('first',{y:'1 2'},5), second = project('second',{y:'1 2'},1), third = project('third',{z:'1 2'},1);
+  const waits = {with:'third',cells:{'first.y':{2:'need' as const}},reason:'It hits the third.'}, open = (list: typeof members, rows: PairMatrix['rows']) => combineMatrices(list,[{projects:['first','second'],rows},{projects:['first','third'],rows:[]}],'first');
+  for (const list of [[first,second],[first,second,third]]) assert.deepEqual(open(list,[waits]).tabs?.map(({id}) => id),open(list,[]).tabs?.map(({id}) => id));
+  const doc = open([first,second,third],[{cells:{'second.y':{1:'need'}},when:{'first.y':['1']}},{with:'third',cells:{'second.y':{2:'out'}},reason:'It hits the third.'}]), y = doc.combination?.field('second.y');
+  assert.equal(doc.axes.find(({id}) => id === y)?.inherited,undefined,'the first project alone leaves it open, so the page keeps the choice and its reason');
 });
