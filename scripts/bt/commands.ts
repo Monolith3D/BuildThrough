@@ -9,14 +9,14 @@ import { Refused, refuse } from '../../server/joins/model.ts';
 import { HOW_EXAMPLES, LOOKUP_OPS, OP_SPECS, READ_OPS, WRITE_OPS } from '../../server/joins/ops.ts';
 import { storePaths } from '../../server/joins/store.ts';
 import { errorText } from '../../server/errors.ts';
-import { isInside, takeLock } from '../../server/files.ts';
+import { isInside, resolvePath, takeLock } from '../../server/files.ts';
 import { projectFolders } from '../../server/project_files.ts';
 import { guideSections, GUIDE_FILE } from './docs.ts';
 import { diff, find, folderOf, show, statusOf } from './files.ts';
 import { applyImport, importProject, sync, verify } from './lifecycle.ts';
 import { type Envelope, failure, keepFile, type Problem, render, type Reply } from './reply.ts';
 import { stampsOf } from './stamp.ts';
-import { COMMANDS, type Json, nearest, projectsOf, type Request, withDefaults, writes } from './surface.ts';
+import { COMMANDS, type Json, nearest, projectsOf, type Request, withDefaults, writes, writtenProjects } from './surface.ts';
 
 export interface Hooks { engine: string; onProgress: (text: string) => void }
 interface Body { ok: boolean; data?: unknown; problems?: Problem[] }
@@ -164,18 +164,20 @@ function lockAll(files: readonly string[]): () => void {
   return release;
 }
 
-async function guarded(request: Request, projects: string[], work: () => Promise<Body>): Promise<Body> {
+async function guarded(request: Request, work: () => Promise<Body>): Promise<Body> {
   if (!writes(request)) return work();
-  const { marker } = request, known = projectFolders(), named = typeof request.fields['projectDir'] === 'string' ? path.resolve(request.cwd, request.fields['projectDir']) : null;
+  const { marker, fields: { projectDir } } = request, projects = writtenProjects(request), known = projectFolders();
+  if (projectDir !== undefined && typeof projectDir !== 'string') refuse('BAD_SHAPE', '--project-dir is one folder');
+  const named = projectDir === undefined ? null : path.resolve(request.cwd, projectDir);
   const folders = projects.flatMap(project => [...new Set([known.find(({ id }) => id === project)?.folder, named])].flatMap(folder => folder ? [{ project, folder }] : []));
   const closed = (names: readonly string[]): never => refuse('READ_ONLY', `${names.join(', ')} is open for reading only, so nothing was written`, { alternatives: ['check the guide out, then send the write again'] });
-  if (marker !== undefined && markerText(marker) === null) closed(projects);
+  if (marker !== undefined && !fs.existsSync(marker) && !fs.existsSync(`${marker}.lock`)) closed(projects);
   const release = lockAll(marker === undefined ? folders.map(({ folder }) => folder).filter(folder => fs.existsSync(folder)).map(folderLock).sort() : [`${marker}.lock`]);
   try {
     const held = marker === undefined ? null : markerText(marker);
     if (marker !== undefined) {
-      const root = held === null ? null : path.dirname(fs.realpathSync(marker)), real = (folder: string): string => fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
-      const outside = projects.filter(project => { const own = folders.filter(folder => folder.project === project); return !root || !own.length || own.some(({ folder }) => !isInside(real(folder), root)); });
+      const root = held === null ? null : path.dirname(fs.realpathSync(marker));
+      const outside = projects.filter(project => { const own = folders.filter(folder => folder.project === project); return !root || !own.length || own.some(({ folder }) => !isInside(resolvePath(folder), root)); });
       if (outside.length) closed(outside);
     }
     return await receipted(folders, marker, held, work);
@@ -202,7 +204,7 @@ export async function perform(request: Request, hooks: Hooks): Promise<Reply> {
     if (command === 'guide' && !projectFolders().some(({ id }) => id === project)) refuse('UNKNOWN_SECTION', `no section or project ${project}`, { alternatives: [...guideSections(), ...projectFolders().map(({ id }) => id)] });
     if (!COMMANDS[command] && !OP_SPECS[command]) refuse('UNKNOWN_COMMAND', `no command ${command}`, { alternatives: nearest(command) });
     if (command !== 'batch' && command !== 'import' && command !== 'apply' && command !== 'seed') folderOf(project);
-    const body = await guarded(request, projects, () => run(request, project, hooks)), rev = isObject(body.data) ? body.data['rev'] ?? body.data['revision'] : undefined;
+    const body = await guarded(request, () => run(request, project, hooks)), rev = isObject(body.data) ? body.data['rev'] ?? body.data['revision'] : undefined;
     const root = projects.length === 1 ? projectFolders().find(({ id }) => id === project)?.folder : undefined;
     envelope = { ok: body.ok, ...frame, ...(root ? { root } : {}), ...(typeof rev === 'number' ? { revision: rev } : {}), ...(body.data === undefined ? {} : { data: body.data }), problems: body.problems ?? [], ...(command === 'guide' ? { files: [GUIDE_FILE] } : {}) };
   } catch (error) {

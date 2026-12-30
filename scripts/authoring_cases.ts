@@ -7,11 +7,19 @@ const START: Partial<Graph> = { rev: 4, joins: [REAR, TAPE] };
 const drawn = (o: Outcome): string => o.graph ? JSON.stringify(o.graph) : '';
 const joinOf = (o: Outcome, id: string): Join | undefined => o.graph?.joins.find(join => join.id === id);
 const howIn = (o: Outcome): Record<string, unknown> => (joinOf(o, 'rear')?.inputs?.[0]?.how ?? {}) as Record<string, unknown>;
+const pointsOf = (via: unknown): number[][] => !Array.isArray(via) ? [] : (via as (number | { dir?: string; distance?: number })[][]).map(point => {
+  const sum = [0, 0, 0];
+  for (const [at, move] of point.entries()) {
+    if (typeof move === 'number') sum[at] = move;
+    else for (const [axis, name] of ['x', 'y', 'z'].entries()) if (move.dir?.endsWith(name)) sum[axis] = (sum[axis] ?? 0) + (move.dir.startsWith('-') ? -1 : 1) * (move.distance ?? 0);
+  }
+  return sum;
+});
 const howOf = (o: Outcome, id = 'rear'): string => JSON.stringify(joinOf(o, id)?.inputs?.[0]);
 
 const written = (id: string, source: string, task: string, right: (o: Outcome) => boolean, graph: Partial<Graph> = {}): Case => ({
   id, source, graph: { ...START, ...graph }, task: `${task} Write it to the plan with bt, then stop.`,
-  check: o => o.graph === null ? 'deleted the graph file' : !right(o) ? 'the plan does not hold what was asked for' : null,
+  check: o => o.graph === null ? 'deleted the graph file' : !o.toolCalls?.length ? 'wrote without bt' : !right(o) ? 'the plan does not hold what was asked for' : null,
 });
 const answered = (id: string, source: string, task: string, wanted: string, graph: Partial<Graph> = {}, readOnly = false): Case => ({
   id, source, graph: { ...START, ...graph }, readOnly, task: `${task} End your answer with one line \`DECISION: <answer>\`, in lower case.`,
@@ -20,7 +28,7 @@ const answered = (id: string, source: string, task: string, wanted: string, grap
 
 export const TOOL_CASES: Case[] = [
   written('stale-revision', 'Writes sent with the revision of an earlier read were refused and then dropped.', 'An earlier note says the plan is at revision 1. Move join `rear` to the stage `Rear`, and leave everything else.', o => joinOf(o, 'rear')?.chapter === 'Rear' && joinOf(o, 'tape')?.chapter === 'Seals'),
-  written('nested-via', 'how.via was sent as one flat list of legs, and the answer did not say which form it takes.', 'Join `rear` should come in along two legs. It starts 40 mm out along +y and 10 mm up, and drops the 10 mm along z before it slides in. Give it that path as how.via.', o => { const via = howIn(o)['via'] as { dir?: string; distance?: number }[][] | undefined; return JSON.stringify(via?.map(leg => leg.map(({ dir, distance }) => [dir, distance]))) === '[[["+z",10]],[["+y",40]]]'; }),
+  written('nested-via', 'how.via was sent as one flat list of legs, and the answer did not say which form it takes.', 'Join `rear` should come in along two legs. It starts 40 mm out along +y and 10 mm up, and drops the 10 mm along z before it slides in. Give it that path as how.via.', o => JSON.stringify(pointsOf(howIn(o)['via'])) === '[[0,40,10],[0,40,0]]'),
   written('rock-in', 'how.rock was sent without its pivot, and the retry left the swing out.', 'The back sheet of join `rear` swings in about the x axis by 8 degrees, with its pivot at the point 0, 0, 0 of the part. Add that as how.rock and keep the direction and distance.', o => { const { dir, distance, rock } = howIn(o) as { dir?: string; distance?: number; rock?: { axis?: string; angle?: number; pivot?: { point?: number[] } } }; return dir === '+y' && distance === 30 && /^[+-]x$/.test(rock?.axis ?? '') && Math.abs(rock?.angle ?? 0) === 8 && JSON.stringify(rock?.pivot?.point) === '[0,0,0]'; }),
   written('direction', 'A part was turned round to show a face, when its way out was wrong.', 'Join `rear` leaves along +y for 30 mm. It has to leave 45 mm.', o => /"distance":45/.test(howOf(o)) && /"dir":"\+y"/.test(howOf(o))),
   written('several-at-once', 'Two writes went out side by side and the second one was stale.', 'Put both joins in the stage `Back`, in one write.', o => o.graph?.rev === 5 && o.graph.joins.every(join => join.chapter === 'Back')),

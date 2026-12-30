@@ -72,7 +72,7 @@ export const OP_SPECS: Readonly<Record<string, OpSpec>> = {
 
 export const HOW_EXAMPLES: Readonly<Record<string, Json>> = {
   rock: { kind: 'place', dir: '+y', distance: 30, rock: { axis: '+x', pivot: { part: { name: '*_back_sheet' }, point: [0, 0, 0] }, angle: 8 } },
-  via: { kind: 'path', via: [[{ dir: '+z', distance: 10 }], [{ dir: '+y', distance: 40 }]] },
+  via: { kind: 'path', via: [[{ dir: '+y', distance: 60 }, { dir: '+z', distance: 20 }], [{ dir: '+y', distance: 60 }]] },
 };
 export const TYPE_NOTES: Readonly<Record<string, string>> = {
   Join: [
@@ -84,7 +84,7 @@ export const TYPE_NOTES: Readonly<Record<string, string>> = {
   Input: 'One of part, result or stack (deepest first). threadedInto or threadedOnto turns the whole unit on that thread. held "threaded" drives into the receiver first.',
   How: [
     'dir: "+x" to "-z", [x, y, z], "head", "-head", "axis", "-axis" or "outward". Millimetres, Z up.',
-    'via holds paths, start first and the seat left out: [[{"dir": "+z", "distance": 20}], [{"dir": "+x", "distance": 10}]] or [[x, y, z], ...].',
+    'via holds the points it passes, each measured from the seat, start first and the seat left out. 60 mm out and 20 mm up, then down, then in: [[{"dir": "+y", "distance": 60}, {"dir": "+z", "distance": 20}], [{"dir": "+y", "distance": 60}]] or [[0, 60, 20], [0, 60, 0]].',
     'rock swings the part in. Its pivot is a point of a part in millimetres, or at: [0 to 1, ...] in its extents. thread {pitch, length} only when the name and the CAD do not say.',
   ].join('\n'),
   Selector: [

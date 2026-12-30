@@ -159,7 +159,7 @@ const reason = 'Asked for in review.', write = (body: unknown): Asked => ['edit'
 const how = (more: object): Asked => write({ op: 'edit', id: 'rear', set: { inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '+y', distance: 30, ...more } }] } });
 const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
   'stale-revision': { asked: write({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }) },
-  'nested-via': { asked: write({ op: 'edit', id: 'rear', set: { inputs: [{ part: { name: '*_back_sheet' }, how: HOW_EXAMPLES['via'] }] } }) },
+  'nested-via': { asked: write({ op: 'edit', id: 'rear', set: { inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'path', via: [[{ dir: '+y', distance: 40 }, { dir: '+z', distance: 10 }], [{ dir: '+y', distance: 40 }]] } }] } }) },
   'rock-in': { asked: how(HOW_EXAMPLES['rock'] ?? {}) },
   direction: { asked: how({ distance: 45 }) },
   'several-at-once': { asked: write([{ op: 'edit', id: 'rear', set: { chapter: 'Back' } }, { op: 'edit', id: 'tape', set: { chapter: 'Back' } }]) },

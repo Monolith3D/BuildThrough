@@ -50,6 +50,9 @@ export function projectsOf({ command, words, fields, body }: Request): string[] 
   return named === undefined ? [] : [String(named)];
 }
 
+export const writtenProjects = (request: Request): string[] => request.command !== 'batch' ? projectsOf(request)
+  : [...new Set(listed(request.body).filter(item => opWrites(String(item['op']), item)).map(item => String(item['dataset'] ?? '')))].sort();
+
 const LOOKUPS = new Set(['guide', 'status', 'find', 'show', 'diff', 'configuration', 'facts', 'catalog', 'inventory']);
 export const isLookup = ({ command, fields, body }: Request): boolean => LOOKUPS.has(command) && ![fields, ...listed(body)].some(({ joined }) => joined === true);
 export const laneOf = (request: Request): string => isLookup(request) ? 'lookups' : projectsOf(request).join(',');

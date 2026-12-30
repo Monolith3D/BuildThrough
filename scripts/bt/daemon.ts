@@ -13,7 +13,7 @@ import { alwaysReadable, deadlineSeconds, isLookup, laneOf, projectsOf, type Req
 import type { FromWorker, ToWorker } from './worker.ts';
 
 const setting = (name: string, usual: number): number => { const value = Number(process.env[name]); return value > 0 ? value : usual; };
-const WORKERS = 4, PER_LANE = 2, SECOND_AFTER_MS = 2000, ABANDONED_MS = 120_000;
+const WORKERS = 5, READS = 2, SECOND_AFTER_MS = 2000, ABANDONED_MS = 120_000;
 const IDLE_MS = setting('BT_IDLE_SECONDS', 900) * 1000, WORKER_FILE = process.env['BT_WORKER'] ?? path.join(import.meta.dirname, 'worker.ts');
 
 interface Job { id: number; request: Request; lane: string; projects: string[]; lookup: boolean; write: boolean; connection: net.Socket; seconds: number; started: number; timer?: NodeJS.Timeout }
@@ -27,12 +27,13 @@ try { fs.truncateSync(`${socket}.log`); } catch {}
 
 const stampNow = (): string => engineStamp(pluginsRoots());
 const stamp = stampNow(), engine = `${path.basename(ROOT)}@${stamp}`;
-const queue: Job[] = [], workers = new Set<Worker>(), started = Date.now();
+const queue: Job[] = [], held: net.Socket[] = [], workers = new Set<Worker>(), started = Date.now();
 const replies = new Set<Promise<void>>();
-let ids = 0, used = Date.now(), checked = Date.now(), leaving = false;
+let ids = 0, used = Date.now(), checked = Date.now(), leaving = false, handedOver = false, ending = false;
 
 const tell = (connection: net.Socket, message: unknown): void => { if (!connection.destroyed) connection.write(JSON.stringify(message) + '\n'); };
-const answer = (connection: net.Socket, reply: Reply): void => { used = Date.now(); const sent = finalReply(connection, { reply }).finally(() => { replies.delete(sent); }); replies.add(sent); };
+const send = (connection: net.Socket, message: { reply: Reply } | { moved: true }): void => { used = Date.now(); const sent = finalReply(connection, message).finally(() => { replies.delete(sent); }); replies.add(sent); };
+const answer = (connection: net.Socket, reply: Reply): void => { send(connection, { reply }); };
 const refuse = (job: Job, code: string, message: string, more: Partial<Problem> = {}): void => { answer(job.connection, render({ ...failure(job.request.command, code, message, more), engine })); };
 
 function stop(worker: Worker): void {
@@ -85,8 +86,8 @@ const waitsFor = (job: Job, earlier: Job): boolean => earlier.write && shares(jo
 function workerFor(job: Job, now: number): Worker | null {
   const busy = [...workers].flatMap(({ job: running }) => running ? [running] : []), own = [...workers].filter(({ lane }) => lane === job.lane), idle = own.filter(w => !w.job).sort((a, b) => b.used - a.used)[0];
   if (busy.some(running => waitsFor(job, running)) || queue.slice(0, queue.indexOf(job)).some(earlier => waitsFor(job, earlier))) return null;
-  const alike = busy.filter(running => running.lookup === job.lookup && shares(job, running));
-  if (alike.length >= (job.lookup ? 1 : PER_LANE)) return null;
+  const alike = busy.filter(running => running.lookup === job.lookup && running.write === job.write && shares(job, running));
+  if (alike.length >= (job.lookup || job.write ? 1 : READS)) return null;
   if (idle) return idle;
   if (alike.some(({ started: since }) => now - since < SECOND_AFTER_MS)) return null;
   if (workers.size >= WORKERS) {
@@ -111,10 +112,13 @@ function schedule(): void {
   }
   clearTimeout(again);
   if (queue.length) again = setTimeout(schedule, SECOND_AFTER_MS / 2);
-  else if (leaving && ![...workers].some(w => w.job)) void leave();
+  if (leaving && ![...workers].some(w => w.job?.write)) handOver();
+  if (leaving && ![...workers].some(w => w.job)) void leave();
 }
 
 async function leave(): Promise<void> {
+  if (ending) return;
+  ending = true;
   const open = [...workers];
   const gone = Promise.all(open.map(({ child }) => new Promise(resolve => { child.once('exit', resolve); if (child.connected) child.send({ close: true } satisfies ToWorker); })));
   await Promise.race([Promise.all([gone, ...replies]), new Promise(resolve => setTimeout(resolve, 6000))]);
@@ -124,14 +128,21 @@ async function leave(): Promise<void> {
 function retire(): void {
   if (leaving) return;
   leaving = true;
+  held.push(...queue.splice(0).map(({ connection }) => connection));
+}
+function handOver(): void {
+  if (handedOver) return;
+  handedOver = true;
   server.close();
   if (!WINDOWS) fs.rmSync(socket, { force: true });
   release?.();
+  for (const connection of held.splice(0)) send(connection, { moved: true });
 }
 
 function halt(): boolean {
+  const waiting = queue.splice(0);
   retire();
-  for (const job of queue.splice(0)) refuse(job, 'STOPPED', `${job.request.command} was not started, because the warm process was stopped`);
+  for (const job of waiting) refuse(job, 'STOPPED', `${job.request.command} was not started, because the warm process was stopped`);
   for (const worker of [...workers]) if (worker.job && !worker.job.write) {
     const job = finish(worker) as Job;
     stop(worker);
@@ -156,8 +167,8 @@ function receive(connection: net.Socket, line: string): void {
   if (trace) fs.appendFileSync(trace, `${request.command}\n`);
   if (now - checked > 1000) { checked = now; if (stampNow() !== stamp) retire(); }
   if (connection.destroyed) { schedule(); return; }
-  if (leaving) { void finalReply(connection, { moved: true }).then(schedule); return; }
-  if (request.command === 'daemon' && request.words[0] === 'stop') { void finalReply(connection, { reply: { ok: true, text: halt() ? 'stopping after the write that runs\n' : 'stopped\n' } }).then(schedule); return; }
+  if (request.command === 'daemon' && request.words[0] === 'stop') { answer(connection, { ok: true, text: halt() ? 'stopping after the write that runs\n' : 'stopped\n' }); schedule(); return; }
+  if (leaving && request.command !== 'daemon') { held.push(connection); schedule(); return; }
   const quick = light(request);
   if (quick) { answer(connection, quick); return; }
   tell(connection, { accepted: true });
@@ -182,5 +193,5 @@ const server = net.createServer(connection => {
   });
 });
 server.listen(socket, () => { if (!WINDOWS) fs.chmodSync(socket, 0o600); });
-setInterval(() => { if (!queue.length && ![...workers].some(w => w.job || w.proving) && Date.now() - used > IDLE_MS) { retire(); void leave(); } }, Math.min(30_000, IDLE_MS / 2)).unref();
+setInterval(() => { if (!queue.length && ![...workers].some(w => w.job || w.proving) && Date.now() - used > IDLE_MS) { retire(); schedule(); } }, Math.min(30_000, IDLE_MS / 2)).unref();
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { halt(); schedule(); });

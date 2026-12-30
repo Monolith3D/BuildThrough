@@ -106,11 +106,17 @@ test('a write needs the checkout, and one that loses it says so', async () => {
 test('a write waits for a save of its checkout, and lands in it alone', async () => {
   const { revision } = ((await ask('status')).data?.['plan'] as { revision: number }), marker = path.join(folder, '.writable'), title: Json = { op: 'set-text', id: 'rear', title: 'After the save' };
   fs.writeFileSync(marker, 'checkout 3');
-  const saving = spawn('flock', [`${marker}.lock`, process.execPath, '-e', `process.stdout.write('held'); setTimeout(() => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'checkout 4'); }, 700)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const saving = spawn('flock', [`${marker}.lock`, process.execPath, '-e', `require('node:fs').rmSync(${JSON.stringify(marker)}); process.stdout.write('held'); setTimeout(() => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'checkout 4'); }, 700)`], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise(resolve => { saving.stdout.once('data', resolve); });
   const written = await edit(revision, title, { marker });
   assert.equal(written.ok, true, JSON.stringify(written));
   assert.equal(fs.readFileSync(marker, 'utf8'), 'checkout 4', 'the write came after the save');
+  assert.deepEqual(codes(await ask('apply', [], { marker, fields: { projectDir: [folder, ENCLOSURE], promote: true } })), ['BAD_SHAPE']);
+  fs.symlinkSync(root, path.join(folder, 'out'));
+  assert.deepEqual(codes(await ask('apply', [], { marker, fields: { projectDir: path.join(folder, 'out', 'new'), promote: true } })), ['READ_ONLY'], 'a link leads out of the checkout');
+  fs.rmSync(path.join(folder, 'out'));
+  const mixed = await ask('batch', [], { marker, body: [{ op: 'facts', dataset: 'elsewhere' }, { ...title, dataset: 'enclosure', expectedRev: revision + 1, reason: 'Read the one, write the other.', title: 'Mixed' }] });
+  assert.deepEqual((mixed.data?.['written'] as Json[]).map(({ project }) => project), ['enclosure'], JSON.stringify(mixed));
   for (const command of ['apply', 'edit']) assert.deepEqual(codes(await ask(command, [], { marker, fields: { projectDir: ENCLOSURE, promote: true }, body: title })), ['READ_ONLY'], `${command} into a folder outside the checkout`);
   fs.rmSync(marker);
 });
@@ -171,7 +177,7 @@ test('a stuck project ends at its deadline and never holds up another one', { ti
   assert.deepEqual([other.code, other.out], [0, 'fans\n']);
   assert.equal(ended, 0, 'the stuck reads are still running');
   const daemon = JSON.parse((await bt(env, 'daemon', 'status')).out) as { data: { workers: unknown[] } };
-  assert.ok(daemon.data.workers.length <= 4);
+  assert.ok(daemon.data.workers.length <= 5);
   for (const { code, out } of await Promise.all(stuck)) {
     assert.equal(code, 1);
     assert.match(out, /TIMED_OUT[\s\S]*unchecked, never a pass/);
@@ -209,12 +215,23 @@ test('writes that share a project never overlap, and a stop waits for the one th
   assert.equal(fs.readFileSync(log, 'utf8'), 'both in\n', 'a status does not wait for a write');
   await Promise.all([batch, ...later]);
   assert.equal(fs.readFileSync(log, 'utf8'), 'both in\nboth out\nzero in\nzero out\nzero in\nzero out\n');
-  const last = bt(env, 'edit', 'zero', '--wait', '1500'), stuck = bt(env, 'walk', 'fans', '--wait', 'forever');
+  const last = bt(env, 'edit', 'zero', '--wait', '1500', '--log', path.join(root, 'order-3.log')), stuck = bt(env, 'walk', 'fans', '--wait', 'forever');
   while (asked() < 6) await turn();
-  assert.match((await bt(env, 'daemon', 'stop')).out, /^stopp/);
+  assert.equal((await bt(env, 'daemon', 'stop')).out, 'stopping after the write that runs\n');
+  assert.equal((await bt(env, 'graph', 'zero', '--log', path.join(root, 'order-3.log'))).code, 0);
+  assert.equal(fs.readFileSync(path.join(root, 'order-3.log'), 'utf8'), 'zero in\nzero out\nzero in\nzero out\n', 'the next process answers after the write, not beside it');
   assert.deepEqual([(await last).code, (await stuck).code], [0, 1]);
   assert.match((await stuck).out, /STOPPED/);
-  assert.equal((await bt(env, 'daemon', 'status')).out, 'not running\n');
+});
+
+test('a switch takes no word after it', { timeout: 60000 }, async () => {
+  const seen = path.join(root, 'echo.mjs');
+  fs.writeFileSync(seen, "process.on('disconnect', () => process.exit(0)); process.on('message', m => { if ('close' in m) process.exit(0); const { words, fields, body } = m.request; process.send({ id: m.id, reply: { ok: true, text: JSON.stringify([words, fields, body ?? null]) } }); });");
+  const env = environment({ BT_WORKER: seen }), of = async (...args: string[]): Promise<unknown> => JSON.parse((await bt(env, ...args)).out);
+  assert.deepEqual(await of('sync', '--write', 'zero'), [['zero'], { write: true }, null]);
+  assert.deepEqual(await of('catalog', 'zero', '--joined', '*_sheet'), [['zero', '*_sheet'], { joined: true }, null]);
+  assert.deepEqual(await of('compile', 'zero', '--write', '{"arrivals":false}'), [['zero'], { write: true }, { arrivals: false }]);
+  assert.deepEqual(await of('compile', 'zero', '--write', 'false', '--tint=false'), [['zero'], { write: false, tint: false }, null]);
 });
 
 test('deadlines follow the slowest request asked for', () => {
