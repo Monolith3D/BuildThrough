@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readComponentMeshes, writeComponentMeshes, type ComponentMeshes } from './component_meshes.ts';
 import * as fidelity from './source_fidelity.ts';
 import { at, got } from '../server/checked.ts';
 import { jsonEquals } from '../server/json_value.ts';
@@ -78,27 +79,20 @@ export function mergeIntakes(sources: string[], outDir: string): Dict {
   const renamed = new Map(sortedComps.map((comp, i) => [comp, at(merged, i)]));
   const nameOf = (comp: unknown): unknown => (typeof comp === 'string' ? renamed.get(comp) ?? comp : comp);
 
-  fs.mkdirSync(path.join(outDir, 'components'), { recursive: true });
+  fs.mkdirSync(outDir, { recursive: true });
   const objMap: Record<string, string> = {};
   const contractComponents: Dict = {};
   const tessellationMm: Dict = {};
-  const files = new Set<string>();
+  const files = new Set<string>(), meshes: ComponentMeshes = new Map(), read = new Map(intakes.map(intake => [intake, readComponentMeshes(intake.dir)]));
   for (const comp of sortedComps) {
     const { from } = got(components, comp);
     const name = got(renamed, comp);
     const file = String(from.objMap[comp]);
-    const stem = file.replace(/\.obj$/i, '');
     const target = name === comp ? file : `${fidelity.componentKey(name)}.obj`;
-    const targetStem = target.replace(/\.obj$/i, '');
     if (files.has(target.toLowerCase())) throw new InputError(`merged component files collide: ${target}`);
     files.add(target.toLowerCase());
     objMap[name] = target;
-    for (const entry of fs.readdirSync(path.join(from.dir, 'components'))) {
-      const src = path.join(from.dir, 'components', entry);
-      if (entry === `${stem}.mtl`) fs.copyFileSync(src, path.join(outDir, 'components', `${targetStem}.mtl`));
-      else if (entry === file && target === file) fs.copyFileSync(src, path.join(outDir, 'components', target));
-      else if (entry === file) fs.writeFileSync(path.join(outDir, 'components', target), fs.readFileSync(src, 'utf8').replace(/^mtllib .*$/m, `mtllib ${targetStem}.mtl`), 'utf8');
-    }
+    meshes.set(name, got(got(read, from), comp));
     contractComponents[name] = ((from.contract.components ?? {}) as Dict)[comp];
     const deflection = ((from.contract.tessellationMm ?? {}) as Dict)[comp];
     if (deflection !== undefined) tessellationMm[name] = deflection;
@@ -109,6 +103,7 @@ export function mergeIntakes(sources: string[], outDir: string): Dict {
   const inputs: Dict = {};
   for (const intake of intakes) for (const [role, value] of Object.entries((intake.contract.inputs ?? {}) as Dict)) inputs[`${role}:${intake.name}`] = value;
   const contractFile = path.join(outDir, fidelity.CONTRACT_FILE);
+  writeComponentMeshes(outDir, meshes);
   writeJson(path.join(outDir, 'occurrences.json'), keys.map(k => got(occurrences, k).row));
   writeJson(path.join(outDir, 'comp_obj_map.json'), objMap);
   writeJson(path.join(outDir, STEP_SOURCES_FILE), Object.fromEntries(keys.map(k => [k, got(occurrences, k).from])));

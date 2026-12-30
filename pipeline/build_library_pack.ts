@@ -2,14 +2,14 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { at, must } from '../server/checked.ts';
+import { must } from '../server/checked.ts';
 import { InputError } from '../server/errors.ts';
 import { sha256File } from '../server/files.ts';
 import { encodeGlb, pad4 } from '../server/glb.ts';
-import { compareCodePoints, integerFrom, numberFrom, show } from '../server/json_value.ts';
+import { compareCodePoints, show } from '../server/json_value.ts';
 import { det3 } from '../server/numeric.ts';
 import { STANDARD_COMPONENTS_ENV } from '../server/project_files.ts';
-import { splitLines, splitWords } from '../server/text.ts';
+import { split } from './obj_master_split.ts';
 
 export type Vec3 = [number, number, number];
 export type Group = [string, Vec3[], Vec3[], number[]];
@@ -37,55 +37,28 @@ const UINT32 = 5125;
 const ARRAY_BUFFER = 34962;
 const ELEMENT_ARRAY_BUFFER = 34963;
 
-function readObj(target: string): [Vec3[], Vec3[], Map<string, [number, number][]>] {
-  const name = path.basename(target);
-  const positions: Vec3[] = [];
-  const normals: Vec3[] = [];
-  const groups = new Map<string, [number, number][]>();
-  let current = '';
-  for (const line of splitLines(fs.readFileSync(target, 'utf8'))) {
-    const parts = splitWords(line), op = parts[0];
-    if (!op) continue;
-    if (op === 'v' || op === 'vn') (op === 'v' ? positions : normals).push([numberFrom(at(parts, 1)), numberFrom(at(parts, 2)), numberFrom(at(parts, 3))]);
-    else if (op === 'usemtl') current = at(parts, 1);
-    else if (op === 'f') {
-      if (parts.length !== 4) throw new InputError(`${name}: only triangles are expected, got a face of ${parts.length - 1}`);
-      let list = groups.get(current);
-      if (!list) groups.set(current, list = []);
-      for (let i = 1; i < 4; i++) {
-        const corner = at(parts, i), fields = corner.split('/');
-        if (fields.length !== 3 || !fields[2]) throw new InputError(`${name}: a face corner without a normal: ${corner}`);
-        list.push([integerFrom(fields[0]) - 1, integerFrom(fields[2]) - 1]);
-      }
-    }
-  }
-  return [positions, normals, groups];
-}
-
 export function objPartGroups(target: string, appearances: Map<string, string>): Group[] {
-  const [positions, normals, groups] = readObj(target);
-  return [...groups.keys()].sort(compareCodePoints).map(group => {
-    const appearance = appearances.get(group);
-    if (appearance === undefined) throw new InputError(`${path.basename(target)}: group ${show(group)} is not a declared appearance of this part`);
-    const remap = new Map<string, number>();
-    const used: [number, number][] = [];
-    const indices: number[] = [];
-    for (const corner of groups.get(group) ?? []) {
-      const key = `${corner[0]},${corner[1]}`;
-      let index = remap.get(key);
-      if (index === undefined) {
-        remap.set(key, index = remap.size);
-        used.push(corner);
+  const groups = new Map<string, { corners: Map<string, number>; positions: Vec3[]; normals: Vec3[]; indices: number[] }>();
+  split(target).forEach((unit, index) => {
+    if (!unit.has_normals) throw new InputError(`${path.basename(target)}: ${show(unit.name)} has a face corner without a normal`);
+    unit.tris.forEach((vertex, corner) => {
+      const name = unit.face_materials[Math.floor(corner / 3)] ?? '', key = `${index},${vertex}`;
+      let group = groups.get(name);
+      if (!group) groups.set(name, group = { corners: new Map(), positions: [], normals: [], indices: [] });
+      let place = group.corners.get(key);
+      if (place === undefined) {
+        group.corners.set(key, place = group.corners.size);
+        const [x, y, z] = [...unit.normals.subarray(vertex * 3, vertex * 3 + 3)] as Vec3, len = Math.hypot(x, y, z) || 1;
+        group.positions.push([...unit.verts.subarray(vertex * 3, vertex * 3 + 3)] as Vec3);
+        group.normals.push([x / len, y / len, z / len]);
       }
-      indices.push(index);
-    }
-    const vertexPositions = used.map(([v]) => at(positions, v < 0 ? positions.length + v : v));
-    const vertexNormals = used.map(([, n]): Vec3 => {
-      const [x, y, z] = at(normals, n < 0 ? normals.length + n : n);
-      const len = Math.hypot(x, y, z) || 1;
-      return [x / len, y / len, z / len];
+      group.indices.push(place);
     });
-    return [appearance, vertexPositions, vertexNormals, indices];
+  });
+  return [...groups].sort(([a], [b]) => compareCodePoints(a, b)).map(([name, { positions, normals, indices }]) => {
+    const appearance = appearances.get(name);
+    if (appearance === undefined) throw new InputError(`${path.basename(target)}: group ${show(name)} is not a declared appearance of this part`);
+    return [appearance, positions, normals, indices];
   });
 }
 

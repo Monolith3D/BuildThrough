@@ -1,17 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { at, f32At, i32At, numAt } from '../server/checked.ts';
 import { GLTF_COMPONENTS, decodeGlbValues, gltfNodeMatrix, readGlbChunks } from '../server/glb.ts';
 import { identity4, transformPoints, type Mat, type Vec3 } from '../server/numeric.ts';
 import { InputError, MissingKeyError } from '../server/errors.ts';
-import { isInside, resolvePath } from '../server/files.ts';
 import { isObject, jsonEquals, numberValueOf, storedText } from '../server/json_value.ts';
-import { objectKeys, parse } from '../server/storage_json.ts';
+import { parse } from '../server/storage_json.ts';
 import { sani } from '../server/text.ts';
 import { displayMaterialName } from '../core/material-identity.ts';
 import { positionGrid } from './quantize_glb.ts';
-import { loadObjMeshes } from './obj_mesh_reader.ts';
+import type { ComponentMeshes } from './component_meshes.ts';
 
 type Dict = Record<string, unknown>;
 const ALLOWED_TYPES = new Set([5126, 5125, 5123, 5122, 5121]);
@@ -90,15 +88,8 @@ export function changedAppearances(component: string, expected: unknown, meshes:
   return errors;
 }
 
-export function objLibrary(root: string, objMap: Dict): Library {
-  const result: Library = new Map();
-  const components = resolvePath(path.join(root, 'components'));
-  for (const comp of objectKeys(objMap)) {
-    const target = resolvePath(path.join(root, 'components', storedText(objMap[comp])));
-    if (!isInside(target, components)) throw new InputError('component OBJ escapes candidate directory');
-    result.set(comp, loadObjMeshes(target).map(mesh => ({ vertices: mesh.vertices.map(v => v * 10.0), faces: mesh.faces, appearance: mesh.name })));
-  }
-  return result;
+export function meshLibrary(meshes: ComponentMeshes): Library {
+  return new Map([...meshes].map(([comp, parts]) => [comp, parts.map(mesh => ({ vertices: mesh.vertices.map(v => v * 10.0), faces: mesh.faces, appearance: mesh.appearance }))]));
 }
 
 export function readGlb(target: string): [Dict, Buffer] {

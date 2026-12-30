@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { geomHash } from '../../pipeline/asset_identity.ts';
+import { objPartGroups } from '../../pipeline/build_library_pack.ts';
 import * as oms from '../../pipeline/obj_master_split.ts';
 import { at, f64At, must, numAt } from '../../server/checked.ts';
 
@@ -87,4 +88,19 @@ test('material state survives group boundaries', () => withTemp(root => {
   const units = oms.split(obj);
   assert.deepEqual(units.map(unit => unit.face_materials), [['Aluminum_-_Satin'], ['Aluminum_-_Satin'], ['Steel_-_Satin']]);
   assert.deepEqual(units.map(unit => unit.materials), [['Aluminum_-_Satin'], ['Aluminum_-_Satin'], ['Steel_-_Satin']]);
+}));
+
+test('a library part reads one group per finish, each corner once with a unit normal', () => withTemp(root => {
+  const obj = path.join(root, 'part.obj'), finishes = new Map([['steel', 'Steel - Satin'], ['brass', 'Brass']]);
+  const head = ['v 0 0 0', 'v 1 0 0', 'v 0 1 0', 'v 1 1 0', 'vn 0 0 2', 'vn 0 3 0', 'o part'];
+  const write = (...rows: string[]): void => fs.writeFileSync(obj, [...head, ...rows, ''].join('\n'), 'utf8');
+  write('usemtl steel', 'f 1//1 2//1 3//1', 'usemtl brass', 'f 2//2 4//2 3//2', 'usemtl steel', 'f 2//1 4//1 3//2');
+  assert.deepEqual(objPartGroups(obj, finishes), [
+    ['Brass', [[1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 0], [0, 1, 0], [0, 1, 0]], [0, 1, 2]],
+    ['Steel - Satin', [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 1, 0]], [[0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 1, 0]], [0, 1, 2, 1, 3, 4]],
+  ]);
+  write('usemtl steel', 'f 1 2 3');
+  assert.throws(() => objPartGroups(obj, finishes), /part\.obj: .*without a normal/);
+  write('usemtl chrome', 'f 1//1 2//1 3//1');
+  assert.throws(() => objPartGroups(obj, finishes), /chrome.* is not a declared appearance/);
 }));

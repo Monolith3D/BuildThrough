@@ -4,14 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as appearance from './fusion_appearance_source.ts';
 import { toRgbaBytes } from './glb_materials.ts';
-import { decodeObjText, globBodies, parseObjFile } from './obj_mesh_reader.ts';
+import { readComponentMeshes, type ComponentMesh, type ComponentMeshes } from './component_meshes.ts';
 import { encodeGlb, pad4, uniqueName } from '../server/glb.ts';
-import { FileNotFoundError, MissingKeyError, OperationError } from '../server/errors.ts';
+import { MissingKeyError, OperationError } from '../server/errors.ts';
 import { compareCodePoints, numberFrom } from '../server/json_value.ts';
-import { sani, splitLines, splitWords, trimText } from '../server/text.ts';
+import { sani } from '../server/text.ts';
 import { JsonFloat, dumps, objectFrom, parse } from '../server/storage_json.ts';
-import { WINDOWS, isFile, readBytes, writeBytes } from '../server/files.ts';
-import { at, f64At, must, numAt, u32At } from '../server/checked.ts';
+import { WINDOWS, isFile, writeBytes } from '../server/files.ts';
+import { f64At, got, must, numAt, u32At } from '../server/checked.ts';
 
 export { sani };
 
@@ -19,14 +19,13 @@ type Dict = Record<string, unknown>;
 type ColorInput = null | number | JsonFloat | readonly unknown[] | Uint8Array;
 
 const REBUILD = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'pipeline', '_work');
-const RESERVED_MTL_KEYS = new Set(['name', 'image', 'diffuse', 'ambient', 'specular', 'glossiness']);
+const PLAIN_ROUGHNESS = Math.pow(2 / (64 + 2), 0.25);
 
 class NotSupportedError extends OperationError {}
 const notSupported = (what: string): never => {
   throw new NotSupportedError(`build_studio_assets.ts does not support ${what}`);
 };
 const toRgba = (colors: ColorInput, alwaysFloat = false): Uint8Array => toRgbaBytes(colors, { alwaysFloat, onNonNumeric: () => notSupported('a non-numeric colour value') });
-const hex = (data: Uint8Array): string => Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('hex');
 const joinPath = (directory: string, name: string): string => !directory || path.isAbsolute(name) ? name
   : (WINDOWS ? '\\/' : '/').includes(directory.charAt(directory.length - 1)) ? directory + name : directory + path.sep + name;
 const pushNum = (map: Map<number, number[]>, key: number, value: number): void => {
@@ -34,39 +33,8 @@ const pushNum = (map: Map<number, number[]>, key: number, value: number): void =
   if (list) list.push(value);
   else map.set(key, [value]);
 };
-const resolveRelative = (dir: string, raw: string): string | undefined => {
-  const clean = trimText(raw);
-  return [path.resolve(dir, clean), path.resolve(dir, clean.replace(/^\/+/, '')), path.resolve(dir, path.basename(clean))].find(p => fs.existsSync(p));
-};
-
-class SimpleMaterial {
-  readonly kind = 'simple';
-  name: string | null;
-  ambient: Uint8Array; diffuse: Uint8Array; specular: Uint8Array; glossiness: number;
-  constructor(entry: { name: string | null; ambient?: ColorInput; diffuse?: ColorInput; specular?: ColorInput; glossiness?: unknown }) {
-    this.name = entry.name;
-    this.ambient = toRgba(entry.ambient ?? null);
-    this.diffuse = toRgba(entry.diffuse ?? null);
-    this.specular = toRgba(entry.specular ?? null);
-    const gloss = entry.glossiness;
-    if (Array.isArray(gloss)) throw new TypeError("float() argument must be a string or a real number, not 'list'");
-    this.glossiness = gloss === undefined || gloss === null ? 1.0 : numberFrom(gloss);
-  }
-  toPbr(): PbrMaterial {
-    return new PbrMaterial({ roughnessFactor: Math.pow(2 / (this.glossiness + 2), 0.25), baseColorFactor: this.diffuse });
-  }
-  hashKey(): string {
-    const counted = new Map<string, number>();
-    for (const part of [hex(this.ambient), hex(this.diffuse), hex(this.specular)]) counted.set(part, (counted.get(part) ?? 0) + 1);
-    const kept = [...counted].filter(([, count]) => count % 2 === 1).map(([part]) => 'b:' + part).sort();
-    const gloss = Math.trunc(this.glossiness * 1000);
-    if (gloss !== 0) kept.push('g:' + gloss);
-    return 'simple|' + kept.join(',');
-  }
-}
 
 class PbrMaterial {
-  readonly kind = 'pbr';
   readonly data = new Map<string, Uint8Array | number | boolean | string>();
   constructor(options: { name?: string | null; baseColorFactor?: ColorInput; metallicFactor?: unknown; roughnessFactor?: unknown }) {
     if (options.baseColorFactor !== undefined && options.baseColorFactor !== null) this.data.set('baseColorFactor', toRgba(options.baseColorFactor, true));
@@ -75,11 +43,6 @@ class PbrMaterial {
     this.data.set('doubleSided', false);
     if (options.name !== undefined && options.name !== null) this.data.set('name', options.name);
   }
-  get name(): string | null {
-    const v = this.data.get('name');
-    return typeof v === 'string' ? v : null;
-  }
-  set name(v: string | null) { if (v === null) this.data.delete('name'); else this.data.set('name', v); }
   hashKey(): string {
     return 'pbr|' + Buffer.concat([...this.data.values()].map(value => {
       if (value instanceof Uint8Array) return Buffer.from(value);
@@ -97,16 +60,13 @@ class PbrMaterial {
   }
 }
 
-export type Material = SimpleMaterial | PbrMaterial;
 export interface BuilderMesh {
   vertices: Float64Array;
   faces: Uint32Array;
   vertexNormals: Float64Array | null;
-  uv: Float64Array | null;
-  material: Material | null;
-  textured: boolean
+  material: PbrMaterial
 }
-export const faceCount = (mesh: BuilderMesh): number => mesh.faces.length / 3;
+const faceCount = (mesh: BuilderMesh): number => mesh.faces.length / 3;
 
 function unitizeRows(vectors: Float64Array): Float64Array {
   const out = new Float64Array(vectors.length);
@@ -123,95 +83,20 @@ function unitizeRows(vectors: Float64Array): Float64Array {
   return out;
 }
 
-function applyScale(mesh: BuilderMesh, factor: number): BuilderMesh {
-  if (Math.abs(factor - 1) < 1e-8) return mesh;
-  for (let i = 0; i < mesh.vertices.length; i += 1) mesh.vertices[i] = f64At(mesh.vertices, i) * factor + 0;
-  if (mesh.vertexNormals !== null) mesh.vertexNormals = unitizeRows(mesh.vertexNormals.map(v => v * factor + 0));
-  return mesh;
+function componentMaterial(mesh: ComponentMesh, name: string, appearanceSource: Dict | null): PbrMaterial {
+  const pbr = name ? appearance.pbrForName(name, appearanceSource) : null;
+  if (!pbr || !Object.keys(pbr).length) return new PbrMaterial({ name: name || null, roughnessFactor: PLAIN_ROUGHNESS, baseColorFactor: mesh.rgb });
+  for (const key of ['baseColorFactor', 'metallicFactor', 'roughnessFactor']) if (!Object.hasOwn(pbr, key)) throw new MissingKeyError(key);
+  return new PbrMaterial({ name, baseColorFactor: pbr.baseColorFactor as ColorInput, metallicFactor: pbr.metallicFactor, roughnessFactor: pbr.roughnessFactor });
 }
 
-const asColor = (value: unknown): ColorInput =>
-  typeof value === 'number' ? (Number.isInteger(value) ? new JsonFloat(value) : value) : Array.isArray(value) ? value.map(item => new JsonFloat(item as number)) : null;
+const builderMesh = (mesh: ComponentMesh, material: PbrMaterial): BuilderMesh => ({
+  vertices: mesh.vertices.map(v => v * 10 + 0), faces: Uint32Array.from(mesh.faces), material,
+  vertexNormals: mesh.normals === null ? null : unitizeRows(mesh.normals.map(v => v * 10 + 0)),
+});
 
-function loadMaterials(text: string, parent: string): Map<string, SimpleMaterial> {
-  const position = text.indexOf('mtllib');
-  if (position < 0) return new Map();
-  const chosen = resolveRelative(parent, text.slice(position + 6, text.indexOf('\n', position)));
-  if (chosen === undefined || !isFile(chosen)) return new Map();
-  const mapped: Record<string, 'diffuse' | 'ambient' | 'specular' | 'glossiness'> = { kd: 'diffuse', ka: 'ambient', ks: 'specular', ns: 'glossiness' };
-  const entries = new Map<string, Dict>();
-  let material: Dict | null = null;
-  for (const line of splitLines(trimText(decodeObjText(readBytes(chosen), notSupported)))) {
-    const split = splitWords(trimText(line));
-    if (split.length <= 1) continue;
-    const key = at(split, 0).toLowerCase();
-    if (key === 'newmtl') {
-      if (material !== null) entries.set(material.name as string, material);
-      material = { name: split.slice(1).join(' ') };
-    }
-    else if (key === 'map_kd') {
-      if (resolveRelative(path.dirname(chosen), line.slice(line.toLowerCase().indexOf('map_kd') + 6))) notSupported('MTL texture images (map_Kd)');
-    }
-    else if (RESERVED_MTL_KEYS.has(key)) notSupported(`the MTL key ${JSON.stringify(key)} (trimesh passes it as a material argument)`);
-    else if (key in mapped && material !== null) {
-      try {
-        const values = split.slice(1).map(numberFrom);
-        material[mapped[key] as string] = values.length === 1 ? numAt(values, 0) : values;
-      } catch {}
-    }
-  }
-  if (material !== null) entries.set(material.name as string, material);
-  const out = new Map<string, SimpleMaterial>();
-  try {
-    for (const [name, entry] of entries) {
-      out.set(name, new SimpleMaterial({ name: entry.name as string, ambient: asColor(entry.ambient), diffuse: asColor(entry.diffuse), specular: asColor(entry.specular), glossiness: entry.glossiness }));
-    }
-  } catch { return new Map(); }
-  return out;
-}
-
-function loadObj(file: string): [string, BuilderMesh][] {
-  if (path.extname(file).toLowerCase() !== '.obj') notSupported(`a component file that is not OBJ: ${file}`);
-  const { text, groups } = parseObjFile(file, { extractUv: true, strict: true, onUnsupported: notSupported });
-  const materials = loadMaterials(text, path.dirname(path.resolve(file)));
-  const geometry = new Map<string, BuilderMesh>();
-  for (const group of groups) {
-    const name = uniqueName(materials.size > 1 && group.material !== null ? group.material : group.object ?? path.basename(file), geometry, new Map());
-    const namedMaterial = group.material !== null ? materials.get(group.material) : undefined;
-    const textured = namedMaterial !== undefined;
-    if (!textured && group.uv !== null && group.uv.length / 2 === group.vertexCount) notSupported('OBJ texture coordinates without a material (trimesh adds an image)');
-    if (group.uv !== null && group.vtWidth > 0 && group.vtWidth !== 2) notSupported('one-column OBJ texture coordinates');
-    geometry.set(name, { vertices: group.vertices, faces: Uint32Array.from(group.faces), vertexNormals: group.vertexNormals, uv: textured ? group.uv : null, material: namedMaterial ?? null, textured });
-  }
-  const loaded = [...geometry];
-  return loaded.length === 1 ? [['component', at(loaded, 0)[1]]] : loaded;
-}
-
-export function loadComponent(component: string, objName: string, options: { root?: string | null } = {}): [string, BuilderMesh][] {
-  const componentsDir = joinPath(options.root ?? REBUILD, 'components');
-  const target = joinPath(componentsDir, objName);
-  if (fs.existsSync(target)) return loadObj(target);
-  const bodyPaths = globBodies(componentsDir, sani(component), { ignoreCase: WINDOWS, skipHidden: true });
-  if (!bodyPaths.length) throw new FileNotFoundError(`missing component OBJ: ${objName}`);
-  return bodyPaths.flatMap(loadObj);
-}
-
-function preserveMaterialIdentity(geometry: BuilderMesh, appearanceSource: Dict | null = null): string {
-  let material = geometry.material;
-  const name = appearance.resolveName(material ? material.name : null, appearanceSource);
-  if (!name) return '';
-  const pbr = appearance.pbrForName(name, appearanceSource);
-  if (pbr && Object.keys(pbr).length) {
-    for (const key of ['baseColorFactor', 'metallicFactor', 'roughnessFactor']) if (!Object.hasOwn(pbr, key)) throw new MissingKeyError(key);
-    material = geometry.material = new PbrMaterial({ name, baseColorFactor: pbr.baseColorFactor as ColorInput, metallicFactor: pbr.metallicFactor, roughnessFactor: pbr.roughnessFactor });
-  } else if (material instanceof SimpleMaterial) material = geometry.material = material.toPbr();
-  else if (material === null) throw new TypeError('the mesh has no material to name');
-  geometry.textured = true;
-  material.name = name;
-  return name;
-}
-
-function faceNormals(mesh: BuilderMesh): Float64Array {
+type Surface = Pick<BuilderMesh, 'vertices' | 'faces'>;
+function faceNormals(mesh: Surface): Float64Array {
   const { vertices, faces } = mesh;
   const count = faces.length / 3;
   const normals = new Float64Array(count * 3);
@@ -242,7 +127,7 @@ function faceNormals(mesh: BuilderMesh): Float64Array {
   return normals;
 }
 
-export function surfaceFaceGroups(geometry: BuilderMesh, maxAngleDegrees = 12.0): number[][] {
+export function surfaceFaceGroups(geometry: Surface, maxAngleDegrees = 12.0): number[][] {
   const faceTotal = geometry.faces.length / 3;
   if (faceTotal <= 0) return [];
   const parent = Array.from({ length: faceTotal }, (_, i) => i);
@@ -340,16 +225,15 @@ function exportGlb(geometry: Map<string, BuilderMesh>, sceneNodes: Map<string, s
     accessorKeys.set(key, index);
     return index;
   };
-  const appendMaterial = (material: Material): number => {
+  const appendMaterial = (material: PbrMaterial): number => {
     const hashed = material.hashKey(), known = materialKeys.get(hashed);
     if (known !== undefined) return known;
-    const asPbr = material instanceof SimpleMaterial ? material.toPbr() : material;
     const pbr: Dict = {}, result: Dict = { pbrMetallicRoughness: pbr };
-    const color = asPbr.data.get('baseColorFactor'), name = asPbr.data.get('name');
-    const metallic = asPbr.data.get('metallicFactor');
-    const roughness = asPbr.data.get('roughnessFactor');
+    const color = material.data.get('baseColorFactor'), name = material.data.get('name');
+    const metallic = material.data.get('metallicFactor');
+    const roughness = material.data.get('roughnessFactor');
     if (typeof name === 'string') result.name = name;
-    result.doubleSided = asPbr.data.get('doubleSided');
+    result.doubleSided = material.data.get('doubleSided');
     if (color instanceof Uint8Array) pbr.baseColorFactor = Array.from(color, v => new JsonFloat(v / 255));
     if (typeof roughness === 'number') pbr.roughnessFactor = new JsonFloat(roughness);
     if (typeof metallic === 'number') pbr.metallicFactor = new JsonFloat(metallic);
@@ -363,16 +247,7 @@ function exportGlb(geometry: Map<string, BuilderMesh>, sceneNodes: Map<string, s
     if (!mesh.faces.length || !mesh.vertices.length) continue;
     const indices = dataAppend({ componentType: 5125, type: 'SCALAR' }, 'uint32', 1, mesh.faces);
     const attributes: Dict = { POSITION: dataAppend({ componentType: 5126, type: 'VEC3', byteOffset: 0 }, 'float32', 3, mesh.vertices) };
-    const primitive: Dict = { attributes, indices, mode: 4 };
-    if (mesh.textured && mesh.material) {
-      const materialIndex = appendMaterial(mesh.material);
-      if (mesh.uv !== null && mesh.uv.length / 2 === mesh.vertices.length / 3) {
-        const uv = Float64Array.from(mesh.uv);
-        for (let i = 1; i < uv.length; i += 2) uv[i] = 1.0 - f64At(uv, i);
-        attributes.TEXCOORD_0 = dataAppend({ componentType: 5126, type: 'VEC2', byteOffset: 0 }, 'float32', 2, uv);
-      }
-      primitive.material = materialIndex;
-    }
+    const primitive: Dict = { attributes, indices, mode: 4, material: appendMaterial(mesh.material) };
     if (mesh.vertexNormals !== null) {
       attributes.NORMAL = dataAppend({ componentType: 5126, count: mesh.vertices.length / 3, type: 'VEC3', byteOffset: 0 }, 'float32', 3, unitizeRows(mesh.vertexNormals));
     }
@@ -411,7 +286,7 @@ interface GeometryReport {
 }
 
 export function buildGeometry(
-  objMap: Record<string, string>, appearanceSource: string | Dict | null = null,
+  meshes: ComponentMeshes, appearanceSource: string | Dict | null = null,
   options: { root?: string | null; names?: ReadonlyMap<string, string>; log?: (line: string) => void } = {},
 ): GeometryReport {
   const directory = options.root ?? REBUILD;
@@ -420,15 +295,14 @@ export function buildGeometry(
   const geometryMap = new Map<string, BuilderMesh>(), sceneNodes = new Map<string, string>();
   const materialNames = new Set<string>(), componentFaceGroups = new Map<string, Dict[]>();
   let nodes = 0;
-  for (const key of Object.keys(objMap).sort(compareCodePoints)) {
-    const geometries = loadComponent(key, must(objMap[key], `OBJ name of ${key}`), { root: directory });
+  for (const key of [...meshes.keys()].sort(compareCodePoints)) {
+    const parts = got(meshes, key);
     const component = options.names?.get(key) ?? key, base = sani(component), product = products?.[key];
     const finishes = product?.library ? { materials: product.finishes } : sourceData;
-    geometries.forEach(([, loaded], index) => {
-      const geometry = applyScale(loaded, 10.0);
-      const materialName = preserveMaterialIdentity(geometry, finishes);
+    parts.forEach((part, index) => {
+      const materialName = appearance.resolveName(part.appearance, finishes), geometry = builderMesh(part, componentMaterial(part, materialName, finishes));
       if (materialName) materialNames.add(materialName);
-      const node = geometries.length === 1 ? base : `${base}--${index}`;
+      const node = parts.length === 1 ? base : `${base}--${index}`;
       if (node === 'world') notSupported('a component whose node name is "world"');
       const geomName = uniqueName(node, geometryMap, new Map());
       geometryMap.set(geomName, geometry);
@@ -444,7 +318,7 @@ export function buildGeometry(
   writeBytes(joinPath(directory, 'face_groups.components.json'),
     Buffer.from(dumps({ format: 'monolith-face-group-components-v1', components: objectFrom(componentFaceGroups) }, { indent: 2, ensureAscii: false }) + '\n', 'utf-8'));
   const report: GeometryReport = {
-    nodes, components: Object.keys(objMap).length, normalizedMaterials: 0, materials: materialNames.size,
+    nodes, components: meshes.size, normalizedMaterials: 0, materials: materialNames.size,
     unknownMaterials: 0, fusionAppearances: Boolean(sourceData), output,
   };
   (options.log ?? (line => process.stdout.write(line + '\n')))(`geometry: ${report.nodes} nodes, ${report.components} components -> ${report.output}`);
@@ -452,13 +326,8 @@ export function buildGeometry(
 }
 
 export function main(): number {
-  const mappingPath = path.join(REBUILD, 'comp_obj_map.json');
-  if (!fs.existsSync(mappingPath)) {
-    process.stderr.write(`missing ${mappingPath}\n`);
-    return 1;
-  }
   const appearances = path.join(REBUILD, 'appearances.json');
-  buildGeometry(parse(fs.readFileSync(mappingPath, 'utf-8')) as Record<string, string>, fs.existsSync(appearances) ? appearances : null);
+  buildGeometry(readComponentMeshes(REBUILD), fs.existsSync(appearances) ? appearances : null);
   return 0;
 }
 

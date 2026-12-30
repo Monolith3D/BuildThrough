@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as assets from '../../pipeline/build_studio_assets.ts';
+import type { ComponentMesh } from '../../pipeline/component_meshes.ts';
 import { packGlb, placedPartGroups, readPackSpec, type Group } from '../../pipeline/build_library_pack.ts';
 import { STANDARD_COMPONENTS_ENV } from '../../server/project_files.ts';
 
@@ -25,28 +26,20 @@ function glbJson(file: string): GlbJson {
 function withRoot(action: (root: string) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'build-builder-assets-'));
   try {
-    fs.mkdirSync(path.join(root, 'components'));
     action(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
-function write(file: string, lines: string[]): void {
-  fs.writeFileSync(file, lines.join('\n') + '\n', 'utf-8');
-}
+/** One triangle per face, all at one place, in one colour. */
+const mesh = (appearance: string, faces = [0, 1, 2]): ComponentMesh => ({ appearance, rgb: [0.5, 0.5, 0.5], vertices: Float64Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), normals: null, faces: Int32Array.from(faces) });
 
 const quiet = { log: (): void => {} };
 
 test('equal colour material names remain distinct', () => {
   withRoot(root => {
-    const components = path.join(root, 'components');
-    write(path.join(components, 'extrusion.mtl'), ['newmtl Aluminum_-_Satin', 'Kd 0.5 0.5 0.5', 'newmtl Paint_-_Metallic_(Black)', 'Kd 0.5 0.5 0.5']);
-    write(path.join(components, 'extrusion.obj'), [
-      'mtllib extrusion.mtl', 'o Extrusion', 'v 0 0 0', 'v 1 0 0', 'v 0 1 0', 'v 1 1 0',
-      'usemtl Aluminum_-_Satin', 'f 1 2 3', 'usemtl Paint_-_Metallic_(Black)', 'f 2 4 3',
-    ]);
-    const report = assets.buildGeometry({ Extrusion: 'extrusion.obj' }, null, { root, ...quiet });
+    const report = assets.buildGeometry(new Map([['Extrusion', [mesh('Aluminum_-_Satin'), mesh('Paint_-_Metallic_(Black)', [1, 3, 2])]]]), null, { root, ...quiet });
     const payload = glbJson(path.join(root, 'shared.glb'));
     const names = payload.materials.map(material => material.name).sort();
     assert.deepEqual(names, ['Aluminum - Satin', 'Paint - Metallic (Black)']);
@@ -57,18 +50,15 @@ test('equal colour material names remain distinct', () => {
   });
 });
 
-test('Fusion PBR replaces the OBJ fallback colours', () => {
+test('Fusion PBR replaces the source fallback colours', () => {
   withRoot(root => {
-    const components = path.join(root, 'components');
-    write(path.join(components, 'sample.mtl'), ['newmtl Aluminum_-_Satin_1', 'Kd 0.5 0.5 0.5']);
-    write(path.join(components, 'sample.obj'), ['mtllib sample.mtl', 'o Sample', 'v 0 0 0', 'v 1 0 0', 'v 0 1 0', 'usemtl Aluminum_-_Satin_1', 'f 1 2 3']);
     const appearanceSource = {
       schema: 1,
       source: { kind: 'autodesk-fusion', document: 'Sample' },
       aliases: { 'aluminum-satin': 'Aluminum - Satin', 'aluminum-satin-1': 'Aluminum - Satin' },
       materials: { 'Aluminum - Satin': { pbr: { baseColorFactor: [0.91, 0.90, 0.89, 1.0], metallicFactor: 1.0, roughnessFactor: 0.26 } } },
     };
-    const report = assets.buildGeometry({ Sample: 'sample.obj' }, appearanceSource, { root, ...quiet });
+    const report = assets.buildGeometry(new Map([['Sample', [mesh('Aluminum_-_Satin_1')]]]), appearanceSource, { root, ...quiet });
     const payload = glbJson(path.join(root, 'shared.glb'));
     const material = must(payload.materials.find(row => row.name === 'Aluminum - Satin'), 'the Aluminum - Satin material');
     const pbr = material.pbrMetallicRoughness;
@@ -79,18 +69,13 @@ test('Fusion PBR replaces the OBJ fallback colours', () => {
   });
 });
 
-test('body OBJs load in sorted order when the component OBJ is missing', () => {
+test('the meshes of a component keep their order in its node names', () => {
   withRoot(root => {
-    const components = path.join(root, 'components');
-    write(path.join(components, 'Bracket_Left__b1.obj'), ['v 0 0 0', 'v 1 0 0', 'v 0 1 0', 'v 1 1 0', 'f 1 2 3', 'f 2 4 3']);
-    write(path.join(components, 'Bracket_Left__b0.obj'), ['v 0 0 0', 'v 1 0 0', 'v 0 1 0', 'f 1 2 3']);
-    const loaded = assets.loadComponent('Bracket (Left)', 'Bracket_Left.obj', { root });
-    assert.deepEqual(loaded.map(([, mesh]) => assets.faceCount(mesh)), [1, 2]);
-    assert.throws(() => assets.loadComponent('Nothing', 'Nothing.obj', { root }), /missing component OBJ: Nothing.obj/);
-    const report = assets.buildGeometry({ 'Bracket (Left)': 'Bracket_Left.obj' }, null, { root, ...quiet });
+    const meshes = new Map([['Bracket (Left)', [mesh('Steel'), mesh('Brass', [0, 1, 2, 1, 3, 2])]]]), before = structuredClone(meshes);
+    const report = assets.buildGeometry(meshes, null, { root, ...quiet });
     assert.equal(report.nodes, 2);
-    const nodes = glbJson(path.join(root, 'shared.glb')).nodes.map(node => node.name);
-    assert.deepEqual(nodes, ['world', 'Bracket_Left--0', 'Bracket_Left--1']);
+    assert.deepEqual(glbJson(path.join(root, 'shared.glb')).nodes.map(node => node.name), ['world', 'Bracket_Left--0', 'Bracket_Left--1']);
+    assert.deepEqual(meshes, before, 'the build leaves the meshes it reads as they are');
   });
 });
 
@@ -107,11 +92,7 @@ test('surface groups join shallow folds and stop at sharp ones', () => {
     const a = step * 2, b = a + 1, c = a + 2, d = a + 3;
     faces.push(a, c, b, b, c, d);
   }
-  const mesh: assets.BuilderMesh = {
-    vertices: Float64Array.from(vertices), faces: Uint32Array.from(faces),
-    vertexNormals: null, uv: null, material: null, textured: false,
-  };
-  assert.deepEqual(assets.surfaceFaceGroups(mesh), [[0, 1, 2, 3], [4, 5]]);
+  assert.deepEqual(assets.surfaceFaceGroups({ vertices: Float64Array.from(vertices), faces: Uint32Array.from(faces) }), [[0, 1, 2, 3], [4, 5]]);
 });
 
 test('sani', () => {

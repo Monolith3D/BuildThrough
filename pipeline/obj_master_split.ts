@@ -4,7 +4,7 @@ import { fma } from '../server/numeric.ts';
 import { InputError, errorText } from '../server/errors.ts';
 import { integerFrom, numberFrom, show } from '../server/json_value.ts';
 import { toFixedHalfEven } from '../server/rounding.ts';
-import { WHITESPACE, trimText } from '../server/text.ts';
+import { splitWords } from '../server/text.ts';
 import { at, f64At, got, i32At, numAt } from '../server/checked.ts';
 import { geomHash } from './asset_identity.ts';
 
@@ -60,7 +60,6 @@ interface RawUnit {
 }
 const SIMPLE_FLOAT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 const SIMPLE_INT = /^[+-]?\d+$/;
-const WHITE = new RegExp(WHITESPACE + '+');
 const toFloat = (token: string): number => (SIMPLE_FLOAT.test(token) ? Number(token) : numberFrom(token));
 
 function parseIndex(token: string, count: number): number {
@@ -192,9 +191,8 @@ export function split(objPath: string): ObjUnit[] {
   };
   for (const line of readLines(objPath)) {
     lineno++;
-    const s = trimText(line);
-    if (!s || s.startsWith('#')) continue;
-    const [op = '', ...args] = s.split(WHITE);
+    const [op, ...args] = splitWords(line);
+    if (!op || op.startsWith('#')) continue;
     try {
       if (op === 'v' || op === 'vn') {
         if (args.length < 3) throw new InputError(`${op === 'v' ? 'vertex' : 'normal'} has fewer than 3 coordinates`);

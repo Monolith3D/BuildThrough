@@ -15,6 +15,7 @@ import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { takePluginsOption } from '../server/plugins.ts';
 import { folderName, type ProjectFileKind } from '../server/project_files.ts';
 import { sani } from '../server/text.ts';
+import type { ComponentMeshes } from './component_meshes.ts';
 import { quantizeFile } from './quantize_glb.ts';
 
 interface Model { nodes: { name: string; mesh?: number }[]; meshes: { primitives: { attributes: { POSITION: number } }[] }[]; accessors: Box[] }
@@ -79,13 +80,12 @@ export async function main(argv: string[]): Promise<number> {
   const [steps, folder] = takePluginsOption(argv);
   if (!steps || !folder) throw new InputError('usage: node pipeline/size_shapes.ts [--plugins <dir>] <folder with one STEP file per shape, named like the shape> <model folder of the project>');
   const { buildGeometry } = await import('./build_studio_assets.ts'), { importStep } = await import('./step_obj_import.ts');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'size-shapes-')), shapes: Record<string, string> = {};
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'size-shapes-')), shapes: ComponentMeshes = new Map();
   for (const file of fs.readdirSync(steps).filter(name => /\.(step|stp)$/i.test(name)).sort(compareCodePoints)) {
-    const { name } = path.parse(file), work = path.join(root, 'components', name);
-    await importStep(path.join(steps, file), work);
-    const parts = Object.values(JSON.parse(fs.readFileSync(path.join(work, 'comp_obj_map.json'), 'utf8')) as Record<string, string>);
-    if (parts.length !== 1) throw new InputError(`${file} holds ${parts.length} parts, and a shape is one part`);
-    shapes[name] = `${name}/components/${String(parts[0])}`;
+    const { name } = path.parse(file), parts = [...(await importStep(path.join(steps, file), path.join(root, name))).meshes.values()];
+    const [part] = parts;
+    if (!part || parts.length !== 1) throw new InputError(`${file} holds ${parts.length} parts, and a shape is one part`);
+    shapes.set(name, part);
   }
   const { output } = buildGeometry(shapes, null, { root, log: () => undefined });
   quantizeFile(output);
@@ -102,7 +102,7 @@ export async function main(argv: string[]): Promise<number> {
   } else {
     problems = sizeShapeProblems(folder, sizesFile);
   }
-  process.stdout.write([`${Object.keys(shapes).length} shapes in ${SIZE_SHAPES_FILE}`, ...problems].join('\n') + '\n');
+  process.stdout.write([`${shapes.size} shapes in ${SIZE_SHAPES_FILE}`, ...problems].join('\n') + '\n');
   return problems.length ? 1 : 0;
 }
 

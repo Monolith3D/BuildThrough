@@ -12,7 +12,7 @@ import { pointsBounds } from './quantize_glb.ts';
 import * as placement from './placement.ts';
 import { changedAppearances, componentKey, geometrySignature, glbLibrary, ownVal, type Library } from './source_meshes.ts';
 
-export { componentKey, geometrySignature, glbLibrary, objLibrary, readGlb, faceAppearances, type LibMesh, type Library } from './source_meshes.ts';
+export { componentKey, geometrySignature, glbLibrary, meshLibrary, readGlb, faceAppearances, type LibMesh, type Library } from './source_meshes.ts';
 export { sha256File as sha256 };
 
 type Dict = Record<string, unknown>;
