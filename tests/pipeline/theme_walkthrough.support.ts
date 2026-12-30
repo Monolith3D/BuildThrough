@@ -80,7 +80,7 @@ export function stageWalkthroughProject(rootDir: string): string {
   return projectDir;
 }
 
-/** The walkthrough project as a release: with its parts list and download, and the guide of its second product withheld. */
+/** The walkthrough project as a release: with its parts list and download, and the guide of its second frame option withheld. */
 export function stageReleaseProject(rootDir: string): string {
   const project = stageWalkthroughProject(rootDir), edit = (name: string, change: (doc: Record<string, unknown>) => void): void => {
     const file = path.join(project, name), doc = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;

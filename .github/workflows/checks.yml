@@ -154,7 +154,7 @@ jobs:
         shell: bash
         run: |
           node scripts/check-builder-journey.ts --software --bundle "$RUNNER_TEMP/builder" --report "$RUNNER_TEMP/builder-journey.json" --artifacts "$RUNNER_TEMP/builder-journey"
-          node -p "const { durationMs, rendering } = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/builder-journey.json', 'utf8')); 'The browser check took ' + (durationMs / 1000).toFixed(1) + ' s, drawn by ' + rendering.renderer" | tee -a "$GITHUB_STEP_SUMMARY"
+          node -p "const { durationMs, rendering } = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/builder-journey.json', 'utf8')); '\nThe browser check took ' + (durationMs / 1000).toFixed(1) + ' s, drawn by ' + rendering.renderer" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure() && steps.journey.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
