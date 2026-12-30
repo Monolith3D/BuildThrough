@@ -318,6 +318,25 @@ test('landing R1: one look deeper than a press fit is never cleared by a shallow
   assert.match(String(lone.reason), /not resolved, so not cleared/);
 });
 
+test('a common solid of a whole part whose surface overlaps nothing is never a collision and never a clear', async () => {
+  const { testing } = await import('../../server/joins/geometry.ts');
+  // A washer slides along the plate it stands on. The kernel says at some looks that all of it lies inside the plate.
+  const sweep = (wrong: (x: number) => boolean, deep: (x: number) => number = () => 0, gap: (x: number) => number = () => 0) => testing.sweepWith({ movers: ['washer'], present: ['plate'], displaced: new Map(), phases: [{ kind: 'line', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [20, 0, 0], angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }], hinge: null, box: (id: string) => id === 'washer' ? { min: [0, 0, 0], max: [7, 7, 0.5] } : { min: [-5, -5, -1], max: [40, 12, 0.001] }, turnsInto: new Set<string>(), deflects: () => false } as never, {
+    measure: async (poses: Map<string, { offset: V3 }>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, gap(poses.get('washer')?.offset[0] ?? 0)])),
+    depth: async (poses: Map<string, { offset: V3 }>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, deep(poses.get('washer')?.offset[0] ?? 0)])),
+    common: async (poses: Map<string, { offset: V3 }>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, wrong(poses.get('washer')?.offset[0] ?? 0) ? { volume: 15.2, small: 15.2, area: 76.9 } : { volume: 0, small: 15.2, area: 0 }])),
+  });
+  assert.equal((await sweep(() => false)).status, 'clear');
+  for (const wrong of [(x: number) => x > 0.9 && x < 1.1, (x: number) => x === 0]) {
+    const answer = await sweep(wrong);
+    assert.equal(answer.status, 'unchecked', JSON.stringify(answer));
+    assert.match(String(answer.reason), /not resolved, so not cleared/);
+  }
+  assert.equal((await sweep(x => x === 0, x => x > 0 && x < 1 ? 0.001 : 0)).status, 'unchecked', 'a graze right after the seat does not vouch for the seat');
+  assert.equal((await sweep(x => x > 0.6, undefined, x => x > 0.5 ? 1 : 0)).status, 'unchecked', 'a part that lies wholly inside, away from every surface, has not left its seat');
+  assert.equal((await sweep(x => x === 0, x => x > 5 ? 2 : 0)).status, 'collision', 'a depth the meshes prove is still a collision');
+});
+
 test('landing R3: the taught step writes no aim its author did not name, and a part the author names stays that part', async () => {
   scenario('focus');
   await add(corners('all', '*_Back'));

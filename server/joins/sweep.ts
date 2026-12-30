@@ -15,6 +15,9 @@ export const BOX_MARGIN_MM = 0.05;
 const ACROSS_MM = 1;
 const PINCH_MM3 = 0.1;
 const START_STEP_MM = 0.1;
+type Common = { volume: number; small: number; area?: number };
+const contradicted = (common: Common | undefined, depth: number): boolean => !!common && common.small > 0 && common.volume >= 0.999 * common.small && depth >= 0 && depth < 1e-6;
+const contradiction = (phase: string, [m, c]: [string, string]): string => `${phase}: the common solid of ${m} and ${c} says that one is wholly inside the other, and their surfaces do not overlap at all: not resolved, so not cleared`;
 export const BOUND_CAP_MM = 5;
 const FINDING_GRACE_MS = 0;
 const TRACE_SWEEP = !!process.env['JOINS_SWEEP_TRACE'];
@@ -66,7 +69,7 @@ export interface Probe {
   bound?(poses: Map<string, Pose>, pairs: [string, string][], within?: number, decide?: boolean): Promise<Map<string, number | DistanceBound>>
   advance?(from: Map<string, Pose>, to: Map<string, Pose>, pairs: [string, string][], starts: number[], continues: (Json | null)[], turn?: { axis: Vec3; origin: Vec3; angle: number; travel: Vec3 }): Promise<{ events: Map<string, AdvanceEvent>; calls: number }>
   depth?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, number>>
-  common?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, { volume: number; small: number; area?: number }>>
+  common?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, Common>>
   others?: () => readonly Probe[];
   warm?(): void
 }
@@ -273,7 +276,6 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
     const graze = async (pr: [string, string], u0: number): Promise<Graze> => {
       if (!probe.depth || !probe.common) return { kind: 'entry', at: u0 };
       const k = pairKey(...pr), step = followOf(pr);
-      type Common = { volume: number; small: number; area?: number };
       const entered = (c: Common): boolean => (c.volume <= 0 ? 0 : (c.area ?? 0) > 0 ? 2 * c.volume / (c.area as number) : Infinity) > TOUCH_MM || c.volume > ENTRY_FRACTION * c.small;
       const unmade = (c: Common | undefined): boolean => !c || c.volume < 0 || c.small <= 0 || (c.area ?? 0) < 0;
       const look = async (p: Probe, u: number): Promise<{ depth: number; c?: Common | undefined; b?: Map<string, number | DistanceBound> }> => {
@@ -299,6 +301,7 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
         probes++;
         if (TRACE_SWEEP) traceSweep({ what: 'graze', phase: phase.label, pair: pr, u, depth, common: c ?? null });
         if (unmade(c)) return stop({ kind: 'unchecked', why: `${phase.label}: the common volume of ${pr[0]} and ${pr[1]} could not be made` });
+        if (contradicted(c, depth)) return stop({ kind: 'unchecked', why: contradiction(phase.label, pr) });
         if (entered(c as Common)) return stop({ kind: 'entry', at: u0, overlap: `${round((c as Common).volume, 3)} mm3 of common material` });
         if (u > u0) {
           const r = (await settle(atU(u), [pr], TOUCH_MM, seen.b)).get(k);
@@ -425,9 +428,10 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
         if (unchecked) break;
         for (const pr of departing) leaves(pr, uh, (out.get(pairKey(...pr)) as { d: number }).d);
         if (partners.length && probe.depth) {
-          const seatDepth = new Map<string, number>();
+          const seatDepth = new Map<string, number>(), depthAtSeat = await probe.depth(atU(0), partners);
+          let doubt = '';
           for (const u of [0, uh / 2, uh]) {
-            const d = await probe.depth(atU(u), partners);
+            const d = u ? await probe.depth(atU(u), partners) : depthAtSeat;
             boundCalls++;
             for (const pr of partners) {
               const k = pairKey(...pr);
@@ -455,7 +459,8 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
                 break;
               }
               const c0 = seatCommon?.get(k), cu = common?.get(k);
-              if (c0 && cu && c0.volume >= 0 && cu.volume > c0.volume + ENTRY_FRACTION * cu.small) {
+              const doubted = contradicted(c0, depthAtSeat.get(k) ?? -1) || contradicted(cu, du);
+              if (!doubted && c0 && cu && c0.volume >= 0 && cu.volume > c0.volume + ENTRY_FRACTION * cu.small) {
                 found({ mover: pr[0], partner: pr[1], phase: pi, at: phaseUnit(phase, u), reason: `${round(cu.volume, 3)} mm3 of common material, ${round(c0.volume, 3)} at its seat` });
                 continue;
               }
@@ -477,6 +482,7 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
                 unchecked = `${phase.label}: ${pr[0]} is deeper into ${pr[1]} than a press fit beyond its seat at one look (${phaseUnit(phase, u)} ${phaseUnitLabel(phase)} out) and not at the looks around it: not resolved, so not cleared`;
                 break;
               }
+              if (doubted) doubt ||= contradiction(phase.label, pr);
               if (r && !r.within) {
                 leaves(pr, u, r.d);
                 continue;
@@ -487,6 +493,7 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
             partners = still;
             return partners.length > 0 && u < span;
           });
+          if (doubt) unchecked ||= doubt;
           if (unchecked) break;
         }
         for (const pr of partners) seatPairs.set(pairKey(...pr), pr);
@@ -642,7 +649,7 @@ export async function startInside(spec: SweepSpec, start: StartSpec, pairs: [str
       });
     }
     if (!near.length) return out;
-    const volumes: Map<string, { volume: number; small: number; area?: number }>[] = [];
+    const volumes: Map<string, Common>[] = [];
     for (const shift of [ZERO3, ...across.flatMap(u => [scale(u, ACROSS_MM), scale(u, -ACROSS_MM)])]) {
       volumes.push(await commonOf(posedAt(e, shift), near));
       looks++;

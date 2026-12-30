@@ -94,6 +94,41 @@ test('a clear answer is read whatever order a sweep takes its pairs in, a collis
     const insert = (x: Result) => x.arrivals[x.arrivals.length - 1] as Result['arrivals'][number];
     assert.deepEqual(results.map(x => insert(x).status), ['clear', 'clear']);
     assert.ok(!insert(results[0] as Result).reused && insert(results[1] as Result).reused, 'the second family reads the first one\'s clear answer for the insert');
+    // One order met a collision. Another order that sweeps the same motion clear does not take it away, the first time or later.
+    const one = project('order-disagrees', { ab: families.ab }), model = buildModel(one, graph(one.dataset, ['stopA', 'stopB'])), sm = model.samples[0] as NonNullable<typeof model.samples[0]>;
+    const piece = testing.guidedPieces(sm, 'bench').find(x => x.movers.includes('insert')) as NonNullable<ReturnType<typeof testing.guidedPieces>[number]>;
+    const k = testing.pieceKey(one, sm, catalogOf(one), piece) as NonNullable<ReturnType<typeof testing.pieceKey>>;
+    writeAnswer(one.dataset, k.key, { status: 'collision', order: 'another', probes: 0, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] });
+    const again = async (force = false): Promise<unknown[]> => {
+      const seen = insert(((await withGeometryEngine(onLanes(memoryEngine(catalogOf(one)), 1), () => checkJoins(one, model, ['bench'], ['ab'], { timeoutMs: 60000, force })))['results'] as Result[]).find(x => x.join === 'bench') as Result);
+      return [seen.status, seen.reused ?? false, seen.findings.length];
+    };
+    const met = { status: 'collision' as const, order: 'another', probes: 0, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] };
+    assert.deepEqual([await again(), await again()], [['collision', false, 1], ['collision', true, 1]]);
+    assert.deepEqual([await again(true), await again()], [['clear', false, 0], ['clear', true, 0]], 'a forced check puts its own answer in the place of every kept one');
+    // Two processes at once: the clear comes after a collision this one has not seen yet, and never takes its place.
+    const here = testing.keptOf(one.dataset), clear = { ...met, status: 'clear' as const, findings: [], order: 'mine' };
+    assert.equal(here.read('ab-two-processes'), null);
+    fs.mkdirSync(path.dirname(testing.answerFile(one.dataset, 'ab-two-processes')), { recursive: true });
+    fs.writeFileSync(testing.answerFile(one.dataset, 'ab-two-processes'), JSON.stringify(met));
+    assert.deepEqual([here.keep('ab-two-processes', clear).status, here.keep('ab-two-processes', { ...met, order: 'third' }).order], ['collision', 'third']);
+    const all = here.read('ab-two-processes');
+    assert.deepEqual([all?.order, all?.others?.map(({ order }) => order)], ['another', ['mine', 'third']]);
+    // What a record gives for one order holds nothing of the others, so it can be kept under another key.
+    const mine = here.keep('ab-two-processes', { ...met, order: 'another', probes: 1 });
+    here.keep('ab-of-another-motion', testing.keptAnswer(one.dataset, { key: 'ab-two-processes', order: 'another', bare: 'ab-bare' }) as never);
+    assert.deepEqual([mine.others, here.read('ab-of-another-motion')?.others, here.read('ab-two-processes')?.others?.length], [undefined, undefined, 2]);
+    fs.writeFileSync(testing.answerFile(one.dataset, 'ab-of-another-motion'), 'broken');
+    assert.deepEqual([here.keep('ab-of-another-motion', clear).status, testing.keptOf(one.dataset).read('ab-of-another-motion')?.status], ['clear', 'clear'], 'a file that cannot be read is replaced');
+    // What another order met is no reason to take the clear of the same motion without its declared deflections.
+    writeAnswer(one.dataset, 'ab-bare', { ...clear });
+    assert.equal(testing.keptAnswer(one.dataset, { key: 'ab-two-processes', order: 'fourth', bare: 'ab-bare' }), null);
+    // The same motion without its declared deflections gets a clear only when no order has met a collision with them.
+    here.keep('ab-declared', met);
+    assert.deepEqual([testing.keepSwept(here, { key: 'ab-declared', bare: 'ab-undeclared' }, clear).status, here.read('ab-undeclared')], ['collision', null]);
+    here.keep('ab-undeclared', met);
+    assert.deepEqual([testing.keepSwept(here, { key: 'ab-declared-later', bare: 'ab-undeclared' }, clear).status, here.read('ab-declared-later')?.status], ['collision', 'collision']);
+    assert.deepEqual([testing.keepSwept(here, { key: 'ab-free', bare: 'ab-free-undeclared' }, clear).status, here.read('ab-free')?.status, here.read('ab-free-undeclared')?.status], ['clear', 'clear', 'clear']);
   } finally { Object.assign(boxes, aside); }
   // A collision kept by the content key alone, as answers were kept before: it is not read, the sweep is made again.
   const p = project('order-legacy', { ab: ['plate', 'insert', 'stopA', 'stopB'] });
