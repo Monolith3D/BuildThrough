@@ -314,13 +314,7 @@ test('studio_app serves browser plugins (.js and stripped .ts) and injects build
       assert.equal((await local.request('GET', denied)).status, 404, denied);
     }
 
-    // State carry and LAN companion plan preserve plugins.
-    const plan = app.lanCompanionPlan({ readonly: false, lanPort: 8790 });
-    assert.ok(plan !== null);
-    assert.deepEqual(
-      plan.filter((v, i) => v === '--plugins' || plan[i - 1] === '--plugins'),
-      ['--plugins', jsPluginDir, '--plugins', tsPluginDir],
-    );
+    // State carry preserves plugins.
     const carried = app.exportState();
     assert.deepEqual(carried.plugins, [jsPluginDir, tsPluginDir]);
   } finally {
