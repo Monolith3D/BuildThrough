@@ -510,6 +510,82 @@ test('what is measured in metres is no count of parts, and a zero is left out on
   await does(foam, ['enterDeliverables']);
   assert.deepEqual((await counts()).sort(), ['1 distinct item · 1 part', '2 distinct items', '3 distinct items · 1 part']);
 });
+test('only combined sourcing shows one selected project and keeps all choices in the sheet', async () => {
+  const own = await page(), host = own.locator('#delivChoiceStrip'), original = own.viewportSize();
+  await does({ ...CHOSEN, rows: ROWS, bom: ['a'], guide: ONE, beside: ONE, bare: true });
+  await own.evaluate(async () => {
+    const { MATRIX_STATE, setMatrix } = await import('../core/state-matrix.js'), { combineMatrices } = await import('../core/pairs.js');
+    const matrix = MATRIX_STATE.MAT, extra = { id: 'brace', label: 'Brace', values: [{ code: 'N', label: 'None' }] };
+    if (!matrix) throw new Error('Expected the open project to have a matrix');
+    setMatrix('MAT', combineMatrices([{ id: 'demo', label: 'Demo', matrix }, { id: 'other', label: 'Other', matrix: { ...matrix, axes: [...matrix.axes, extra], rows: [] } }],
+      [{ projects: ['demo', 'other'], align: [{ project: 'other', points: [{ at: [0, 0, 0] }] }], rows: [{ cells: { 'other.size': { S: 'need' } } }] }], 'demo'));
+    (window as unknown as InPage).chooseBuild({ size: 'S', 'other.size': 'S', brace: 'N' });
+  });
+  await does(null, ['enterDeliverables'], ['renderBuildChoiceStrip', 'primerChoiceStrip'], ['renderBuildChoiceStrip']);
+  const picker = own.locator('.source-picker'), select = picker.getByRole('combobox', { name: 'Configuration' });
+  assert.deepEqual(await select.locator('option').allTextContents(), ['Configuration', 'Shared', 'Other']);
+  assert.equal(await picker.locator('dd').count(), 0);
+  for (const id of ['primerChoiceStrip', 'buildChoiceStrip']) assert.deepEqual(await own.locator('#' + id + ' .build-choice-cell').evaluateAll(cells => cells.map(c => c.getAttribute('title'))), ['Size: Small', 'Brace: None']);
+  const checkLayout = async (width: number, height: number, stacked = width <= 980) => {
+    await own.setViewportSize({ width, height });
+    const [bar, bom, file, download] = await Promise.all(['.source-picker', '#bomSec', '#pkgList', '#dlPkg'].map(css => own.locator(css).evaluate(el => el.getBoundingClientRect().top)));
+    assert.ok(bar && bom && file && download && bar < bom && bom < height);
+    if (stacked) {
+      assert.ok(bar >= await own.locator('#delivHd').evaluate(el => el.getBoundingClientRect().bottom), 'the selector clears the heading');
+      assert.ok(bar < download && download < bom && bom < file);
+    } else assert.ok(await picker.evaluate(el => el.getBoundingClientRect().left) > await own.locator('#bomSec').evaluate(el => el.getBoundingClientRect().right));
+  };
+  await checkLayout(1440, 900);
+  assert.equal(await picker.locator('small').textContent(), '', 'an option named Size is not a measured build size');
+  const header = own.locator('#delivHd');
+  await header.evaluate(el => el.insertAdjacentHTML('beforeend', '<div class="flagpanel"><input type="text"></div>'));
+  assert.ok(await picker.evaluate(el => el.getBoundingClientRect().top) >= await header.evaluate(el => el.getBoundingClientRect().bottom), 'report input remains clear');
+  await header.locator('.flagpanel').evaluate(el => el.remove());
+  await own.locator('#pkgCol').evaluate(el => el.setAttribute('hidden', ''));
+  assert.equal(await header.locator('.lead').evaluate(el => getComputedStyle(el).marginRight), '0px');
+  await own.locator('#pkgCol').evaluate(el => el.removeAttribute('hidden'));
+  await select.selectOption({ label: 'Shared' });
+  assert.deepEqual(await picker.locator('dd').allTextContents(), ['Small']);
+  await picker.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await select.inputValue(), '');
+  await select.selectOption({ label: 'Other' });
+  assert.deepEqual(await picker.locator('dd').allTextContents(), ['None']);
+  const root = own.locator('html'), mode = await root.getAttribute('class');
+  try {
+    await root.evaluate(el => { el.classList.remove('dev-pointer'); el.classList.add('dev-touch'); });
+    await checkLayout(1194, 834, true);
+    await root.evaluate(el => { el.classList.remove('dev-touch'); el.classList.add('dev-pointer'); });
+    await checkLayout(1194, 834);
+  } finally { await root.evaluate((el, original) => original === null ? el.removeAttribute('class') : el.setAttribute('class', original), mode); }
+  await checkLayout(390, 844);
+  const option = select.locator('option').last();
+  await option.evaluate(el => { el.textContent = 'Other'.repeat(20); });
+  assert.equal(await picker.locator('button').evaluate(el => el.getBoundingClientRect().width), 44);
+  assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await option.evaluate(el => { el.textContent = 'Other'; });
+  await picker.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await picker.locator('dd').count(), 0);
+  await select.selectOption({ label: 'Other' });
+  await select.press('Escape');
+  assert.equal(await select.inputValue(), '');
+  await select.selectOption({ label: 'Shared' });
+  const [saved] = await Promise.all([own.waitForEvent('download'), own.evaluate(() => { void (window as unknown as InPage).api.downloadPackage?.(); })]);
+  const zip = await JSZip.loadAsync(readFileSync(await saved.path())), sheet = String(await zip.files['Build_sheet.html']?.async('string'));
+  assert.match(sheet, /title="Brace: None"/);
+  assert.match(sheet, /class="build-choice-strip" style="--strip-cols: 1;/, 'the sheet keeps the measured project strip layout');
+  assert.doesNotMatch(sheet, /class="source-picker"/);
+  await own.waitForFunction(() => document.getElementById('dlProg')?.textContent?.startsWith('Downloaded'));
+  const progress = own.locator('#dlPack');
+  assert.equal(await progress.evaluate(el => getComputedStyle(el).borderTopWidth), '0px');
+  assert.ok(await progress.evaluate(el => el.getBoundingClientRect().bottom) < await own.locator('#bomSec').evaluate(el => el.getBoundingClientRect().top));
+  await own.locator('#pkgList').evaluate(el => el.replaceChildren());
+  assert.equal(await own.locator('#pkgList').isVisible(), false);
+  await does({ ...CHOSEN, rows: ROWS, bom: ['a'], guide: ONE }, ['enterDeliverables']);
+  assert.deepEqual(await host.locator('.build-choice-cell').allTextContents(), ['SizeSmall']);
+  assert.equal(await picker.count(), 0);
+  if (original) await own.setViewportSize(original);
+});
+
 test('a build without a file of its own still downloads its build sheet and its parts list', async () => {
   const own = await page(), button = own.locator('#dlPkg');
   await does({ rows: ROWS, guide: ONE, ...CHOSEN, bom: ['a'], bare: true }, ['enterDeliverables']);

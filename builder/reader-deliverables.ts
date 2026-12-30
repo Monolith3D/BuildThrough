@@ -313,6 +313,7 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   });
   const strip = lift('delivChoiceStrip');
   head?.querySelector('.crumbs')?.remove();
+  body?.querySelector('.source-picker')?.remove();
   body?.querySelector('.delivcol-side')?.remove();
   const live = $('delivTop')?.querySelector<HTMLElement>('.lockup-baked');
   const art = live?.querySelector<HTMLElement>('.lockup[data-lockup]');
