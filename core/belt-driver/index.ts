@@ -89,7 +89,7 @@ const RIBBON_SEGMENT_INDICES = RIBBON_FACES * 6;
 export const REFERENCE_BELT_WIDTH_MM = 9;
 const TOOTHED_NODE_RADIUS_MM = 6.05;
 const TOOTHED_NODE_RADIUS_TOLERANCE_MM = 0.1;
-const PULLEY_RADIANS_PER_MM = (Math.PI * 2) / 40;
+export const PULLEY_RADIANS_PER_MM = (Math.PI * 2) / 40;
 const CONTACT_AXIS_TOLERANCE_MM = 0.05, CONTACT_AXIS_PARALLEL = 0.999, IN_PULLEY_MM = 0.5;
 const PATH_BELT_RIBBON_CAPACITY = Math.ceil(PATH_BELT_MAX_LENGTH_MM / PATH_BELT_SAMPLE_SPACING_MM) + 16;
 const PATH_BELT_TOOTH_CAPACITY = Math.ceil(PATH_BELT_MAX_LENGTH_MM / PATH_BELT_TOOTH_PITCH_MM) + 8;
@@ -417,7 +417,8 @@ export function updateRoutedRibbon(geometry: THREE.BufferGeometry, samples: read
 }
 export function updateGT2Teeth(teethMesh: THREE.InstancedMesh, rows: readonly ToothRow[], rendered: readonly RibbonSample[], widthMm: number, centreZ: number, overflowError: string, path?: BeltPath, reserveLengthMm = 0, teethSide = 1) {
   const tip = PATH_BELT_PROFILE.thicknessMm / 2;
-  updateBeltTeeth(teethMesh, rows, { rendered, rootBase: PATH_BELT_PROFILE.backingDepthMm - tip, tip, depth: PATH_BELT_PROFILE.toothDepthMm, scaleZ: widthMm / REFERENCE_BELT_WIDTH_MM, centreZ, overflowError, normalAt: i => routedNormal(rendered, i, path, reserveLengthMm, teethSide) });
+  const normals: [number, number][] = [];
+  updateBeltTeeth(teethMesh, rows, { rendered, rootBase: PATH_BELT_PROFILE.backingDepthMm - tip, tip, depth: PATH_BELT_PROFILE.toothDepthMm, scaleZ: widthMm / REFERENCE_BELT_WIDTH_MM, centreZ, overflowError, normalAt: i => normals[i] ??= routedNormal(rendered, i, path, reserveLengthMm, teethSide) });
 }
 
 export function resolveToothedContacts({ parts }: Owner, path: BeltPath, placement: THREE.Matrix4, spinAxis: THREE.Vector3, pulleyComponents?: readonly string[], planeZ = 0): Map<string, string> {

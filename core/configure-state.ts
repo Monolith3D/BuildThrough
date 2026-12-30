@@ -11,7 +11,14 @@ import { openProject } from './build-projects.js';
 import { configureHides } from './configure-hidden.js';
 import { markSceneForeign } from './scene-epoch.js';
 
+let releaseTravel: (() => void) | undefined;
+export function resetConfigureTravel() {
+  releaseTravel?.();
+  releaseTravel = undefined;
+}
+
 export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) {
+  resetConfigureTravel();
   markSceneForeign();
   clearFaceHighlights();
   MODEL_STATE.cells?.[0]?.group.quaternion.identity();
@@ -25,7 +32,9 @@ export function applyCanonicalConfigureState(opts: { baseline?: boolean } = {}) 
     }
   });
   applySmartObjectsConfigureState(hides);
-  arrangeConfigure(!opts.baseline && !!SURFACES_STATE.configOn && !SURFACES_STATE.introScene);
+  const interactive = !opts.baseline && !!SURFACES_STATE.configOn && !SURFACES_STATE.introScene;
+  arrangeConfigure(interactive);
   MODEL_STATE.BUILD?.out.forEach(key => MODEL_STATE.registry.get(key)?.meshes.forEach(mesh => { mesh.visible = false; }));
+  if (interactive) releaseTravel = ST.hooks?.bindConfigureTravel?.();
   ST.needsRender = Math.max(Number(ST.needsRender) || 0, 2);
 }

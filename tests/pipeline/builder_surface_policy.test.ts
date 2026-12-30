@@ -25,6 +25,18 @@ test('packaging keeps strict boolean settings and flag precedence', () => {
   assert.ok(!('unknown' in state));
 });
 
+test('only an opted-in project records the travel gesture, preserving existing bundle settings', () => {
+  const key = 'builder.configure-travel';
+  const bundle = scope.bundlePhaseSurfaces(['table', 'tool', 'other'], {
+    phaseSurfaces: { table: { [key]: true }, tool: { [key]: false } },
+  });
+  assert.equal(bundle['table']?.[key], true);
+  assert.equal(bundle['tool']?.[key], undefined);
+  assert.equal(bundle['other']?.[key], undefined);
+  assert.deepEqual(bundle['tool'], bundle['other']);
+  assert.deepEqual(scope.unrecordedSurfaces(bundle['other'] ?? {}), []);
+});
+
 test('policy evaluations return fresh isolated results and follow updated settings and flags', () => {
   const settings = { phaseSurfaces: { cached: { 'builder.introduction': false } } };
   const flags = { guidedSetup: false, deliverables: true };

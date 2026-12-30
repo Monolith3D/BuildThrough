@@ -310,7 +310,7 @@ export function frameAtDistance(path: BeltPath, requestedDistance: number): Path
   return { ...sample, tangent, normal: perpendicular(tangent) };
 }
 
-export function samplePathPrefix(path: BeltPath, requestedDistance: number, targetSpacingMm = 2): PathSample[] {
+export function samplePathPrefix(path: BeltPath, requestedDistance: number, targetSpacingMm = 2, straightSpacingMm = targetSpacingMm): PathSample[] {
   const limit = clamp(requestedDistance, 0, path.totalLength);
   if (limit <= EPSILON) return [pointAtDistance(path, 0)];
   const points: PathSample[] = [];
@@ -320,7 +320,7 @@ export function samplePathPrefix(path: BeltPath, requestedDistance: number, targ
     const remaining = limit - accumulated;
     if (remaining <= EPSILON) break;
     const taken = Math.min(primitive.length, remaining);
-    const steps = Math.max(1, Math.ceil(taken / targetSpacingMm));
+    const steps = Math.max(1, Math.ceil(taken / (primitive.type === 'line' ? straightSpacingMm : targetSpacingMm)));
     for (let step = primitiveIndex === 0 ? 0 : 1; step <= steps; step += 1) {
       const localDistance = taken * (step / steps);
       const t = primitive.length > EPSILON ? localDistance / primitive.length : 0;

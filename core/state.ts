@@ -63,7 +63,7 @@ interface BuilderState {
   commands: Map<string, AppCommand>;
   uiModes: UiMode[];
   saveStatus: SaveStatus;
-  hooks: { requestFrame?: () => void; editBuilderCopy?: (detail?: unknown) => unknown };
+  hooks: { requestFrame?: () => void; editBuilderCopy?: (detail?: unknown) => unknown; bindConfigureTravel?: () => (() => void) | undefined };
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;

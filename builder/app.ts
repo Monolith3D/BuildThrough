@@ -35,6 +35,10 @@ import { bindCommand, enterSurfaceMode, exitSurfaceMode, handleModeKey, initAppC
 import { buildConfigPanel, holdForUnreadSize, repositionThumbs } from '../core/config-ui.js';
 import { clampDimension, matrixDimensions } from '../core/dimensions.js';
 import { sizedBoxKey } from '../core/sizing.js';
+import { currentBuild } from '../core/build-projects.js';
+import { bindConfigureDrag } from '../core/configure-drag.js';
+import { configureMotions } from '../core/configure-travel.js';
+import { resetConfigureTravel } from '../core/configure-state.js';
 import { showErrorBanner, showFatalPage, updateLoadingOverlayProgress, webglOK } from '../core/status-chrome.js';
 import { forgetOldModels, modelBytes, type ModelLoader } from '../core/model-files.js';
 import { initSpaceMouse } from '../core/spacemouse.js';
@@ -183,6 +187,7 @@ if (typeof ResizeObserver !== 'undefined' && ST.canvas) {
 }
 export const configureShowcase = createConfigureShowcase({ enabled: readConfigureShowcaseEnabled(), homeView: () => measureConfigureHomeView(fitConfigureView) });
 bindConfigureShowcaseActivity(configureShowcase, { root: document, controls: ST.controls });
+ST.hooks.bindConfigureTravel = () => bindConfigureDrag(ST, configureMotions(currentBuild(MODEL_STATE.BUILD?.config)), () => configureShowcase.noteViewportInput(), invalidate);
 syncConfigureShowcaseButton($('vcSpin'), configureShowcase);
 
 setModel('BUILD', null);
@@ -224,6 +229,7 @@ const loader: ModelLoader = { loadAsync: async path => gltf.parseAsync(await mod
 
 let shownCode = '';
 function setBuild(spec: BuildSpec | null): void {
+  resetConfigureTravel();
   if (spec !== MODEL_STATE.BUILD) shownCode = spec ? configCodeNow() : '';
   setBuildState(spec);
   syncCameraLayers(ST.camera);
@@ -259,6 +265,7 @@ export const exitSurface = (id: SurfaceId): void => {
 export const enterSurface = (id: SurfaceId, onKey: ModeKeyHandler): void => {
   stopWaiting();
   enterSurfaceMode(id, SURFACE_IDS, {
+    ...(id === 'config' && { onExit: resetConfigureTravel }),
     classes: [SURFACE_CLASSES[id]], flag: SURFACE_FLAGS[id], onKey: event => {
       const r = onKey(event);
       return r === 'handled' ? { preventDefault: false, stopPropagation: false } : r;
