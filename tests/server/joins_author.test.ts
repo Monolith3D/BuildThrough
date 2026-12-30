@@ -4,10 +4,13 @@
 // Run from the repository root (after the browser build): node tests/server/joins_author.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
+import type { CheckProgress } from '../../server/joins/geometry.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { codes, type Json, why } from './joins_answer.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-author-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
@@ -28,14 +31,11 @@ const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { loadProject } = await import('../../server/joins/project.ts');
 const { readGraph } = await import('../../server/joins/store.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
   return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('author gap 1: an early branch continued twice is walked in order, every join after what it continues', async () => {
@@ -134,7 +134,7 @@ test('author gaps 18 and 19: a check sweeps a proposed path, or a join in a prop
   assert.equal(proposed['proposed'], true);
   assert.equal(proposed['committed'], false);
   assert.deepEqual(proposed['touched'], ['install']);
-  assert.ok(proposed['results'].every((r: Json) => r.join === 'install'), 'the touched join is the one checked');
+  assert.ok((proposed['results'] as { join: string }[]).every(r => r.join === 'install'), 'the touched join is the one checked');
   assert.deepEqual(readGraph('enclosure'), before, 'the graph is as it was');
   // A consumer not written yet gives the bench context: proposing it makes the unit a bench result.
   const bench = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', timeoutMs: 1000, joins: ['install'], propose: [{ op: 'add', join: { id: 'later', base: { result: 'install' }, inputs: [{ part: { name: '*_wall_sheet_L' }, how: { kind: 'place', dir: '+x', distance: 50 } }] } }] }) as Json;
@@ -151,8 +151,8 @@ test('author gap 10: a long check says how far it is, one event per finished joi
   assert.equal((await write({ op: 'add', join: { id: 'frame', verb: 'reference', parts: [{ name: 'HFSB5-2020-*', in: '*_Frame' }] } })).ok, true);
   assert.equal((await write({ op: 'add', join: { id: 'unit', verb: 'given', parts: ['*_back_sheet'] } })).ok, true);
   assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '+y', distance: 100 } }] } })).ok, true);
-  const events: Json[] = [];
-  const answer = await handle({ op: 'check', dataset: 'enclosure', config: 'FI', timeoutMs: 1000 }, { onProgress: p => events.push(p) }) as Json;
+  const events: CheckProgress[] = [];
+  const answer = await handle({ op: 'check', dataset: 'enclosure', config: 'FI', timeoutMs: 1000 }, { onProgress: p => events.push(p as CheckProgress) });
   assert.equal(answer.ok, true, why(answer));
   const joins = events.filter(e => e.phase !== 'catalog');
   events.splice(0, events.length, ...joins);

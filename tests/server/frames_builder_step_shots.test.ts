@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import * as shots from '../../server/frames/builder_step_shots.ts';
 import { captureReferenceFrameJs, REFERENCE_SHOT_SIZE, ROLE_TINT_LEGEND, ROLE_TINT_PALETTE, roleTint, shotModeFields } from '../../server/frames/shot_frame.ts';
 
-type Json = Record<string, any>;
+type Json = Record<string, unknown>;
 const hooks = { ...shots.shotHooks };
 let now = 0, folder = '', printed: string[] = [];
 beforeEach(() => {

@@ -8,10 +8,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { codes, type Json, type WalkAnswer, why } from './joins_answer.support.ts';
 import { must } from '../../server/checked.ts';
 import type { BuildGuide, BuildPage } from '../../core/guide.ts';
 import type { GraphModel, SampleModel } from '../../server/joins/resolve.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
+import type { Pose } from '../../server/joins/operations.ts';
+import type { SweepSpec } from '../../server/joins/sweep.ts';
 import { openAt } from './opened_guide.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-landing-'));
@@ -34,17 +38,14 @@ const { loadProject } = await import('../../server/joins/project.ts');
 const { readGraph } = await import('../../server/joins/store.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
   return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 /** A join, and its presentation beside it (camera, teaching, labels): written as one revision. */
 const add = async (join: Json, step: Json = {}): Promise<void> => {
-  const ops: Json[] = [{ op: 'add', join }];
+  const ops: Request[] = [{ op: 'add', join }];
   if (step['camera']) ops.push({ op: 'set-camera', id: join['id'], camera: step['camera'] });
   if (step['teaching']) ops.push({ op: 'set-teaching', id: join['id'], teaching: step['teaching'] });
   for (const [input, label] of Object.entries((step['labels'] ?? {}) as Record<string, string>)) ops.push({ op: 'set-label', id: join['id'], input: Number(input), label });
@@ -52,7 +53,7 @@ const add = async (join: Json, step: Json = {}): Promise<void> => {
   assert.equal(r.ok, true, why(r));
 };
 /** The joins a guide's steps play, in order, each once (a join with copies has more than one step). */
-const joinsOf = (steps: Json[]): string[] => [...new Set(steps.map(s => String(s['join'])))];
+const joinsOf = ({ steps }: WalkAnswer): string[] => [...new Set(steps.map(s => s.join))];
 /** A panel sheet with its prepared corners arriving into it, whole. */
 const panel = (id: string, sheet: string, corners: string, dir: string, extra: Json = {}): Json => ({ id, chapter: 'Assemble', ...extra, base: { part: { name: sheet } }, inputs: [{ result: corners, how: { kind: 'place', dir, distance: 100 } }] });
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -76,19 +77,19 @@ test('landing 1: the walk takes each chapter whole, so the Builder gets one stag
   await add({ id: 'fit_top', base: { result: 'fit_rear' }, inputs: [{ result: 'top', how: { kind: 'place', dir: '-z', distance: 100 } }] });
   await add(corners('prep_left', '*_Left_Wall', { walk: { after: 'prep_rear' } }));
 
-  const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as Json;
+  const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as WalkAnswer;
   assert.equal(walk['ok'], true, why(walk));
   // Prepare first (the late branch right after the one it names, the rest by first write), then
   // Assemble, then Fit (fit_top has no chapter of its own: it is in the chapter of what it continues).
-  assert.deepEqual(joinsOf(walk['steps']), ['prep_rear', 'prep_left', 'prep_top', 'rear', 'top', 'fit_rear', 'fit_top']);
-  const stages = [...new Set((walk['steps'] as Json[]).map(s => String(s['stage'])))];
-  assert.equal(walk['stats'].stages, 3, `stages ${stages.join(', ')}`);
+  assert.deepEqual(joinsOf(walk), ['prep_rear', 'prep_left', 'prep_top', 'rear', 'top', 'fit_rear', 'fit_top']);
+  const stages = [...new Set(walk.steps.map(s => s.stage))];
+  assert.equal(walk.stats.stages, 3, `stages ${stages.join(', ')}`);
   assert.deepEqual(stages, ['stage_prepare', 'stage_assemble', 'stage_fit']);
 
   // Without the hint, branches go by their first write.
   assert.equal((await write({ op: 'edit', id: 'prep_left', set: { walk: null } })).ok, true);
-  const plain = await handle({ op: 'walk', dataset: 'enclosure' }) as Json;
-  assert.deepEqual(joinsOf(plain['steps']).slice(0, 3), ['prep_rear', 'prep_top', 'prep_left']);
+  const plain = await handle({ op: 'walk', dataset: 'enclosure' }) as WalkAnswer;
+  assert.deepEqual(joinsOf(plain).slice(0, 3), ['prep_rear', 'prep_top', 'prep_left']);
 
   // A hint outside its chapter, inside a branch, or naming no join is refused, and nothing changes.
   const before = rev;
@@ -116,9 +117,9 @@ test('landing 1b: an authored chapter order walks independent chapters in it, ne
   await add(corners('prep_top', '*_Lid', { chapter: 'Corners' }));
   await add(panel('rear', '*_back_sheet', 'prep_rear', '+y'));
   const stagesOf = async (): Promise<string[]> => {
-    const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as Json;
+    const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as WalkAnswer;
     assert.equal(walk['ok'], true, why(walk));
-    return [...new Set((walk['steps'] as Json[]).map(s => String(s['stage'])))];
+    return [...new Set(walk.steps.map(s => s.stage))];
   };
   // By first write: Prepare, Corners, then Assemble.
   assert.deepEqual(await stagesOf(), ['stage_prepare', 'stage_corners', 'stage_assemble']);
@@ -263,7 +264,7 @@ function boxWorld(parts: Record<string, { c: V3; h: V3 }[]>) {
 test('landing tape (R5): a part sliding along a boundary it shares grazes, one entering material collides, by the exact witness', async () => {
   const { testing } = await import('../../server/joins/geometry.ts');
   const line = (to: V3) => [{ kind: 'line' as const, from: { offset: [0, 0, 0] as V3, angle: 0 }, to: { offset: to, angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }];
-  const spec = (world: Json, present: string[], to: V3) => ({ movers: ['tape'], present, displaced: new Map(), phases: line(to), hinge: null, box: world.box, turnsInto: new Set<string>(), deflects: () => false });
+  const spec = (world: { box: SweepSpec['box'] }, present: string[], to: V3) => ({ movers: ['tape'], present, displaced: new Map(), phases: line(to), hinge: null, box: world.box, turnsInto: new Set<string>(), deflects: () => false });
   // A strip of tape (1 x 1 x 0.2 mm) leaves its seat along +x and, 3 mm on, slides along the top of a straight
   // whose face is level with the tape's underside: in contact, no common volume (the landing's 1.76 mm case).
   const along = boxWorld({ tape: [{ c: [0, 0, 0.1], h: [0.5, 0.5, 0.1] }], straight: [{ c: [9, 0, -1], h: [5.5, 2, 1] }] });
@@ -300,11 +301,11 @@ test('landing R1: one look deeper than a press fit is never cleared by a shallow
   const world = (depthAt: (x: number) => number) => ({
     box: (id: string) => id === 'cube' ? { min: [0, 0, 0], max: [1, 1, 1] } : id === 'rail' ? { min: [-5, -5, -1], max: [30, 5, 0.001] } : undefined,
     probe: {
-      measure: async (_poses: Map<string, Json>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, 0])),
-      depth: async (poses: Map<string, Json>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, depthAt(poses.get('cube')?.offset?.[0] ?? 0)])),
+      measure: async (_poses: Map<string, Pose>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, 0])),
+      depth: async (poses: Map<string, Pose>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, depthAt(poses.get('cube')?.offset[0] ?? 0)])),
     },
   });
-  const spec = (w: Json) => ({ movers: ['cube'], present: ['rail'], displaced: new Map(), phases: [{ kind: 'line', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [20, 0, 0], angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }], hinge: null, box: w.box, turnsInto: new Set<string>(), deflects: () => false });
+  const spec = (w: { box: unknown }) => ({ movers: ['cube'], present: ['rail'], displaced: new Map(), phases: [{ kind: 'line', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [20, 0, 0], angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }], hinge: null, box: w.box, turnsInto: new Set<string>(), deflects: () => false });
   // The fourth review's rib: 0.63 mm at the 1.75 mm look, 0.39 and 0.38 at the looks either side.
   const rib = world(x => x >= 1.12 && x <= 2.38 ? Math.max(0, 0.63 - 0.96 * Math.abs(x - 1.75)) : 0);
   const ribbed = await testing.sweepWith(spec(rib) as never, rib.probe);
@@ -435,9 +436,9 @@ test('step teaching order can pause a branch without changing either physical un
     { op: 'edit', id: 'top', set: { walk: { after: 'rear_finish', scope: 'step' } } },
   ] });
   assert.equal(r.ok, true, why(r));
-  const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as Json;
+  const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as WalkAnswer;
   assert.equal(walk.ok, true, why(walk));
-  assert.deepEqual(joinsOf(walk.steps as Json[]), ['prep_rear', 'rear', 'prep_top', 'rear_finish', 'top']);
+  assert.deepEqual(joinsOf(walk), ['prep_rear', 'rear', 'prep_top', 'rear_finish', 'top']);
   // A teaching hint cannot reverse a real material dependency, even indirectly.
   const before = rev;
   const cycle = await write({ op: 'edit', id: 'prep_rear', set: { walk: { after: 'top', scope: 'step' } } });

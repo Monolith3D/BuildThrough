@@ -6,10 +6,17 @@
 // Run from the repository root (after the browser build): node tests/server/joins_review3.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
+import { at, must } from '../../server/checked.ts';
+import type { Project } from '../../server/joins/project.ts';
+import type { SampleModel } from '../../server/joins/resolve.ts';
+import type { Catalog } from '../../server/joins/solidcraft.ts';
+import type { SweepSpec } from '../../server/joins/sweep.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { codes, problemsOf, why } from './joins_answer.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-review3-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
@@ -32,15 +39,12 @@ const { buildModel } = await import('../../server/joins/resolve.ts');
 const { readGraph, storePaths } = await import('../../server/joins/store.ts');
 const { testing } = await import('../../server/joins/geometry.ts');
 
-type Json = Record<string, any>;
 type V = [number, number, number];
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
   return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('N1: a graph with a standing problem compiles and is adopted with the problem named', async () => {
@@ -50,26 +54,26 @@ test('N1: a graph with a standing problem compiles and is adopted with the probl
   assert.equal(add.ok, true, why(add));
   // A problem that stands (the CAD changed under the graph, or a hand edit): the count no longer holds.
   const file = path.join(dir, 'enclosure', 'graph.json');
-  const graph = JSON.parse(fs.readFileSync(file, 'utf8'));
-  graph.joins[0].inputs[0].part.count = 99;
+  const graph = JSON.parse(fs.readFileSync(file, 'utf8')) as { joins: { inputs: { part: { count?: number } }[] }[] };
+  at(at(graph.joins, 0).inputs, 0).part.count = 99;
   fs.writeFileSync(file, JSON.stringify(graph, null, 2));
-  const report = await handle({ op: 'report', dataset: 'enclosure' }) as Json;
+  const report = await handle({ op: 'report', dataset: 'enclosure' });
   assert.ok(codes(report).includes('COUNT_MISMATCH'), why(report));
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', write: false, report: 'full' });
+  const compiled = await handle({ op: 'compile', dataset: 'enclosure', write: false, report: 'full' });
   assert.equal(compiled['ok'], true, why(compiled));
   const found = (compiled['findings'] as { code: string; kind: string }[]).find(p => p.code === 'COUNT_MISMATCH');
   assert.equal(found?.kind, 'graph', why(compiled));
   // Retired write-sequence redirects to build, and build auto-adopts and serves the guide with standing problems named.
   assert.deepEqual(codes(await handle({ op: 'write-sequence', dataset: 'enclosure', expectedRev: rev })), ['RENAMED_OP']);
-  const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as unknown as { ok: boolean; findings: { compiled: { byCode: Record<string, number> } } };
+  const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Answer & { findings: { compiled: { byCode: Record<string, number> } } };
   assert.equal(adopted.ok, true, why(adopted));
   assert.ok(adopted.findings.compiled.byCode['COUNT_MISMATCH'], why(adopted));
 });
 
 /** A stand-in for a configuration's solid catalog: each part one solid at its seat, some left out. */
-function seatCatalog(sm: Json, project: Json, without: (id: string) => boolean = () => false) {
-  const solids = new Map<string, { hash: string; world: number[][]; box: { min: number[]; max: number[] } }[]>();
-  for (const id of sm.sample.occIds as Set<string>) { const at = sm.sample.seat(id); if (at && !without(id)) solids.set(id, [{ hash: project.occ.get(id)?.geomId ?? id, world: at.world, box: at.box }]); }
+function seatCatalog(sm: SampleModel, project: Project, without: (id: string) => boolean = () => false): Catalog {
+  const solids: Catalog['solids'] = new Map();
+  for (const id of sm.sample.occIds) { const at = sm.sample.seat(id); if (at && !without(id)) solids.set(id, [{ hash: project.occ.get(id)?.geomId ?? id, world: at.world, box: at.box }]); }
   return { key: 'test', solids, missing: new Map<string, string>() };
 }
 
@@ -81,18 +85,17 @@ test('N2: a receiver without its solid never leaves the scene: the sweep cannot 
   assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'sheet', how: { kind: 'place', dir: '-y', distance: 100 } }] } })).ok, true);
   const project = await loadProject('enclosure');
   const model = buildModel(project, readGraph('enclosure'));
-  const sm = model.samples.find(m => m.sample.label === 'FI 250x250x250') as Json;
-  const op = sm.operations.get('install')[0];
-  const frame = new Set(op.present as string[]);
-  const whole = testing.keyOf(project, sm as never, seatCatalog(sm, project) as never, op, op.movers);
+  const sm = must(model.samples.find(m => m.sample.label === 'FI 250x250x250'), 'FI 250x250x250');
+  const op = at(must(sm.operations.get('install'), 'install'), 0);
+  const frame = new Set(op.present);
+  const whole = testing.keyOf(project, sm, seatCatalog(sm, project), op, op.movers);
   assert.ok(whole && whole.partners.length, 'the sheet can meet the frame');
   // Every receiver unread: no key, so no kept answer and no clear (the review found a clear "boxes" proof).
-  const none = testing.keyOf(project, sm as never, seatCatalog(sm, project, id => frame.has(id)) as never, op, op.movers);
+  const none = testing.keyOf(project, sm, seatCatalog(sm, project, id => frame.has(id)), op, op.movers);
   assert.equal(none, null, 'the missing receivers make the sweep unanswerable');
   // A missing part its seat box proves out of reach is part of what the answer holds for.
-  const far = [...frame].find(id => !whole.partners.includes(id)) as string;
-  assert.ok(far, 'a frame member the sheet cannot reach');
-  const without = testing.keyOf(project, sm as never, seatCatalog(sm, project, id => id === far) as never, op, op.movers);
+  const far = must([...frame].find(id => !whole.partners.includes(id)), 'a frame member the sheet cannot reach');
+  const without = testing.keyOf(project, sm, seatCatalog(sm, project, id => id === far), op, op.movers);
   assert.ok(without, 'an unreachable missing part does not stop the sweep');
   assert.notEqual(without.key, whole.key, 'but it is in the key');
 });
@@ -135,7 +138,7 @@ test('N4 family: a seat partner is excused while it stays a fit, never while it 
   // along +x it goes into the block.
   const into = cubeWorld({ mover: [{ c: [0, 0, 0], h: 0.5 }], block: [{ c: [1.4, 0, 0], h: 1 }] }, null);
   const line = (to: V) => [{ kind: 'line' as const, from: { offset: [0, 0, 0] as V, angle: 0 }, to: { offset: to, angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }];
-  const spec = (world: Json, to: V) => ({ movers: ['mover'], present: ['block'], displaced: new Map(), phases: line(to), hinge: null, box: world.box, turnsInto: new Set<string>(), deflects: () => false });
+  const spec = (world: { box: SweepSpec['box'] }, to: V) => ({ movers: ['mover'], present: ['block'], displaced: new Map(), phases: line(to), hinge: null, box: world.box, turnsInto: new Set<string>(), deflects: () => false });
   const deeper = await testing.sweepWith(spec(into, [20, 0, 0]), into.probe);
   assert.equal(deeper.status, 'collision', JSON.stringify(deeper));
   assert.ok((deeper.findings[0]?.at ?? 99) <= 1, `met once a press fit deeper than at its seat, at ${deeper.findings[0]?.at}`);
@@ -175,7 +178,7 @@ test('N5: a unit moves whole: moving part of it alone is refused before anything
   assert.equal((await write({ op: 'add', join: { id: 'sheets', verb: 'given', parts: ['*_back_sheet', '*_lid_sheet'] } })).ok, true);
   const moved = await write({ op: 'add', join: { id: 'shift', verb: 'actuate', base: { result: 'sheets' }, moves: { part: { name: '*_back_sheet' } }, motion: { kind: 'translate', dir: '+x', distance: 100 } } });
   assert.equal(moved.ok, false, why(moved));
-  assert.ok((moved.problems as Json[]).some(p => p.code === 'BAD_SHAPE' && /whole base unit/.test(p.message)), why(moved));
+  assert.ok(problemsOf(moved).some(p => p.code === 'BAD_SHAPE' && /whole base unit/.test(p.message)), why(moved));
   const whole = await write({ op: 'add', join: { id: 'shift', verb: 'actuate', base: { result: 'sheets' }, motion: { kind: 'translate', dir: '+x', distance: 100 } } });
   assert.equal(whole.ok, true, why(whole));
 });
@@ -190,13 +193,13 @@ test('N6: a build that fails puts every file back, and can be tried again', asyn
   const { background, occ } = await loadProject('enclosure');
   for (const id of occ.keys()) background.add(id);
   t.after(() => { background.clear(); });
-  const failed = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Json;
+  const failed = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev });
   assert.equal(failed.ok, false, why(failed));
   assert.ok(codes(failed).includes('SEQUENCE_WRITE_FAILED'), why(failed));
   const paths = storePaths('enclosure');
   assert.ok(!fs.existsSync(paths.report), 'nothing half written');
   fs.rmSync(path.join(dir, 'written', 'enclosure.json'), { recursive: true });
-  const retried = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Json;
+  const retried = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev });
   assert.equal(retried.ok, true, why(retried));
   assert.ok(fs.existsSync(path.join(dir, 'written', 'enclosure.json')));
 });

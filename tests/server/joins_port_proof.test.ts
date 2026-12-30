@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer } from '../../server/joins/api.ts';
+import { codes } from './joins_answer.support.ts';
 import { must } from '../../server/checked.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import { proofOf, physicalIssues, acceptedPhysicalIssue, testing } from '../../server/joins/geometry.ts';
@@ -18,7 +20,6 @@ import { readGraph, storePaths } from '../../server/joins/store.ts';
 import { DECLARATIONS_FORMAT, declarationsFile } from '../../server/joins/declarations.ts';
 import { storePlan } from './stored_plan.support.ts';
 
-type Json = Record<string, any>;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-port-proof-'));
 process.env.JOINS_STORE_DIR = root;
 process.env.MONOLITH_STUDIO_STATE_ROOT = path.join(root, 'state');
@@ -47,14 +48,14 @@ test('S2: a measured collision cannot hide an unmeasured piece in the same opera
 test('S2: changed path gets a new identity even when the join name and finding remain the same', () => {
   const changed = structuredClone(graph);
   must(must(must(changed.joins[0], 'an entry of joins').inputs, 'inputs')[0], 'an entry of the value').how.distance = 110;
-  const before = proofOf(project, model).flatMap(f => f.joins) as Json[];
-  const after = proofOf(project, buildModel(project, changed)).flatMap(f => f.joins) as Json[];
+  const before = proofOf(project, model).flatMap(f => f.joins);
+  const after = proofOf(project, buildModel(project, changed)).flatMap(f => f.joins);
   assert.notEqual(must(before[0], 'an entry of before').identity, must(after[0], 'an entry of after').identity);
   const issue = (g: Graph) => must(physicalIssues(proofOf(project, buildModel(project, g)))[0], 'its finding').identity;
   assert.notEqual(issue(graph), issue(changed), 'an acceptance of the old path says nothing about the new one');
   const text = structuredClone(graph);
   text.presentation = { steps: { [must(text.joins[0], 'an entry of joins').id]: { title: 'Fit the back sheet', camera: { view: 'HOME', zoom: 1.2 } } } };
-  const same = proofOf(project, buildModel(project, text)).flatMap(f => f.joins) as Json[];
+  const same = proofOf(project, buildModel(project, text)).flatMap(f => f.joins);
   assert.equal(must(before[0], 'an entry of before').identity, must(same[0], 'an entry of same').identity, 'ordinary text and camera changes reuse physical proof');
 });
 
@@ -82,7 +83,7 @@ test('S2: an unmeasured changed insertion is written unchecked, compiles as unch
 
 test('S2: a text edit keeps unchanged standing proof debt visible without scheduling a new sweep', async () => {
   const paths = storePaths('enclosure'); storePlan(paths.graph, graph);
-  const result = await handle({ op: 'set-text', dataset: 'enclosure', expectedRev: 1, reason: 'Clarify the same insertion.', id: 'install', title: 'Fit the back sheet' }) as Json;
+  const result = await handle({ op: 'set-text', dataset: 'enclosure', expectedRev: 1, reason: 'Clarify the same insertion.', id: 'install', title: 'Fit the back sheet' }) as Answer & { rev: number };
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(result.physical, { status: 'unchecked', measured: [] });
   assert.ok(result.rev > 1, 'the write goes above the project revision');
@@ -170,9 +171,9 @@ test('S2: a source change after preflight refuses before the expected-revision c
     return { files: [], source: new Map() };
   };
   const history = fs.readFileSync(paths.history), before = fs.readFileSync(paths.graph);
-  const result = await withGeometryEngine(engine, () => handle({ op: 'set-text', dataset: 'enclosure', expectedRev: 1, reason: 'Clarify the same operation.', id: 'install', title: 'Fit the back sheet' })) as Json;
+  const result = await withGeometryEngine(engine, () => handle({ op: 'set-text', dataset: 'enclosure', expectedRev: 1, reason: 'Clarify the same operation.', id: 'install', title: 'Fit the back sheet' }));
   assert.equal(result.ok, false, JSON.stringify(result));
-  assert.ok(result.problems?.some((p: Json) => p.code === 'PROOF_INPUTS_CHANGED'), JSON.stringify(result));
+  assert.ok(codes(result).includes('PROOF_INPUTS_CHANGED'), JSON.stringify(result));
   assert.deepEqual(fs.readFileSync(paths.graph), before);
   assert.deepEqual(fs.readFileSync(paths.history), history);
 });

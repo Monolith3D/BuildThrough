@@ -9,18 +9,19 @@ import { holdAt, recipeShapes, regionMove, sizeRecipeProblems, sizedBox, sizedSc
 import type { Box3, SizeRecipe, Vec3 } from './size-recipe.js';
 import { at, must } from './checked.js';
 
-const read=(file:string):any=>JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
+const read=(file:string):unknown=>JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
 const recipe=read('tests/fixtures/enclosure/model/size_recipe.json') as SizeRecipe;
-const manifest=read('tests/fixtures/enclosure/model/manifest.json');
-const bbox=read('tests/fixtures/enclosure/model/derived/bbox_index.json').geometries;
+interface Placed { occId:string;name:string;path:string;geomId:string;m:number[] }
+const manifest=read('tests/fixtures/enclosure/model/manifest.json') as Record<string,{parts:Placed[]}>;
+const bbox=(read('tests/fixtures/enclosure/model/derived/bbox_index.json') as {geometries:Record<string,{bounds:number[][]}>}).geometries;
 /** The seven CAD trees the fixture stores: a family and the build size its parts were drawn at. */
 const trees=([['FL_250','FL',250,250],['FL_300','FL',300,300],['FL_350','FL',350,350],['FI_250','FI',250,250],['FI_300','FI',300,250],['FI_300_Cube','FI',300,300],['FI_350','FI',350,250]] as const)
   .map(([tree,family,across,tall])=>({tree,family,size:{build_x:across,build_y:across,build_z:tall}}));
 
 interface Part { occId:string;name:string;tree:string;box:Box3 }
 /** A manifest part's box in the design frame (mm): its geometry's bounds through its placement (cm translation). */
-function boxOf(part:any):Box3{
-  const m=part.m as number[], b=bbox[part.geomId].bounds as number[][];
+function boxOf(part:Placed):Box3{
+  const {m}=part, b=must(bbox[part.geomId],part.geomId).bounds;
   const min:Vec3=[Infinity,Infinity,Infinity], max:Vec3=[-Infinity,-Infinity,-Infinity];
   for(const x of [at(at(b, 0), 0),at(at(b, 1), 0)]) for(const y of [at(at(b, 0), 1),at(at(b, 1), 1)]) for(const z of [at(at(b, 0), 2),at(at(b, 1), 2)]){
     for(let i=0;i<3;i++){
@@ -30,7 +31,7 @@ function boxOf(part:any):Box3{
   }
   return {min,max};
 }
-const parts:Part[]=(Object.values(manifest) as any[]).flatMap(v=>v.parts).map((p:any)=>({occId:p.occId,name:p.name,tree:String(p.path.split('+')[1]).replace(/:\d+$/,''),box:boxOf(p)}));
+const parts:Part[]=Object.values(manifest).flatMap(v=>v.parts).map(p=>({occId:p.occId,name:p.name,tree:String(p.path.split('+')[1]).replace(/:\d+$/,''),box:boxOf(p)}));
 const byId=new Map(parts.map(p=>[p.occId,p]));
 const referenceBox=(id:string)=>byId.get(id)?.box;
 const centre=(b:Box3)=>[0,1,2].map(i=>(at(b.min, i)+at(b.max, i))/2);

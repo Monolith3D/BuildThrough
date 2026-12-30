@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer } from '../../server/joins/api.ts';
+import { codes, type Json } from './joins_answer.support.ts';
 import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-port-intent-'));
@@ -14,7 +16,6 @@ process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'project-revisions
 process.env.JOINS_SEQUENCE_DIR = path.join(root, 'output');
 const { handle } = await import('../../server/joins/api.ts');
 const { readGraph, storePaths } = await import('../../server/joins/store.ts');
-type Json = Record<string, any>;
 const original = 'The corners stand on their lower edges on the bench.';
 function seed() {
   const paths = storePaths('enclosure');
@@ -26,7 +27,7 @@ function seed() {
 }
 /** A write's findings, by code and kind. */
 const findingsOf = (answer: Json): { code: string; kind: string }[] => answer['findings'] as { code: string; kind: string }[];
-const request = (extra: Json) => handle({ dataset: 'enclosure', expectedRev: 10, reason: 'Replace the bench setup after inspecting its supporting face.', ...extra } as never) as Promise<Json>;
+const request = (extra: Json) => handle({ dataset: 'enclosure', expectedRev: 10, reason: 'Replace the bench setup after inspecting its supporting face.', ...extra } as never) as Promise<Answer & { rev: number }>;
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('S0: erasing or demoting established intent refuses without changing graph, history or output', async () => {
@@ -35,7 +36,7 @@ test('S0: erasing or demoting established intent refuses without changing graph,
   for (const intent of [null, { notes: 'New', reason: 'New' }]) {
     const result = await request({ op: 'edit', id: 'p1_corner_insert', set: { intent } });
     assert.equal(result.ok, false, JSON.stringify(result));
-    assert.ok(result.problems.some((p: Json) => p.code === 'INTENT_REPLACEMENT_REQUIRED'));
+    assert.ok(codes(result).includes('INTENT_REPLACEMENT_REQUIRED'));
     assert.deepEqual(fs.readFileSync(paths.graph), before);
     assert.deepEqual(fs.existsSync(paths.history) ? fs.readFileSync(paths.history) : null, history);
   }
@@ -45,12 +46,12 @@ test('S0: deliberate scoped replacement keeps both intent revisions and exact af
   const paths = seed();
   const result = await request({ op: 'edit', id: 'p1_corner_insert', replaceIntent: true, set: { intent: { notes: 'Use the inspected broad supporting face.' } } });
   assert.equal(result.ok, true, JSON.stringify(result));
-  const history = JSON.parse(must(fs.readFileSync(paths.history, 'utf8').trim().split('\n').at(-1), 'the item of the answer of split'));
+  const history = JSON.parse(must(fs.readFileSync(paths.history, 'utf8').trim().split('\n').at(-1), 'the item of the answer of split')) as { reason: string; replaceIntent: boolean; anchors: { joins: string[]; parts: string[] }; changes: Record<'before' | 'after', { intent: { notes: string } }>[] };
   assert.equal(history.reason, 'Replace the bench setup after inspecting its supporting face.');
   assert.deepEqual(history.anchors.joins, ['p1_corner_insert']);
   assert.ok(history.anchors.parts.length > 0);
-  assert.equal(history.changes[0].before.intent.notes, original);
-  assert.equal(history.changes[0].after.intent.notes, 'Use the inspected broad supporting face.');
+  assert.equal(at(history.changes, 0).before.intent.notes, original);
+  assert.equal(at(history.changes, 0).after.intent.notes, 'Use the inspected broad supporting face.');
   assert.equal(history.replaceIntent, true);
   // One revision per project: the seeded store sits below the served guide's revision, so its write goes above it.
   assert.ok(result.rev > 10, `revision ${result.rev}`);
@@ -64,7 +65,7 @@ test('S0: every write requires its physical reason, and a decision citation is k
   seed();
   const noReason = await request({ op: 'set-text', id: 'p1_corner_insert', title: 'Inspect the corner', reason: '' });
   assert.equal(noReason.ok, false);
-  assert.ok(noReason.problems.some((p: Json) => p.code === 'WRITE_REASON_REQUIRED'));
+  assert.ok(codes(noReason).includes('WRITE_REASON_REQUIRED'));
   // A citation, as stored graphs carry them: nothing reads it, nothing proves it and the receipt lists no decisions.
   const cited = await request({ op: 'edit', id: 'p1_corner_insert', set: { source: 'maintainer', intent: { ...at(readGraph('enclosure').joins, 0).intent, decisions: ['rul_stored'] } } });
   assert.equal(cited.ok, true, JSON.stringify(cited).slice(0, 400));

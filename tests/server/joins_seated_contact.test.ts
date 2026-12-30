@@ -13,13 +13,13 @@ const python = process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? process.env['JOINS_OC
 test('native pocket read separates seated contact from a later lip of the same receiver', { skip: python ? false : 'needs the OCCT Python (STUDIO_NATIVE_OCCT_PYTHON or JOINS_OCCT_PYTHON), not configured here' }, () => {
   const r = spawnSync(must(python, 'python'), ['-I', '-B', path.join(import.meta.dirname, 'joins_seated_contact_check.py')], { encoding: 'utf8', timeout: 120000, windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
-  const { clearPocket, lipPocket, drivenIntoFloor } = JSON.parse(r.stdout);
+  const { clearPocket, lipPocket, drivenIntoFloor } = JSON.parse(r.stdout) as Record<'clearPocket' | 'lipPocket' | 'drivenIntoFloor', { seat: { receiver: { overlap: boolean } }; hits: { receiver?: { kind: string; travel: number } } }>;
   assert.equal(clearPocket.seat.receiver.overlap, true);
   assert.deepEqual(clearPocket.hits, {});
   assert.equal(lipPocket.seat.receiver.overlap, true);
-  assert.ok(Math.abs(lipPocket.hits.receiver.travel - 3) < 0.01, r.stdout);
-  assert.equal(drivenIntoFloor.hits.receiver.kind, 'deeper-than-seated-fit');
-  assert.ok(drivenIntoFloor.hits.receiver.travel > 0.3);
+  assert.ok(Math.abs(must(lipPocket.hits.receiver, 'the lip').travel - 3) < 0.01, r.stdout);
+  assert.equal(drivenIntoFloor.hits.receiver?.kind, 'deeper-than-seated-fit');
+  assert.ok(must(drivenIntoFloor.hits.receiver, 'the floor').travel > 0.3);
 });
 
 test('native pocket read answers a seated depth spike its neighbours do not share as unresolved, not cleared', { skip: python ? false : 'needs the OCCT Python (STUDIO_NATIVE_OCCT_PYTHON or JOINS_OCCT_PYTHON), not configured here' }, () => {

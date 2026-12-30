@@ -11,6 +11,7 @@ import { readDeclarations, expandDeclarations } from '../../server/joins/declara
 import { deflectionFact, deflectionMaxMm } from '../../server/part_facts.ts';
 import type { Authored } from '../../server/joins/declarations.ts';
 import { loadProject } from '../../server/joins/project.ts';
+import type { Graph } from '../../server/joins/model.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import type { Project } from '../../server/joins/project.ts';
 import type { SweepSpec } from '../../server/joins/sweep.ts';
@@ -67,7 +68,7 @@ test('write validates maxMm and keeps the bound through a reload', () => {
 
 test('the sweep uses the bound in either direction and its cache key changes with maxMm', async () => {
   const project = await loadProject('enclosure');
-  const graph = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/joins_clip_route.json'), 'utf8'));
+  const graph = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/joins_clip_route.json'), 'utf8')) as Graph;
   const model = buildModel(project, graph);
   const sm = must(model.samples.find(s => s.sample === project.checkSamples.get(s.sample.family) && s.sample.params['family'] === 'FL'), 'sm');
   const op = at(got(sm.operations, 'p2_flap_rail_a_first_latches'), 0);

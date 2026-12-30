@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { type Json, why } from './joins_answer.support.ts';
 import type { BuildGuide } from '../../core/guide.ts';
 import { at, got, must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
@@ -33,16 +35,14 @@ function scenario(name: string): string {
 scenario('boot');
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as unknown as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
   return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer?.error ?? answer)).slice(0, 600);
 /** A join, and its presentation beside it (camera, teaching, labels): written as one revision. */
 const add = async (join: Json, step: Json = {}): Promise<void> => {
-  const ops: Json[] = [{ op: 'add', join }];
+  const ops: Request[] = [{ op: 'add', join }];
   if (step['camera']) ops.push({ op: 'set-camera', id: join['id'], camera: step['camera'] });
   if (step['teaching']) ops.push({ op: 'set-teaching', id: join['id'], teaching: step['teaching'] });
   const title = typeof step['title'] === 'string' ? step['title'] : undefined, copies = typeof step['copies'] === 'string' ? step['copies'] : undefined;

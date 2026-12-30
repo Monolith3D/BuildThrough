@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { at } from '../../server/checked.ts';
+import { codes, problemsOf, why } from './joins_answer.support.ts';
 import { storePlan } from './stored_plan.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-reads-'));
@@ -20,9 +22,6 @@ const { handle } = await import('../../server/joins/api.ts');
 const { closeReads } = await import('../../server/joins/reads.ts');
 const { loadProject } = await import('../../server/joins/project.ts');
 
-type Json = Record<string, any>;
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer?.error ?? answer)).slice(0, 800);
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 
 // FL 250: the left door's C hinge screws, one of them, and the vertical straight they clamp.
 const FL = 'FL 250x250x250';
@@ -46,24 +45,24 @@ test.after(() => {
 });
 
 test('a read is refused with a reason before any geometry is read', async () => {
-  const absent = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'prep_corner', part: SCREW, dir: 'head' }) as Json;
+  const absent = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'prep_corner', part: SCREW, dir: 'head' });
   assert.equal(absent.ok, false);
   assert.deepEqual(codes(absent), ['NOT_PRESENT'], why(absent));
-  const many = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'ldoor_frame', part: 'M3X16 SHCS', dir: 'head' }) as Json;
+  const many = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'ldoor_frame', part: 'M3X16 SHCS', dir: 'head' });
   assert.deepEqual(codes(many), ['AMBIGUOUS_PART'], why(many));
-  assert.ok((many['problems'][0].alternatives as string[]).some(a => a.includes(SCREW)), 'the alternatives name each screw by its occurrence');
-  const bad = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: STRAIGHT, dir: 'head' }) as Json;
+  assert.ok(at(problemsOf(many), 0).alternatives?.some(a => a.includes(SCREW)), 'the alternatives name each screw by its occurrence');
+  const bad = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: STRAIGHT, dir: 'head' });
   assert.deepEqual(codes(bad), ['BAD_DIRECTION'], 'a straight has no head side');
-  const base = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: SCREW, dir: 'base:+z' }) as Json;
+  const base = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: SCREW, dir: 'base:+z' });
   assert.deepEqual(codes(base), ['BAD_DIRECTION'], 'base: needs a join');
-  const join = await handle({ op: 'free-directions', dataset: 'enclosure', config: FL, at: 'no_such_join', part: SCREW }) as Json;
+  const join = await handle({ op: 'free-directions', dataset: 'enclosure', config: FL, at: 'no_such_join', part: SCREW });
   assert.deepEqual(codes(join), ['UNKNOWN_JOIN']);
-  const config = await handle({ op: 'distance', dataset: 'enclosure', config: 'FX 999', a: SCREW, b: STRAIGHT }) as Json;
+  const config = await handle({ op: 'distance', dataset: 'enclosure', config: 'FX 999', a: SCREW, b: STRAIGHT });
   assert.deepEqual(codes(config), ['UNKNOWN_CONFIG']);
-  const band = await handle({ op: 'rest-faces', dataset: 'enclosure', config: FL, part: STRAIGHT, tolerance: 0 }) as Json;
+  const band = await handle({ op: 'rest-faces', dataset: 'enclosure', config: FL, part: STRAIGHT, tolerance: 0 });
   assert.deepEqual(codes(band), ['BAD_SHAPE'], 'a rest-faces contact band is more than 0 mm');
-  const facing = await handle({ op: 'section', dataset: 'enclosure', config: FL, around: STRAIGHT, radius: 40 }) as Json;
+  const facing = await handle({ op: 'section', dataset: 'enclosure', config: FL, around: STRAIGHT, radius: 40 });
   assert.deepEqual(codes(facing), ['BAD_SHAPE'], why(facing));
-  assert.match(facing['problems'][0].message, /plane\.normal, also with around/);
-  assert.ok((facing['problems'][0].alternatives as string[]).some(a => a.includes('"around"') && a.includes('"normal"')), 'a complete around example');
+  assert.match(at(problemsOf(facing), 0).message, /plane\.normal, also with around/);
+  assert.ok(at(problemsOf(facing), 0).alternatives?.some(a => a.includes('"around"') && a.includes('"normal"')), 'a complete around example');
 });

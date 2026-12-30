@@ -64,7 +64,7 @@ test('the seated loop reproduces the drafted wraps and length', () => {
   const pose = pathBeltPose(zDescriptor(), 'seated', 'seated', 1);
   const wraps = Object.fromEntries(pose.geometry.path.primitives
     .filter(primitive => primitive.type === 'arc')
-    .map(primitive => [primitive.node, deg(Math.abs(primitive.sweep))]));
+    .map((primitive): [string, number] => [String(primitive.node), deg(Math.abs(primitive.sweep))]));
   assert.ok(Math.abs(must(wraps.rear, 'rear') - 126.870) < 0.001, 'rear wraps 126.870 degrees');
   assert.ok(Math.abs(must(wraps.front_left, 'front_left') - 148.556) < 0.001, 'front left wraps 148.556 degrees');
   assert.ok(Math.abs(must(wraps.front_right, 'front_right') - 148.556) < 0.001, 'front right wraps 148.556 degrees');

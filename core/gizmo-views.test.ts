@@ -89,7 +89,7 @@ test('a cell clicked, and a quarter turn, are the Builder gizmo\'s own turns',()
     // A top or bottom view squares up on whichever side is most upward: where two sides are equally so,
     // either is the gizmo's, and both are views of the set.
     if(cell.name==='TOP'||cell.name==='BOTTOM'){ assert.ok(g.gizmoViewName(theirs)&&g.gizmoViewName(g.clickCell(from,cell.th,cell.ph)),cell.name); continue; }
-    assert.ok(g.qangle(g.clickCell(from,cell.th,cell.ph),theirs)<1e-3,`${cell.name} from ${from}`);
+    assert.ok(g.qangle(g.clickCell(from,cell.th,cell.ph),theirs)<1e-3,`${cell.name} from ${from.join()}`);
   }
   const spin=new THREE.Quaternion().setFromAxisAngle(su,-Math.PI/2).multiply(new THREE.Quaternion(...(g.gizmoView('FRONT') as Quat)));
   assert.ok(g.qangle(g.gizmoView('FRONT spin-left') as Quat,spin.toArray())<1e-3);
