@@ -305,6 +305,7 @@ test('a switch takes no word after it', { timeout: 60000 }, async () => {
   assert.match((await bt(environment({ BT_WORKER: seen, BUILDER_PROJECTS: none }), 'guide')).out, /^# /);
   assert.deepEqual(await of('sync', '--write', 'zero', '--broad'), [['zero'], { write: true, broad: true }, null]);
   assert.deepEqual(await of('edit', '--replaceIntent', 'zero', '--replace-intent'), [['zero'], { replaceIntent: [true, true] }, null]);
+  assert.deepEqual(await of('edit', '--verdicts', 'zero', '--verdicts', '{"op":"delete"}'), [['zero'], { verdicts: [true, true] }, { op: 'delete' }]);
   assert.deepEqual(await of('catalog', 'zero', '--joined', '*_sheet'), [['zero', '*_sheet'], { joined: true }, null]);
   assert.deepEqual(await of('compile', 'zero', '--write', '{"arrivals":false}'), [['zero'], { write: true }, { arrivals: false }]);
   assert.deepEqual(await of('compile', 'zero', '--write', 'false', '--tint=false'), [['zero'], { write: false, tint: false }, null]);
@@ -314,6 +315,7 @@ test('deadlines follow the slowest request asked for', () => {
   const of = (request: Partial<Request>): number => deadlineSeconds({ command: 'batch', words: [], fields: {}, cwd: root, ...request });
   assert.equal(of({ command: 'distance' }), 180);
   assert.equal(of({ command: 'graph', timeout: 5 }), 5);
+  assert.ok(of({ command: 'edit', body: { op: 'edit', verdicts: true } }) >= 1800);
   assert.equal(of({ command: 'check', fields: { timeoutMs: 3_600_000 } }), 3720);
   assert.ok(of({ body: [{ op: 'distance' }, { op: 'check' }] }) >= 1800);
 });

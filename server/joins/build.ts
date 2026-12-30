@@ -26,7 +26,7 @@ import { looseInstanceProblems, suppliedFormOf } from './resolve.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
 import { everyBuild, Sizes } from './sizes.ts';
 import { graphAt, raiseRevisionMark, readGraph, readGuideRevision, storePaths, storedGraphSha, withStoreLock, writeOutput } from './store.ts';
-import { atomicWriteFile, countByCode, errMsg, into, memoWeak, pushTo, sha256 } from './util.ts';
+import { atomicWriteFile, countByCode, errMsg, into, isRecord, memoWeak, pushTo, sha256 } from './util.ts';
 import { referenceProblems } from './vars.ts';
 
 type Json = Record<string, unknown>;
@@ -36,8 +36,15 @@ const clock = (): number => performance.now();
 const ms = (t0: number): number => Math.round((clock() - t0) * 10) / 10;
 const readIfFile = (file: string): Buffer | null => fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file) : null;
 const counted = (list: readonly { code?: unknown }[]): Json => ({ count: list.length, byCode: countByCode(list) });
-const openBefore = (file: string): string[] | null => { try { return (JSON.parse(fs.readFileSync(file, 'utf8')) as { open?: string[] }).open ?? null; } catch { return null; } };
-const PLAYED_CODES = ['HAND_REST_HAS_STABLE_FACE', 'PLAYED_PASS_THROUGH', 'REST_NOT_LARGEST'];
+export interface LastReport { open: string[] | null; graphRev: number | null; measured: boolean }
+export function lastReport(file: string): LastReport | null {
+  try {
+    const { open, graphRev, lint } = JSON.parse(fs.readFileSync(file, 'utf8')) as { open?: unknown; graphRev?: unknown; lint?: { measured?: { rests?: unknown } } | null };
+    return { open: Array.isArray(open) && open.every(key => typeof key === 'string') ? open : null, graphRev: typeof graphRev === 'number' ? graphRev : null, measured: isRecord(lint?.measured?.rests) };
+  } catch { return null; }
+}
+const openBefore = (file: string): string[] | null => lastReport(file)?.open ?? null;
+export const PLAYED_CODES = ['HAND_REST_HAS_STABLE_FACE', 'PLAYED_PASS_THROUGH', 'REST_NOT_LARGEST'];
 const openAfter = (before: readonly string[] | null, open: readonly string[], arrivals: boolean): string[] => [...new Set([...open, ...(before ?? []).filter(key => !arrivals && PLAYED_CODES.includes(key.split('|')[0] ?? ''))])].sort();
 
 export interface Compiled { project: Project; graph: Graph; checked: Checked; inputs: string; made: CompileResult; partNames: Record<string, string>; findings: Finding[]; warnings: Problem[] }
@@ -71,7 +78,7 @@ export function compileNow(project: Project, graph: Graph, timings: Record<strin
 }
 
 const goingIn = new WeakMap<Compiled, Finding[]>();
-const arrivalFindings = (compiled: Compiled): Finding[] => memoWeak(goingIn, compiled, () => {
+export const arrivalFindings = (compiled: Compiled): Finding[] => memoWeak(goingIn, compiled, () => {
   const { made, project, checked: { model } } = compiled;
   return arrivalProblems(made.guide, project, everyBuild(project), joinsOf(made)).map(problem => findingOf(problem, 'compile', model));
 });

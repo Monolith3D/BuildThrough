@@ -3,7 +3,8 @@ import path from 'node:path';
 import { gizmoView } from '../../core/gizmo-views.ts';
 import { must } from '../checked.ts';
 import { affectedCamerasOf, affectedStagesOf, cameraEditedJoins, stageContinuityOf, stageDigest, staleCamerasOf, zoomWithoutFocusLint } from '../frames/camera_contract.ts';
-import { buildGuide, compileNow, type CompileProgress, forgetCompiled, invariantsOf, storeGuide, verifyGuide } from './build.ts';
+import { buildGuide, compileNow, type CompileProgress, forgetCompiled, invariantsOf, lastReport, storeGuide, verifyGuide } from './build.ts';
+import { editVerdicts } from './edit_verdicts.ts';
 import { cameraData } from './camera_data.ts';
 import { changesBetween } from './changes.ts';
 import { type Checked, checkGraph } from './check.ts';
@@ -22,7 +23,7 @@ import { backgroundProofEnabled, proofQueue, runProof, scheduleProof } from './p
 import { type LookProgress, inheritedCameraProblem, lookJoins, renderJoin, renderSamples, renderScope } from './render.ts';
 import { arrivalsUpTo, differences, instanceKey, windowKey } from './repeat.ts';
 import { type GraphModel, type SampleModel, buildModel, dirText, forwardMemberIdentities, looseInstanceProblems, partsText, resolveSelector, structure, startsLoose, suppliedFormOf } from './resolve.ts';
-import { StaleRevision, commitGraph, preserveIntent, projectRevisionFloor, readGraphState, seedRevisionMark } from './store.ts';
+import { StaleRevision, commitGraph, preserveIntent, projectRevisionFloor, readGraphState, seedRevisionMark, storePaths } from './store.ts';
 import { errMsg, into, isRecord, occName, pushTo } from './util.ts';
 import { localView, referenceProblems, referencesOf } from './vars.ts';
 import { type Vec3, boxSize, round, roundVec } from './vec.ts';
@@ -692,6 +693,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const reason = typeof req['reason'] === 'string' ? req['reason'].trim() : '';
   if (typeof expected !== 'number') refuse('STALE_REVISION', `every write names expectedRev, the revision it was made against (now ${graph.rev})`);
   if (expected !== graph.rev) throw new StaleRevision(graph.rev, expected);
+  if (!['undefined', 'boolean'].includes(typeof req['verdicts']) || (Array.isArray(req['ops']) && req['ops'].some(own => (own as Json | null)?.['verdicts'] !== undefined))) refuse('BAD_SHAPE', 'verdicts is true or false, and stands beside ops in a batch');
   if (!reason) refuse('WRITE_REASON_REQUIRED', 'Every graph write records reason: the physical purpose or presentation intent of this change');
   const tb = clock(), beforeRead = resolveGraph(project, graph), before = 'checked' in beforeRead ? beforeRead.checked : null;
   timings['checkBefore'] = ms(tb);
@@ -702,6 +704,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
   const stood = new Set(storedRuleBreakingViews(graph).values());
   const added = [...storedRuleBreakingViews(applied.graph)].filter(([, view]) => !stood.has(view));
   if (added.length) throw new Refused(added.map(([at, view]) => (at.endsWith('.cover.view') ? notCoverProblem : notGizmoProblem)(at, JSON.parse(view), undefined, true)));
+  const last = req['verdicts'] === true ? lastReport(storePaths(dataset).report) : null;
   forgetCompiled(dataset);
   const supplied = (j: Join): string[] => suppliedFormOf(project, applied.graph, j);
   const tr = clock();
@@ -782,6 +785,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
     rev: committed.rev, touched, ...(changes ? { changes: { joins: [...changes.joins].sort(), builds: changes.builds.size, totalBuilds: checked?.model.samples.length ?? 0 } } : {}), ...(applied.promotion ? { promotion: applied.promotion } : {}), ...(affectedCameras.length ? { affectedCameras } : {}), ...(staleCameras.length ? { staleCameras } : {}), ...(affectedStages.length ? { affectedStages } : {}), ...(stageContinuity.length ? { stageContinuity } : {}),
     warnings: checked?.warnings ?? [], standing: checked?.errors ?? [], ...migration, physical, findings: collected.finish(checked?.model ?? before?.model ?? null), ...(lint.length ? { lint } : {}),
     ...(checked ? { summary: familySummaries(checked.model), stale: await geometryStatus(project, checked.model, touched) } : {}), proof: physical['status'],
+    ...(req['verdicts'] === true ? { verdicts: checked ? await editVerdicts(project, committed.rev, last, before?.model ?? null, [...touched, ...(applied.presentation ?? []), ...(changes?.joins ?? checked.model.walk)], timings) : { unread: [(afterRead as { unresolved: Problem }).unresolved] } } : {}),
   };
 }
 
