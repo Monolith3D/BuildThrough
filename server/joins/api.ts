@@ -625,7 +625,7 @@ export function walkChapters(model: Pick<GraphModel, 'walk' | 'chapterOf' | 'cha
 function proofSummary(project: Project, checked: Checked, only?: string): Json {
   const q = proofQueue(project.dataset);
   const families = keptProofScope(checked.kept, () => proofOf(project, checked.model, q.unchecked, undefined, only)).map(f => {
-    const joins = f.joins.filter(j => !only || j.join === only).map(j => j.status === 'pending' && q.pending.includes(j.join) ? { ...j, why: q.running ? 'being proven' : 'queued to be proven' } : j);
+    const joins = f.joins.map(j => j.status === 'pending' && q.pending.includes(j.join) ? { ...j, why: q.running ? 'being proven' : 'queued to be proven' } : j);
     const count = (status: string): number => joins.filter(j => j.status === status).length;
     return { family: f.family, checkedAt: f.checkedAt, proven: count('proven'), collision: count('collision'), unchecked: count('unchecked'), pending: count('pending'), joins: only ? joins : joins.filter(j => j.status !== 'proven') };
   });

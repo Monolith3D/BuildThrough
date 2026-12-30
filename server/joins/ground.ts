@@ -29,11 +29,15 @@ export function restEntryOf(byId: ReadonlyMap<string, Join>, chapterOf: Readonly
   return null;
 }
 
+export function restFaceOf(byId: ReadonlyMap<string, Join>, chapterOf: ReadonlyMap<string, string | null>, id: string): GizmoFace | undefined {
+  const entry = restEntryOf(byId, chapterOf, id);
+  return entry?.rests && !heldInHand(entry.rests) ? literalOf(entry.rests.face) : undefined;
+}
+
 export function restFaces(graph: Pick<Graph, 'joins'>, chapterOf: ReadonlyMap<string, string | null>): Map<string, GizmoFace> {
   const byId = new Map(graph.joins.map(j => [j.id, j])), out = new Map<string, GizmoFace>();
   for (const j of graph.joins) if (j.verb !== 'given' && j.verb !== 'reference') {
-    const entry = restEntryOf(byId, chapterOf, j.id);
-    const face = entry?.rests && !heldInHand(entry.rests) ? literalOf(entry.rests.face) : undefined;
+    const face = restFaceOf(byId, chapterOf, j.id);
     if (face) out.set(j.id, face);
   }
   return out;

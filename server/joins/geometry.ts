@@ -14,9 +14,9 @@ import { add, boxOf, boxesOverlap, dot, growBoxBy, invertRigid, len, mul, round,
 import type { Mat } from '../numeric.ts';
 import { GeometryUnavailable, createMover, distanceAdvance, distanceBounds, distanceCommon, distanceDepth, distances, ensureMeshes, inLane, invalidateDesign, knownCatalog, laneCount, lanesFor, placementBounds, pointToSource, remainingMs, sessionInfo, solidCatalog, toSource, withGeometry, type BuildGeometry, type Catalog, type GeometryLane, type GeometryMover, type SolidRef } from './engine.ts';
 export { closeSession, killSession, sessionInfo } from './engine.ts';
-import { benchCrossings, benchFinding, benchUndecided, groundFacesOf, handJoins, turnReach, type Standing } from './ground.ts';
+import { benchCrossings, benchFinding, benchUndecided, groundFacesOf, handJoins, restFaceOf, turnReach, type Standing } from './ground.ts';
 import { storePaths } from './store.ts';
-import { globMatch, type Acceptance, type ProjectAcceptance } from './model.ts';
+import { globMatch, heldInHand, type Acceptance, type ProjectAcceptance } from './model.ts';
 import { CHECKER_VERSION } from '../checker_version.ts';
 import { BOUND_CAP_MM, BOX_MARGIN_MM, type HingeFrame, type Probe, SUPPORT_MM, type StartAnswer, type StartSpec, type SweepAnswer, type SweepProof, type SweepSpec, TOUCH_MM, ZERO3, ZERO_POSE, contactCandidates, lengthAlong, pairKey, partnerBox, phasePairs, poseBox, startInside, startPairs, startReason, sweepProof, sweepWith, sweptBoxOver, unanswered, unread } from './sweep.ts';
 export { CHECKER_VERSION };
@@ -1104,19 +1104,20 @@ function proofOfJoin(project: Project, sm: SampleModel, catalog: Catalog, join: 
   };
 }
 export function proofOf(project: Project, model: GraphModel, unchecked: ReadonlyMap<string, string> = new Map(), catalogOf: (sm: SampleModel) => Catalog | null = sm => knownCatalog(project, geometrySample(sm)), only?: string | ReadonlySet<string>, onlyFamilies?: ReadonlySet<string>): { family: string; checkedAt: string; joins: JoinProof[] }[] {
-  const wanted = typeof only === 'string' ? new Set([only]) : only, grounds = groundFacesOf(model), held = handJoins(model.graph);
+  const wanted = typeof only === 'string' ? new Set([only]) : only, byId = new Map(model.graph.joins.map(j => [j.id, j]));
   return withProofScope(() => [...new Set(model.samples.map(m => m.sample.family))].flatMap(id => {
     const sm = !onlyFamilies || onlyFamilies.has(id) ? familyCheck(project, model, id) : null;
     if (!sm) return [];
-    const family = familyLabel(id), catalog = catalogOf(sm), joins = model.walk.filter(join => {
+    const family = familyLabel(id), joins = model.walk.filter(join => {
       const node = sm.nodes.get(join);
       return (!wanted || wanted.has(join)) && !!node?.exists && node.join.verb !== 'given' && node.join.verb !== 'reference';
-    });
+    }), catalog = joins.length ? catalogOf(sm) : null;
     return [{
       family, checkedAt: sm.sample.label, joins: joins.map((join): JoinProof => {
         const why = unchecked.get(`${family}|${join}`), named = (proof: Omit<JoinProof, 'identity'>): JoinProof => ({ ...proof, get identity() { return physicalIdentity(model, sm, join, proof.motionKeys); } });
         if (!catalog) return named({ join, motionKeys: [], status: why === undefined ? 'pending' : 'unchecked', why: why ?? `${sm.sample.label}: its CAD solids have not been read yet (a proof reads them)` });
-        return named(proofOfJoin(project, sm, catalog, join, held.has(join) ? { crossings: [], undecided: new Map() } : benchCrossings(sm, standingIn(sm, catalog), join, grounds.get(join)), why));
+        const bench = heldInHand(byId.get(join)?.rests) ? { crossings: [], undecided: new Map() } : benchCrossings(sm, standingIn(sm, catalog), join, restFaceOf(byId, model.chapterOf, join));
+        return named(proofOfJoin(project, sm, catalog, join, bench, why));
       })
     }];
   }));
