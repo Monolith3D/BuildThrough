@@ -56,6 +56,11 @@ function forgetAnswer(file: string): void {
   answers.delete(file);
   present.delete(file);
 }
+function collisionOfAnother(dataset: string, key: string, order: string | null): StoredAnswer | null {
+  forgetAnswer(answerFile(dataset, key));
+  const kept = readAnswer(dataset, key);
+  return kept?.status === 'collision' && kept.order !== order ? kept : null;
+}
 export function writeAnswer(dataset: string, key: string, answer: StoredAnswer): void {
   const file = answerFile(dataset, key);
   atomicWriteFile(file, JSON.stringify(answer));
@@ -592,9 +597,14 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
         seat: toIdx(answer.seat), deflection: toIdx(answer.deflection), thread: toIdx(answer.thread),
         excusedNames: answer.deflection.map(([m, c]) => `${nameOf(project, m)} x ${nameOf(project, c)}`),
       };
+      const met = stored.status === 'clear' ? collisionOfAnother(project.dataset, k.key, k.order) : null;
+      if (met) {
+        answers.write(k.ordered, { ...met, order: k.order });
+        return { ...fromStored(project, k, met, piece.phases), reused: false };
+      }
       answers.write(k.key, stored.status === 'clear' ? stored : { ...stored, order: k.order });
       if (stored.status !== 'clear') answers.write(k.ordered, { ...stored, order: k.order });
-      if (stored.status === 'clear' && !stored.deflection.length && k.bare !== k.key) answers.write(k.bare, stored);
+      if (stored.status === 'clear' && !stored.deflection.length && k.bare !== k.key && !collisionOfAnother(project.dataset, k.bare, null)) answers.write(k.bare, stored);
     }
     return pieceResultFrom(project, piece.phases, answer, false);
   } finally { if (here !== undefined) sweepingLanes.delete(here); }

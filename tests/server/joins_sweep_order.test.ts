@@ -94,6 +94,16 @@ test('a clear answer is read whatever order a sweep takes its pairs in, a collis
     const insert = (x: Result) => x.arrivals[x.arrivals.length - 1] as Result['arrivals'][number];
     assert.deepEqual(results.map(x => insert(x).status), ['clear', 'clear']);
     assert.ok(!insert(results[0] as Result).reused && insert(results[1] as Result).reused, 'the second family reads the first one\'s clear answer for the insert');
+    // One order met a collision. Another order that sweeps the same motion clear does not take it away, the first time or later.
+    const one = project('order-disagrees', { ab: families.ab }), model = buildModel(one, graph(one.dataset, ['stopA', 'stopB'])), sm = model.samples[0] as NonNullable<typeof model.samples[0]>;
+    const piece = testing.guidedPieces(sm, 'bench').find(x => x.movers.includes('insert')) as NonNullable<ReturnType<typeof testing.guidedPieces>[number]>;
+    const k = testing.pieceKey(one, sm, catalogOf(one), piece) as NonNullable<ReturnType<typeof testing.pieceKey>>;
+    writeAnswer(one.dataset, k.key, { status: 'collision', order: 'another', probes: 0, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] });
+    for (const reused of [false, true]) {
+      const again = await withGeometryEngine(onLanes(memoryEngine(catalogOf(one)), 1), () => checkJoins(one, model, ['bench'], ['ab'], { timeoutMs: 60000 }));
+      const seen = insert((again['results'] as Result[]).find(x => x.join === 'bench') as Result);
+      assert.deepEqual([seen.status, seen.reused ?? false, seen.findings.length], ['collision', reused, 1]);
+    }
   } finally { Object.assign(boxes, aside); }
   // A collision kept by the content key alone, as answers were kept before: it is not read, the sweep is made again.
   const p = project('order-legacy', { ab: ['plate', 'insert', 'stopA', 'stopB'] });
