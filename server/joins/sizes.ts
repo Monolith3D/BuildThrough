@@ -62,12 +62,12 @@ export class Sizes {
   static of({ project, graph, samples, problems }: GraphModel): Sizes | null {
     const recipe = readSizeRecipe(project), sizes = new Sizes(), keyOf = ({ code, join }: Problem): string => `${code}|${join ?? ''}`, known = new Set([...problems, ...samples.flatMap(sm => sm.problems)].map(keyOf));
     if (!recipe) return null;
-    for (const { sample } of samples) {
+    for (const { sample, optionalRoot } of samples) {
       const offered = offeredSizes(project, recipe, sample);
       if (!offered) continue;
       const { dims, grid } = offered;
       Object.assign(sizes.grid, grid);
-      const model = buildModel(project, graph, [sample, ...offered.samples]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
+      const model = buildModel(project, graph, [sample, ...offered.samples], optionalRoot), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
       for (const { problem, at: size } of [...model.problems.map(problem => ({ problem, at: sample.label })), ...model.samples.flatMap(sm => sm.problems.map(problem => ({ problem, at: sm.sample.label })))]) if (!problem.warning && !known.has(keyOf(problem))) { known.add(keyOf(problem)); sizes.problems.push({ ...problem, sample: size }); }
       for (const { key, join } of model.steps) {
         const odd = own?.samples[0]?.states.get(key)?.active ? undefined : at.find(({ samples: [sm] }) => sm?.states.get(key)?.active)?.samples[0];

@@ -14,12 +14,13 @@ import { setMatrix } from '../../core/state-matrix.js';
 import { setModel } from '../../core/state-model.js';
 import { must } from '../../server/checked.ts';
 import { compileNow } from '../../server/joins/build.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem } from '../../server/joins/model.ts';
 import { loadProject, registryRow, sameSample, sizeRecipeFile } from '../../server/joins/project.ts';
 import { arrivalProblems } from '../../server/joins/played_arrivals.ts';
 import { atSize, everyBuild, readSizeRecipe, Sizes } from '../../server/joins/sizes.ts';
 import { PROJECTS_ENV, configureProjects } from '../../server/project_files.ts';
-import { box, design, graphOf, type Json, modelOf, type Part, place, root } from './joins_boxes.support.ts';
+import { blocking, box, design, graphOf, type Json, modelOf, type Part, place, root } from './joins_boxes.support.ts';
 import './enclosure_fixture.support.ts';
 import { readAlike, type Size, sizedGuide, withSizes } from './joins_sizes.support.ts';
 
@@ -58,6 +59,20 @@ test('a single build with no choices compiles and checks every offered size', ()
   const sizes = must(Sizes.of(modelOf(project, [{ id: 'fit', base: { part: 'post' }, inputs: [{ part: 'cap', how: place('+z', 40) }] }])), 'sizes');
   assert.deepEqual(sizes.grid, { height: [100, 200] });
   assert.deepEqual(sizes.of(sample)?.at.map(model => model.samples[0]?.sample.seat('cap')?.center[2]), [20, 120]);
+});
+
+test('a build without its optional rest compiles at every offered size as it does at its own', () => {
+  const parts = [box('base', 'Base', 0, 0, [60, 60, 10]), box('lid', 'Lid', 0, 10, [60, 60, 10]), box('cap', 'Cap', 0, 20)], kinds = { adapter: ['base', 'lid', 'cap'], direct: ['lid', 'cap'] };
+  const each = <T>(of: (ids: string[]) => T): Record<string, T> => Object.fromEntries(Object.entries(kinds).map(([kind, ids]) => [kind, of(ids)]));
+  const project = withSizes(design(parts, Object.entries(kinds).map(([mount, ids]) => ({ params: { mount }, parts: ids }))), {
+    axis: 'mount', families: each(() => ({ tree: 'T', size: { height: 100 } })),
+    stretch: { box: each(() => ({ min: [-30, -30, -5], max: [30, 30, 95] })), hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { height: 1 } } },
+    parts: each(ids => Object.fromEntries(ids.map(id => [id, { x: 'mid', y: 'mid', z: 'min' }]))),
+  } as never, { height: [100, 200] });
+  const lid: Json = { id: 'lid', base: { part: 'lid' }, inputs: [{ part: 'cap', how: place('+z', 40) }] }, install = (input: Json): Json => ({ id: 'install', base: { result: 'rest' }, inputs: [{ ...input, how: place('+z', 100) }] });
+  const errors = (joins: Json[]): string[] => { const model = modelOf(project, joins); return compileGraph(model, Sizes.of(model)).errors.map(p => `${p.code} ${p.join}`); };
+  for (const rest of [[{ id: 'rest', verb: 'given' }], []]) assert.deepEqual(errors([...rest, lid, install({ result: 'lid' })]), []);
+  assert.ok(blocking(modelOf(project, [{ id: 'rest', verb: 'given' }, lid])).includes('REST_EMPTY rest'), 'a rest nothing is installed on anywhere is still named');
 });
 
 test('a build made again at its own size is that build, and at another size another', async () => {

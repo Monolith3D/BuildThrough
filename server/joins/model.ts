@@ -474,17 +474,17 @@ export function normalizeCamera(value: unknown, join: string | undefined, proble
 export function normalizeChapters(value: unknown, problems: Problem[]): Record<string, ChapterCamera> {
   const out: Record<string, ChapterCamera> = {};
   if (!isRecord(value)) {
-    shape(problems, undefined, 'presentation.chapters must be a map of chapter names to {camera?, cover?: join id}');
+    shape(problems, undefined, 'presentation.chapters must be a map of stage names to {camera?, cover?: join id}');
     return out;
   }
   for (const [name, pref] of Object.entries(value)) {
     if (!name.trim() || !isRecord(pref)) {
-      shape(problems, undefined, 'chapter preference needs a name and an object');
+      shape(problems, undefined, 'a stage preference needs a name and an object');
       continue;
     }
-    unknownFields(pref, ['camera', 'cover'], `chapter ${name}`, problems);
+    unknownFields(pref, ['camera', 'cover'], `stage ${name}`, problems);
     const camera = pref['camera'] === undefined ? undefined : normalizeCamera(pref['camera'], undefined, problems);
-    if (camera?.cover) shape(problems, undefined, 'choose a chapter cover by join id, not a default camera leaf');
+    if (camera?.cover) shape(problems, undefined, 'choose a stage cover by join id, not a default camera leaf');
     let cover: ChapterCamera['cover'];
     if (pref['cover'] !== undefined) {
       const raw = pref['cover'], choices: CoverChoice[] = [];
@@ -493,9 +493,9 @@ export function normalizeChapters(value: unknown, problems: Problem[]): Record<s
         const j = isRecord(e) ? nonEmptyString(e['join']) : null;
         if (s) choices.push(s);
         else if (isRecord(e) && hasOnlyKeys(e, ['join', 'scene']) && j && e['scene'] === 'copies') choices.push({ join: j, scene: 'copies' });
-        else shape(problems, undefined, 'chapter cover names a join, {join, scene: "copies"}, or a nonempty list of those alternatives');
+        else shape(problems, undefined, 'a stage cover names a join, {join, scene: "copies"}, or a nonempty list of those alternatives');
       }
-      if (!choices.length || !allUnique(choices.map(v => typeof v === 'string' ? v : v.join))) shape(problems, undefined, 'chapter cover alternatives name each join once');
+      if (!choices.length || !allUnique(choices.map(v => typeof v === 'string' ? v : v.join))) shape(problems, undefined, 'stage cover alternatives name each join once');
       cover = Array.isArray(raw) ? choices : choices[0];
     }
     out[name] = { ...(camera ? { camera } : {}), ...(cover !== undefined ? { cover } : {}) };
@@ -583,7 +583,7 @@ export function normalizePresentation(value: unknown, problems: Problem[]): Pres
     ['chapters', v => normalizeChapters(v, problems)],
     ['chapterOrder', v => {
       const o = trimmedList(v);
-      return !o ? shape(problems, undefined, 'presentation.chapterOrder is the chapter names in the order they are walked: a non-empty list of names') : !allUnique(o) ? shape(problems, undefined, 'presentation.chapterOrder names each chapter once') : o;
+      return !o ? shape(problems, undefined, 'presentation.chapterOrder is the stage names in the order they are walked: a non-empty list of names') : !allUnique(o) ? shape(problems, undefined, 'presentation.chapterOrder names each stage once') : o;
     }],
     ['steps', v => isRecord(v) ? Object.fromEntries(Object.entries(v).map(([id, s]) => [id, normalizeStepPresentation(s, id, problems)])) : null, 'presentation.steps is {join id: step presentation}'],
   ], problems);
@@ -969,15 +969,15 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
     ['descriptor', v => verb !== 'smart' ? shape(problems, id, 'descriptor belongs to a smart object (verb smart)') : trimmedField(v, 'descriptor must be a non-empty string', problems, id)],
     ['initial', v => verb !== 'smart' ? shape(problems, id, 'initial belongs to a smart object (verb smart)') : trimmedField(v, 'initial must be a non-empty string', problems, id)],
     ['sets', v => !['state', 'join', 'actuate', 'push'].includes(verb) ? shape(problems, id, 'sets belongs to a state join, or a join, actuate or push that moves parts as it changes a smart object') : isNonEmptyRecord(v, x => !!nonEmptyString(x)) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x).trim()])) : shape(problems, id, 'sets is {<smart join id>: <state>}: the state each smart object is put in')],
-    ['name', nonEmptyString, 'name must be a non-empty string'], ['chapter', nonEmptyString, 'chapter must be a non-empty string'],
-    ['initialVisible', v => verb === 'smart' && v === true && !!out.chapter ? true : null, 'initialVisible is true on a smart declaration with a chapter'],
+    ['name', nonEmptyString, 'name must be a non-empty string'], ['chapter', nonEmptyString, 'chapter must be a non-empty string, the name of the stage'],
+    ['initialVisible', v => verb === 'smart' && v === true && !!out.chapter ? true : null, 'initialVisible is true on a smart declaration with a chapter (its stage)'],
     ['walk', w => {
       if (w === 'early') return 'early';
       if (isRecord(w)) {
         const target = nonEmptyString(w['after']), scope = w['scope'];
         if (target && hasOnlyKeys(w, ['after', 'scope']) && (scope === undefined || scope === 'step')) return { after: target, ...(scope === 'step' ? { scope: 'step' } : {}) };
       }
-      return shape(problems, id, 'walk is early, {after: <join id>} for a whole branch, or {after: <join id>, scope: step} for an individual step in the same chapter');
+      return shape(problems, id, 'walk is early, {after: <join id>} for a whole branch, or {after: <join id>, scope: step} for an individual step in the same stage');
     }],
   ], problems, id);
   if (value['rests'] === null) out.rests = null;

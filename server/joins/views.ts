@@ -158,16 +158,16 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
     }
   }
   for (const [chapter, { camera: c }] of chapters) {
-    if (c?.view !== undefined && !isVar(c.view) && !isGizmoView(c.view as CameraDirection)) problems.push(notGizmoProblem(`chapter ${chapter} camera.view`, c.view));
-    if (c && (c.view !== undefined || c.zoom !== undefined) && !c.reason && !c.protected) problems.push(cameraReasonMissing(`chapter ${chapter}`, `set-presentation chapters.${chapter}.camera`));
+    if (c?.view !== undefined && !isVar(c.view) && !isGizmoView(c.view as CameraDirection)) problems.push(notGizmoProblem(`stage ${chapter} camera.view`, c.view));
+    if (c && (c.view !== undefined || c.zoom !== undefined) && !c.reason && !c.protected) problems.push(cameraReasonMissing(`stage ${chapter}`, `set-presentation chapters.${chapter}.camera`));
   }
   for (const join of graph.joins) if (linkProblem(graph, join)) problems.push({ code: 'CAMERA_LINK_INVALID', join: join.id, warning: true, message: 'a linked camera needs another join with an explicit view and owns no literal view or zoom: the step takes its camera without the link' });
-  for (const [chapter, pref] of chapters) for (const choice of coverChoices(pref.cover)) if (!graph.joins.some(j => j.id === choice.join && j.chapter === chapter)) problems.push({ code: 'COVER_NOT_ADMITTED', message: `chapter ${chapter} cover ${choice.join} is missing from that chapter` });
+  for (const [chapter, pref] of chapters) for (const choice of coverChoices(pref.cover)) if (!graph.joins.some(j => j.id === choice.join && j.chapter === chapter)) problems.push({ code: 'COVER_NOT_ADMITTED', message: `stage ${chapter} cover ${choice.join} is missing from that stage` });
   const chapterCovers = new Set(chapters.flatMap(([, pref]) => coverChoices(pref.cover).map(c => c.join)));
   for (const [id, step] of steps) {
     if (!step.continues) continue;
     if (continuesNothing(graph, id, step.continues)) problems.push({ code: 'NARRATION_CONTINUATION_INVALID', join: id, message: `${id} continues ${step.continues}, which is not another join with steps of its own` });
-    if (chapterCovers.has(id) || step.camera?.cover) problems.push({ code: 'NARRATION_CONTINUATION_INVALID', join: id, message: `${id} continues the step before it and is also a cover (its chapter's, or by camera.cover): a continued step has its cover on its head` });
+    if (chapterCovers.has(id) || step.camera?.cover) problems.push({ code: 'NARRATION_CONTINUATION_INVALID', join: id, message: `${id} continues the step before it and is also a cover (its stage's, or by camera.cover): a continued step has its cover on its head` });
   }
   return problems;
 }
@@ -268,7 +268,7 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
     const selected = own.filter(row => candidates.length ? candidates.some(c => c.join === row.join.id && (c.scene === 'copies') === !!row.copies) : !!row.camera?.cover && !row.copies);
     if (!selected.length && !pref?.cover) continue;
     if (!selected.length || (!candidates.length && selected.some(row => row.join.id !== selected[0]?.join.id))) {
-      problems.push({ code: 'COVER_NOT_ADMITTED', message: `chapter ${st} needs an admitted finish scene for a cover candidate` });
+      problems.push({ code: 'COVER_NOT_ADMITTED', message: `stage ${st} needs an admitted finish scene for a cover candidate` });
       continue;
     }
     const covered = new Set<string>(), later = new Map<string, Set<string>>();
@@ -285,7 +285,7 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
       else if (camera?.zoom !== undefined && look.view) look.cover = viewOf(look.view.r, camera.zoom, look.view.projection);
       for (const sample of samples ?? []) covered.add(sample);
     }
-    for (const sample of new Set(own.flatMap(row => admission.get(row.id) ?? []))) if (!covered.has(sample)) problems.push({ code: 'COVER_NOT_ADMITTED', sample, message: `chapter ${st} has no admitted cover candidate in ${sample}` });
+    for (const sample of new Set(own.flatMap(row => admission.get(row.id) ?? []))) if (!covered.has(sample)) problems.push({ code: 'COVER_NOT_ADMITTED', sample, message: `stage ${st} has no admitted cover candidate in ${sample}` });
   }
   return { looks, problems };
 }

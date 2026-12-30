@@ -70,7 +70,7 @@ const join: Json = {
     'inputs:[{part|result|stack:[deepest first],count?,in?,origin?,carrier?,axis?,screw?,threadedInto?,threadedOnto?,leave?,how:{kind:place|screw|stack|slide|path,dir?,distance?,spread?,via?: ([x,y,z]|[{dir,distance},...])[] (start first, e.g. [[{dir:"+z",distance:20}],[{dir:"+x",distance:10}]], result paths may start with {from:"start",at:[x,y,z]}, seat implicit last),open?,align?,rock?:{axis,pivot:{part,point|at},angle,coupled?:true|"entry"},slideIn?,thread?:{pitch?,length?}},together?,blind?,held?:boolean|"threaded",short?}].',
     'A screw or path result input with threadedInto or threadedOnto turns the whole unit on that thread. how.thread (mm) is only for a pitch or length the names and CAD do not say.',
     'Stationary mid-unit work uses verb:"inspect" (or retighten/prepare with joins_geometry op:"faces" ids) continuing base:{result}.',
-    'Stacks feed along carrier/axis (two stacks with side:"base:<dir>" on double-ended shafts). held:"threaded" drives into receiver first. tool places stand-ins, push drives short inputs home, smart takes {descriptor,initial,chapter,initialVisible?}.',
+    'Stacks feed along carrier/axis (two stacks with side:"base:<dir>" on double-ended shafts). held:"threaded" drives into receiver first. tool places stand-ins, push drives short inputs home, smart takes {descriptor,initial,chapter,initialVisible?}. chapter is the name of the stage.',
     'rests:{face:TOP|BOTTOM|FRONT|BACK|LEFT|RIGHT,reason}|{hand:true,reason}. CAD root mm (Z up), never write full from/to poses. Presentation goes to joins_presentation (set-text, set-camera, set-teaching, set-label, set-narration, set-presentation).',
   ].join(' '),
   examples: [
@@ -112,7 +112,7 @@ const TOOLS: ToolSpec[] = [
     filter: str('inventory subassembly glob'), name: str('catalog CAD glob', { default: '*' }),
     in: desc('catalog ancestor glob(s)'), parent: str('catalog subassembly glob'),
     part: str('part CAD glob or occ id'), join: desc('brief join id/object or uses join id'),
-    var: str('uses var name'), ids: arr('motions join ids', STR_ITEM), chapter: str('motions chapter'),
+    var: str('uses var name'), ids: arr('motions join ids (or chapter, one is required)', STR_ITEM), chapter: str('motions stage name'),
     geometry: bool('brief: add free dirs'), bench: bool('brief: bench free dirs'),
     timeoutMs: num('brief deadline ms', { exclusiveMinimum: 0 }),
     limit: num('part/uses max items', { minimum: 1 }), cursor: num('uses cursor', { minimum: 0 }),
@@ -161,7 +161,7 @@ const TOOLS: ToolSpec[] = [
     'Edit presentation after motion settles (returns affectedCameras). set-camera uses gizmo views (free quaternions refused, unset carries prior, rested keeps ground up, hand keeps insertion level). batch runs presentation ops only.', {
     op: str('Presentation op or batch', { enum: [...PRESENTATION_OPS, 'batch'] }),
     dataset, expectedRev, reason, id: str('Join id'), replaceIntent,
-    camera: nullable('object', '{view,cover?,zoom?,focus?,projection?,heads?}', undefined, { properties: { projection: { type: 'string', enum: ['orthographic', 'perspective'] } } }),
+    camera: nullable('object', '{view?,zoom?,projection?,reason (needed with view or zoom and in each heads entry),focus?,cover?,heads?,protected?}. orientationLink:{join,transform:identity|mirror-yz} takes view, zoom and projection from another join instead', undefined, { properties: { projection: { type: 'string', enum: ['orthographic', 'perspective'] } } }),
     title: nullable('string', 'First step title'), heads: nullable('array', 'Later arrival titles', STR_ITEM),
     classes: nullable('array', 'Other class titles', STR_ITEM), copies: nullable('string', 'Remaining-copies title'), body: nullable('string', 'Step body'),
     input: { type: ['number', 'string'], description: 'Input index, motion, batch:n, or concurrent:n' },
@@ -180,7 +180,7 @@ const TOOLS: ToolSpec[] = [
   toolSpec('joins_verify', true,
     'Read-only checks: check (OCCT sweeps, cached, propose), invariants (6), gate (compile, invariants, collisions), report, compile (dry-run lint, FASTENER_APPROACH_UNEVEN, refuses write:true).', {
     mode: str('Mode', { enum: [...VERIFY_MODES] }), dataset, config, scope,
-    join: str('check join id'), joins: arr('check join ids', STR_ITEM), chapter: str('check chapter'),
+    join: str('check join id'), joins: arr('check join ids', STR_ITEM), chapter: str('check stage name'),
     propose: arr('check hypothetical writes', OBJ_ITEM), geometry: bool('check: false skips sweeps'), force: bool('check: ignore cache'),
     timeoutMs: num('check total deadline ms', { default: 600000, exclusiveMinimum: 0 }),
     arrivalTimeoutMs: num('check per-sweep deadline ms', { default: 600000, exclusiveMinimum: 0 }),
@@ -193,9 +193,9 @@ const TOOLS: ToolSpec[] = [
   toolSpec('joins_camera', true,
     'Read-only camera: data (4:3 measures, ranked views), shots (4:3 1200x900 START and END tinted PNGs in 6h temp), appearance (real-material PNGs), motion (single-join start/mid/end PNGs in OS temp deleted after use).', {
     dataset, mode: str('Camera mode', { enum: ['data', 'shots', 'appearance', 'motion'], default: 'data' }),
-    id: str('Join id'), ids: arr('Join ids', STR_ITEM), chapter: str('Chapter'),
+    id: str('Join id'), ids: arr('Join ids', STR_ITEM), chapter: str('Stage name'),
     config: desc('Configs or "all"'), shots: bool('false skips PNGs'),
-    tint: bool('false for real materials'), appearance: bool('true for untinted materials'), cover: bool('true renders chapter cover'),
+    tint: bool('false for real materials'), appearance: bool('true for untinted materials'), cover: bool('true renders stage cover'),
   }, ['dataset']),
   toolSpec('joins_build', false,
     `Compile graph to ${SEQUENCE_DOCUMENT}. storeOnly:true writes the report, not the guide.`, {

@@ -104,6 +104,7 @@ export interface SampleModel {
   rotationsAfter?: ReadonlyMap<string, ReadonlyMap<string, FrameRotation>>
   playback?: Playback;
   shape?: string;
+  optionalRoot?: string | null;
   copies: Copies;
   states: Map<string, StepState>
 }
@@ -2122,7 +2123,7 @@ type Members = Pick<GraphModel, 'graph' | 'samples' | 'walk' | 'project'>;
 const givenParts = ({ graph }: Members): Join[] => graph.joins.filter(j => j.verb === 'given' && !!j.parts?.length);
 export const startsLoose = (model: Members): boolean => looseInstances(model).length > 0 || givenParts(model).some(({ id }) => model.samples.some(sm => sm.nodes.get(id)?.exists));
 export function forwardMemberIdentities(all: Members, than?: Members): ForwardIdentity[] {
-  const known = new Set(than?.samples.map(sm => sm.present)), model = { ...all, samples: all.samples.filter(sm => !known.has(sm.present)) }, givens = givenParts(model);
+  const known = new Map(than?.samples.map(sm => [sm.present, sm.optionalRoot])), model = { ...all, samples: all.samples.filter(sm => !known.has(sm.present) || known.get(sm.present) !== sm.optionalRoot) }, givens = givenParts(model);
   const held = model.samples.flatMap(sm => givens.flatMap(join => {
     const node = sm.nodes.get(join.id);
     return node?.exists ? [...new Set(node.instances.flatMap(i => i.origin))].sort().map(p => ({ identity: `given|${sm.sample.key}|${join.id}|part:${p}`, join: join.id, what: `${partsText(model.project, [p])} held by ${join.id} at ${sm.sample.label}` })) : [];
@@ -2137,46 +2138,76 @@ export function forwardMemberIdentities(all: Members, than?: Members): ForwardId
   })];
 }
 
+function optionalRestRoot(graph: Graph, sm: SampleModel, project: Project, allSamples: readonly SampleModel[]): string | null {
+  const rests = new Set([...graph.joins.filter(isRest).map(j => j.id), ...(restJoinOf(graph) ? [restJoinOf(graph)?.id as string] : [])]);
+  if (!rests.size) return null;
+  const onRest = new Set(rests);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const join of graph.joins) if (!onRest.has(join.id) && join.base && 'result' in join.base && onRest.has(join.base.result)) { onRest.add(join.id); grew = true; }
+  }
+  for (const id of onRest) if (!rests.has(id) && sm.nodes.get(id)?.exists) return null;
+  const inventory = inventoryOf(project, sm.sample);
+  if (!inventory.length) return null;
+  const consumed = new Set<string>();
+  for (const join of graph.joins) {
+    if (!onRest.has(join.id) || rests.has(join.id)) continue;
+    for (const input of join.inputs ?? []) {
+      const target = input.result;
+      if (target && allSamples.some(other => other !== sm && other.nodes.get(join.id)?.exists && other.nodes.get(target)?.exists)) consumed.add(target);
+    }
+  }
+  for (const id of consumed) for (const inst of sm.nodes.get(id)?.exists ? (sm.nodes.get(id) as NodeModel).instances : []) {
+    const held = new Set(inst.partsAfter);
+    if (inventory.every(part => held.has(part))) return inst.id;
+  }
+  return null;
+}
+
 interface Loose { sample: Sample; join: string; instance: string; origin: string[]; joins: string[]; parts: string[] }
-const looseIn = new WeakMap<SampleModel['present'], Loose[]>();
+const looseIn = new WeakMap<SampleModel['present'], Map<string, Loose[]>>();
 function looseInstances(model: Members): Loose[] {
   const graph = model.graph;
   const rests = new Set([...graph.joins.filter(isRest).map(j => j.id), ...(restJoinOf(graph) ? [restJoinOf(graph)?.id as string] : [])]);
   const units = new Set(graph.joins.filter(buildsUnit).map(j => j.id)), table = occTable(model.project);
   const order = [...model.walk, ...graph.joins.map(j => j.id).filter(id => !model.walk.includes(id))];
   const startOf = (instance: string): string => instance.slice(0, instance.lastIndexOf('#'));
-  return model.samples.flatMap(sm => memoWeak(looseIn, sm.present, () => {
-    const conn = new Map<string, boolean>();
-    const connected = (instance: string): boolean => {
-      const hit = conn.get(instance);
-      if (hit !== undefined) return hit;
-      let ok = false;
-      for (let at: string | undefined = instance, seen = new Set<string>(); at && !seen.has(at); at = sm.installedInto.get(at)?.into) {
-        const cached = conn.get(at);
-        if (cached !== undefined) {
-          ok = cached;
-          break;
+  return model.samples.flatMap(sm => {
+    const optRoot = sm.optionalRoot ?? null;
+    return into(memoWeak(looseIn, sm.present, () => new Map<string, Loose[]>()), optRoot ?? '', () => {
+      const conn = new Map<string, boolean>();
+      const connected = (instance: string): boolean => {
+        const hit = conn.get(instance);
+        if (hit !== undefined) return hit;
+        let ok = false;
+        for (let at: string | undefined = instance, seen = new Set<string>(); at && !seen.has(at); at = sm.installedInto.get(at)?.into) {
+          const cached = conn.get(at);
+          if (cached !== undefined) {
+            ok = cached;
+            break;
+          }
+          if (rests.has(startOf(at)) || at === optRoot) {
+            ok = true;
+            break;
+          }
+          seen.add(at);
         }
-        if (rests.has(startOf(at))) {
-          ok = true;
-          break;
-        }
-        seen.add(at);
+        conn.set(instance, ok);
+        return ok;
+      };
+      const last = new Map<string, { join: string; origin: string[]; joins: string[]; parts: BitBuilder }>();
+      for (const id of order) if (units.has(id)) for (const inst of sm.nodes.get(id)?.exists ? (sm.nodes.get(id) as NodeModel).instances : []) {
+        if (connected(inst.id)) continue;
+        const held = into(last, inst.id, () => ({ join: id, origin: inst.origin, joins: [], parts: new BitBuilder(undefined, table) }));
+        held.join = id;
+        held.origin = inst.origin;
+        held.joins.push(id);
+        held.parts.addAll(partsListed(inst.origin, table)).addAll(partsListed(inst.partsAfter, table));
       }
-      conn.set(instance, ok);
-      return ok;
-    };
-    const last = new Map<string, { join: string; origin: string[]; joins: string[]; parts: BitBuilder }>();
-    for (const id of order) if (units.has(id)) for (const inst of sm.nodes.get(id)?.exists ? (sm.nodes.get(id) as NodeModel).instances : []) {
-      if (connected(inst.id)) continue;
-      const held = into(last, inst.id, () => ({ join: id, origin: inst.origin, joins: [], parts: new BitBuilder(undefined, table) }));
-      held.join = id;
-      held.origin = inst.origin;
-      held.joins.push(id);
-      held.parts.addAll(partsListed(inst.origin, table)).addAll(partsListed(inst.partsAfter, table));
-    }
-    return [...last].map(([instance, at]) => ({ sample: sm.sample, join: at.join, instance, origin: at.origin, joins: at.joins, parts: at.parts.freeze().sorted() }));
-  }));
+      return [...last].map(([instance, at]) => ({ sample: sm.sample, join: at.join, instance, origin: at.origin, joins: at.joins, parts: at.parts.freeze().sorted() }));
+    });
+  });
 }
 
 function presentationReferenceProblems(graph: Graph): Problem[] {
@@ -2281,7 +2312,7 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
   });
   for (const j of graph.joins) chapterFrom(j.id);
   const keyOf = (id: string): string => chapterOf.get(id) ?? '\u0000' + startOf(id);
-  const chapterName = (id: string): string => chapterOf.get(id) ? `the chapter "${chapterOf.get(id)}"` : `the unnamed chapter of the branch ${startOf(id)}`;
+  const chapterName = (id: string): string => chapterOf.get(id) ? `the stage "${chapterOf.get(id)}"` : `the unnamed stage of the branch ${startOf(id)}`;
   const firstStep = new Map<string, number>(), firstAny = new Map<string, number>();
   graph.joins.forEach((j, i) => {
     const key = keyOf(j.id);
@@ -2300,7 +2331,7 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
   const chapterOrder = topoOrder(keys, feeds, true);
   const rank = new Map(chapterOrder.map((k, i) => [k, i]));
   for (const j of graph.joins) if (stepJoin(j.id)) for (const dep of deps(j)) if (stepJoin(dep) && (rank.get(keyOf(dep)) ?? 0) > (rank.get(keyOf(j.id)) ?? 0))
-    bad('CHAPTER_ORDER', j.id, `${j.id} is in ${chapterName(j.id)} and uses the result of ${dep}, in ${chapterName(dep)}, which also takes from ${chapterName(j.id)}: each chapter is walked whole before the next, so one of the two has to move`, [`put ${dep} in ${chapterName(j.id)}`, `put ${j.id} in ${chapterName(dep)}`]);
+    bad('CHAPTER_ORDER', j.id, `${j.id} is in ${chapterName(j.id)} and uses the result of ${dep}, in ${chapterName(dep)}, which also takes from ${chapterName(j.id)}: each stage is walked whole before the next, so one of the two has to move`, [`put ${dep} in ${chapterName(j.id)}`, `put ${j.id} in ${chapterName(dep)}`]);
 
   const nextInChain = (id: string): string | null => (uses.get(id) ?? []).find(u => u.role === 'base' && continues(byId.get(u.join) as Join) === id)?.join ?? null;
   const segStart = new Map<string, string>();
@@ -2322,7 +2353,7 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
     if (!hint || hint === 'early') continue;
     if (hint.scope === 'step') {
       if (!byId.has(hint.after)) bad('UNKNOWN_RESULT', j.id, `${j.id} is walked after ${hint.after}, which is not a join`);
-      else if (!stepJoin(j.id) || !stepJoin(hint.after) || keyOf(hint.after) !== keyOf(j.id)) bad('WALK_HINT', j.id, `step order names two played steps in the same chapter: ${j.id} after ${hint.after}`);
+      else if (!stepJoin(j.id) || !stepJoin(hint.after) || keyOf(hint.after) !== keyOf(j.id)) bad('WALK_HINT', j.id, `step order names two played steps in the same stage: ${j.id} after ${hint.after}`);
       else stepAfter.set(j.id, hint.after);
       continue;
     }
@@ -2336,11 +2367,11 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
       continue;
     }
     if (keyOf(hint.after) !== keyOf(j.id)) {
-      bad('WALK_HINT', j.id, `${j.id} is in ${chapterName(j.id)} and ${hint.after} in ${chapterName(hint.after)}: chapters are walked in their order, so walk.after orders branches within one chapter`, [`name a join of ${chapterName(j.id)}`, 'remove the walk hint']);
+      bad('WALK_HINT', j.id, `${j.id} is in ${chapterName(j.id)} and ${hint.after} in ${chapterName(hint.after)}: stages are walked in their order, so walk.after orders branches within one stage`, [`name a join of ${chapterName(j.id)}`, 'remove the walk hint']);
       continue;
     }
     if (segOf(hint.after) === seg) {
-      bad('WALK_HINT', j.id, `${hint.after} is in ${j.id}'s own branch`, ['name a join of another branch in this chapter']);
+      bad('WALK_HINT', j.id, `${hint.after} is in ${j.id}'s own branch`, ['name a join of another branch in this stage']);
       continue;
     }
     after.set(seg, segOf(hint.after));
@@ -2525,7 +2556,7 @@ function straightenArrivals(node: NodeModel): void {
 
 export interface MechanicsModel { model: GraphModel; structural: Problem[]; expansion: Problem[] }
 
-export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = project.samples): MechanicsModel {
+export function buildMechanics(project: Project, authored: Graph, samples: readonly Sample[] = project.samples, optionalRoot?: string | null): MechanicsModel {
   const table = occTable(project);
   return sharingParts(() => {
     const graph = resolveMechanics(authored).graph;
@@ -2539,6 +2570,16 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
       const kept = keptFor(project, graph, samples), guide = { graph, joins: joinsOf(kept, graph), hasTool: graph.joins.some(j => j.verb === 'tool') };
       const built = samples.map(sample => expandSample({ project, kept }, guide, sample, walk));
       models.push(...built.map(({ model }) => model));
+      const rests = graph.joins.filter(isRest);
+      if (rests.length) {
+        for (const sm of models) {
+          const empty = rests.find(r => !sm.nodes.get(r.id)?.instances.some(i => i.startParts.length));
+          if (!empty) continue;
+          const optRoot = optionalRoot ?? optionalRestRoot(graph, sm, project, models);
+          if (optRoot) sm.optionalRoot = optRoot;
+          else say(sm, empty.id, 'REST_EMPTY', `${empty.id}, the rest of the assembly, holds no part here: every part is taken off it, so the join built on it has no base`, { alternatives: ['leave the part the machine is built on in the rest: take one part fewer off it', `base the last join on that part ({part}) instead of ${empty.id}`] });
+        }
+      }
       oneMotionPerFamily(project, models, kept.settled);
       const teachingByJoin = new Map<string, Teaching | undefined>(graph.joins.map(j => [j.id, teachingOf(graph, j.id, j)])), { segmentOf, problems: batchProblems } = batchSegments(project, graph, models, teachingByJoin);
       batchesInTurn(project, models, teachingByJoin, segmentOf, kept);
@@ -2626,7 +2667,7 @@ export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
   return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...base.expansion, ...cameras.problems] };
 }
 
-export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = project.samples): GraphModel => finishModel(buildMechanics(project, authored, samples), authored);
+export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = project.samples, optionalRoot?: string | null): GraphModel => finishModel(buildMechanics(project, authored, samples, optionalRoot), authored);
 
 function oneMotionPerFamily(project: Project, models: SampleModel[], known: Kept['settled']): void {
   const families = new Map<string, SampleModel[]>();
@@ -2887,8 +2928,6 @@ function expandSample(shared: Shared, guide: Pick<At, 'graph' | 'joins' | 'hasTo
   if (rests.length) {
     const { taken } = expand({ taken: new Set() }), rest = inventoryOf(project, sample).filter(id => !taken?.has(id));
     at = expand({ rest });
-    const empty = rests.find(() => !rest.length);
-    if (empty) say(at, empty.id, 'REST_EMPTY', `${empty.id}, the rest of the assembly, holds no part here: every part is taken off it, so the join built on it has no base`, { alternatives: ['leave the part the machine is built on in the rest: take one part fewer off it', `base the last join on that part ({part}) instead of ${empty.id}`] });
     if (rests.length > 1) say(at, must(rests[1], 'rest').id, 'BAD_SHAPE', `${rests.map(j => j.id).join(', ')} are each the rest of the assembly: one given without parts holds what no join takes`);
   } else at = expand();
   const { nodes } = at, installedInto = new Map<string, { join: string; into: string; arrival: Arrival }>();
