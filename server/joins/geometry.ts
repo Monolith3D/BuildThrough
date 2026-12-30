@@ -543,12 +543,17 @@ async function helpJoins(lane: GeometryLane): Promise<void> {
 }
 
 const byPair = <T>(pairs: [string, string][], answer: T[]): Map<string, T> => new Map(pairs.map((pr, i) => [pairKey(...pr), answer[i] as T]));
-function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number, run: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Required<Pick<Probe, 'bound' | 'depth' | 'common'>> {
+function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number, run: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Required<Pick<Probe, 'bound' | 'depth' | 'common' | 'advance'>> {
   const timeout = (): number => remainingMs(requestDeadline, 600000);
   return {
     bound: async (poses, pairs, within, decide) => byPair(pairs, await run(() => distanceBounds(project, sm.sample, g, pairs, sourcePoses(poses), BOUND_CAP_MM, timeout(), within, decide))),
     depth: async (poses, pairs) => byPair(pairs, (await run(() => distanceDepth(project, sm.sample, g, pairs, sourcePoses(poses), timeout()))).map(v => v ?? -1)),
     common: async (poses, pairs) => byPair(pairs, (await run(() => distanceCommon(project, sm.sample, g, pairs, sourcePoses(poses), timeout()))).map(v => v ?? { volume: -1, small: -1 })),
+    advance: async (from, to, pairs, starts, continues, turn) => {
+      const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle, travel: toSource(g, turn.travel) } : undefined;
+      const { events, calls } = await run(() => distanceAdvance(project, sm.sample, g, pairs, starts, continues, sourcePoses(from), sourcePoses(to), TOUCH_MM, BOUND_CAP_MM, inSource, timeout()));
+      return { events: byPair(pairs, events), calls };
+    },
   };
 }
 function laneProbe(project: Project, sm: SampleModel, g: BuildGeometry, lane: GeometryLane, involved: ReadonlySet<string>, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number): Probe {
@@ -574,11 +579,6 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
           return cur ? spareLanes(cur).map(lane => into(remote, lane, () => laneProbe(project, sm, g, lane, involved, sourcePoses, requestDeadline))) : [];
         },
         measure: (poses, pairs) => mover.measure(poses, pairs, requestDeadline),
-        advance: async (from, to, pairs, starts, continues, turn) => {
-          const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle, travel: toSource(g, turn.travel) } : undefined;
-          const ans = await distanceAdvance(project, sm.sample, g, pairs, starts, continues, mover.sourcePoses(from), mover.sourcePoses(to), TOUCH_MM, BOUND_CAP_MM, inSource, remainingMs(requestDeadline, 600000));
-          return { events: byPair(pairs, ans.events), calls: ans.calls };
-        },
         ...meshProbe(project, sm, g, sourcePoses, requestDeadline),
       };
       for (const other of probe.others?.() ?? []) other.warm?.();

@@ -49,6 +49,31 @@ test('bounds that make positive progress keep their existing conservative path',
   assert.ok(stats.advances>0&&stats.advances<=4);
 });
 
+test('a slow advancement is shared with idle workers, with the answer one worker gives',async()=>{
+  const names=Array.from({length:12},(_,i)=>`plate_${i}`);
+  // Each worker answers three pairs of a request, one after another, and hands the others back.
+  const sweep=async(helpers:number,hit:string|null,broken=false)=>{
+    const {spec}=fixture(true),asked=Array.from({length:helpers+1},()=>0);
+    const worker=(n:number):Probe=>({
+      measure:(_poses,pairs)=>n?Promise.reject(Error('exact distances belong to the own worker')):Promise.resolve(new Map(pairs.map(([m,p])=>[`${m}|${p}`,p===hit?0:5]))),
+      advance:async(_from,_to,pairs,starts)=>{
+        asked[n]=(asked[n]??0)+1;
+        if(n&&broken)throw Error('this worker is gone');
+        await new Promise(resolve=>{setImmediate(resolve);});
+        return {calls:1,events:new Map(pairs.map((pair,i):[string,AdvanceEvent]=>[pair.join('|'),i>=3?{kind:'paused',at:starts[i]??0}:pair[1]===hit?{kind:'undecided',at:0.5}:{kind:'apart',at:1}]))};
+      },
+    });
+    const answer=await testing.sweepWith({...spec,present:names},{...worker(0),others:()=>asked.slice(1).map((_,i)=>worker(i+1))});
+    return {status:answer.status,findings:answer.findings,asked};
+  };
+  for(const hit of [null,'plate_7']){
+    const alone=await sweep(0,hit),shared=await sweep(3,hit),broken=await sweep(3,hit,true);
+    assert.equal(alone.status,hit?'collision':'clear');
+    for(const other of [shared,broken])assert.deepEqual([other.status,other.findings],[alone.status,alone.findings]);
+    if(!hit)assert.deepEqual([alone.asked,shared.asked],[[4],[2,1,1,1]],'the first request stays on one worker, what it hands back is shared');
+  }
+});
+
 test('the native advancement clears a long solid past a plate in one swept bound, meets a contact, and goes on after a pause', t=>{
   const python=process.env['JOINS_OCCT_PYTHON']??process.env['STUDIO_NATIVE_OCCT_PYTHON'];
   if(!python||!fs.existsSync(python)){t.skip('needs the configured OCCT Python for the native advancement');return;}

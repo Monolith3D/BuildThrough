@@ -509,11 +509,21 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
       let pending = new Map<string, number>([...live.keys()].map(k => [k, Math.min(span, Math.max(seatSwept.get(k) ?? 0, safeUntil.get(k) ?? 0))]));
       let continuing = new Map<string, Json>();
       const bare = new Set<string>();
+      const advance = async (p: Probe, keys: string[]): Promise<{ events: Map<string, AdvanceEvent>; calls: number }> =>
+        (p.advance as NonNullable<Probe['advance']>)(at(from), at(to), keys.map(k => live.get(k) as [string, string]), keys.map(k => (pending.get(k) ?? 0) / span), keys.map(k => continuing.get(k) ?? null), turnOf);
+      let first = true;
       while (pending.size) {
         if (checkLate()) break;
         const keys = [...pending.keys()];
-        const { events, calls } = await probe.advance(at(from), at(to), keys.map(k => live.get(k) as [string, string]), keys.map(k => (pending.get(k) ?? 0) / span), keys.map(k => continuing.get(k) ?? null), turnOf);
-        sweptCalls += calls;
+        const pool = [probe, ...(first ? [] : probe.others?.() ?? []).filter(p => typeof p.advance === 'function')].slice(0, keys.length), events = new Map<string, AdvanceEvent>();
+        first = false;
+        const shares = pool.map((p, n) => ({ p, own: keys.filter((_, i) => i % pool.length === n) }));
+        const answers = await Promise.all(shares.map(({ p, own }) => advance(p, own).catch((error: unknown) => { if (p === probe) throw error; return null; })));
+        for (const [n, { own }] of shares.entries()) {
+          const got = answers[n] ?? await advance(probe, own);
+          for (const [k, event] of got.events) events.set(k, event);
+          sweptCalls += got.calls;
+        }
         const next = new Map<string, number>();
         const exactAt = new Map<number, [string, [string, string]][]>();
         const schedule = (k: string, nu: number): void => { if (nu > span) live.delete(k); else next.set(k, nu); };
