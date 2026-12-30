@@ -41,10 +41,10 @@ export function knowledgeOf(dataset: string, folder = path.join(stateLayout(BUIL
     for (const name of below) tried(name, () => { walk(path.join(dir, name), `${prefix}${name}/`); });
   };
   if (fs.existsSync(folder)) try { walk(folder, ''); } catch { broken.push(folder); }
-  const entry = entryOf(notes, broken);
+  const entry = entryOf(notes, broken), readable = notes.filter(({ name }) => !broken.includes(name));
   return {
-    folder, ...(entry ? { entry } : {}), files: notes.length, notes: notes.slice(0, MOST_LISTED),
-    warnings: [...(notes.length > MOST_LISTED ? [`${notes.length - MOST_LISTED} more notes in the folder`] : []), ...(broken.length ? [`${broken.length} notes cannot be read: ${broken.slice(0, 5).join(', ')}`] : [])],
+    folder, ...(entry ? { entry } : {}), files: readable.length, notes: readable.slice(0, MOST_LISTED),
+    warnings: [...(readable.length > MOST_LISTED ? [`${readable.length - MOST_LISTED} more notes in the folder`] : []), ...(broken.length ? [`${broken.length} notes cannot be read: ${broken.slice(0, 5).join(', ')}`] : [])],
   };
 }
 

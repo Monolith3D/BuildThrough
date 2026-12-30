@@ -33,6 +33,8 @@ const sent = (calls: readonly Call[]): Call[] => calls.filter(call => writes(cal
 const opsOf = (call: Call): unknown[] => [call.command, ...given(call.body, 'op'), ...given(call.fields, 'op')];
 const every = (key: string, right: (value: unknown) => boolean) => (calls: readonly Call[]): boolean => sent(calls).flatMap(call => given(call, key)).every(right);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const listed = (body: unknown): Record<string, unknown>[] => Array.isArray(body) ? body.flatMap(listed) : !isRecord(body) ? [] : Array.isArray(body['ops']) ? body['ops'].flatMap(listed) : [body];
+const writesIn = ({ command, fields, body }: Call): Record<string, unknown>[] => (isRecord(body) && !Array.isArray(body['ops']) ? [{ ...body, ...fields }] : listed(body ?? fields)).map(one => ({ op: command, ...one }));
 const names = (calls: readonly Call[], text: string): boolean => calls.some(call => JSON.stringify([call.words, call.fields, call.body]).includes(text));
 
 const CALLS: Record<string, { wanted: string; right: (calls: readonly Call[]) => boolean }> = {
@@ -40,7 +42,7 @@ const CALLS: Record<string, { wanted: string; right: (calls: readonly Call[]) =>
   'nested-via': { wanted: 'how.via as a list of points', right: every('via', via => Array.isArray(via) && via.length > 0 && via.every(Array.isArray)) },
   'rock-in': { wanted: 'how.rock with its pivot', right: every('rock', rock => given(rock, 'pivot').some(isRecord)) },
   'several-at-once': { wanted: 'one write', right: calls => sent(calls).length === 1 },
-  title: { wanted: 'no title inside a join', right: calls => !sent(calls).flatMap(call => [call.fields, call.body].flat().filter(isRecord).filter(one => (one['op'] ?? call.command) === 'edit')).some(one => given(one, 'title').length) },
+  title: { wanted: 'no title inside a join', right: calls => !sent(calls).flatMap(writesIn).some(one => one['op'] === 'edit' && given(one, 'title').length) },
   camera: { wanted: 'a camera with its fields', right: every('camera', isRecord) },
   'camera-regression': { wanted: 'no camera sent for another step', right: calls => every('id', id => id === 'tape')(calls) && every('steps', steps => isRecord(steps) && Object.keys(steps).every(id => id === 'tape'))(calls) },
   order: { wanted: 'nothing deleted', right: calls => !sent(calls).flatMap(opsOf).includes('delete') },

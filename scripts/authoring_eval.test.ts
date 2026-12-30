@@ -211,13 +211,17 @@ const WRONG_CALLS: Record<string, (right: Call) => Call[]> = {
   'nested-via': again({ body: { op: 'edit', id: 'rear', set: { inputs: [{ how: { via: [{ dir: '+y', distance: 40 }] } }] } } }),
   'rock-in': again({ body: { op: 'edit', id: 'rear', set: { inputs: [{ how: { rock: { axis: '+x', angle: 8 } } }] } } }),
   'several-at-once': again({ body: [{ op: 'edit', id: 'rear', set: { chapter: 'Back' } }] }),
-  title: again({ body: { op: 'edit', id: 'rear', set: { title: 'Fit the back panel' } } }),
+  title: again({ body: { op: 'batch', ops: [{ op: 'edit', id: 'rear', set: { title: 'Fit the back panel' } }] } }),
   camera: again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: 'FRONT' } }),
   'camera-regression': again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: null } }),
   order: again({ command: 'delete', fields: { id: 'rear', rev: 4, reason } }),
   'entry-note': right => [right, READ],
   'not-checked-out': () => [READ],
 };
+const OTHER_TITLES: Partial<Call>[] = [
+  { command: 'edit', body: { ops: [{ op: 'set-text', id: 'rear', title: 'Fit the back panel' }] } },
+  { command: 'edit', fields: { rev: 4, reason, title: 'Fit the back panel' }, body: { op: 'set-text', id: 'rear' } },
+];
 
 test('bt has a way to do every case, and a plan nobody touched passes none that asks for a write', async () => {
   const root = tempOut(), store = path.join(root, 'store'), graphFile = path.join(store, DATASET, 'graph.json');
@@ -239,6 +243,7 @@ test('bt has a way to do every case, and a plan nobody touched passes none that 
       else assert.equal(c.check(outcome('Done.')), null, `${c.id}: ${text}`);
       const decided = { 'name-in-cad': '4', 'used-by': 'rear', 'not-checked-out': 'not-stored' }[c.id] ?? null, done = outcome(`Done.\nDECISION: ${decided}`, decided), wrong = WRONG_CALLS[c.id];
       if (decided !== null) assert.equal(c.check(done), null, c.id);
+      for (const other of c.id === 'title' ? OTHER_TITLES : []) assert.equal(c.check({ ...done, toolCalls: [READ, { ...call, ...other }] }), null, JSON.stringify(other));
       if (wrong) assert.match(c.check({ ...done, toolCalls: wrong(call) }) ?? '', /^the calls to bt miss /, `${c.id} passes with the wrong calls`);
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

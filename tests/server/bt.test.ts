@@ -145,18 +145,19 @@ test('a guide command gives the entry note of a project, names the others with t
   fs.writeFileSync(path.join(notes, 'below', 'more.md'), 'y');
   fs.writeFileSync(path.join(notes, 'aa-shut.md'), 'z', { mode: 0 });
   for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(notes, `note-${String(i).padStart(2, '0')}.md`), 'x');
-  type Knowledge = { entry: { name: string; path: string; bytes: number; read: string; text: string }; files: number; notes: { name: string; path: string; bytes: number }[]; warnings: string[] };
-  const asked = async (): Promise<Knowledge> => (await ask('guide')).data?.['knowledge'] as Knowledge, knowledge = await asked();
-  assert.deepEqual([knowledge.files, knowledge.notes.length, knowledge.notes[1]], [33, 20, { name: 'memory.md', path: path.join(root, 'memory.md'), bytes: 9 }]);
-  assert.deepEqual([knowledge.entry.name, knowledge.entry.text], ['memory.md', '# Memory\n'], 'without an index the first note that can be read is the entry');
-  assert.match(knowledge.entry.read, /^Read this note, in the file where the text here stops early, and follow its links/);
-  fs.writeFileSync(path.join(notes, 'README.md'), `${'a'.repeat(2999)}\u{1F529}the end`);
-  const { entry } = await asked();
-  assert.deepEqual([entry.name, entry.bytes, entry.text.length], ['README.md', 3010, 2999]);
-  fs.writeFileSync(path.join(notes, 'Index.md'), 'Start here.');
-  assert.equal((await asked()).entry.text, 'Start here.');
-  assert.match(knowledge.warnings.join('\n'), /13 more notes[\s\S]*6 notes cannot be read: a-pipe\.md, gone\.md, loop\.md, all, closed/);
-  fs.chmodSync(path.join(notes, 'closed'), 0o700);
+  try {
+    type Knowledge = { entry: { name: string; path: string; bytes: number; read: string; text: string }; files: number; notes: { name: string; path: string; bytes: number }[]; warnings: string[] };
+    const asked = async (): Promise<Knowledge> => (await ask('guide')).data?.['knowledge'] as Knowledge, knowledge = await asked();
+    assert.deepEqual([knowledge.files, knowledge.notes.length, knowledge.notes[0]], [32, 20, { name: 'memory.md', path: path.join(root, 'memory.md'), bytes: 9 }]);
+    assert.deepEqual([knowledge.entry.name, knowledge.entry.text], ['memory.md', '# Memory\n'], 'without an index the first note that can be read is the entry');
+    assert.match(knowledge.entry.read, /^Read this note, in the file where the text here stops early, and follow its links/);
+    fs.writeFileSync(path.join(notes, 'README.md'), `${'a'.repeat(2999)}\u{1F529}the end`);
+    const { entry } = await asked();
+    assert.deepEqual([entry.name, entry.bytes, entry.text.length], ['README.md', 3010, 2999]);
+    fs.writeFileSync(path.join(notes, 'Index.md'), 'Start here.');
+    assert.equal((await asked()).entry.text, 'Start here.');
+    assert.match(knowledge.warnings.join('\n'), /12 more notes[\s\S]*6 notes cannot be read: a-pipe\.md, gone\.md, loop\.md, all, closed/);
+  } finally { fs.chmodSync(path.join(notes, 'closed'), 0o700); }
 });
 
 test('an answer past the limit is shortened, and the whole of it is in a file', () => {
