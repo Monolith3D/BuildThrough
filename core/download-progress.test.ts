@@ -50,6 +50,36 @@ async function served<T>(files:Record<string, Uint8Array[]>, run:(asked:string[]
   try{ return await run(asked); }finally{ globalThis.fetch=savedFetch; kept.clear(); }
 }
 
+for (const denied of ['getter', 'open', 'match', 'body', 'keys', 'delete']) test('model downloads survive blocked cache ' + denied, async () => {
+  const descriptor = must(Object.getOwnPropertyDescriptor(globalThis, 'caches'), 'test cache');
+  let refused = false;
+  const blocked = (): never => {
+    refused = true;
+    throw new DOMException('Site data blocked', 'SecurityError');
+  };
+  const failed = async () => blocked();
+  const cache = {
+    match: denied === 'match' ? failed : async () => denied === 'body' ? { arrayBuffer: failed } : undefined,
+    put: async () => {},
+    keys: denied === 'keys' ? failed : async () => [{ url: 'https://example.test/obsolete.glb' }],
+    delete: denied === 'delete' ? failed : async () => true,
+  };
+  const bytes = bytesOf(12), path = addressed('alpha/blocked', bytes);
+  try {
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true, get: denied === 'getter' ? blocked : () => ({ open: denied === 'open' ? blocked : async () => cache }),
+    });
+    const files = await import(new URL('./model-files.js?blocked=' + denied, import.meta.url).href) as typeof import('./model-files.js');
+    await served({ [path]: [bytes] }, async asked => {
+      const stop = await files.followModels([path], () => bytes.length, () => {});
+      try { assert.deepEqual(new Uint8Array(await files.modelBytes(path)), bytes); } finally { stop(); }
+      await files.forgetOldModels();
+      assert.ok(refused, 'the browser refused ' + denied);
+      assert.deepEqual(asked, [path]);
+    });
+  } finally { Object.defineProperty(globalThis, 'caches', descriptor); }
+});
+
 test('a model is fetched once, unpacked, and kept for the next page', async () => {
   const packed=new Uint8Array(gzipSync(bytesOf(500))), first=addressed('alpha/shared', packed), same=addressed('beta/shared', packed);
   await served({[first]:[packed.slice(0, 9), packed.slice(9)]}, async asked=>{
