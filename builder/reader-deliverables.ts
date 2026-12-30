@@ -393,55 +393,14 @@ export const combinedNoticeProjects = (activeId: string): AboutProject[] =>
     return { id, label: row?.label || id, repo: row?.repo, repoLicense: row?.repoLicense };
   }) : [];
 
-export function createDeliverablesScreen(R: ReaderContext) {
-  const { options, $, enterSurface, escapeKey, exitToBuilder, captureBuildThumb, setDocTitle, buildName, projectLabel,
-    onFilesSection, onDeliverablesEscape, packageWithheld, offeredFileParts, offeredWholeBuild, deliverables,
-    setCrumbs, gotoProjects } = R;
-
+function createBomTable(R: ReaderContext, currentPackageReport: () => PackageReport | null) {
+  const { $, deliverables } = R
   const bomRows = new Map<string, BomRowDetail>();
-  let packageReport: PackageReport | null = null;
-  let delivPending: { dataset: typeof PROJECT_STATE.DS; key: string; promise: Promise<unknown> } | null = null;
   let openBomKey: string | null = null;
   let bomDisclosureHost: HTMLElement | null = null;
   let bomFresh = true;
   let catalogue: CatalogueSnapshot | null = null;
   let donorPick = '';
-  const delivSourceKey = () => JSON.stringify(PROJECT_STATE.DS?.derivedPaths || {});
-  const setProg = (text: string, fraction: number | null, creep = false, warn = false, quiet = false): void => setPackageProgress($, text, fraction, creep, warn, quiet);
-  const currentPackageReport = (): PackageReport | null => {
-    if (packageReport && (packageReport.dataset !== PROJECT_STATE.DS || packageReport.build !== currentBuildId())) packageReport = null;
-    return packageReport;
-  };
-  function renderFilesFailures(): void {
-    const report = currentPackageReport();
-    const failures = report ? report.failures : [];
-    const body = $('delivBody');
-    if (body) markMissingFileRows(body, new Set(failures.map(f => String(f.url || ''))));
-    $('filesFailures')?.replaceChildren(...filesFailureLines(failures.length, report ? report.stepNote : ''));
-  }
-
-  async function loadDeliverables(opts: LoadDeliverablesOptions = {}): Promise<unknown> {
-    const dataset = PROJECT_STATE.DS, key = delivSourceKey();
-    while (delivPending && delivPending.dataset === dataset && delivPending.key === key) {
-      await delivPending.promise;
-      if (PROJECT_STATE.DS !== dataset || delivSourceKey() !== key) return null;
-      if (!opts.force && BUILDER_DOCS_STATE._deliv) return BUILDER_DOCS_STATE._deliv;
-    }
-    if (BUILDER_DOCS_STATE._deliv && !opts.force) return BUILDER_DOCS_STATE._deliv;
-    const request = { dataset, key, promise: Promise.resolve<unknown>(null) };
-    delivPending = request;
-    const owns = () => delivPending === request && PROJECT_STATE.DS === dataset && delivSourceKey() === key;
-    request.promise = (async () => {
-      const bom = await loadBom(dataset?.derivedPaths?.bom, !!opts.force, owns);
-      if (!owns()) return null;
-      const failures = delivFailures();
-      setBuilderDocs('_deliv', { bom, sourceFailed: Object.keys(failures).length > 0, failures });
-      return BUILDER_DOCS_STATE._deliv;
-    })();
-    try { return await request.promise; } finally { if (delivPending === request) delivPending = null; }
-  }
-
-  function forgetFailedLoad(): void { if (BUILDER_DOCS_STATE._deliv?.sourceFailed) setBuilderDocs('_deliv', null); }
 
   function closeBomRow(host: HTMLElement, key: string): void {
     if (openBomKey === key) openBomKey = null;
@@ -626,6 +585,33 @@ export function createDeliverablesScreen(R: ReaderContext) {
     if (kept) restoreBomTableState(host, kept);
   }
 
+  function refreshCatalogue(): void {
+    bomFresh = true;
+    void loadCatalogue().then(s => {
+      if (!s || JSON.stringify(s) === JSON.stringify(catalogue)) return;
+      catalogue = s;
+      if (SURFACES_STATE.delivOn && BUILDER_DOCS_STATE._deliv) buildBomTable();
+    }).catch(() => {});
+  }
+  return { buildBomTable, refreshCatalogue }
+}
+
+function createPackageDownload(R: ReaderContext) {
+  const { $, captureBuildThumb, buildName, projectLabel, onFilesSection, packageWithheld, offeredFileParts, offeredWholeBuild } = R
+  let packageReport: PackageReport | null = null;
+  const setProg = (text: string, fraction: number | null, creep = false, warn = false, quiet = false): void => setPackageProgress($, text, fraction, creep, warn, quiet);
+  const currentPackageReport = (): PackageReport | null => {
+    if (packageReport && (packageReport.dataset !== PROJECT_STATE.DS || packageReport.build !== currentBuildId())) packageReport = null;
+    return packageReport;
+  };
+  function renderFilesFailures(): void {
+    const report = currentPackageReport();
+    const failures = report ? report.failures : [];
+    const body = $('delivBody');
+    if (body) markMissingFileRows(body, new Set(failures.map(f => String(f.url || ''))));
+    $('filesFailures')?.replaceChildren(...filesFailureLines(failures.length, report ? report.stepNote : ''));
+  }
+
   const packable = (): boolean => !packageWithheld() && R.currentProjectSurfaceIds().has('builder.download');
 
   function buildPackageCard(): void {
@@ -776,6 +762,41 @@ export function createDeliverablesScreen(R: ReaderContext) {
     finally { setBusy(false); }
   }
 
+  return { currentPackageReport, buildFilesSection, downloadPackage, setProg }
+}
+
+export function createDeliverablesScreen(R: ReaderContext) {
+  const { options, $, enterSurface, escapeKey, exitToBuilder, setDocTitle,
+    onDeliverablesEscape, packageWithheld, deliverables,
+    setCrumbs, gotoProjects } = R;
+
+  const { currentPackageReport, buildFilesSection, downloadPackage, setProg } = createPackageDownload(R)
+  const { buildBomTable, refreshCatalogue } = createBomTable(R, currentPackageReport)
+  let delivPending: { dataset: typeof PROJECT_STATE.DS; key: string; promise: Promise<unknown> } | null = null;
+  const delivSourceKey = () => JSON.stringify(PROJECT_STATE.DS?.derivedPaths || {});
+  async function loadDeliverables(opts: LoadDeliverablesOptions = {}): Promise<unknown> {
+    const dataset = PROJECT_STATE.DS, key = delivSourceKey();
+    while (delivPending && delivPending.dataset === dataset && delivPending.key === key) {
+      await delivPending.promise;
+      if (PROJECT_STATE.DS !== dataset || delivSourceKey() !== key) return null;
+      if (!opts.force && BUILDER_DOCS_STATE._deliv) return BUILDER_DOCS_STATE._deliv;
+    }
+    if (BUILDER_DOCS_STATE._deliv && !opts.force) return BUILDER_DOCS_STATE._deliv;
+    const request = { dataset, key, promise: Promise.resolve<unknown>(null) };
+    delivPending = request;
+    const owns = () => delivPending === request && PROJECT_STATE.DS === dataset && delivSourceKey() === key;
+    request.promise = (async () => {
+      const bom = await loadBom(dataset?.derivedPaths?.bom, !!opts.force, owns);
+      if (!owns()) return null;
+      const failures = delivFailures();
+      setBuilderDocs('_deliv', { bom, sourceFailed: Object.keys(failures).length > 0, failures });
+      return BUILDER_DOCS_STATE._deliv;
+    })();
+    try { return await request.promise; } finally { if (delivPending === request) delivPending = null; }
+  }
+
+  function forgetFailedLoad(): void { if (BUILDER_DOCS_STATE._deliv?.sourceFailed) setBuilderDocs('_deliv', null); }
+
   function showLoaded(): void {
     buildBomTable();
     buildFilesSection();
@@ -808,12 +829,7 @@ export function createDeliverablesScreen(R: ReaderContext) {
     setSurfaces('guideOn', false);
     setSurfaces('delivOn', true);
     enterSurface('deliverables', escapeKey(() => onDeliverablesEscape(R.api)));
-    bomFresh = true;
-    void loadCatalogue().then(s => {
-      if (!s || JSON.stringify(s) === JSON.stringify(catalogue)) return;
-      catalogue = s;
-      if (SURFACES_STATE.delivOn && BUILDER_DOCS_STATE._deliv) buildBomTable();
-    }).catch(() => {});
+    refreshCatalogue()
     const activePhase = projectSurfacePhase('builder.download');
     R.setJourney(activePhase);
     R.renderBuildChoiceStrip('delivChoiceStrip');
