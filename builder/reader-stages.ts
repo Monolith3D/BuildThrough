@@ -8,7 +8,7 @@ import { MATRIX_STATE } from '../core/state-matrix.js';
 import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
-import { at } from '../core/checked.js';
+import { at, must } from '../core/checked.js';
 import { bomItemInSource, bomNativeIssue, configuredBom, generatedPackageFiles, hasShopLinks, type BomDocument } from '../core/bom.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
@@ -124,10 +124,7 @@ const flagTile = (tile: HTMLElement, project: string, stageId: string, stage: st
 };
 const soonTileEl = (withNote = true, project = String(PROJECT_STATE.projKey || '')): HTMLElement => flagTile(wireTile(tileEl({ cls: 'soontile', coverCls: 'stagecover', name: esc(tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE)), meta: withNote ? esc(tcopy('withheld-path', 'note', WITHHELD_PATH_NOTE)) : '', pv: LOCKED_LABEL }), () => {}, true), project, 'none', tcopy('withheld-path', 'title', WITHHELD_PATH_TITLE), 'missing');
 
-interface ChoiceIndex {
-  first: Map<string, BuildChoiceRow>;
-  shared?: Map<BuildChoiceRow, Set<string>>
-}
+interface ChoiceIndex { first: Map<string, BuildChoiceRow>; shared?: Map<BuildChoiceRow, Set<string>> }
 interface ChoiceBlock { label: string; rows: BuildChoiceRow[]; shared?: boolean }
 
 export function projectChoiceRows(project = '', index?: ChoiceIndex): BuildChoiceRow[] {
@@ -168,8 +165,7 @@ function combineSize(rows: BuildChoiceRow[], dims: MatrixDimension[]) {
 }
 
 export function choiceBlocks(compact = false): ChoiceBlock[] {
-  const index: ChoiceIndex = { first: new Map() };
-  if (compact) index.shared = new Map();
+  const index: ChoiceIndex = { first: new Map(), ...compact && { shared: new Map() } };
   const groups: ChoiceBlock[] = (orderedParts() ?? [null]).map(part => ({ label: part?.label ?? '', rows: projectChoiceRows(part?.project, index) }));
   const common = index.shared;
   if (common?.size) {
@@ -187,17 +183,35 @@ export function choiceBlocks(compact = false): ChoiceBlock[] {
   return groups.filter(group => group.rows.length);
 }
 
-function sourceChoicesHTML(groups: ChoiceBlock[]): string {
-  const quiet = (row: BuildChoiceRow) => row.value === 'None' || row.value === '0 mm';
-  const toggle = groups.some(group => group.rows.some(quiet)) ? '<label class="chrome-tick"><input class="chrome-choice-native" type="checkbox"><span class="chrome-choice-mark" aria-hidden="true"></span>Show all settings</label>' : '';
-  const cell = (row: BuildChoiceRow) => '<div' + (quiet(row) ? ' class="quiet"' : '') + '><dt>' + escHTML(row.label) + '</dt><dd>' + escHTML(row.value) + '</dd></div>';
-  return '<div class="source-choices"><header><h3>Configuration</h3>' + toggle + '</header>'
-    + groups.map(group => '<section' + (group.shared ? ' class="shared"' : '') + '><h4>' + escHTML(group.label) + '</h4><dl>' + group.rows.map(cell).join('') + '</dl></section>').join('') + '</div>';
+function renderSourcePicker(body: HTMLElement, combined: boolean): void {
+  body.querySelector('.source-picker')?.remove();
+  if (!combined) return;
+  const groups = choiceBlocks(true), size = groups.find(g => g.shared)?.rows.find(r => r.id === 'size')?.value;
+  const picker = document.createElement('div');
+  picker.className = 'source-picker';
+  picker.innerHTML = '<div><label><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>'
+    + '<select aria-label="Configuration"><option hidden value="">Configuration</option>'
+    + groups.map(({ label, shared }, i) => '<option value="' + i + '"' + (shared ? ' class="shared"' : '') + '>' + escHTML(label) + '</option>').join('')
+    + '</select><small>' + escHTML(size || '') + '</small></label><button type="button" aria-label="Close" hidden>×</button></div><dl aria-live="polite"></dl>';
+  const select = must(picker.querySelector('select'), 'project selector'), close = must(picker.querySelector('button'), 'close'), values = must(picker.querySelector('dl'), 'choices');
+  const update = () => {
+    close.hidden = !select.value;
+    const rows = groups[select.selectedIndex - 1]?.rows ?? [];
+    values.innerHTML = rows.map(r => '<div><dt>' + escHTML(r.label) + '</dt><dd>' + escHTML(r.value) + '</dd></div>').join('');
+  };
+  select.onchange = update;
+  close.onclick = () => { select.value = ''; update(); select.focus({ preventScroll: true }); };
+  picker.onkeydown = e => {
+    if (e.key !== 'Escape') return;
+    if (CSS.supports('selector(:open)') && select.matches(':open')) e.stopPropagation();
+    else if (!close.hidden) { e.stopPropagation(); close.click(); }
+  };
+  body.prepend(picker);
 }
 
-function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boolean): void {
-  const parts = buildParts(), compact = host.id === 'delivChoiceStrip' && !!parts && parts.length > 1 && !!MATRIX_STATE.MAT?.combination;
-  const groups = !ready || (parts && sectioned) ? [] : choiceBlocks(compact);
+function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boolean, source: HTMLElement | null): void {
+  const parts = buildParts(), groups = !ready || (parts && sectioned) ? [] : choiceBlocks();
+  if (source) renderSourcePicker(source, !!parts && parts.length > 1 && !!groups.length && !!MATRIX_STATE.MAT?.combination);
   host.classList.toggle('parted', !!parts && groups.length > 0);
   host.hidden = !groups.length;
   host.onclick = null;
@@ -215,11 +229,6 @@ function renderChoiceStripHost(host: HTMLElement, ready: boolean, sectioned: boo
     renderBuildChoiceStripRows(host, groups[0]?.rows ?? [], buildChoiceCellHTML);
     return;
   }
-  if (compact) host.innerHTML = sourceChoicesHTML(groups);
-  else renderProjectStrips(host, groups);
-}
-
-export function renderProjectStrips(host: HTMLElement, groups = choiceBlocks()) {
   clearEl(host);
   for (const group of groups) {
     const strip = Object.assign(document.createElement('div'), { className: 'build-choice-strip' });
@@ -269,7 +278,7 @@ export function createStagesScreen(R: ReaderContext) {
   let treeFailure: { dataset: typeof PROJECT_STATE.DS; reason: string } | null = null;
   const renderBuildChoiceStrip = (hostId = 'buildChoiceStrip', sectioned = false): void => {
     const host = $(hostId);
-    if (host) renderChoiceStripHost(host, CONFIGURATION_STATE.configured || hasResolvedBuild(), sectioned);
+    if (host) renderChoiceStripHost(host, CONFIGURATION_STATE.configured || hasResolvedBuild(), sectioned, hostId === 'delivChoiceStrip' ? $('delivBody') : null);
   };
   const exitBuilder = (): void => { exitSurface('builder'); };
   const buildMembers = (): number[] => stageRuns().flatMap(run => run.members);

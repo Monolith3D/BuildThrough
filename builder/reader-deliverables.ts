@@ -25,7 +25,6 @@ import { flagHTML, onFlagArrival } from '../core/flags.js';
 import { answered, patientReader, type PatientReader } from '../core/patient-read.js';
 import { loadCatalogue } from '../core/catalogue-client.js';
 import { ambiguousSheetRows, bomDetail, bomDetailLinks, bomRowDetails, bomDrawerHtml, bomKitProductHtml, bomRowRecord, bomSheetRow, flaggedRowKey, linkFlag, rowSubject, ownerProjectId, safeBomPreviews, stripBomDetails, type BomDetail, type BomPreviewUnit } from './bom-details.js';
-import { renderProjectStrips } from './reader-stages.js';
 import { closeBomPreview, mountBomPreview } from './bom-preview.js';
 import { PACKAGE_NOTICE_NAME, packageNoticeText, packageSheetNames } from './about-surface.js';
 import type { CatalogueSnapshot } from '../core/catalogue.js';
@@ -311,18 +310,9 @@ function captureSheetSnapshot($: ElLookup, captureBuildThumb: () => string, name
   if (ambiguous.size) body?.querySelectorAll<HTMLElement>('#bomSec tr[data-bom-key]').forEach(row => {
     if (ambiguous.has(row.dataset.bomKey || '')) row.setAttribute('data-shared-tick', 'true');
   });
-  const source = $('delivChoiceStrip'), strip = lift('delivChoiceStrip');
-  if (source && strip?.querySelector('.source-choices')) {
-    const measure = document.createElement('div');
-    measure.className = 'build-choice-strip parted';
-    measure.style.cssText = 'position:fixed;visibility:hidden;inset:0;overflow:hidden;width:' + source.clientWidth + 'px';
-    source.after(measure);
-    try {
-      renderProjectStrips(measure);
-      strip.replaceChildren(...measure.children);
-    } finally { measure.remove(); }
-  }
+  const strip = lift('delivChoiceStrip');
   head?.querySelector('.crumbs')?.remove();
+  body?.querySelector('.source-picker')?.remove();
   body?.querySelector('.delivcol-side')?.remove();
   const live = $('delivTop')?.querySelector<HTMLElement>('.lockup-baked');
   const art = live?.querySelector<HTMLElement>('.lockup[data-lockup]');
