@@ -346,13 +346,20 @@ def _drop_scene(gone):
             kept.pop(k)
 
 
-def _extrema_dist(a, b, allow_inner=False):
+def exact_extrema(a, b, allow_inner=False):
+    """The OpenCascade distance of two shapes and its solver, None without a usable answer. One shape inside the other
+    is an answer only with allow_inner, and then the solver may have no nearest points."""
     ext = BRepExtrema_DistShapeShape(a, b)
     if ext.IsDone() and (ext.NbSolution() > 0 or (allow_inner and ext.InnerSolution())):
         d = float(ext.Value())
         if np.isfinite(d):
-            return d
+            return d, ext
     return None
+
+
+def _extrema_dist(a, b, allow_inner=False):
+    found = exact_extrema(a, b, allow_inner)
+    return found and found[0]
 
 
 def mesh_of(solid, loc, deflection):

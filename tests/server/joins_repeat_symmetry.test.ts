@@ -10,7 +10,7 @@ import type {Problem} from '../../server/joins/model.ts';
 import type {Occurrence,Project,Sample} from '../../server/joins/project.ts';
 import {buildModel} from '../../server/joins/resolve.ts';
 import {arrivalsUpTo,differences} from '../../server/joins/repeat.ts';
-import {transformPoint} from '../../server/joins/vec.ts';
+import {transformPoint,triangleSquared} from '../../server/joins/vec.ts';
 import type {Vec3} from '../../server/joins/vec.ts';
 import {configureProjects} from '../../server/project_files.ts';
 import {writeProject} from '../project_folder.support.ts';
@@ -65,4 +65,20 @@ test('an asymmetric through-hole with identical outside bounds is not a repeated
 
 for(const [name,shift,mesh] of [['displaced geometry',.01,true],['unavailable geometry',0,false]] as const)test('symmetry does not admit '+name,()=>{
   const f=fixture(0,shift,mesh);try{assert.equal(f.sm.copies.classes.get('fit')?.length,2);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('a point keeps its distance from a triangle, however thin and however it is turned', () => {
+  for (const height of [50, 0.01, 0.001, 1e-4, 1e-13, 0]) for (const turn of [0, 0.3, 1.1, 2.4]) for (const lean of [0, 0.7, 1.9]) {
+    const spun = (x: number, y: number, z: number): Vec3 => {
+      const [a, b] = [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
+      return [120 + a, -80 + b * Math.cos(lean) - z * Math.sin(lean), 7 + b * Math.sin(lean) + z * Math.cos(lean)];
+    };
+    for (const corners of [[spun(0, 0, 0), spun(150, 0, 0), spun(60, height, 0)], [spun(0, 0, 0), spun(60, height, 0), spun(150, 0, 0)]]) {
+      const triangle = Float64Array.from(corners.flat()), distance = (x: number, y: number, z: number): number => Math.sqrt(triangleSquared(spun(x, y, z), triangle, 0));
+      for (const [found, real, where] of [
+        [distance(60, height / 2, 0), 0, 'inside'], [distance(60, height / 2, 2), 2, 'above the inside'], [distance(75, -3, 0), 3, 'beside an edge'],
+        [distance(-4, 0, 0), 4, 'past a corner'], [distance(250, 0, 0), 100, 'past the far corner'], [distance(75, -3, 4), 5, 'above and beside an edge'],
+      ] as const) assert.ok(Math.abs(found - real) < 1e-6, `${where}, height ${height}, turn ${turn}, lean ${lean}: ${found} mm, not ${real}`);
+    }
+  }
 });
