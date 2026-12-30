@@ -378,3 +378,56 @@ test('a shared hidden base never becomes the label of a surviving library purcha
   assert.deepEqual(data.map(row => row.name), ['Cover', 'Cover'])
   assert.doesNotMatch(JSON.stringify(page), /Heater|Hidden|Heated/)
 })
+
+test('derived purchases use the selected label even when another occurrence already owns it', t => {
+  t.after(() => setPartNames(null))
+  const parts = [
+    { occId: 'short', comp: 'Rail 300mm', libraryId: 'short' },
+    { occId: 'long', comp: 'Rail 350mm', libraryId: 'long' },
+    { occId: 'rear', comp: 'Nut', libraryId: 'n', previousNames: ['Rear nut'], rel: ['Rear:1', 'Nut:1'] },
+  ]
+  const sized = { at: { z: 250 }, bought: { 'Rail 300mm': { mm: 300, per: { z: 1 }, name: 'Rail {mm}mm' } } }
+  const bom = bomItemsDocument(parts, new BomRules({ sized, separateParts: [{ component: 'Nut', container: 'Rear', name: 'Rear nut' }] }))
+  const manifest = { demo: { parts } }
+  const doc = { version: 1, names: { 'Rail 350mm': 'Long rail', 'Rear nut': 'Square nut' },
+    ordering: { 'Rail 350mm': { spec: '350 mm', file: 'rail.step' }, 'Rear nut': { spec: 'Rear' }, 'part:n': { spec: 'Front' } },
+    kits: [{ id: 'k', name: { '*': 'Pack' }, contents: { '*': { 'Rail 350mm': 1 } } }],
+    donors: [{ id: 'd', label: 'Old set', parts: [{ name: 'Rear nut', quantity: 1 }] }] }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix: { axes: [], rows: [] }, bom, manifest, partNames: doc })
+  const download = JSON.parse(JSON.stringify(page.configure?.partNames)) as PartNamesDocument
+  const rows = sizedBomRows(bomRowsForOccurrences(bom, manifest, ['short', 'rear']).rows, sized, { z: 300 }).rows
+  const rail = at(rows.filter(row => row.componentId === 'part:short@350'), 0)
+  const nut = at(rows.filter(row => row.componentId === 'part:n@rear'), 0)
+  for (const table of [withLibraryParts(doc, parts), download]) {
+    setPartNames(table)
+    assert.equal(tablePartName('Rail 350mm', bomRowNames(rail)), 'Long rail')
+    assert.equal(tablePartName('Rear nut', bomRowNames(nut)), 'Square nut')
+    assert.equal(bomOrdering(rail)?.spec, '350 mm')
+    assert.equal(bomOrdering(nut)?.spec, 'Rear')
+    const allocated = bomWithKits([['Parts', rows]], {}, { table, cfg: {}, project: '', source: null }, 'd').flatMap(([, group]) => group)
+    assert.equal(allocated.find(item => item.kit)?.kit?.items[0]?.componentId, rail.componentId)
+    assert.equal(allocated.find(item => item.donor)?.componentId, nut.componentId)
+    if (table !== download) assert.deepEqual(bomItemLinks(rail), [{ title: 'File', url: 'rail.step' }])
+  }
+})
+
+test('downloads take aliases only from visible BOM occurrences and exclude shared plain keys', () => {
+  const parts = [
+    { occId: 'helper', comp: '_Helper', libraryId: 'c' },
+    { occId: 'one', comp: 'Cover_raw__std', libraryId: 'c' },
+    { occId: 'two', comp: 'Heater_raw__v1', libraryId: 'c' },
+    { occId: 'three', comp: 'Heater_raw__v1', libraryId: 'c' },
+    { occId: 'four', comp: 'Pin__geo_111', libraryId: 'p' },
+    { occId: 'five', comp: 'Pin', componentId: 'plain' },
+  ]
+  const matrix = { axes: [], rows: [] }
+  const names = { Cover: 'Standard', Pin__geo_111: 'Locator', Pin: 'Hidden pin', 'Heater cover': 'Hidden cover', _Helper: 'Hidden helper' }
+  const bom = bomItemsDocument(parts, new BomRules({ aliases: { Cover_raw: 'Cover', Heater_raw: 'Heater cover' } }))
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix, manifest: { demo: { parts } }, bom,
+    withholding: { matrix, scene: {}, occurrences: new Set(['two', 'three', 'five']) },
+    partNames: { version: 1, names, callouts: names, ordering: { Pin: { spec: 'Hidden' }, 'Heater cover': { spec: 'Secret' } } } })
+  const data = (page.configure?.bom as { data: Array<{ name: string }> }).data
+  assert.deepEqual(data.map(row => row.name).sort(), ['Cover', 'Pin'])
+  assert.doesNotMatch(JSON.stringify(page), /Helper|Heater|Hidden|Secret/)
+  assert.deepEqual((page.configure?.partNames as PartNamesDocument).names, { Cover: 'Standard', Pin__geo_111: 'Locator' })
+})

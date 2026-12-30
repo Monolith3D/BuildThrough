@@ -212,3 +212,15 @@ test('a document that did not load is missed even by an adapter that goes on wit
     assert.deepEqual([await make(404), await make(page)], [['build.step', 1], ['build.step', 1]], 'a document the project does not have is no loss');
   } finally { Object.assign(patience, { wait, limit }); globalThis.fetch = answer; }
 });
+
+test('STEP keeps merged component names for unlisted parts without a BOM', async () => {
+  const { withLibraryParts } = await import('./part-names.js')
+  const parts = [{ occId: 'a', comp: 'Nut__geo_111', libraryId: 'a' }, { occId: 'b', comp: 'Nut__variant_square', libraryId: 'b' }]
+  const partNames = withLibraryParts({ version: 1, names: { Nut: 'Plain', 'part:a': 'Hex', 'part:b': 'Square' } }, parts)
+  openBuild('one', { sides: { one: { ds: { base: 'p/one/', stepAdapter: 'boxes' }, matrix: tree({}, ['a', 'b']),
+    partNames, manifest: { main: { parts } }, bom: null } }, pairs: [] })
+  offer('one')
+  const context = must(captureStepAssemblyContext({ fileName: 'build.step' }), 'context')
+  assert.equal(context.nameOf('Nut__geo_111', 'a'), 'Hex')
+  assert.equal(context.nameOf('Nut__variant_square'), 'Square')
+})

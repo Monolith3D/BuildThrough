@@ -1,4 +1,5 @@
 import { libraryKey, partAliases, partKeys, partNameKey } from '../core/library-parts.ts'
+import { BomRules, displayName } from '../pipeline/bom_items.ts'
 import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -138,20 +139,27 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     .map(({ mergedFrom: _merged, url: _url, external_links: _links, fileLabel: _file, ...row }) => row);
   const manifest = manifestParts(source.manifest)
   const keys = partKeys(manifest)
-  const visible = gone.size ? partKeys(manifest.filter(part => !gone.has(bare(part.occId)))) : keys
-  if (gone.size) {
-    const kept = new Map<string, Set<string>>(), hidden = new Map<string, Set<string>>()
-    for (const part of manifest) {
-      const libraryId = String(part.libraryId ?? '').trim(), base = String(part.comp ?? '').split('__')[0]?.trim()
-      if (!libraryId || !base) continue
-      const group = gone.has(bare(part.occId)) ? hidden : kept
-      const id = libraryKey(libraryId), names = group.get(id) ?? new Set<string>()
-      names.add(base)
+  const references = new Map(sourceOccurrences.map(([occ, ref]) => [bare(occ), isRecord(ref) ? String(ref['item']) : '']))
+  const listed = manifest.filter(part => {
+    const id = String(part.libraryId ?? '').trim()
+    return id && references.get(bare(part.occId)) === libraryKey(id)
+  })
+  const kept = listed.filter(part => !gone.has(bare(part.occId)))
+  const visible = partKeys(kept)
+  if (gone.size && kept.length) {
+    const naming = new BomRules({ aliases: isRecord(rules['aliases']) ? rules['aliases'] as Record<string, string> : {} })
+    const labels = new Map<string, Set<string>>(), hidden = new Map<string, Set<string>>()
+    for (const part of listed) {
+      const label = displayName(String(part.comp ?? ''), naming)
+      if (!label) continue
+      const group = gone.has(bare(part.occId)) ? hidden : labels
+      const id = libraryKey(String(part.libraryId).trim()), names = group.get(id) ?? new Set<string>()
+      names.add(label)
       group.set(id, names)
     }
     for (const row of data) {
       const id = String(row['componentId'] ?? ''), name = String(row['name'] ?? '')
-      const choices = kept.get(id)
+      const choices = labels.get(id)
       if (choices?.size && !choices.has(name) && hidden.get(id)?.has(name)) row['name'] = choices.values().next().value
     }
   }
@@ -169,7 +177,11 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const key = source.partNameKey ?? partNameKey
   const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
   const [parts, asked] = [data, supplies ?? []].map(list => new Set(list.map(row => String(row['name'] ?? '').trim()).filter(Boolean))) as [Set<string>, Set<string>];
-  const raw = new Set([...parts, ...asked]);
+  const raw = new Set(asked)
+  for (const row of data) {
+    const id = String(row['componentId'] ?? '')
+    if (!id.startsWith('part:') || id.includes('@')) raw.add(String(row['name'] ?? '').trim())
+  }
   const named = new Set([...raw].map(key))
   for (const id of items) if (id.startsWith('part:')) named.add(id)
   const sized = isRecord(rules['sized']) ? sizedOnPage(rules['sized'], parts, asked) : null;
@@ -181,7 +193,7 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const aliases = new Map<string, string[]>()
   for (const row of data) {
     const id = String(row['componentId'] ?? '')
-    if (!id.startsWith('part:')) continue
+    if (!id.startsWith('part:') || id.includes('@')) continue
     const names = partAliases(keys, id, key(String(row['name'] ?? ''))).filter(name =>
       !keys.owners.has(name) || visible.owners.get(name) === id)
     aliases.set(id, names)

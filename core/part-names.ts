@@ -141,7 +141,7 @@ function lookupKey(comp: string, source: PartNamesDocument | null): string {
 export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(lookupKey(comp, source), source, 'name') || bundledPartName(comp, source)
 export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = lookupKey(comp, source)
-  if (source?.[purchaseName] === key) return partValue(source.names, key) || null
+  if (source?.[purchaseName] === key) return partValue(library ?? undefined, key) || partValue(source.names, key) || null
   return partValue(library ?? undefined, key, source?.[bindings]) || partValue(source?.names, key, source?.[bindings]) || null
 }
 function partText(key: string, source: PartNamesDocument | null, field: keyof PartText): string {
@@ -182,8 +182,10 @@ interface NamedItem {
 export function itemKeys(doc: PartNamesDocument | null, item: NamedItem): string[] {
   const name = item.name || '', id = item.componentId
   if (!id?.startsWith('part:')) return [name]
+  if (id.includes('@')) return [id, name]
   const keys = doc?.[bindings]
-  const aliases = doc?.libraryAliases?.[id] ?? (keys ? partAliases(keys, id, name) : [name])
+  const saved = doc?.libraryAliases
+  const aliases = (saved && Object.hasOwn(saved, id) ? saved[id] : undefined) ?? (keys ? partAliases(keys, id, name) : [name])
   return item.sizedPurchase ? [...new Set([name, id, ...aliases])] : [id, ...aliases]
 }
 

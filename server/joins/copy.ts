@@ -83,15 +83,16 @@ export function effectiveCopyContext(dataset: string, generated: Record<string, 
 }
 
 export function copyContext(project: Project, model?: GraphModel): CopyContext {
-  const words = new Set(project.space.axes.flatMap(a => a.values));
+  const names = new Map([...project.occ].map(([id, o]) => [id, o.copyName ?? o.name]))
+  const words = new Set(project.space.axes.flatMap(a => a.values))
   for (const sample of project.samples) for (const kv of sample.evaluation.split(',')) {
     for (const token of (kv.split('=')[1] ?? '').split(/[_-]/)) if (token && !/^\d+$/.test(token)) words.add(token);
   }
   return {
     ...(project.libraryKeys?.byName.size ? { libraryKeys: project.libraryKeys } : {}),
     datasetNames: [project.dataset], configurationWords: [...words], dimensionValues: dimensionValues(project.space),
-    occurrenceNames: Object.fromEntries([...project.occ].map(([id, o]) => [id, o.name])),
-    ...(model ? { partNameScope: [...new Set(model.samples.flatMap(sm => [...sm.owner.keys()]).map(id => project.occ.get(id)?.name).filter((name): name is string => name !== undefined))] } : {})
+    occurrenceNames: Object.fromEntries(names),
+    ...(model ? { partNameScope: [...new Set(model.samples.flatMap(sm => [...sm.owner.keys()]).map(id => names.get(id)).filter((name): name is string => name !== undefined))] } : {})
   };
 }
 
