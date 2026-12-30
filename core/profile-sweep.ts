@@ -1,4 +1,4 @@
-import { at } from './checked.js';
+import { at } from './checked.ts';
 
 export interface MeshGroup { start: number; count: number; material: string }
 export interface MeshData {

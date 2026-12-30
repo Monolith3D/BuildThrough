@@ -6,18 +6,18 @@ globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as u
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
-const { allPartners, openProject, partnerOf } = await import('./build-projects.js');
-const { must } = await import('./checked.js');
-const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.js');
+const { allPartners, openProject, partnerOf } = await import('./build-projects.ts');
+const { must } = await import('./checked.ts');
+const { loadSceneAssetLibrary } = await import('./scene-asset-runtime.ts');
 const { beamLength, beamSizes, drawnFrom, openBuild, parts, tree } = await import('./build-scene.support.ts');
 const { guideOf } = await import('./guide.support.ts');
-const { inGuideOf } = await import('./guest-guide.js');
-const { openGuideOfBuild } = await import('./open-guide.js');
-const { registerScenePlacement } = await import('./project-plugins.js');
-const { showPage } = await import('./page-player.js');
-const { CURSOR_STATE, setCursor } = await import('./state-cursor.js');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
-const { MODEL_STATE } = await import('./state-model.js');
+const { inGuideOf } = await import('./guest-guide.ts');
+const { openGuideOfBuild } = await import('./open-guide.ts');
+const { registerScenePlacement } = await import('./project-plugins.ts');
+const { showPage } = await import('./page-player.ts');
+const { CURSOR_STATE, setCursor } = await import('./state-cursor.ts');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.ts');
+const { MODEL_STATE } = await import('./state-model.ts');
 import type { Side, World } from './build-scene.support.ts';
 
 const rail: Side = {

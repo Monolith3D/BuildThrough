@@ -1,4 +1,4 @@
-import { projectPaths } from './builder-route.js';
+import { projectPaths } from './builder-route.ts';
 
 export const PROG_KEY='monolith_builder_progress_v2', PROG_V=3;
 

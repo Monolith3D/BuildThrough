@@ -7,15 +7,15 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 
 globalThis.location = { search: '', pathname: '/studio.html' } as unknown as Location;
-const { at } = await import('../core/checked.js');
+const { at } = await import('../core/checked.ts');
 const { guideOf, openTestGuide } = await import('../core/guide.support.ts');
-const { CURSOR_STATE, setCursor } = await import('../core/state-cursor.js');
-const { setModel } = await import('../core/state-model.js');
-const { PLAYER_STATE, setPlayer } = await import('../core/state-player.js');
-const { setSurfaces } = await import('../core/state-surfaces.js');
+const { CURSOR_STATE, setCursor } = await import('../core/state-cursor.ts');
+const { setModel } = await import('../core/state-model.ts');
+const { PLAYER_STATE, setPlayer } = await import('../core/state-player.ts');
+const { setSurfaces } = await import('../core/state-surfaces.ts');
 
 type Unit = { keys: string[]; win: [number, number] };
-type HighlightApi = Pick<typeof import('./app-highlight.js'), 'rebuildUnits' | 'updateMoveHighlight' | 'clearMoveHighlight'>;
+type HighlightApi = Pick<typeof import('./app-highlight.ts'), 'rebuildUnits' | 'updateMoveHighlight' | 'clearMoveHighlight'>;
 
 // Page 0 ends on a cable route and a clip, page 1 opens on the same route, page 2 starts on other parts,
 // and page 2 runs on into its follow-up 3 with the same panel. The panel is in no cart. Page 4 is another stage.
@@ -45,9 +45,9 @@ const doubles: Record<string, (...args: never[]) => unknown> = {
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
-  '../core/appearance.js': ['setPartHighlight'], './app.js': ['$'], './app-frame-loop.js': ['invalidate', 'requestBuilderFrame'], './app-island.js': ['followInstructions', 'showInstruction'], '../core/part-mesh.js': ['takeOwnFinish', 'returnToSharedFinish'],
-  './app-tracker.js': ['onTrackerBomArrived', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerRowDecorate'],
-  './app-playback.js': ['manualJobsActive', 'rewinding'], './app-stage-nav.js': ['displayedStep'],
+  '../core/appearance.ts': ['setPartHighlight'], './app.ts': ['$'], './app-frame-loop.ts': ['invalidate', 'requestBuilderFrame'], './app-island.ts': ['followInstructions', 'showInstruction'], '../core/part-mesh.ts': ['takeOwnFinish', 'returnToSharedFinish'],
+  './app-tracker.ts': ['onTrackerBomArrived', 'trackerForgetDecorated', 'trackerIntroducedRows', 'trackerIsAssembly', 'trackerRowDecorate'],
+  './app-playback.ts': ['manualJobsActive', 'rewinding'], './app-stage-nav.ts': ['displayedStep'],
 };
 Object.assign(globalThis, { highlightDoubles: doubles });
 const stub = (names: string[]) => 'data:text/javascript,' + encodeURIComponent(names.map(name => `export const ${name}=(...a)=>globalThis.highlightDoubles.${name}?.(...a);`).join('\n'));

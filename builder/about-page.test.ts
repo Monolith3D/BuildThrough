@@ -4,10 +4,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { threePackageFile } from '../pipeline/three_package.ts';
 import { everyAlignment, only, openBuild, configure, unplaced, type Side } from '../core/build-scene.support.ts';
-import { setPartners } from '../core/build-projects.js';
-import { must } from '../core/checked.js';
-import { aboutGroups, builderVersionText, fetchBuilderVersion, LICENCE_GROUPS, licenceCount, licenceGroupsHTML, licenceRowHTML, packageNoticeText, versionRowsHTML, VERSION_UNAVAILABLE } from './about-surface.js';
-import { combinedNoticeProjects } from './reader-deliverables.js';
+import { setPartners } from '../core/build-projects.ts';
+import { must } from '../core/checked.ts';
+import { aboutGroups, builderVersionText, fetchBuilderVersion, LICENCE_GROUPS, licenceCount, licenceGroupsHTML, licenceRowHTML, packageNoticeText, versionRowsHTML, VERSION_UNAVAILABLE } from './about-surface.ts';
+import { combinedNoticeProjects } from './reader-deliverables.ts';
 
 const file = (path: string) => new URL('../' + path, import.meta.url);
 

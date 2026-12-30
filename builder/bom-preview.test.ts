@@ -1,21 +1,21 @@
 // The turning picture of a part: how it turns, what it gives back when it closes, and when the dialog around it is drawn again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CatalogueSnapshot } from '../core/catalogue.js';
+import type { CatalogueSnapshot } from '../core/catalogue.ts';
 
 globalThis.location = ({ search: '', pathname: '/builder.html', hash: '' }) as unknown as Location;
 globalThis.window = globalThis as unknown as Window & typeof globalThis;
 
 const THREE = await import('three');
-const { ST } = await import('../core/state.js');
-const { bomPreviewOrientation, catalogueToPaint, mountBomPreview, openPartDialog } = await import('./bom-preview.js');
-const { bomRowKey, linkFlag } = await import('./bom-details.js');
-const { configuredBom } = await import('../core/bom.js');
-const { loadCatalogue } = await import('../core/catalogue-client.js');
-const { flagSubject, installFlagReceiver } = await import('../core/flags.js');
-const { installProjectSelectorHooks } = await import('../core/project-selector.js');
+const { ST } = await import('../core/state.ts');
+const { bomPreviewOrientation, catalogueToPaint, mountBomPreview, openPartDialog } = await import('./bom-preview.ts');
+const { bomRowKey, linkFlag } = await import('./bom-details.ts');
+const { configuredBom } = await import('../core/bom.ts');
+const { loadCatalogue } = await import('../core/catalogue-client.ts');
+const { flagSubject, installFlagReceiver } = await import('../core/flags.ts');
+const { installProjectSelectorHooks } = await import('../core/project-selector.ts');
 const { billOf, openBuild, tree } = await import('../core/build-scene.support.ts');
-import type { FlagReceiver } from '../core/flags.js';
+import type { FlagReceiver } from '../core/flags.ts';
 import type { Side } from '../core/build-scene.support.ts';
 
 const turned = (ms: number) => bomPreviewOrientation(ms, new THREE.Quaternion());
@@ -77,7 +77,7 @@ test('the part window shows the line of the parts list: its total, its shops, it
   });
   ST.renderer = null as never;
   installFlagReceiver({ words: {}, noteMax: 10, reasons: () => [], record: () => ({ status: 'none', reasons: [], noted: false }), press: none, add: none, undo: none, onChange: none } as unknown as FlagReceiver);
-  await import('../core/flag-panel.js');
+  await import('../core/flag-panel.ts');
   installProjectSelectorHooks({ projectsAddress: () => '', leaveForProjects() {}, crumbs: (_, label) => [{ label }], buildParts: project => ['a', 'b'].map(id => ({ label: id, project: id, guide: id === project })) });
   const side = (ids: string[], ordering?: object): Side => ({ matrix: tree({ opt: ['O'] }, ids), boxes: Object.fromEntries(ids.map((id, i) => [id, [[i * 10, 0, 0], [i * 10 + 5, 5, 5]]])), bom: billOf(Object.fromEntries(ids.map(id => [id, 'Nut']))), partNames: { version: 1, names: {}, ...(ordering && { ordering: { Nut: ordering } }) } });
   const sides = { a: side(['a1']), b: side(['b1', 'b2'], { seller: 'Shop', url: 'https://shop.example/nut', pack: 2 }) }, flagsOf = (html: string) => [...html.matchAll(/data-flag="([^"]*)"/g)].map(([, key = '']) => key.replaceAll('&quot;', '"').replaceAll('&amp;', '&'));

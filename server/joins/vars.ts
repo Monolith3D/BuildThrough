@@ -5,7 +5,6 @@ import { gizmoView, gizmoViewName, gizmoViews, mirroredFace, mirroredView, qangl
 import { groundFacesOf, handJoins, restFaces } from './ground.ts';
 import { matrixQuaternion } from './working.ts';
 import { memoWeak } from './util.ts';
-import '../builder_contexts.ts';
 
 type Json = Record<string, unknown>;
 export interface Reference {

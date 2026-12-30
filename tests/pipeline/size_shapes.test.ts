@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { registerSizer, sizerFor } from '../../core/sizing.js';
+import { registerSizer, sizerFor } from '../../core/sizing.ts';
 import { main, sizeShapeProblems } from '../../pipeline/size_shapes.ts';
 import { smallModel } from '../small_model.ts';
 import { kernelSkip, writeAssemblyStep } from './step_kernel.support.ts';

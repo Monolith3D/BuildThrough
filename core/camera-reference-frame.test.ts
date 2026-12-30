@@ -11,10 +11,10 @@ globalThis.document = { body: { classList: { contains: () => false } }, querySel
 globalThis.getComputedStyle = (() => ({ display: 'block', visibility: 'visible', opacity: '1' })) as unknown as typeof getComputedStyle;
 
 const THREE = await import('three');
-const { must } = await import('./checked.js');
-const { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, referenceFovDegrees } = await import('./reference-frame.js');
-const { ST } = await import('./state.js');
-const { applyViewComposition, compositionFrame, refreshViewComposition } = await import('./viewport-safe.js');
+const { must } = await import('./checked.ts');
+const { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, referenceFovDegrees } = await import('./reference-frame.ts');
+const { ST } = await import('./state.ts');
+const { applyViewComposition, compositionFrame, refreshViewComposition } = await import('./viewport-safe.ts');
 
 const AWAY = 1000, near = (actual: number, expected: number, why: string): void => { assert.ok(Math.abs(actual - expected) < 1e-6, `${why}: ${actual}, not ${expected}`); };
 type Camera = InstanceType<typeof THREE.PerspectiveCamera>;

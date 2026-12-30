@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Guide } from '../../core/guide.ts';
-import { matrixAxes } from '../../core/build-lanes.js';
+import { matrixAxes } from '../../core/build-lanes.ts';
 import { bounded, FullOutputError, fullOutputCap, fullOutputPath, STEP_LIMIT, writeCappedJson } from '../check_output.ts';
 import { CliParser, runCli } from '../cli_args.ts';
 import { InputError } from '../errors.ts';

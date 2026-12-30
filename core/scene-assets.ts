@@ -1,4 +1,4 @@
-import type { ScenePlacement } from './project-plugins.js';
+import type { ScenePlacement } from './project-plugins.ts';
 
 interface SceneAssetPart {
   id: string;

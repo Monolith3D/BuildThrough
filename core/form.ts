@@ -1,7 +1,7 @@
-import { BUILDER_DOCS_STATE, beginFormLoad, setBuilderDocs } from './state-builder-docs.js';
-import { PROJECT_STATE } from './state-project.js';
-import { isRecord } from './doc-check.js';
-import { loadBuilderDoc } from './doc-loader.js';
+import { BUILDER_DOCS_STATE, beginFormLoad, setBuilderDocs } from './state-builder-docs.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { isRecord } from './doc-check.ts';
+import { loadBuilderDoc } from './doc-loader.ts';
 
 export type TreeRoute = Record<string, string>;
 export interface FormRoute { tree?: TreeRoute }

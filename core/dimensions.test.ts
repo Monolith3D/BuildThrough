@@ -1,19 +1,19 @@
 // The sizes a project offers: their range and steps, the limits a choice sets, and their place in the address of a build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { MatrixDocument } from './matrix-document.js';
-import type { PairMatrix } from './pairs.js';
+import type { MatrixDocument } from './matrix-document.ts';
+import type { PairMatrix } from './pairs.ts';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
-const { configCode, parseConfigCode, readCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey } = await import('./build-lanes.js');
-const { formatBuilderHash, isConfigCode, parseBuilderHash } = await import('./builder-route.js');
-const { at, must } = await import('./checked.js');
-const { applyCfgCode, cfgCodeHonoured } = await import('./config-resolve.js');
-const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, stepDimension, unstoredSizeText } = await import('./dimensions.js');
-const { combineMatrices } = await import('./pairs.js');
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { setMatrix } = await import('./state-matrix.js');
-const { cfgCode } = await import('./util.js');
+const { configCode, parseConfigCode, readCode, resolveBuildConfig, singleBuildMatrix, sizeKeyed, unstoredSizeKey } = await import('./build-lanes.ts');
+const { formatBuilderHash, isConfigCode, parseBuilderHash } = await import('./builder-route.ts');
+const { at, must } = await import('./checked.ts');
+const { applyCfgCode, cfgCodeHonoured } = await import('./config-resolve.ts');
+const { applySizeKeys, clampDimension, configurableMatrix, dimensionApplies, dimensionCode, dimensionValues, effectiveDimension, effectiveDimensionValues, matrixDimensions, stepDimension, unstoredSizeText } = await import('./dimensions.ts');
+const { combineMatrices } = await import('./pairs.ts');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
+const { setMatrix } = await import('./state-matrix.ts');
+const { cfgCode } = await import('./util.ts');
 
 const size = (id: string, min: number, max: number, step: number, value: number, more: object = {}) => ({ id, label: id, unit: 'mm', min, max, step, default: value, ...more });
 const X = size('x', 150, 1000, 50, 350), SIZES = [X, size('y', 150, 1000, 50, 350), size('z', 150, 1000, 50, 250), size('riser', 0, 300, 50, 0)], DEFAULTS = { x: 350, y: 350, z: 250, riser: 0 };

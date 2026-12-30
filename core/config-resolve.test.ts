@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 
 globalThis.location = ({ search: '', hash: '', pathname: '/builder.html' }) as unknown as Location;
 
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { applyCfgCode, currentBuildId, normalizeCfg, pickCfgValue } = await import('./config-resolve.js');
-const { PROJECT_STATE, setProject } = await import('./state-project.js');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.ts');
+const { applyCfgCode, currentBuildId, normalizeCfg, pickCfgValue } = await import('./config-resolve.ts');
+const { PROJECT_STATE, setProject } = await import('./state-project.ts');
 
 const cfg = () => ({ ...CONFIGURATION_STATE.treeCfg });
 

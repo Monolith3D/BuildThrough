@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { applyReferenceFov, referenceFovDegrees } from './reference-frame.js';
-import { ST } from './state.js';
-import { SURFACES_STATE } from './state-surfaces.js';
-import { islandBox, publishSceneRect, sceneAreaActive, sceneRectFromFrame, scrimFadeEdge, type SceneRect } from './viewport.js';
+import { applyReferenceFov, referenceFovDegrees } from './reference-frame.ts';
+import { ST } from './state.ts';
+import { SURFACES_STATE } from './state-surfaces.ts';
+import { islandBox, publishSceneRect, sceneAreaActive, sceneRectFromFrame, scrimFadeEdge, type SceneRect } from './viewport.ts';
 
 export interface SafeViewport {
   W: number;

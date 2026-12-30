@@ -2,13 +2,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TS from 'typescript';
-import { renameWithRetry } from './files.ts';
 
 type TypeScript = typeof TS;
 export interface BuildReport {
   sources: number;
   emitted: number;
-  written: string[];
   failed: Record<string, string>
 }
 export interface OutputState { source: string; error: string | null }
@@ -21,6 +19,7 @@ interface RootState {
   fileNames: Set<string>
   sources: Map<string, SourceEntry>;
   program: TS.Program | null;
+  output: Map<string, string>
   built: Map<string, string>
   checked: Map<string, string | null> | null;
   declarations: Map<string, string | null> | null
@@ -31,9 +30,7 @@ interface RootState {
   errors: Record<string, string>
 }
 
-declare global { var __builderBrowserBuild: Map<string, RootState> | undefined }
-
-const STATES: Map<string, RootState> = globalThis.__builderBrowserBuild ??= new Map<string, RootState>();
+const STATES = new Map<string, RootState>()
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
 
 export const browserBuildHooks = {
@@ -72,35 +69,6 @@ function candidateSource(root: string, rel: string): string | null {
   return source.startsWith(root + path.sep) ? source : null;
 }
 
-function isOrphanCompiledOutput(source: string): boolean {
-  const [js, mapFile] = outputsOf(source);
-  try {
-    if (fs.lstatSync(source, { throwIfNoEntry: false }) || !fs.lstatSync(mapFile).isFile()) return false;
-    const parsed = JSON.parse(fs.readFileSync(mapFile, 'utf8')) as { version?: unknown; file?: unknown; sources?: unknown; sourceRoot?: unknown };
-    if (parsed.version !== 3 || parsed.file !== path.basename(js) || parsed.sourceRoot ||
-        !Array.isArray(parsed.sources) || parsed.sources.length !== 1 || parsed.sources[0] !== path.basename(source)) return false;
-    const script = fs.lstatSync(js, { throwIfNoEntry: false });
-    return !script || (script.isFile() && fs.readFileSync(js, 'utf8').trimEnd().endsWith('//# sourceMappingURL=' + path.basename(mapFile)));
-  } catch { return false; }
-}
-
-export function pruneBrowserOutputs(root: string): void {
-  const { config } = browserBuildHooks.loadTypeScript(root).readConfigFile(path.join(root, 'tsconfig.json'), name => fs.readFileSync(name, 'utf8')) as { config?: { include?: string[] } };
-  function visit(dir: string, deep: boolean): void {
-    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory() && deep) visit(file, deep);
-      if (!entry.isFile() || !entry.name.endsWith('.js.map')) continue;
-      const source = file.slice(0, -7) + '.ts';
-      if (!isOrphanCompiledOutput(source)) continue;
-      for (const output of outputsOf(source)) fs.rmSync(output, { force: true });
-    }
-  }
-  for (const spec of config?.include ?? []) if (!DECLARATION_FILE.test(spec)) visit(path.join(root, path.dirname(spec.replace(/[*?].*/, '_'))), spec.includes('**'));
-}
-
 const invalidate = (state: RootState): void => {
   state.program = null;
   state.checked = null;
@@ -109,7 +77,7 @@ const invalidate = (state: RootState): void => {
 };
 
 function removeOrphanOutputs(state: RootState, source: string): void {
-  for (const output of outputsOf(source)) fs.rmSync(output, { force: true });
+  for (const output of outputsOf(source)) state.output.delete(output)
   state.fileNames.delete(source);
   state.built.delete(source);
   state.sources.delete(source);
@@ -153,7 +121,7 @@ function syncWatchers(state: RootState, root: string): void {
 }
 
 const upToDate = (state: RootState, source: string, version: string | null): boolean =>
-  version !== null && state.built.get(source) === version && outputsOf(source).every(o => stat(o) !== null);
+  version !== null && state.built.get(source) === version && outputsOf(source).every(o => state.output.has(o));
 
 function readConfig(state: RootState, root: string): void {
   const { ts } = state;
@@ -168,58 +136,58 @@ function readConfig(state: RootState, root: string): void {
   if (optionsKey !== state.optionsKey) {
     state.sources.clear();
     state.built.clear();
+    state.output.clear()
     invalidate(state);
   }
   const fileNames = new Set(parsed.fileNames.map(name => path.resolve(name)));
   for (const prev of state.fileNames) {
-    if (!DECLARATION_FILE.test(prev) && !fileNames.has(prev) && fileVersion(prev) === null) {
-      for (const output of outputsOf(prev)) fs.rmSync(output, { force: true });
+    if (!DECLARATION_FILE.test(prev) && !fileNames.has(prev)) {
+      for (const output of outputsOf(prev)) state.output.delete(output)
       state.built.delete(prev);
       state.sources.delete(prev);
     }
   }
   if (version !== state.configVersion || state.fileNames.size !== fileNames.size || [...fileNames].some(n => !state.fileNames.has(n))) invalidate(state);
-  state.options = parsed.options;
+  state.options = { ...parsed.options, noEmit: false, allowImportingTsExtensions: false }
   state.optionsKey = optionsKey;
   state.fileNames = fileNames;
   state.configVersion = version;
   syncWatchers(state, root);
 }
 
-function trustUpToDateOutputs(state: RootState, root: string): void {
-  let floor = 0n;
-  for (const input of [path.join(root, 'tsconfig.json'), path.join(path.dirname(createRequire(path.join(root, 'package.json')).resolve('typescript')), '..', 'package.json')]) {
-    const info = stat(input);
-    if (info === null) return;
-    if (info.mtimeNs > floor) floor = info.mtimeNs;
-  }
-  for (const source of state.fileNames) {
-    if (DECLARATION_FILE.test(source)) continue;
-    const info = stat(source);
-    if (info && outputsOf(source).map(stat).every(o => o !== null && o.mtimeNs >= info.mtimeNs && o.mtimeNs >= floor)) {
-      state.built.set(source, `${String(info.mtimeNs)}:${String(info.size)}`);
-    }
-  }
-}
-
-function rootState(root: string, trustDisk: boolean): RootState {
+function rootState(root: string): RootState {
   const key = path.resolve(root);
   let state = STATES.get(key);
   if (state === undefined) {
     state = {
       ts: browserBuildHooks.loadTypeScript(key), configVersion: '', options: {}, optionsKey: '', fileNames: new Set(),
-      sources: new Map(), program: null, built: new Map(), checked: null, declarations: null, validatedAt: 0, dirty: true, watchers: new Map(), watched: false, errors: {}
+      sources: new Map(), output: new Map(), program: null, built: new Map(), checked: null, declarations: null, validatedAt: 0, dirty: true, watchers: new Map(), watched: false, errors: {}
     };
     readConfig(state, key);
-    if (trustDisk) try { trustUpToDateOutputs(state, key); } catch {}
     STATES.set(key, state);
   } else if (fileVersion(path.join(key, 'tsconfig.json')) !== state.configVersion) readConfig(state, key);
   return state;
 }
 
+// Preserve offsets and quotes for the browser emit. Computed import URLs already name browser assets.
+export function browserSource(ts: TypeScript, source: string): string {
+  for (const { fileName, end } of ts.preProcessFile(source, true, true).importedFiles) {
+    if (/^\.{1,2}\/.*\.ts$/.test(fileName) && source.slice(end - 2, end + 1) === '.ts') {
+      source = source.slice(0, end - 2) + '.js' + source.slice(end + 1)
+    }
+  }
+  return source
+}
+
 function program(state: RootState): TS.Program {
   const { ts } = state;
   const host = ts.createCompilerHost(state.options);
+  const read = host.readFile
+  host.readFile = file => {
+    const source = read(file)
+    if (!source || !state.fileNames.has(path.resolve(file)) || DECLARATION_FILE.test(file)) return source
+    return browserSource(ts, source)
+  }
   const original = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
     const file = path.resolve(fileName);
@@ -268,21 +236,6 @@ function validate(state: RootState, root: string, forceCheck = false): TS.Progra
   return current;
 }
 
-function writeIfChanged(file: string, text: string): boolean {
-  let current: string | null = null;
-  try { current = fs.readFileSync(file, 'utf8'); } catch {}
-  if (current === text) return false;
-  const temporary = `${file}.${String(process.pid)}.${String(Date.now())}.tmp`;
-  fs.writeFileSync(temporary, text, 'utf8');
-  try {
-    renameWithRetry(temporary, file);
-    return true;
-  } catch (error) {
-    fs.rmSync(temporary, { force: true });
-    throw error;
-  }
-}
-
 function emitFile(state: RootState, root: string, current: TS.Program, source: string): { outputs: Map<string, string>; error: string | null } {
   const outputs = new Map<string, string>(), file = current.getSourceFile(source);
   if (file === undefined) return { outputs, error: `${relative(root, source)} is not in the browser program` };
@@ -290,17 +243,19 @@ function emitFile(state: RootState, root: string, current: TS.Program, source: s
   return { outputs, error: result.emitSkipped ? formatDiagnostics(state.ts, root, result.diagnostics) || `${relative(root, source)} was not emitted` : null };
 }
 
-function writeOutputs(root: string, outputs: Map<string, string>, written: string[]): void {
-  for (const [file, text] of outputs) {
-    const rel = relative(root, file);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`the browser emit escapes the checkout: ${file}`);
-    if (writeIfChanged(file, text)) written.push(rel);
-  }
+function remember(state: RootState, source: string, outputs: Map<string, string>): void {
+  for (const [file, text] of outputs) state.output.set(file, text)
+  const version = state.sources.get(source)?.version
+  if (version !== undefined) state.built.set(source, version)
+}
+
+export function browserOutput(root: string, rel: string): string | undefined {
+  return STATES.get(path.resolve(root))?.output.get(path.resolve(root, rel))
 }
 
 function resolveCandidate(root: string, rel: string): { key: string; source: string; state: RootState } | null {
   const key = path.resolve(root), source = candidateSource(key, rel);
-  return source === null ? null : { key, source, state: rootState(key, true) };
+  return source === null ? null : { key, source, state: rootState(key) };
 }
 
 export function outputSource(root: string, rel: string): string | null {
@@ -316,7 +271,7 @@ export function ensureOutput(root: string, rel: string): OutputState | null {
   if (!found) return null;
   const { key, source, state } = found, version = fileVersion(source);
   if (version === null) {
-    if (state.fileNames.has(source) || state.built.has(source) || isOrphanCompiledOutput(source)) removeOrphanOutputs(state, source);
+    if (state.fileNames.has(source) || state.built.has(source)) removeOrphanOutputs(state, source);
     return null;
   }
   if (!state.fileNames.has(source)) readConfig(state, key);
@@ -327,18 +282,16 @@ export function ensureOutput(root: string, rel: string): OutputState | null {
   if (upToDate(state, source, version)) return { source, error: null };
   const result = emitFile(state, key, current, source);
   if (result.error !== null) return { source, error: result.error };
-  writeOutputs(key, result.outputs, []);
-  state.built.set(source, state.sources.get(source)?.version ?? version);
+  remember(state, source, result.outputs)
   return { source, error: null };
 }
 
 export function refresh(root: string): BuildReport {
-  const key = path.resolve(root), state = rootState(key, true);
+  const key = path.resolve(root), state = rootState(key);
   readConfig(state, key);
-  pruneBrowserOutputs(key);
   const sources = [...state.fileNames].filter(f => !DECLARATION_FILE.test(f)).sort();
   const current = validate(state, key, true);
-  const report: BuildReport = { sources: sources.length, emitted: 0, written: [], failed: { ...state.errors } };
+  const report: BuildReport = { sources: sources.length, emitted: 0, failed: { ...state.errors } };
   for (const source of sources.filter(f => !upToDate(state, f, fileVersion(f)))) {
     if (report.failed[relative(key, source)] !== undefined || report.failed['tsconfig.json'] !== undefined) continue;
     const result = emitFile(state, key, current, source);
@@ -347,40 +300,19 @@ export function refresh(root: string): BuildReport {
       report.failed[relative(key, source)] = result.error;
       continue;
     }
-    writeOutputs(key, result.outputs, report.written);
-    const version = state.sources.get(source)?.version;
-    if (version !== undefined) state.built.set(source, version);
+    remember(state, source, result.outputs)
   }
-  report.written.sort();
   return report;
 }
 
 export function emitProgram(root: string): Map<string, string> {
-  const key = path.resolve(root), state = rootState(key, false);
+  const key = path.resolve(root), state = rootState(key);
   readConfig(state, key);
   const current = program(state), outputs = new Map<string, string>();
   const result = current.emit(undefined, (name, text) => outputs.set(path.resolve(name), text));
   const diagnostics = state.ts.getPreEmitDiagnostics(current).concat(result.diagnostics);
   if (diagnostics.length || result.emitSkipped) throw new Error(formatDiagnostics(state.ts, key, diagnostics) || 'the browser program was not emitted');
   return outputs;
-}
-
-export function buildStrict(root: string): BuildReport {
-  const key = path.resolve(root);
-  const outputs = emitProgram(key);
-  pruneBrowserOutputs(key);
-  const state = rootState(key, false);
-  const report: BuildReport = { sources: 0, emitted: 0, written: [], failed: {} };
-  writeOutputs(key, outputs, report.written);
-  for (const file of state.fileNames) {
-    if (DECLARATION_FILE.test(file)) continue;
-    report.sources += 1;
-    report.emitted += 1;
-    const version = state.sources.get(file)?.version;
-    if (version !== undefined) state.built.set(file, version);
-  }
-  report.written.sort();
-  return report;
 }
 
 export function forget(root: string): void {

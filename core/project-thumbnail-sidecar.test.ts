@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardRecordProves, thumbnailUrl } from './project-thumbnail-sidecar.js';
+import { cardRecordProves, thumbnailUrl } from './project-thumbnail-sidecar.ts';
 
 const INPUTS='a'.repeat(64), IMAGE='b'.repeat(64);
 const RECORD={dataset:'alpha', config:'FL-AWD', inputs:INPUTS, image:IMAGE, capturedAt:'2026-12-03T00:00:00Z'};

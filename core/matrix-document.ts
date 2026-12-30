@@ -1,6 +1,6 @@
-import { type BuildMatrix, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.js';
-import type { MatrixRow } from './matrix-selection.js';
-import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireRecord, requireString, requireStringArray } from './doc-check.js';
+import { type BuildMatrix, type MatrixAxis, type MatrixDimension, type MatrixTab } from './build-lanes.ts';
+import type { MatrixRow } from './matrix-selection.ts';
+import { checkArrayItems, checkOptionalStrings, checkRecordEntries, childPath, isRecord, problemAt, requireArray, requireBoolean, requireEnum, requireFiniteNumber, requireRecord, requireString, requireStringArray } from './doc-check.ts';
 
 export interface MatrixSection {
   id: string;

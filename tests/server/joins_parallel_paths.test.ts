@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { indexOccurrenceSlots } from '../../core/instance.js';
+import { indexOccurrenceSlots } from '../../core/instance.ts';
 import { placeAt } from '../../core/motion.ts';
-import { unitsOf } from '../../core/page-player.js';
-import { setModel } from '../../core/state-model.js';
+import { unitsOf } from '../../core/page-player.ts';
+import { setModel } from '../../core/state-model.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { codes, design, modelOf, type Part, pageOf, place, played, sampleOf, violations } from './joins_boxes.support.ts';
 

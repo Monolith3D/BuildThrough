@@ -4,17 +4,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { DrawnThing } from './guide.js';
+import type { DrawnThing } from './guide.ts';
 import { draw, model, open, thing } from './model.support.ts';
-import type { SmartObjectInstance } from './smart-objects.js';
+import type { SmartObjectInstance } from './smart-objects.ts';
 
-const { applySmartObjectDrivenRotations, applySmartObjectsConfigureState, syncSmartObjectRegistry } = await import('./smart-objects.js');
-const { putBack } = await import('./meshlib.js');
-const { applyCanonicalConfigureState } = await import('./configure-state.js');
-const { narrates } = await import('./smart-descriptor.js');
-const { showPage } = await import('./page-player.js');
-const { setGuide } = await import('./state-guide.js');
-const { MODEL_STATE } = await import('./state-model.js');
+const { applySmartObjectDrivenRotations, applySmartObjectsConfigureState, syncSmartObjectRegistry } = await import('./smart-objects.ts');
+const { putBack } = await import('./meshlib.ts');
+const { applyCanonicalConfigureState } = await import('./configure-state.ts');
+const { narrates } = await import('./smart-descriptor.ts');
+const { showPage } = await import('./page-player.ts');
+const { setGuide } = await import('./state-guide.ts');
+const { MODEL_STATE } = await import('./state-model.ts');
 
 const box = () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
 const belt = (more: Partial<SmartObjectInstance> = {}): SmartObjectInstance => ({ meshes: [box()], apply: () => undefined, ...more });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { browserTests, moduleDocument, pagesOf, styledDocument } from '../tests/browser_page.support.ts';
-import { builderShellHTML } from './shell.js';
+import { builderShellHTML } from './shell.ts';
 
 const at = browserTests(() => ({ '/builder.html': moduleDocument('', '') })), pageWith = pagesOf(at);
 

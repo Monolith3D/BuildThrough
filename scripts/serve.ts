@@ -221,11 +221,6 @@ export async function main(argv: string[]): Promise<number> {
     `  open    http://${hostName}:${boundPort}/builder.html`,
   ];
   process.stdout.write(lines.join('\n') + '\n');
-  const built = app.buildBrowserModules();
-  if (built !== null) {
-    const failed = Object.keys(built.failed).length;
-    process.stdout.write(`  build   ${String(built.sources)} browser modules, ${String(built.emitted)} compiled now${failed ? `, ${String(failed)} with errors (served as a 500 until fixed)` : ''}\n`);
-  }
   let keeper: LanCompanionKeeper | null = null;
   const plan = app.lanCompanionPlan({ readonly: state.readonly, lanPort: args.lan_readonly_port === null ? null : Number(args.lan_readonly_port) });
   if (plan !== null) {

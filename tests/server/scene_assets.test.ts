@@ -1,7 +1,7 @@
 import { present } from '../../server/checked.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sceneOccurrences } from '../../core/placement.js';
+import { sceneOccurrences } from '../../core/placement.ts';
 import { readSceneAsset, sceneAssetDescriptors } from '../../core/scene-assets.ts';
 import type { SceneAsset, SceneAssetDescriptor } from '../../core/scene-assets.ts';
 import { installSceneAssetReferences } from '../../pipeline/scene_asset_intake.ts';

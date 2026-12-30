@@ -1,5 +1,5 @@
 // Site plugins (server/plugins.ts, server/plugin_runtime.ts, server/studio_app.ts,
-// pipeline/package_builder_deploy.ts, scripts/site.ts, server/builder_contexts.ts).
+// pipeline/package_builder_deploy.ts, scripts/site.ts, server/plugin_runtime.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,7 +29,7 @@ import * as packager from '../../pipeline/package_builder_deploy.ts';
 import { buildSite, readProfile, siteHooks } from '../../scripts/site.ts';
 import * as app from '../../server/studio_app.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, configureProjects } from '../../server/project_files.ts';
-import { supplyQuantity } from '../../core/project-plugins.js';
+import { supplyQuantity } from '../../core/project-plugins.ts';
 import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { serveApp } from './http.support.ts';
 
@@ -552,19 +552,20 @@ test('a Node plugin from outside and the engine share one core, so what it regis
   const pluginDir = writeSyntheticPlugin(dir, 'own-plugin', {
     nodeTs: "import { registerSupplyQuantity } from 'buildthrough/core/project-plugins.js';\nexport const register = (): void => registerSupplyQuantity('own-supply', () => ({ quantity: 7 }));\n",
   });
-  const loaded = await ensureNodePluginsLoaded({ plugins: [pluginDir] });
+  const load = () => ensureNodePluginsLoaded({ plugins: [pluginDir] })
+  const [loaded] = await Promise.all([load(), load()])
   assert.deepEqual(loaded.map(p => p.id), ['own-plugin']);
   assert.deepEqual(supplyQuantity('own-supply', {} as never), { quantity: 7 });
 }));
 
 test('external plugin core contract exports remain available and functional', async () => {
-  const { beltConfig, beltConfigValue, createInstalledBelt } = await import('../../core/belt-driver/index.js');
-  const { sampleBeltAtDistance, stepBeltTeeth } = await import('../../core/belt-driver/path_solver.js');
-  const { registerSupplyQuantity } = await import('../../core/project-plugins.js');
-  const { registerSizer } = await import('../../core/sizing.js');
-  const { memberDrawingSources } = await import('../../core/generated-members.js');
-  const { registerStepAdapter, stepAdapterFor } = await import('../../core/step-assembly/adapters/index.js');
-  const { toRowMajorClean } = await import('../../core/step-assembly/step-structure.js');
+  const { beltConfig, beltConfigValue, createInstalledBelt } = await import('../../core/belt-driver/index.ts');
+  const { sampleBeltAtDistance, stepBeltTeeth } = await import('../../core/belt-driver/path_solver.ts');
+  const { registerSupplyQuantity } = await import('../../core/project-plugins.ts');
+  const { registerSizer } = await import('../../core/sizing.ts');
+  const { memberDrawingSources } = await import('../../core/generated-members.ts');
+  const { registerStepAdapter, stepAdapterFor } = await import('../../core/step-assembly/adapters/index.ts');
+  const { toRowMajorClean } = await import('../../core/step-assembly/step-structure.ts');
 
   assert.equal(typeof beltConfig, 'function');
   assert.equal(typeof beltConfigValue, 'function');

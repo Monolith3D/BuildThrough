@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { type BuildMatrix, matrixBuildConfigs, configCode, sizeKeyed, hasGuide } from '../../core/build-lanes.ts'
+import { partsLeftOut, duplicateParts, backgroundParts } from '../../core/matrix-selection-domain.ts'
+import { applySizeKeys } from '../../core/dimensions.ts'
 import { effectiveMatrixMm } from '../placement.ts';
 import { numAt, present } from '../checked.ts';
 import { requireDatasetRow } from '../dataset_documents.ts';
@@ -9,12 +11,12 @@ import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf } from '../part_facts.ts';
 import { folderName, projectFile, sourceFile } from '../project_files.ts';
 import { type SceneAssetReference, projectSceneAssets } from '../scene_assets.ts';
-import { sceneOccurrences } from '../../core/placement.js';
+import { sceneOccurrences } from '../../core/placement.ts';
 import type { Body } from '../../core/arrivals.ts';
 import { outlineBy, type Outline } from '../../core/outlines.ts';
 import { sceneTarget } from '../../core/scene-assets.ts';
 import { recipeFamily, SIZE_RECIPE_FORMAT } from '../../core/size-recipe.ts';
-import { scenePlacementMatrix } from '../../core/project-plugins.js';
+import { scenePlacementMatrix } from '../../core/project-plugins.ts';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
 import { componentNames, expandDeclarations, readDeclarations } from './declarations.ts';
 import { storePaths } from './store.ts';
@@ -201,22 +203,6 @@ const hashFiles = (files: readonly string[]): string => {
 export const registryRow = (dataset: string): RegistryRow => requireDatasetRow(dataset);
 export const rowFolder = (row: RegistryRow, root = BUILDER_ROOT): string => sourceFile(root, row.base || path.dirname(row.manifest ?? '') + '/');
 export const matrixFileOf = (row: RegistryRow, root = BUILDER_ROOT): string => row.matrix ? sourceFile(root, row.matrix) : path.join(rowFolder(row, root), folderName('decisionTree'));
-
-interface CoreModules {
-  matrixBuildConfigs: (m: unknown) => Record<string, string>[];
-  configCode: (m: unknown, c: unknown) => string;
-  sizeKeyed: (axis: unknown) => boolean;
-  hasGuide: (m: unknown, c: unknown) => boolean;
-  partsLeftOut: (m: unknown, c: unknown) => Set<string>;
-  duplicateParts: (m: unknown) => Set<string>;
-  backgroundParts: (m: unknown) => Set<string>;
-  applySizeKeys: (m: unknown, c: Record<string, string>, size: Record<string, number>) => boolean
-}
-let coreModules: Promise<CoreModules> | null = null;
-const core = (root: string) => coreModules ??= (async () => {
-  const [lanes, selection, dimensions] = await Promise.all(['build-lanes', 'matrix-selection-domain', 'dimensions'].map(name => import(pathToFileURL(path.join(root, 'core', name + '.js')).href))) as [Json, Json, Json];
-  return { matrixBuildConfigs: lanes['matrixBuildConfigs'], configCode: lanes['configCode'], sizeKeyed: lanes['sizeKeyed'], hasGuide: lanes['hasGuide'], partsLeftOut: selection['partsLeftOut'], duplicateParts: selection['duplicateParts'], backgroundParts: selection['backgroundParts'], applySizeKeys: dimensions['applySizeKeys'] } as unknown as CoreModules;
-})();
 
 export const paramsKey = (params: Params): string => Object.keys(params).sort().map(id => `${id}=${params[id]}`).join(',');
 const projects = new Map<string, { stamp: string; project: Project }>();
@@ -413,17 +399,16 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   }
   inferHeadFacts(occ, connections, connectionsOf);
 
-  const matrix = readJson(matrixFile);
-  const lib = await core(root);
-  const { space, samples: points } = configurationOf(matrix, recipeFile && readSizes(recipeFile), lib);
+  const matrix = readJson(matrixFile) as BuildMatrix & Required<Pick<BuildMatrix, 'axes'>>
+  const { space, samples: points } = configurationOf(matrix, recipeFile && readSizes(recipeFile));
   const staticSeat = (id: string): Seat | undefined => occ.get(id);
   const allIds = [...occ.keys()], sortedIds = [...allIds].sort();
   const seatText = new Map(sortedIds.map(id => [id, id + ':' + worldText(occ.get(id)?.world) + ';']));
   const samples: Sample[] = points.flatMap(({ params, config }) => {
-    if (!lib.hasGuide(matrix, config)) return [];
-    const excluded = Object.keys(config).length ? lib.partsLeftOut(matrix, config) : lib.duplicateParts(matrix), occIds = new Set(excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
+    if (!hasGuide(matrix, config)) return [];
+    const excluded = Object.keys(config).length ? partsLeftOut(matrix, config) : duplicateParts(matrix), occIds = new Set(excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
     return lazySeatsHash({
-      key: paramsKey(params), params, family: familyOf(space, params), label: pointLabel(space, params), code: [lib.configCode(matrix, config), ...space.dimensions.map(d => params[d.id])].filter(part => part !== '').join('-'),
+      key: paramsKey(params), params, family: familyOf(space, params), label: pointLabel(space, params), code: [configCode(matrix, config), ...space.dimensions.map(d => params[d.id])].filter(part => part !== '').join('-'),
       evaluation: Object.keys(config).length ? Object.entries(config).map(([k, v]) => `${k}=${v}`).join(',') : 'manifest',
       occIds, without: new Set([...excluded].filter(name => name.includes('|'))), seatsHash: '', seat: staticSeat,
     }, () => sha(sortedIds.filter(id => occIds.has(id)).map(id => seatText.get(id)).join('')));
@@ -439,22 +424,22 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   for (let i = 0; i < samples.length; i++) samples[i] = narrationSample(present(samples[i], 'sample'), sceneAssets.references, occ);
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(id, root));
-  const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, inputs, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, inputs, background: backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
   projects.set(cacheKey, { stamp, project });
   return project;
 }
 
-function configurationOf(matrix: unknown, recipe: unknown, lib: CoreModules): { space: ConfigSpace; samples: { params: Params; config: Record<string, string> }[] } {
+function configurationOf(matrix: BuildMatrix, recipe: unknown): { space: ConfigSpace; samples: { params: Params; config: Record<string, string> }[] } {
   const numbers = (raw: Json): Record<'min' | 'max' | 'step' | 'default', number> => ({ min: Number(raw['min']), max: Number(raw['max']), step: Number(raw['step']), default: Number(raw['default']) });
   const dimensions = arr(matrix, 'dimensions').filter(isRecord).flatMap((raw): Dimension[] => typeof raw['id'] === 'string' && Object.values(numbers(raw)).every(Number.isFinite) ? [{ id: raw['id'], ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : {}), ...numbers(raw) }] : []);
-  const axes = arr(matrix, 'axes').filter(isRecord).filter(axis => !lib.sizeKeyed(axis)).map(a => ({ id: str(a['id']), values: arr(a, 'values').filter(isRecord).map(v => str(v['code'])) })).filter(a => a.id);
+  const axes = arr(matrix, 'axes').filter(isRecord).filter(axis => !sizeKeyed(axis)).map(a => ({ id: str(a['id']), values: arr(a, 'values').filter(isRecord).map(v => str(v['code'])) })).filter(a => a.id);
   const sizes = { axis: str(rec(recipe)['axis']), families: rec(recipe, 'families') };
   const samples = new Map<string, { params: Params; config: Record<string, string> }>();
-  const builds = lib.matrixBuildConfigs(matrix);
+  const builds = matrixBuildConfigs(matrix);
   for (const build of builds.length ? builds : [{}]) {
     const config: Record<string, string> = { ...build }, family = recipeFamily(sizes, config);
     const drawn = family ? rec(sizes.families[family], 'size') : {}, size = Object.fromEntries(dimensions.map(d => [d.id, Number(drawn[d.id] ?? d.default)]));
-    lib.applySizeKeys(matrix, config, size);
+    applySizeKeys(matrix, config, size);
     const params = { ...Object.fromEntries(axes.map(({ id }) => [id, config[id] ?? ''])), ...size };
     into(samples, paramsKey(params), () => ({ params, config }));
   }

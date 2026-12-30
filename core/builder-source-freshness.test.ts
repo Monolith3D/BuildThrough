@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
-const { fetchGuideRevision, installBuilderFreshnessGuard }=await import('./builder-source-freshness.js');
+import { must } from './checked.ts';
+const { fetchGuideRevision, installBuilderFreshnessGuard }=await import('./builder-source-freshness.ts');
 
 test('the revision of the guide is asked for without the guide',async()=>{
   const calls:[string,RequestInit][]=[];

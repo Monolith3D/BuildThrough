@@ -1,8 +1,8 @@
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import * as domain from './matrix-selection-domain.js';
-import type { MatrixConfig, MatrixRow } from './matrix-selection-domain.js';
-export type { MatrixConfig, MatrixRow } from './matrix-selection-domain.js';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import * as domain from './matrix-selection-domain.ts';
+import type { MatrixConfig, MatrixRow } from './matrix-selection-domain.ts';
+export type { MatrixConfig, MatrixRow } from './matrix-selection-domain.ts';
 
 export function rowSelected(row:MatrixRow,config:MatrixConfig){
   return MATRIX_STATE.MAT?domain.rowSelected(MATRIX_STATE.MAT.axes,row,config):false;

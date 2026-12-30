@@ -1,14 +1,14 @@
-import { allPartners, currentBuild, leftOut, openProject, partnerOf, setPartners, type LoadedProject } from './build-projects.js';
-import type { BuildSpec } from './build-resolve.js';
-import { must } from './checked.js';
-import { indexOccurrenceSlots } from './instance.js';
-import { openGuideOfBuild } from './open-guide.js';
-import { partsDrawnByGuide, syncSceneAssetSeats } from './scene-asset-runtime.js';
-import { CURSOR_STATE, setCursor } from './state-cursor.js';
-import { GUIDE_STATE, setGuide } from './state-guide.js';
-import { setMatrix } from './state-matrix.js';
-import { MODEL_STATE, setModel } from './state-model.js';
-import { setProject } from './state-project.js';
+import { allPartners, currentBuild, leftOut, openProject, partnerOf, setPartners, type LoadedProject } from './build-projects.ts';
+import type { BuildSpec } from './build-resolve.ts';
+import { must } from './checked.ts';
+import { indexOccurrenceSlots } from './instance.ts';
+import { openGuideOfBuild } from './open-guide.ts';
+import { partsDrawnByGuide, syncSceneAssetSeats } from './scene-asset-runtime.ts';
+import { CURSOR_STATE, setCursor } from './state-cursor.ts';
+import { GUIDE_STATE, setGuide } from './state-guide.ts';
+import { setMatrix } from './state-matrix.ts';
+import { MODEL_STATE, setModel } from './state-model.ts';
+import { setProject } from './state-project.ts';
 
 function open({ id, ds, registry, cell, manifest, materialBindings, smartObjects, partDetails, sizes, guide }: LoadedProject, beside: () => readonly LoadedProject[], build: BuildSpec | null): void {
   const group = must(cell, id);

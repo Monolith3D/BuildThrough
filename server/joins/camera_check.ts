@@ -1,8 +1,8 @@
 import { BuildGuide, SEATED, type BuildPage, type Guide, type PartState } from '../../core/guide.ts';
 import { readList } from '../../core/guide-lists.ts';
-import { COPY_PREFIX, spotOfCopy } from '../../core/copies.js';
+import { COPY_PREFIX, spotOfCopy } from '../../core/copies.ts';
 import { qrotate, viewTurn } from '../../core/gizmo-views.ts';
-import { cellsSelected } from '../../core/matrix-selection-domain.js';
+import { cellsSelected } from '../../core/matrix-selection-domain.ts';
 import { courseOf, planPage, standsAt } from '../../core/motion.ts';
 import { cornersOf, outlineAt, outlineBy, type Outline } from '../../core/outlines.ts';
 import { boxCorners, builderCamera, CAMERA_CLEAR_MM, clearZoom, partCorners, pointInGrown, solidBoxes, type CameraFit } from './framing.ts';

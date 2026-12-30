@@ -75,7 +75,7 @@ export async function openPlaybackRig(project: Pick<Project, 'dataset' | 'root'>
   const row = registryRow(project.dataset);
   const shapes = !!row.lib && fs.existsSync(sourceFile(project.root, row.lib));
   if (!row.manifest || ((opts.requireLib || opts.requireLibrary) && !shapes)) return null;
-  const { configCode, parseConfigCode } = await import('../../core/build-lanes.js');
+  const { configCode, parseConfigCode } = await import('../../core/build-lanes.ts');
   const matrix = JSON.parse(fs.readFileSync(matrixFileOf(row, project.root), 'utf8')) as Parameters<typeof configCode>[0];
   const rigCode = (code: string): string | null => {
     const parsed = parseConfigCode(matrix, code);

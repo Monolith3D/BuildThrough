@@ -1,6 +1,6 @@
-import { stationFilesAdapter } from './station-files.js';
-import { partLibraryAdapter } from './part-library.js';
-import type { StepAdapter } from '../adapter.js';
+import { stationFilesAdapter } from './station-files.ts';
+import { partLibraryAdapter } from './part-library.ts';
+import type { StepAdapter } from '../adapter.ts';
 
 const namedAdapters = new Map<string, StepAdapter>([
   ['station-files', stationFilesAdapter],

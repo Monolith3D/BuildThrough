@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BUILDER_FILES, configureProjects, projectAddress, projectFolders, projectsRegistry, projectsRoots, settingsWithProjects, sourceFile } from '../server/project_files.ts';
-import { DATASETS, buildDatasets } from '../core/datasets.js';
+import { DATASETS, buildDatasets } from '../core/datasets.ts';
 import { RELEASED_ENV, releasedProjectFolders } from '../scripts/site.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');

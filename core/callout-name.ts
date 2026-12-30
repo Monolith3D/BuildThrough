@@ -1,9 +1,9 @@
-import { MODEL_STATE } from './state-model.js';
-import { GUIDE_STATE } from './state-guide.js';
-import type { BuildMove, BuildPage } from './guide.js';
-import { COPY_PREFIX, isCopy } from './copies.js';
-import { calloutPartName, tablePartName } from './part-names.js';
-import { partTypeName } from './util.js';
+import { MODEL_STATE } from './state-model.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import type { BuildMove, BuildPage } from './guide.ts';
+import { COPY_PREFIX, isCopy } from './copies.ts';
+import { calloutPartName, tablePartName } from './part-names.ts';
+import { partTypeName } from './util.ts';
 
 export function manualNameForComp(comp: string): string {
   const base = String(comp || '').replace(/__.*$/, '').trim();

@@ -10,7 +10,7 @@ import { roundHalfEven, toFixedHalfEven } from '../server/rounding.ts';
 import { dumps, toFloat } from '../server/storage_json.ts';
 import { isAppearanceName } from './mesh_rules.ts';
 import { freshKernel, isCompound, labelEntry, locationValues, progress, shapeTypeName, type Oc } from './step_kernel.ts';
-import type { TDF_Label, TopLoc_Location, TopoDS_Shape } from '../core/step-assembly/occt-types.js';
+import type { TDF_Label, TopLoc_Location, TopoDS_Shape } from '../core/step-assembly/occt-types.ts';
 import { STEP_PREDEFINED_COLORS, decodeStepString, listOf, numberOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf, type StepArg } from '../core/step-assembly/step-parse.ts';
 
 export { decodeStepString };

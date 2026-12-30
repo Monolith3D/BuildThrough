@@ -15,8 +15,8 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string): any => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
 const matrix = read('tests/fixtures/enclosure/model/decision_matrix.json');
 const manifest = read('tests/fixtures/enclosure/model/manifest.json');
-const lanes = await import(pathToFileURL(path.join(ROOT, 'core', 'build-lanes.js')).href);
-const selection = await import(pathToFileURL(path.join(ROOT, 'core', 'matrix-selection-domain.js')).href);
+const lanes = await import(pathToFileURL(path.join(ROOT, 'core', 'build-lanes.ts')).href);
+const selection = await import(pathToFileURL(path.join(ROOT, 'core', 'matrix-selection-domain.ts')).href);
 
 const parts: { occId: string; path: string }[] = Object.values(manifest as Record<string, { parts: { occId: string; path: string }[] }>).flatMap(v => v.parts);
 const treeOf = (p: { path: string }): string => (p.path.split('+')[1] ?? '').replace(/:\d+$/, '');

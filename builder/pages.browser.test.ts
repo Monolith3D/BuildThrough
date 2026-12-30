@@ -6,7 +6,7 @@ import type { Page } from 'playwright';
 import zipReader from '../assets/vendor/jszip-3.10.1.mjs';
 import { guideOf } from '../core/guide.support.ts';
 import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
-import { builderShellHTML } from './shell.js';
+import { builderShellHTML } from './shell.ts';
 
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out, `bodies` say which other part a part is bought with. */
 interface Given {

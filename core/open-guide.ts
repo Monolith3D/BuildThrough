@@ -1,14 +1,14 @@
-import { currentBuild, guideOf, isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.js';
-import { BuildGuide, type Guide, type GuideBuild } from './guide.js';
-import { buildHas, partsOf } from './in-build.js';
-import { isCopy } from './copies.js';
-import { hasGuide } from './build-lanes.js';
-import { atSize, spotAtSize } from './sizing.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { setCursor } from './state-cursor.js';
-import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { MODEL_STATE } from './state-model.js';
+import { currentBuild, guideOf, isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.ts';
+import { BuildGuide, type Guide, type GuideBuild } from './guide.ts';
+import { buildHas, partsOf } from './in-build.ts';
+import { isCopy } from './copies.ts';
+import { hasGuide } from './build-lanes.ts';
+import { atSize, spotAtSize } from './sizing.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { setCursor } from './state-cursor.ts';
+import { GUIDE_STATE, currentPage, setGuide } from './state-guide.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { MODEL_STATE } from './state-model.ts';
 
 type GuideSizing = Pick<GuideBuild, 'size' | 'spot'>;
 

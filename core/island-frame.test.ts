@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { aspectCost, frameCandidates, solveIslandFrame, choosePlacement } = await import('./island-frame.js');
+const { aspectCost, frameCandidates, solveIslandFrame, choosePlacement } = await import('./island-frame.ts');
 
 const near = (a: number, b: number, tol: number, what: string) =>
   assert.ok(Math.abs(a - b) <= tol, what + ': ' + a.toFixed(3) + ' is not within ' + tol + ' of ' + b);
@@ -51,12 +51,12 @@ test('the island is one fixed size per device, and the side is still geometry', 
     mobile:  { sidebar: 390, bottombar: 422 },
   };
   // Every viewport a category actually meets, so the size is pinned where it is really used.
-  const SEEN: Record<import('./island-frame.js').DeviceCategory, [number, number][]> = {
+  const SEEN: Record<import('./island-frame.ts').DeviceCategory, [number, number][]> = {
     desktop: [[1600, 900], [1920, 1080], [700, 900], [1100, 560]],
     tablet:  [[1024, 768], [1194, 834], [768, 1024], [834, 1194], [1366, 1024]],
     mobile:  [[844, 390], [390, 844], [430, 932], [932, 430]],
   };
-  for (const [category, viewports] of Object.entries(SEEN) as [import('./island-frame.js').DeviceCategory, [number, number][]][]) {
+  for (const [category, viewports] of Object.entries(SEEN) as [import('./island-frame.ts').DeviceCategory, [number, number][]][]) {
     for (const [w, h] of viewports) {
       const got = solveIslandFrame(w, h, category);
       assert.equal(got.size, SIZES[category][got.placement],
@@ -126,10 +126,10 @@ test('when neither placement fits, the island takes the one that misses by less'
 });
 
 test('the held placement survives a small change, and yields to a real one', () => {
-  const held: import('./island-frame.js').IslandPlacement = 'sidebar';
+  const held: import('./island-frame.ts').IslandPlacement = 'sidebar';
   // A viewport where the bottom bar wins, but only just: the island stays put rather than flipping
   // while a phone's address bar slides or a window is nudged.
-  const candidates: Record<import('./island-frame.js').IslandPlacement, import('./island-frame.js').FrameSolution> = {
+  const candidates: Record<import('./island-frame.ts').IslandPlacement, import('./island-frame.ts').FrameSolution> = {
     sidebar: { placement: 'sidebar', size: 320, scene: { w: 0, h: 0 }, cost: 0.30 },
     bottombar: { placement: 'bottombar', size: 300, scene: { w: 0, h: 0 }, cost: 0.25 },
   };

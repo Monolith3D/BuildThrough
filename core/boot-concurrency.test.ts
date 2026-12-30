@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { emittedScript } from '../tests/browser_emit.support.ts'
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 // The entry point the evaluated boot script hands back (core/boot.ts), typed by what this test
 // passes it: a stand-in loader and stand-in hooks.
@@ -12,7 +12,7 @@ interface BootUnderTest { loadDataset(loader:unknown,hooks:unknown):Promise<void
 // Exercise the shipped boot orchestration with controlled resource completion.
 // Rendering and document validation have their own real-module tests. Here the
 // boundary is which resources may overlap and when consumers may see them.
-const source=readFileSync(new URL('./boot.js',import.meta.url),'utf8');
+const source = emittedScript('core/boot.js')
 const parsed=ts.createSourceFile('boot.js',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
 const executable=parsed.statements.filter(node=>!ts.isImportDeclaration(node))
   .map(node=>node.getText(parsed).replace(/^export\s+/,'').replace(/\bimport\(/g,'__import(')).join('\n')

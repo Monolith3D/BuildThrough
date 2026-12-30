@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { BrowserContext, BrowserContextOptions, Frame, Page } from 'playwright';
 import { must } from '../core/checked.ts';
-import { THEME } from '../core/theme.js';
+import { THEME } from '../core/theme.ts';
 import { browserTests, moduleDocument } from '../tests/browser_page.support.ts';
 
 const PROJECTS = ['a', 'b', 'c', 'd', 'e'], PAIRS = [['a', 'b'], ['b', 'c'], ['b', 'd'], ['a', 'e']].map(projects => ({ projects, rows: [] }));

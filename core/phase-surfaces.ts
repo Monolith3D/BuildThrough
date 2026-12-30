@@ -1,8 +1,8 @@
-import { currentProjectKey } from './state-project.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { isLocalReview } from './deploy-flags.js';
-import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.js';
-export { PHASE_SURFACES, phaseSurfaceDefaultEnabled } from './phase-surface-policy.js';
+import { currentProjectKey } from './state-project.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { isLocalReview } from './deploy-flags.ts';
+import { PHASE_SURFACES, phaseSurfaceById, configuredSurfaceEnabled } from './phase-surface-policy.ts';
+export { PHASE_SURFACES, phaseSurfaceDefaultEnabled } from './phase-surface-policy.ts';
 
 export const projectSurfacePhase = (surfaceId: string): string => phaseSurfaceById(surfaceId)?.phase ?? '';
 

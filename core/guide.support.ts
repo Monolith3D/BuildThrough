@@ -1,5 +1,5 @@
-import { BuildGuide, GUIDE_FORMAT, type Cells, type Guide, type GuideBuild, type GuidePage } from './guide.js';
-import { setGuide } from './state-guide.js';
+import { BuildGuide, GUIDE_FORMAT, type Cells, type Guide, type GuideBuild, type GuidePage } from './guide.ts';
+import { setGuide } from './state-guide.ts';
 
 type PageFields = Partial<Omit<GuidePage, 'stage' | 'shows' | 'opens' | 'moving' | 'acts'>> & { id: string; stage: string; shows: string[]; opens?: string[]; moving?: string[] };
 

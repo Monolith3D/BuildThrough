@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { meshHiddenShare, meshTree } from '../../server/frames/mesh_visibility.ts';
 import type { MeshScene, PlacedMesh } from '../../server/frames/mesh_visibility.ts';
-import { FIT_M } from '../../core/constants.js';
+import { FIT_M } from '../../core/constants.ts';
 import { CameraFrame, REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V, bboxCorners, type Vec3 } from '../../server/frames/camera_frame.ts';
 import { rankCameraCandidates } from '../../server/frames/propose_cameras.ts';
 

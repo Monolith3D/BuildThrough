@@ -1,21 +1,21 @@
 // Loading the decision matrix of a project, and the build a set of choices gives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ManifestDocument } from './bom.js';
-import type { MatrixDocument } from './matrix-document.js';
+import type { ManifestDocument } from './bom.ts';
+import type { MatrixDocument } from './matrix-document.ts';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 globalThis.localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined } as unknown as Storage;
-const { buildSpecFromMatrix, loadMatrix } = await import('./build-resolve.js');
-const { must } = await import('./checked.js');
-const { normalizeCfg } = await import('./config-resolve.js');
-const { validateMatrixDocument } = await import('./matrix-document.js');
-const { setBuilderDocs } = await import('./state-builder-docs.js');
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
+const { buildSpecFromMatrix, loadMatrix } = await import('./build-resolve.ts');
+const { must } = await import('./checked.ts');
+const { normalizeCfg } = await import('./config-resolve.ts');
+const { validateMatrixDocument } = await import('./matrix-document.ts');
+const { setBuilderDocs } = await import('./state-builder-docs.ts');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
 const { datasetRow } = await import('./state-doubles.support.ts');
-const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { MODEL_STATE, setModel } = await import('./state-model.js');
-const { setProject } = await import('./state-project.js');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.ts');
+const { MODEL_STATE, setModel } = await import('./state-model.ts');
+const { setProject } = await import('./state-project.ts');
 
 const project = (id: string) => datasetRow({ id, matrix: `variants/projects/${id}/decision_matrix.json`, manifest: `variants/projects/${id}/manifest.json` });
 const MATRIX = { version: 7, axes: [{ id: 'drive', label: 'Drive', values: [{ code: 'A', label: 'A', default: true }, { code: '2', label: '2WD' }] }], sections: [{ id: 'main', label: 'Main' }], rows: [{ id: 'opt_drive_2', kind: 'option', optAxis: 'drive', optCode: '2', cells: { drive: { A: 'out' } } }, { id: 'sub_a', name: 'Sub A', cells: {} }] };

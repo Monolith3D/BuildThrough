@@ -1,4 +1,4 @@
-import type { PairMatrix } from './pairs.js';
+import type { PairMatrix } from './pairs.ts';
 export const MEMBER_JOIN = '+';
 export const MEMBER_LIMIT = 16;
 const PROJECT_RE = /^[a-z0-9][a-z0-9_-]*$/;

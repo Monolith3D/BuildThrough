@@ -1,9 +1,9 @@
 // The address of a page of the Builder: every form it has is read, and written again to the letter.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { builderRouteUrl, currentAddress, formatBuilderHash, guideProject, isConfigCode, keepPlace, lastPlace, parseBuilderHash, parseLegacyQuery, readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs, type BuilderRoute, type SavedRoute } from './builder-route.js';
-import { must } from './checked.js';
-import { installProjectLinks } from './project-links.js';
+import { builderRouteUrl, currentAddress, formatBuilderHash, guideProject, isConfigCode, keepPlace, lastPlace, parseBuilderHash, parseLegacyQuery, readBuilderRoute, routeConfigCode, routeProjects, stageSlug, uniqueStageSlugs, type BuilderRoute, type SavedRoute } from './builder-route.ts';
+import { must } from './checked.ts';
+import { installProjectLinks } from './project-links.ts';
 
 const CODE = 'M-FI-2-9-0-P-S-FT-FT-Y-Y', PROJECTS: BuilderRoute = { project: '', code: '', view: 'projects', stage: '', step: 0, page: 0 };
 const place = (project: string, more: Partial<BuilderRoute> = {}): BuilderRoute => ({ ...PROJECTS, project, view: 'builder', ...more });

@@ -1,7 +1,7 @@
 // The checked reads return what is there and throw once the caller's proof breaks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 
 test('at returns present elements, including falsy ones', () => {
   assert.equal(at([4, 0, 6], 1), 0);

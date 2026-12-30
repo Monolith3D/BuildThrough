@@ -2,27 +2,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Camera, Color, Object3D, PerspectiveCamera, WebGLRenderTarget } from 'three';
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 import { model, open, type NamedPage } from './model.support.ts';
 
 const THREE = await import('three');
-const { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, ensureCoversBeside, frameProjectedSamples, stageJobs, thumbBufferIsBlank } = await import('./consumer-thumbs.js');
-const { REFERENCE_FOV_DEGREES, referenceFovDegrees } = await import('./reference-frame.js');
-const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.js');
-const { ST } = await import('./state.js');
-const { CURSOR_STATE, setCursor } = await import('./state-cursor.js');
+const { captureConfiguredBuildThumb, ensureConsumerBuildThumbs, ensureConsumerStageThumb, ensureCoversBeside, frameProjectedSamples, stageJobs, thumbBufferIsBlank } = await import('./consumer-thumbs.ts');
+const { REFERENCE_FOV_DEGREES, referenceFovDegrees } = await import('./reference-frame.ts');
+const { DEFAULT_LIGHT_SETTINGS } = await import('./environment.ts');
+const { ST } = await import('./state.ts');
+const { CURSOR_STATE, setCursor } = await import('./state-cursor.ts');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
 const { openBuild, tree } = await import('./build-scene.support.ts');
-const { allPartners, currentBuild } = await import('./build-projects.js');
-const { OVERLAY_LAYER, registerSceneGenerator } = await import('./project-plugins.js');
-const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
-const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.js');
-const { MATRIX_STATE } = await import('./state-matrix.js');
+const { allPartners, currentBuild } = await import('./build-projects.ts');
+const { OVERLAY_LAYER, registerSceneGenerator } = await import('./project-plugins.ts');
+const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.ts');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.ts');
+const { CONFIGURATION_STATE, setConfiguration } = await import('./state-configuration.ts');
+const { MATRIX_STATE } = await import('./state-matrix.ts');
 const { datasetRow } = await import('./state-doubles.support.ts');
-const { setProject } = await import('./state-project.js');
-const { setSurfaces } = await import('./state-surfaces.js');
-const { createThumbCaptureTarget, outputPassDefines, OUTPUT_PASS_FRAGMENT } = await import('./thumb-target.js');
+const { setProject } = await import('./state-project.ts');
+const { setSurfaces } = await import('./state-surfaces.ts');
+const { createThumbCaptureTarget, outputPassDefines, OUTPUT_PASS_FRAGMENT } = await import('./thumb-target.ts');
 
 const W = 800, H = 450, SCENE = {} as Object3D, VIEW = {} as Camera;
 /** A renderer that notes what it is asked, and shows `seen` each scene it draws. */

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 globalThis.location = ({ search: '', pathname: '/studio.html' }) as unknown as Location;
 globalThis.localStorage = ({ getItem: () => null, setItem: () => {}, removeItem: () => {} }) as unknown as Storage;
 
-const { isProjectEnabled, isProjectShipped, projectDefaultEnabled } = await import('./project-availability.js');
-const { DATASETS, emptyDataset } = await import('./datasets.js');
-const { setSettings } = await import('./state-settings.js');
+const { isProjectEnabled, isProjectShipped, projectDefaultEnabled } = await import('./project-availability.ts');
+const { DATASETS, emptyDataset } = await import('./datasets.ts');
+const { setSettings } = await import('./state-settings.ts');
 
 test('availability follows the project defaults', () => {
   assert.equal(projectDefaultEnabled('__missing_project__'), false);

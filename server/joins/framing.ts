@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { rectFit } from '../../core/camera-fit.js';
-import { FIT_M, ISO } from '../../core/constants.js';
-import { REFERENCE_TAN_HALF_H as TAN_H, REFERENCE_TAN_HALF_V as TAN_V } from '../../core/reference-frame.js';
+import { rectFit } from '../../core/camera-fit.ts';
+import { FIT_M, ISO } from '../../core/constants.ts';
+import { REFERENCE_TAN_HALF_H as TAN_H, REFERENCE_TAN_HALF_V as TAN_V } from '../../core/reference-frame.ts';
 import { boxCorners, type Box, type Vec3 } from './vec.ts';
 export { boxCorners };
 

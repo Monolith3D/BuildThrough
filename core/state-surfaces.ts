@@ -1,5 +1,5 @@
-import type { Lease } from './state-lease.js';
-import { stateOwner } from './state.js';
+import type { Lease } from './state-lease.ts';
+import { stateOwner } from './state.ts';
 
 interface SurfacesFields {
   _baseView: string;

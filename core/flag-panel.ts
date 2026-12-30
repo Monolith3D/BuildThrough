@@ -1,10 +1,10 @@
-import { builderRouteUrl, projectPaths, readBuilderRoute, routeProjects } from './builder-route.js';
-import { staticBundleId } from './data-transport.js';
-import { CLOSE_MARK_HTML, escHTML } from './primitives.js';
-import { buildNow, currentFlagKey, flagArrival, flagSubject, openFlagArrival, showFlagged, type FlagPlace, type FlagReceiver, type FlagRecord, type FlagSubject } from './flags.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { PROJECT_STATE } from './state-project.js';
-import { showNotice } from './status-chrome.js';
+import { builderRouteUrl, projectPaths, readBuilderRoute, routeProjects } from './builder-route.ts';
+import { staticBundleId } from './data-transport.ts';
+import { CLOSE_MARK_HTML, escHTML } from './primitives.ts';
+import { buildNow, currentFlagKey, flagArrival, flagSubject, openFlagArrival, showFlagged, type FlagPlace, type FlagReceiver, type FlagRecord, type FlagSubject } from './flags.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { showNotice } from './status-chrome.ts';
 
 const ARRIVAL_TRIES = 80, ARRIVAL_WAIT_MS = 150, ARRIVED_MS = 5000, NOTICE_MS = 6000, REDRAW_MS = 1000, ADDRESS_PARAMS = ['guide', 'pick'];
 let receiver: FlagReceiver;

@@ -1,7 +1,7 @@
 import type { Object3D } from 'three';
-import { at } from './checked.js';
-import { DATASETS } from './datasets.js';
-import { runtimeResourceURL, sha256Hex } from './data-transport.js';
+import { at } from './checked.ts';
+import { DATASETS } from './datasets.ts';
+import { runtimeResourceURL, sha256Hex } from './data-transport.ts';
 
 export interface ModelAsset { scene: Object3D }
 export interface ModelLoader { loadAsync: (path: string) => Promise<ModelAsset> }

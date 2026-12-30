@@ -9,8 +9,7 @@ node_modules/
 .vscode/
 *.swp
 
-# The browser runtime compiled from the .ts beside each file (tsconfig.json).
-# npm run build, the dev server and the Builder packager write it.
+# Ignore legacy browser output left by older checkouts.
 /assets/monolith-ui-primitives.js
 /assets/monolith-ui-primitives.js.map
 /builder/**/*.js

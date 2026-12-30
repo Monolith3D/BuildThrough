@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPair, MEMBER_LIMIT } from './member-ids.js';
-import { evaluateSelection, pairEffects, type PairMatrix } from './pairs.js';
+import { checkPair, MEMBER_LIMIT } from './member-ids.ts';
+import { evaluateSelection, pairEffects, type PairMatrix } from './pairs.ts';
 
 const links: PairMatrix[] = [{ projects: ['a','b'], rows: [] }, { projects: ['b','c'], rows: [] }];
 test('a connection requires the intervening project in either order', () => {
@@ -70,11 +70,11 @@ test('a guide context names both projects of its pair', () => {
   for (const wrong of [{ partner: 'c' }, { partner: 'b' }, { project: 'c' }, { alone: '' }, { alone: 'K+O' }, { assembly: '' }]) assert.throws(of(wrong), /invalid guide context/, JSON.stringify(wrong));
 });
 
-import { placements } from './build-scene.js';
-import { OVERLAY_LAYER } from './project-plugins.js';
-import { buildCode, combineMatrices, readBuildCode } from './pairs.js';
-import { matrixBuildConfigs, resolveBuildConfig } from './build-lanes.js';
-import type { MatrixDocument } from './matrix-document.js';
+import { placements } from './build-scene.ts';
+import { OVERLAY_LAYER } from './project-plugins.ts';
+import { buildCode, combineMatrices, readBuildCode } from './pairs.ts';
+import { matrixBuildConfigs, resolveBuildConfig } from './build-lanes.ts';
+import type { MatrixDocument } from './matrix-document.ts';
 
 test('independent axes with the same name survive a saved build and pair restrictions', () => {
   const members = ['a','b'].map(id => ({id,label:id,matrix:{version:1, sections:[], axes:[

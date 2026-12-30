@@ -1,6 +1,6 @@
-import type { MatrixRow } from './matrix-selection.js';
-import type { ManifestDocument, ManifestPart } from './bom.js';
-import type { MatrixDocument, MatrixSection } from './matrix-document.js';
+import type { MatrixRow } from './matrix-selection.ts';
+import type { ManifestDocument, ManifestPart } from './bom.ts';
+import type { MatrixDocument, MatrixSection } from './matrix-document.ts';
 
 const CAD_SECTION = 'cad-section', CAD_SUBASSEMBLY = 'cad-subassembly';
 export const MATRIX_SOURCE_TYPES = { section: CAD_SECTION, subassembly: CAD_SUBASSEMBLY };

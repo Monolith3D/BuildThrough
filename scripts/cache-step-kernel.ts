@@ -3,7 +3,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync, renameSync, rmSync 
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { KERNEL_BASE, KERNEL_VERSION } from '../core/step-assembly/kernel.js';
+import { KERNEL_BASE, KERNEL_VERSION } from '../core/step-assembly/kernel.ts';
 
 const VERSION: string = '1.1.0';
 const FILES: Record<string, string> = {

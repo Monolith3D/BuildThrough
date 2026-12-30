@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { at } from './checked.js';
-import type { BuildMatrix } from './build-lanes.js';
+import { at } from './checked.ts';
+import type { BuildMatrix } from './build-lanes.ts';
 
-const { primerGlance, primerProblems, primerSections, primerParagraphs } = await import('./primer.js');
-const { downloadPageProblems } = await import('./download-page.js');
-type PrimerDocument = import('./primer.js').PrimerDocument;
+const { primerGlance, primerProblems, primerSections, primerParagraphs } = await import('./primer.ts');
+const { downloadPageProblems } = await import('./download-page.ts');
+type PrimerDocument = import('./primer.ts').PrimerDocument;
 
 const matrix = { axes: [
   { id: 'drive', values: [{ code: '2' }, { code: '4' }] },

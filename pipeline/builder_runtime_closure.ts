@@ -15,6 +15,7 @@ export interface ClosureInput {
   computedImports?: Readonly<Record<string, readonly string[]>>;
   resourceScripts?: Readonly<Record<string, readonly string[]>>;
   importMap: Readonly<Record<string, string>>;
+  modules?: ReadonlyMap<string, string>
   mounts?: Readonly<Record<string, string>>;
   withheldModules?: readonly string[];
 }
@@ -69,6 +70,8 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
 
   const localFile = (value: string): string => {
     const relVal = path.posix.normalize(value.replaceAll('\\', '/'));
+    if (input.modules?.has(relVal)) return relVal
+    if (input.modules && /^(?:builder|core)\/.*\.js$/.test(relVal)) throw new Error(`missing compiled module: ${value}`)
     const mounted = mountedFile(relVal);
     if (mounted !== null) {
       if (!fs.statSync(mounted).isFile()) throw new Error(`invalid dependency: ${value}`);
@@ -149,7 +152,7 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
     if (modules.has(relative)) return;
     modules.add(relative);
     for (const resource of input.resourceScripts?.[relative] ?? []) visit(localFile(resource));
-    if (/\.(?:m?js)$/.test(relative)) scan(fs.readFileSync(mountedFile(relative) ?? path.join(root, relative), 'utf8'), relative);
+    if (/\.(?:m?js)$/.test(relative)) scan(input.modules?.get(relative) ?? fs.readFileSync(mountedFile(relative) ?? path.join(root, relative), 'utf8'), relative);
   };
 
   const staticProfile = (entries: readonly string[], reachable: Set<string>): { files: string[]; externalImports: string[] } => {

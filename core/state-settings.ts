@@ -1,7 +1,7 @@
-import type { BuilderSettingsDocument } from './builder-settings.js';
-import type { LookDocument } from './appearance.js';
-import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state.js';
+import type { BuilderSettingsDocument } from './builder-settings.ts';
+import type { LookDocument } from './appearance.ts';
+import { generation, type Lease } from './state-lease.ts';
+import { stateOwner } from './state.ts';
 
 interface SettingsFields {
   BUILDER_SETTINGS: BuilderSettingsDocument;

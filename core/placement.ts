@@ -1,7 +1,7 @@
-import { IDENTITY16, multiply } from './matrix.js';
-import { rigidMatrix, sceneOccurrenceId, type SceneAsset, type SceneAssetDescriptor, type SceneOccurrence } from './scene-assets.js';
-export { rigidMatrix } from './scene-assets.js';
-import { at } from './checked.js';
+import { IDENTITY16, multiply } from './matrix.ts';
+import { rigidMatrix, sceneOccurrenceId, type SceneAsset, type SceneAssetDescriptor, type SceneOccurrence } from './scene-assets.ts';
+export { rigidMatrix } from './scene-assets.ts';
+import { at } from './checked.ts';
 
 export interface MeshFrame {
   schemaVersion:1; derivation:'rigid-mesh-registration-v1'; matrixMm:number[];

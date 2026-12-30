@@ -1,25 +1,25 @@
 import * as THREE from 'three';
-import { ST, type BuilderRegistryEntry } from './state.js';
-import { PLAYER_STATE } from './state-player.js';
-import { CURSOR_STATE } from './state-cursor.js';
-import { SURFACES_STATE } from './state-surfaces.js';
-import { GUIDE_STATE, pages } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
-import { must } from './checked.js';
-import { applyCanonicalConfigureState } from './configure-state.js';
-import { publishedParts } from './guide-lists.js';
-import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.js';
-import { SEATED, type BuildPage, type PartState, type Vec } from './guide.js';
-import { claimOccurrenceSlot } from './instance.js';
-import { initSpin, seatedCorners } from './meshlib.js';
-import { outlineAt, outlineBy, type Outline } from './outlines.js';
-import { courseOf, matters, planPage, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.js';
-import { seenTurn, type ScrewThread } from './motion-progress.js';
-import { copiesRevision } from './copies.js';
-import { sceneEpoch } from './scene-epoch.js';
-import { sizesRevision } from './sizing.js';
-import { applySmartObjectRuntimeRow, entranceOffset, unwindTurned, type SmartObjectRuntimeRow } from './smart-objects.js';
-import { clamp } from './util.js';
+import { ST, type BuilderRegistryEntry } from './state.ts';
+import { PLAYER_STATE } from './state-player.ts';
+import { CURSOR_STATE } from './state-cursor.ts';
+import { SURFACES_STATE } from './state-surfaces.ts';
+import { GUIDE_STATE, pages } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { must } from './checked.ts';
+import { applyCanonicalConfigureState } from './configure-state.ts';
+import { publishedParts } from './guide-lists.ts';
+import { arrangePages, pageContext, showPartners, stageRevision, type PageContext } from './build-scene.ts';
+import { SEATED, type BuildPage, type PartState, type Vec } from './guide.ts';
+import { claimOccurrenceSlot } from './instance.ts';
+import { initSpin, seatedCorners } from './meshlib.ts';
+import { outlineAt, outlineBy, type Outline } from './outlines.ts';
+import { courseOf, matters, planPage, standsAt, turns, type Course, type PagePlan, type PartPlan } from './motion.ts';
+import { seenTurn, type ScrewThread } from './motion-progress.ts';
+import { copiesRevision } from './copies.ts';
+import { sceneEpoch } from './scene-epoch.ts';
+import { sizesRevision } from './sizing.ts';
+import { applySmartObjectRuntimeRow, entranceOffset, unwindTurned, type SmartObjectRuntimeRow } from './smart-objects.ts';
+import { clamp } from './util.ts';
 
 export interface PlayUnit { keys: string[]; win: [number, number] }
 export interface PlayJob { step?: number; win?: [number, number]; q?: number; keys?: string[] }

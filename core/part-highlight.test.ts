@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { highlightBlend, highlightLightness } from './appearance.js';
-import type { HighlightRGB } from './appearance.js';
-import { at } from './checked.js';
+import { highlightBlend, highlightLightness } from './appearance.ts';
+import type { HighlightRGB } from './appearance.ts';
+import { at } from './checked.ts';
 
 // The playback highlight used to be purely additive emissive, which reads on black ABS and disappears
 // on aluminium or stainless: the purple pulsing highlight did not come across on lighter parts. The

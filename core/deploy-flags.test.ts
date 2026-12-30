@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_DEPLOY_FLAGS, LOCAL_PATHS_KEY, LOCAL_PATHS_PARAM, UNWRITTEN_GUIDE_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE, deliverablesEnabled, deployFlags, guidedSetupEnabled, isLocalHost, localPathsShown } from './deploy-flags.js';
+import { DEFAULT_DEPLOY_FLAGS, LOCAL_PATHS_KEY, LOCAL_PATHS_PARAM, UNWRITTEN_GUIDE_INTRO, WITHHELD_PATH_BOM_INTRO, WITHHELD_PATH_INTRO, WITHHELD_PATH_NO_DOWNLOAD_INTRO, WITHHELD_PATH_NOTE, WITHHELD_PATH_TITLE, deliverablesEnabled, deployFlags, guidedSetupEnabled, isLocalHost, localPathsShown } from './deploy-flags.ts';
 
 const DEFAULTS={guidedSetup:false, deliverables:true};
 

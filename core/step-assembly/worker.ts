@@ -1,6 +1,6 @@
-import { compileKernel, instantiateKernel, readWithProgress, type CompiledKernel } from './kernel.js';
-import { assembleStep, type AssemblyInput } from './assembler.js';
-import { patientReader, type Watch } from '../patient-read.js';
+import { compileKernel, instantiateKernel, readWithProgress, type CompiledKernel } from './kernel.ts';
+import { assembleStep, type AssemblyInput } from './assembler.ts';
+import { patientReader, type Watch } from '../patient-read.ts';
 
 interface AssembleMessage { type: 'assemble'; id: number; input: AssemblyInput }
 let compiled: Promise<CompiledKernel> | null = null;

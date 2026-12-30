@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { NEUTRAL_THEME, parseTheme } from '../../core/theme.ts';
-import { titleHTML } from '../../core/primitives.js';
+import { titleHTML } from '../../core/primitives.ts';
 import { NEUTRAL_HEAD, SITE_HOME_ENV, loadTheme, pageTheme, themeLeaks, themePage, themeSettings } from '../../server/theme.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');

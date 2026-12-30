@@ -6,19 +6,19 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
-import type { BuildPage, Quat } from '../core/guide.js';
+import type { BuildPage, Quat } from '../core/guide.ts';
 import { model, open } from '../core/model.support.ts';
-import type { PlayerFields } from '../core/state-player.js';
-import { at } from '../core/checked.js';
+import type { PlayerFields } from '../core/state-player.ts';
+import { at } from '../core/checked.ts';
 
-const { MODEL_STATE } = await import('../core/state-model.js');
-const { pages } = await import('../core/state-guide.js');
-const { showPage, showJobs, spanOf, unitsOf, rewindTurns } = await import('../core/page-player.js');
+const { MODEL_STATE } = await import('../core/state-model.ts');
+const { pages } = await import('../core/state-guide.ts');
+const { showPage, showJobs, spanOf, unitsOf, rewindTurns } = await import('../core/page-player.ts');
 
 const compiled = (file: string): string => ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText, code = compiled('./app-playback.ts');
-type PlaybackApi = Pick<typeof import('./app-playback.js'),
+type PlaybackApi = Pick<typeof import('./app-playback.ts'),
   'tickPlay' | 'tickManualJobs' | 'previewNext' | 'previewPrev' | 'playToggle' | 'playAllToggle' | 'rewinding'>;
 
 type PlayerDouble = Omit<PlayerFields, 'hlUnits'> & { hlUnits: Array<{ keys: string[]; win: [number, number] }> };
@@ -243,7 +243,7 @@ test('Play all crosses independent stops and the final still instruction is comp
 test('a stage that is opened while a page change is under way stops it before anything of the new stage is shown', () => {
   const calls: string[] = [], pages = [{ id: 'one', title: 'One', text: '' }, { id: 'two', title: 'Two', text: '' }], cursor = { cur: 0, t: 1 }, anything = (note: (name: string, first: unknown) => void, own: Record<string, unknown> = {}): object => new Proxy(own, { get: (known, name: string) => name in known ? known[name] : (first: unknown) => { note(name, first); } });
   const boundary = anything((name, first) => { calls.push(name === 'setCursor' ? `${name} ${String(first)}` : name); }, { CURSOR_STATE: cursor, SURFACES_STATE: { builderPreview: true }, PLAYER_STATE: { pvTrans: {}, builderPlaySteps: [], hlUnits: [] }, pages: () => pages, currentPage: () => pages[cursor.cur], $: () => null, readerSurfaces: anything(() => undefined) });
-  const exports = {} as Pick<typeof import('./app-stage-nav.js'), 'playGroup'>;
+  const exports = {} as Pick<typeof import('./app-stage-nav.ts'), 'playGroup'>;
   vm.runInNewContext(compiled('./app-stage-nav.ts'), { exports, require: () => boundary, document: { querySelector: () => null }, HTMLElement: Object, performance, console });
   exports.playGroup('Frame', 1, 1, 1, [1]);
   assert.ok(calls.includes('stopPlay') && calls.indexOf('stopPlay') < calls.indexOf('setCursor cur'), calls.join(' '));

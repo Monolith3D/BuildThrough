@@ -1,5 +1,5 @@
-import type { Vec } from './guide.js';
-import { ease } from './motion-progress.js';
+import type { Vec } from './guide.ts';
+import { ease } from './motion-progress.ts';
 
 export const magazineFeed = (timeMs: number, feed: readonly (readonly [start: number, by: number, ms: number])[]): number =>
   feed.reduce((mm, [start, by, ms]) => mm + by * ease((timeMs - start) / Math.max(1, ms)), 0);

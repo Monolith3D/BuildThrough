@@ -1,6 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
-import { appModuleFiles, appModuleUrl, forgetApp } from './builder_contexts.ts';
+import { registerHooks } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { must } from './checked.ts';
 import { errorText } from './errors.ts';
 import { runtime } from './runtime.ts';
@@ -13,6 +14,35 @@ const APP_DIR = path.resolve(import.meta.dirname, '..');
 const APP_MODULE = path.join(APP_DIR, 'server', 'studio_app.ts');
 const PROCESS_STARTED_AT = runtime().time();
 export const COMPANION_PATH = '/.well-known/studio-companion';
+
+const serverRoot = new URL('./', import.meta.url).href
+const pipelineRoot = new URL('../pipeline/', import.meta.url).href
+const shared = new Set(['app_host.ts', 'plugin_runtime.ts', 'browser_build.ts'].map(name => new URL(name, serverRoot).href))
+const files = new Map<string, Set<string>>()
+const forgetApp = (tag: string): void => { files.delete(tag) }
+export const appModuleFiles = (tag: string): string[] => [...files.get(tag) ?? []].sort()
+export function appModuleUrl(file: string, tag: string): string {
+  const url = pathToFileURL(file)
+  url.searchParams.set('builderapp', tag)
+  return url.href
+}
+
+registerHooks({
+  resolve(specifier, context, next) {
+    const answer = next(specifier, context)
+    const tag = context.parentURL && new URL(context.parentURL).searchParams.get('builderapp')
+    if (!tag || shared.has(answer.url) || !(answer.url.startsWith(serverRoot) || answer.url.startsWith(pipelineRoot))) return answer
+    const url = new URL(answer.url)
+    url.searchParams.set('builderapp', tag)
+    return { ...answer, url: url.href }
+  },
+  load(url, context, next) {
+    const loaded = next(url, context)
+    const tag = url.startsWith('file:') && new URL(url).searchParams.get('builderapp')
+    if (tag) files.set(tag, (files.get(tag) ?? new Set()).add(fileURLToPath(url)))
+    return loaded
+  },
+})
 
 let generation = 0;
 let currentTag = '';

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ST } from './state.js';
-import { PLAYER_STATE } from './state-player.js';
-import { at } from './checked.js';
+import { ST } from './state.ts';
+import { PLAYER_STATE } from './state-player.ts';
+import { at } from './checked.ts';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 interface SpaceMouseAxes { x: number; y: number; z: number }

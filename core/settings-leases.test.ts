@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 globalThis.location = ({ search:'', pathname:'/studio.html' }) as unknown as Location;
 const store: Record<string,string> = {};
@@ -26,8 +26,8 @@ const take = (prefix:string): Held => {
   return must(held.splice(index, 1)[0], 'the held request');
 };
 
-const { SETTINGS_STATE } = await import('./state-settings.js');
-const { loadBuilderSettings } = await import('./builder-settings.js');
+const { SETTINGS_STATE } = await import('./state-settings.ts');
+const { loadBuilderSettings } = await import('./builder-settings.ts');
 const settingsDoc = (rev:number, project:string) => ({ version:1, _rev:rev, projectAvailability:{[project]:true}, phaseSurfaces:{}, cfgCameraDir:null });
 
 test('a settings load that a newer load superseded installs nothing', async () => {

@@ -1,5 +1,5 @@
-import { at, must } from './checked.js';
-import { DATA_SUFFIXES } from './data-files.js';
+import { at, must } from './checked.ts';
+import { DATA_SUFFIXES } from './data-files.ts';
 
 const HEX64 = /^[a-f0-9]{64}$/;
 const DATA_PATH = new RegExp(`^variants/.+\\.(?:${DATA_SUFFIXES.join('|')})$`);

@@ -1,5 +1,5 @@
-import { calloutMultiplier } from './callout-name.js';
-import type { BuildPage } from './guide.js';
+import { calloutMultiplier } from './callout-name.ts';
+import type { BuildPage } from './guide.ts';
 
 export interface TrackerUnitBefore { id: string; keys: readonly string[] }
 export interface TrackerRow { name: string; count: number; keys: string[] }

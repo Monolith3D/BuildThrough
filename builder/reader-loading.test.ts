@@ -2,17 +2,17 @@
 // And a page that has to wait before it can open: it leaves what is on the screen alone until then.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { must } from '../core/checked.js';
-import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.js';
+import { must } from '../core/checked.ts';
+import { BUILDER_DOCS_STATE, setBuilderDocs } from '../core/state-builder-docs.ts';
 import { datasetRow } from '../core/state-doubles.support.ts';
-import { setMatrix } from '../core/state-matrix.js';
-import { setProject } from '../core/state-project.js';
-import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.js';
+import { setMatrix } from '../core/state-matrix.ts';
+import { setProject } from '../core/state-project.ts';
+import { SURFACES_STATE, setSurfaces, supersedeRoute } from '../core/state-surfaces.ts';
 
 const classes = new Set<string>();
 Object.assign(globalThis, { location: { search: '', pathname: '/builder.html' }, localStorage: { getItem: () => null, setItem() { /* nothing is kept */ } },
   document: { documentElement: { dataset: {} }, body: { classList: { contains: (name: string) => classes.has(name) }, addEventListener() { /* no clicks here */ } }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() { /* no clicks here */ } } });
-const { createReaderSurfaces } = await import('./reader-surfaces.js');
+const { createReaderSurfaces } = await import('./reader-surfaces.ts');
 
 const { loadDeliverables } = createReaderSurfaces({ $: () => null, enterSurface() { /* no page */ }, exitSurface() { /* no page */ }, historyEnabled: false });
 interface Ask { url: string; cache?: string; answer(value: unknown, status?: number): void }

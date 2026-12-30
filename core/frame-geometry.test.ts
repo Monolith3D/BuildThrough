@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { at, must } from './checked.js';
-import { DEFAULT_ARC_TOLERANCE_MM, DEFAULT_PROFILE_DIR, extrusionMesh, gasketLoops, gasketMesh, gasketStripLoops, gasketStripMesh, isSectionProfile, loopArea, meshVolumeMm3, panelLoops, panelMesh, profileFilePath, railHoles, railMesh, roundedRectLoop, sectionLoops, triangleCount, type GasketSpec, type MeshData, type PanelSpec, type RailSpec, type SectionLoop, type SectionProfile } from './profile-sweep.js';
+import { at, must } from './checked.ts';
+import { DEFAULT_ARC_TOLERANCE_MM, DEFAULT_PROFILE_DIR, extrusionMesh, gasketLoops, gasketMesh, gasketStripLoops, gasketStripMesh, isSectionProfile, loopArea, meshVolumeMm3, panelLoops, panelMesh, profileFilePath, railHoles, railMesh, roundedRectLoop, sectionLoops, triangleCount, type GasketSpec, type MeshData, type PanelSpec, type RailSpec, type SectionLoop, type SectionProfile } from './profile-sweep.ts';
 
 interface ProfileFile extends SectionProfile { name: string; units: string; widthU_mm: number; widthV_mm: number; curveCount: number; lengthMm?: number; roundedCornerUV?: unknown; mountingFaceV_mm?: number }
 const FOLDER = new URL('../tests/fixtures/frame/', import.meta.url), file = (name: string) => JSON.parse(readFileSync(new URL(name, FOLDER), 'utf8')) as ProfileFile, section = (id: string) => file(id + '.profile.json');

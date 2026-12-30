@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_DEPLOY_FLAGS, PHASE_SURFACES, configuredSurfaceEnabled, deploymentFlagAllowsSurface, deploymentSurfaceState } from './phase-surface-policy.js';
+import { DEFAULT_DEPLOY_FLAGS, PHASE_SURFACES, configuredSurfaceEnabled, deploymentFlagAllowsSurface, deploymentSurfaceState } from './phase-surface-policy.ts';
 
 // This import works without a document, storage, renderer or shared Builder state.
 test('the policy imports without a document and holds its defaults', () => {

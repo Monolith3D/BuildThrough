@@ -3,14 +3,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchProjectPayload, normalizePayload, payloadUrl } from './project-payload.js';
-import { formatByteProgress } from './download-progress.js';
-import { updateAssetDownloadPill, updateLoadingOverlayProgress } from './status-chrome.js';
-import { hideLoadOverlayAfterSettled } from './boot.js';
-import { ST } from './state.js';
+import { fetchProjectPayload, normalizePayload, payloadUrl } from './project-payload.ts';
+import { formatByteProgress } from './download-progress.ts';
+import { updateAssetDownloadPill, updateLoadingOverlayProgress } from './status-chrome.ts';
+import { hideLoadOverlayAfterSettled } from './boot.ts';
+import { ST } from './state.ts';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 const eq=(actual:unknown, expected:unknown, msg:string)=>assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg);
 
@@ -39,8 +39,8 @@ globalThis.caches={open:async()=>({
   match:async(key:string)=>kept.get(key)?.clone(), put:async(key:string, response:Response)=>{ kept.set(key, response); },
   keys:async()=>[...kept.keys()].map(url=>({url})), delete:async(request:{url:string})=>kept.delete(request.url),
 })} as unknown as CacheStorage;
-const { followModels, forgetOldModels, modelBytes, modelName }=await import('./model-files.js');
-const { DATASETS }=await import('./datasets.js');
+const { followModels, forgetOldModels, modelBytes, modelName }=await import('./model-files.ts');
+const { DATASETS }=await import('./datasets.ts');
 const addressed=(stem:string, bytes:Uint8Array)=>`variants/projects/${stem}.${createHash('sha256').update(bytes).digest('hex')}.glb`;
 const settled=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -145,8 +145,8 @@ test('sidecar fetch', async () => {
 });
 
 test('the download consent question is gone', async () => {
-  const payload=await import('./project-payload.js');
-  const gallery=await import('../builder/project-gallery.js');
+  const payload=await import('./project-payload.ts');
+  const gallery=await import('../builder/project-gallery.ts');
   for(const name of ['payloadPrompt', 'markPayloadAccepted', 'payloadAccepted', 'payloadCached', 'payloadWorthAsking', 'PAYLOAD_DIALOG_MIN_BYTES'])
     assert.ok(!(name in payload), 'the sidecar module no longer offers '+name);
   eq(Object.keys(gallery).sort(), ['admittedProject'],

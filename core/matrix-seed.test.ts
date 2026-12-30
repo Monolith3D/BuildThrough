@@ -1,10 +1,10 @@
 // The rows of a decision matrix follow the imported CAD: what a new import adds, keeps and drops.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ManifestDocument } from './bom.js';
-import type { MatrixSection } from './matrix-document.js';
-import { importedMatrixStructure, matrixSourceLabel, matrixSourceSegment, reconcileMatrixWithManifest, seedMatrixFromManifest, stableMatrixId, type SeedMatrixDocument } from './matrix-seed.js';
-import { must } from './checked.js';
+import type { ManifestDocument } from './bom.ts';
+import type { MatrixSection } from './matrix-document.ts';
+import { importedMatrixStructure, matrixSourceLabel, matrixSourceSegment, reconcileMatrixWithManifest, seedMatrixFromManifest, stableMatrixId, type SeedMatrixDocument } from './matrix-seed.ts';
+import { must } from './checked.ts';
 
 /** A model from the path of each part, in order. */
 const model = (parts: Record<string, string>): ManifestDocument => ({ 'project:1': { parts: Object.entries(parts).map(([occId, path]) => ({ occId, rel: path.split('+').map(name => name + ':1') })) } });
