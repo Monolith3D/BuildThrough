@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as appearance from './fusion_appearance_source.ts';
 import { toRgbaBytes } from './glb_materials.ts';
-import { readComponentMeshes, type ComponentMesh, type ComponentMeshes } from './component_meshes.ts';
+import { MESHES_FILE, readComponentMeshes, type ComponentMesh, type ComponentMeshes } from './component_meshes.ts';
 import { encodeGlb, pad4, uniqueName } from '../server/glb.ts';
 import { MissingKeyError, OperationError } from '../server/errors.ts';
 import { compareCodePoints, numberFrom } from '../server/json_value.ts';
@@ -326,6 +326,11 @@ export function buildGeometry(
 }
 
 export function main(): number {
+  const meshes = path.join(REBUILD, MESHES_FILE);
+  if (!fs.existsSync(meshes)) {
+    process.stderr.write(`missing ${meshes}\n`);
+    return 1;
+  }
   const appearances = path.join(REBUILD, 'appearances.json');
   buildGeometry(readComponentMeshes(REBUILD), fs.existsSync(appearances) ? appearances : null);
   return 0;

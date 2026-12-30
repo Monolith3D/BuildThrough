@@ -21,7 +21,7 @@ const head = (text: string, count: number): string => {
 export function computeIdentities(meshes: ComponentMeshes): Dict {
   return Object.fromEntries([...meshes].map(([comp, parts]) => {
     const { vertices, faces } = joinedMesh(parts);
-    return [comp, { geomHash: geomHash(vertices, faces), vCount: vertices.length / 3, fCount: faces.length / 3, bodyCount: 1 }];
+    return [comp, { geomHash: faces.length ? geomHash(vertices, faces) : null, vCount: vertices.length / 3, fCount: faces.length / 3, bodyCount: 1 }];
   }));
 }
 

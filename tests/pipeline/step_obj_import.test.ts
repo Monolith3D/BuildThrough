@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
 import { test } from 'node:test';
-import { componentMeshes, joinedMesh, nineDigits, objTextHash, readComponentMeshes, writeComponentMeshes, type ComponentMeshes } from '../../pipeline/component_meshes.ts';
+import { componentMeshes, joinedMesh, MESHES_FILE, nineDigits, objTextHash, readComponentMeshes, writeComponentMeshes, type ComponentMeshes } from '../../pipeline/component_meshes.ts';
 import * as bom from '../../pipeline/bom_items.ts';
 import * as manifestModule from '../../pipeline/project_manifest.ts';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
@@ -134,7 +135,10 @@ test('a STEP-only import writes the rebuild contract', { skip }, () => withTemp(
   const source = path.join(root, 'sample.step');
   const output = path.join(root, 'output');
   await writeBoxStep(source);
+  fs.mkdirSync(output, { recursive: true });
+  fs.writeFileSync(path.join(output, MESHES_FILE), 'an earlier import');
   const { meta, meshes } = await stepImport.importStep(source, output);
+  assert.ok(!fs.existsSync(path.join(output, MESHES_FILE)), 'the meshes of an earlier import are gone');
   assert.equal(meta.mode, 'step');
   assert.equal(meta.mesh_rule, MESH_METHOD);
   assert.ok((meta.occurrences as number) >= 1);
@@ -196,7 +200,7 @@ test('a component without a colour in the STEP takes the material most of its bo
 
 test('meshes keep the order, the rounding and the identity they had as OBJ text', () => withTemp('builder-component-meshes-', root => {
   assert.deepEqual([513 / 512, 515 / 512, 1 / 3, -1 / 3, 7, 1234567.125].map(nineDigits), [1.00195312, 1.00585938, 0.333333333, -0.333333333, 7, 1234567.12], 'a tie goes to the even digit');
-  assert.ok(Object.is(nineDigits(-0), -0));
+  for (const value of [-0, Infinity, -Infinity, NaN]) assert.ok(Object.is(nineDigits(value), value));
   const verts = Float64Array.from([5, 5, 5, 0, 0, 0, 1, 0, 0, 0, 1 / 3, 0, 9, 9, 9]), normals = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0]);
   const plate = { verts, normals, tris: Int32Array.from([3, 1, 2, 0, 1, 2]), looks: ['Steel', 'Brass'] }, bare = { ...plate, normals: new Float64Array(0), tris: Int32Array.from([1, 2, 3]), looks: ['Steel'] };
   const meshes = componentMeshes([plate, bare], new Map([['Steel', [1 / 3, 0, 1]], ['Brass', [1, 1, 0]]]));
@@ -214,6 +218,15 @@ test('meshes keep the order, the rounding and the identity they had as OBJ text'
   assert.throws(() => readComponentMeshes(root), /missing component meshes/);
   writeComponentMeshes(root, stored);
   assert.deepEqual(readComponentMeshes(root), stored);
+  const file = path.join(root, MESHES_FILE), whole = fs.readFileSync(file);
+  for (const bytes of [Buffer.alloc(0), whole.subarray(0, whole.length / 2)]) {
+    fs.writeFileSync(file, bytes);
+    assert.throws(() => readComponentMeshes(root), /component_meshes\.bin: cannot be read/);
+  }
+  for (const value of [null, { format: 'component-meshes-v0', meshes: stored }, { format: 'component-meshes-v1' }, { format: 'component-meshes-v1', meshes: { Plate: [] } }]) {
+    fs.writeFileSync(file, v8.serialize(value));
+    assert.throws(() => readComponentMeshes(root), /format must be component-meshes-v1/);
+  }
 }));
 
 // Component keys. The runtime library is keyed by source_fidelity.componentKey of each component name, so two

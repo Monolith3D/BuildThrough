@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { f64At, i32At } from '../server/checked.ts';
-import { InputError, OperationError } from '../server/errors.ts';
+import { errorText, InputError, OperationError } from '../server/errors.ts';
 import { formatSignificant, toFixedHalfEven } from '../server/rounding.ts';
 import { sani } from '../server/text.ts';
 
@@ -16,7 +16,7 @@ export const MESHES_FILE = 'component_meshes.bin';
 const FORMAT = 'component-meshes-v1';
 
 export function nineDigits(value: number): number {
-  if (value === 0) return value;
+  if (value === 0 || !Number.isFinite(value)) return value;
   return Math.fround(value) === value || !(Math.abs(value) < 1e6) ? Number(formatSignificant(value, 9)) : Number(value.toPrecision(9));
 }
 
@@ -95,7 +95,8 @@ export function writeComponentMeshes(dir: string, meshes: ComponentMeshes): void
 export function readComponentMeshes(dir: string): ComponentMeshes {
   const file = path.join(dir, MESHES_FILE);
   if (!fs.existsSync(file)) throw new OperationError(`missing component meshes: ${file}`);
-  const stored = v8.deserialize(fs.readFileSync(file)) as { format?: unknown; meshes: ComponentMeshes };
-  if (stored.format !== FORMAT) throw new InputError(`${file}: format must be ${FORMAT}`);
-  return stored.meshes;
+  let stored: { format?: unknown; meshes?: unknown } | null;
+  try { stored = v8.deserialize(fs.readFileSync(file)) as typeof stored; } catch (error) { throw new InputError(`${file}: cannot be read: ${errorText(error)}`); }
+  if (stored?.format !== FORMAT || !(stored.meshes instanceof Map)) throw new InputError(`${file}: format must be ${FORMAT}`);
+  return stored.meshes as ComponentMeshes;
 }

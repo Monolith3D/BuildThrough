@@ -383,6 +383,7 @@ test('hardware is in the identity anomaly scope', { skip }, () => {
   const [, rows] = fixture('_M3x8 SHCS');
   const report = assetIdentity.detectAnomalies(rows, {});
   assert.deepEqual((report.hard as Dict).missingGeom, ['_M3x8 SHCS']);
+  assert.deepEqual((assetIdentity.detectAnomalies(rows, assetIdentity.computeIdentities(new Map([['_M3x8 SHCS', []]]))).hard as Dict).missingGeom, ['_M3x8 SHCS'], 'a part without triangles has no geometry');
 });
 
 test('a component meshed from its STEP shape is allowed its tessellation deflection, and no more', { skip }, () => {

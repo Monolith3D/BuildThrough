@@ -99,6 +99,9 @@ test('a library part reads one group per finish, each corner once with a unit no
     ['Brass', [[1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 0], [0, 1, 0], [0, 1, 0]], [0, 1, 2]],
     ['Steel - Satin', [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 1, 0]], [[0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 1, 0]], [0, 1, 2, 1, 3, 4]],
   ]);
+  write('usemtl steel', 'f 1//1 2//1 4//1 3//1', 'o lid', 'v 0 0 5', 'f 5//1 -4//1 3//1');
+  const [steel] = objPartGroups(obj, finishes);
+  assert.deepEqual([steel?.[1].length, steel?.[3]], [7, [0, 1, 2, 0, 2, 3, 4, 5, 6]], 'a quad is two triangles, and each body keeps its own corners');
   write('usemtl steel', 'f 1 2 3');
   assert.throws(() => objPartGroups(obj, finishes), /part\.obj: .*without a normal/);
   write('usemtl chrome', 'f 1//1 2//1 3//1');

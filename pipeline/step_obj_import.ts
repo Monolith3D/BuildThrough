@@ -9,7 +9,7 @@ import { roundHalfEven, roundHalfEvenToInteger, toFixedHalfEven } from '../serve
 import { sani, trimText } from '../server/text.ts';
 import { dumps, toFloat } from '../server/storage_json.ts';
 import { geomHash } from './asset_identity.ts';
-import { componentMeshes, objTextHash, writeComponentMeshes, type ComponentMeshes, type NamedBody, type Rgb } from './component_meshes.ts';
+import { componentMeshes, objTextHash, writeComponentMeshes, MESHES_FILE, type ComponentMeshes, type NamedBody, type Rgb } from './component_meshes.ts';
 import * as fas from './fusion_appearance_source.ts';
 import { canonicalMaterialKey, displayMaterialName } from '../core/material-identity.ts';
 import * as oms from './obj_master_split.ts';
@@ -865,6 +865,7 @@ export async function importStep(stepPath: string, outDir: string, options: Impo
   if (options.occurrencesPath) sourcePaths.set('occurrences', options.occurrencesPath);
   const inputHashes: Dict = Object.fromEntries([...sourcePaths].map(([role, target]) => [role, { name: path.basename(target), sha256: fidelity.sha256(target) }]));
   fs.mkdirSync(outDir, { recursive: true });
+  fs.rmSync(path.join(outDir, MESHES_FILE), { force: true });
   const appearanceSource = fas.loadSource(options.appearancesPath ?? null);
   if (appearanceSource) fas.writeSource(path.join(outDir, 'appearances.json'), appearanceSource);
 
