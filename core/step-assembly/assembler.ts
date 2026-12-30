@@ -1,5 +1,5 @@
 import type { Oc } from './kernel.js';
-import type { EmbindObject, Message_ProgressRange, TopLoc_Location, STEPControl_Reader, StepData_StepModel, TDF_Label, TopAbs_ShapeEnumValues, TopoDS_Edge, TopoDS_Shape, gp_Dir, gp_Pnt } from './occt-types.js';
+import type { EmbindObject, STEPControl_Reader, StepData_StepModel, TDF_Label, TopAbs_ShapeEnumValues, TopoDS_Edge, TopoDS_Shape, gp_Dir, gp_Pnt } from './occt-types.js';
 import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.js';
 import { readStepStructure, type StepItemColor, type StepLeaf, type StepStructure } from './step-structure.js';
 import { MATCH_TOLERANCE_MM, fileFrame, matchParts, partKey } from './match.js';
@@ -335,7 +335,7 @@ async function fetchSources(input: AssemblyInput, io: AssemblyIO, stats: Assembl
   return sources
 }
 
-function sourceGeometry(oc: Oc, o: <T>(value: T) => T, progress: () => Message_ProgressRange, location: (matrix: Matrix16) => TopLoc_Location) {
+function sourceGeometry(oc: Oc, o: <T>(value: T) => T, progress: () => import('./occt-types.ts').Message_ProgressRange, location: (matrix: Matrix16) => import('./occt-types.ts').TopLoc_Location) {
   const worldBox = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[], rough = false): number[] | null => {
     const box = o(new oc.Bnd_Box());
     for (const { shape, matrix } of placed) {
