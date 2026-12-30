@@ -33,12 +33,12 @@ const boxes: Record<string, Box> = {
   shortPin: { min: [12, 340, 140], max: [20, 344, 144] },
 };
 for (let k = 0; k < 6; k++) boxes[`pin${k}`] = { min: [12, 10 + 30 * k, 140], max: [20 + k, 14 + 30 * k, 144] };
-function project(dataset: string): Project {
-  const occ = new Map<string, Occurrence>(Object.entries(boxes).map(([id, box]) => [id, {
+function project(dataset: string, parts = boxes, families: Record<string, string[]> = { one: Object.keys(parts) }): Project {
+  const occ = new Map<string, Occurrence>(Object.entries(parts).map(([id, box]) => [id, {
     key: `occ|${id}`, occId: id, geomId: id, name: id, path: [id], scope: [], world: IDENTITY,
     box, local: box, center: boxCenter(box), fastener: null, deflection: null,
   }]));
-  const samples: Sample[] = [{ key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: new Set(occ.keys()), seatsHash: 'one', seat: id => occ.get(id) }];
+  const samples: Sample[] = Object.entries(families).map(([f, ids]) => ({ key: f, params: {}, family: f, label: f, code: f, evaluation: f, occIds: new Set(ids), seatsHash: f, seat: id => occ.get(id) }));
   return { dataset, root, occ, samples, checkSamples: new Map(samples.map(s => [s.family, s])), space: { axes: [], dimensions: [] },
     connections: [], connectionsOf: new Map(), factsHash: 'one', contentHash: 'one', background: new Set() } as unknown as Project;
 }
@@ -79,4 +79,72 @@ test('a lane done with its task sweeps the next pieces of a join another lane is
   assert.ok(sweptOn.filter(id => id === 0).length >= 2, `lane 0 sweeps its own pin and some of the long join's: ${JSON.stringify(sweptOn)}`);
   assert.ok(sweptOn.filter(id => id === 1).length >= 1);
   assert.deepEqual(verdicts(both as unknown as { results: Result[] }), verdicts(single as unknown as { results: Result[] }), 'the answers are the ones of one lane');
+});
+
+test('two slow sweeps share an idle lane, and it never has the requests of both at once', async () => {
+  // Each pin slides in diagonally, past six blocks that stand in the corner of its way.
+  const parts: Record<string, Box> = {};
+  for (const [n, at] of [0, 300].entries()) {
+    parts[`rod${n}`] = { min: [0, at, 0], max: [4, at + 4, 24] };
+    for (let k = 0; k < 6; k++) parts[`block${n}${k}`] = { min: [30, at, 4 * k], max: [34, at + 4, 4 * k + 3] };
+  }
+  const blocks = (i: number) => ({ part: { occ: [1, 2, 3, 4, 5].map(k => `block${i}${k}`) }, how: { kind: 'place', dir: '+z', distance: 40 }, together: true });
+  const rod = (i: number) => ({ part: { occ: [`rod${i}`] }, how: { kind: 'path', via: [[40, 40, 0]] } });
+  const run = async (dataset: string, n: number, rodFirst = false) => {
+    const p = project(dataset, parts), g = emptyGraph(dataset), problems: Problem[] = [], engine = slowOnLanes(p, n, []), lane = new AsyncLocalStorage<number>();
+    g.joins = [0, 1].map(i => { const join = normalizeJoin({ id: `slow${i}`, chapter: 'Bench', base: { part: { occ: [`block${i}0`] } }, inputs: rodFirst && i ? [rod(i), blocks(i)] : [blocks(i), rod(i)], rests: { face: 'LEFT', reason: 'The blocks stand on their sheet face' } }, problems); assert.ok(join); return join; });
+    assert.deepEqual(problems, []);
+    const active = new Map<number, number>(), asked = new Map<number, number>();
+    let most = 0;
+    const slow: GeometryEngine = {
+      ...engine, inLane: (l, work) => lane.run(l.id, () => engine.inLane(l, work)),
+      distanceAdvance: async (_project, _sample, _g, pairs, starts, continues) => {
+        const here = lane.getStore() ?? -1, now = (active.get(here) ?? 0) + 1;
+        active.set(here, now); asked.set(here, (asked.get(here) ?? 0) + 1); most = Math.max(most, now);
+        for (let k = 0; k < 20; k++) await new Promise(resolve => setImmediate(resolve));
+        active.set(here, now - 1);
+        return { calls: 1, events: pairs.map((_, i) => { const round = Number(continues[i]?.['round'] ?? 0); return round < 3 ? { kind: 'paused' as const, at: starts[i] ?? 0, continuation: { round: round + 1 } } : { kind: 'apart' as const, at: 1 }; }) };
+      },
+    };
+    const answer = await withGeometryEngine(slow, () => checkJoins(p, buildModel(p, g), ['slow0', 'slow1'], ['one'], { timeoutMs: 60000 })) as unknown as { results: Result[] };
+    return { most, idle: asked.get(4) ?? 0, verdicts: verdicts(answer) };
+  };
+  const alone = await run('share-one', 1), shared = await run('share-five', 5);
+  assert.deepEqual(alone.verdicts.map(({ status }) => status), ['clear', 'clear']);
+  // Each join takes two lanes for its two inputs, so the fifth one is idle.
+  assert.ok(shared.idle > 0);
+  assert.equal(shared.most, 1);
+  assert.deepEqual(shared.verdicts, alone.verdicts);
+  assert.equal((await run('share-rod-first', 5, true)).most, 1, 'the second join starts with its slow input');
+});
+
+test('a lane lent while its own join waits finishes that request before it sweeps again', async () => {
+  const parts: Record<string, Box> = { ...boxes, rod: { min: [0, 0, 0], max: [4, 4, 24] } };
+  for (let k = 0; k < 6; k++) parts[`block${k}`] = { min: [30, 0, 4 * k], max: [34, 4, 4 * k + 3] };
+  const ids = (start: string) => Object.keys(parts).filter(id => id.startsWith(start)), short = ['shortPlate', 'shortPin'];
+  // Lanes 0 and 2 check the same short join, so lane 2 waits and is lent to the slow join of lane 1. Then the long one opens.
+  const p = project('lent-lane', parts, { one: [...short, 'rod', ...ids('block')], two: [...short, 'plate', ...ids('pin')] }), g = graph('lent-lane'), problems: Problem[] = [];
+  const rests = { face: 'LEFT', reason: 'The blocks stand on their sheet face' };
+  g.joins.push(...[
+    { id: 'stand', chapter: 'Bench', base: { part: { occ: ['block0'] } }, inputs: [{ part: { occ: ids('block').slice(1) }, how: { kind: 'place', dir: '+z', distance: 40 }, together: true }], rests },
+    { id: 'slow', chapter: 'Bench', base: { result: 'stand' }, inputs: [{ part: { occ: ['rod'] }, how: { kind: 'path', via: [[40, 40, 0]] } }] },
+  ].map(join => { const n = normalizeJoin(join, problems); assert.ok(n); return n; }));
+  assert.deepEqual(problems, []);
+  const engine = slowOnLanes(p, 3, []), lane = new AsyncLocalStorage<number>(), active = new Map<number, number>(), lent = new Set<number>(), clashes: number[] = [];
+  const watched: GeometryEngine = {
+    ...engine, inLane: (l, work) => lane.run(l.id, () => engine.inLane(l, work)),
+    withGeometry: (...args) => { const here = lane.getStore() ?? -1; if (active.get(here)) clashes.push(here); return engine.withGeometry(...args); },
+    distanceAdvance: async (_project, _sample, _g, pairs, starts, continues) => {
+      const here = lane.getStore() ?? -1, slow = pairs.some(pr => pr.includes('rod'));
+      if (slow) lent.add(here);
+      active.set(here, (active.get(here) ?? 0) + 1);
+      for (let k = 0; k < (slow ? 200 : 60); k++) await new Promise(resolve => setImmediate(resolve));
+      active.set(here, (active.get(here) ?? 0) - 1);
+      return { calls: 1, events: pairs.map((_, i) => { const round = Number(continues[i]?.['round'] ?? 0); return round < (slow ? 2 : 6) ? { kind: 'paused' as const, at: starts[i] ?? 0, continuation: { round: round + 1 } } : { kind: 'apart' as const, at: 1 }; }) };
+    },
+  };
+  const answer = await withGeometryEngine(watched, () => checkJoins(p, buildModel(p, g), ['short', 'slow', 'long'], ['one', 'two'], { timeoutMs: 60000 })) as unknown as { results: Result[] };
+  assert.deepEqual(answer.results.map(({ status }) => status), ['clear', 'clear', 'clear', 'clear']);
+  assert.ok(lent.has(2), `lane 2 helps the slow join: ${JSON.stringify([...lent])}`);
+  assert.deepEqual(clashes, []);
 });

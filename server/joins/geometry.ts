@@ -520,6 +520,7 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
       } finally {
         working(waiting.id, 1);
       }
+      await lentLanes.get(waiting.id);
     }
     else await running;
     for (const key of [k.key, k.bare]) forgetAnswer(answerFile(project.dataset, key));
@@ -550,41 +551,62 @@ const sweeping = new Map<string, Promise<void>>();
 const sweepKey = (project: Project, key: string): string => `${project.dataset}|${key}`;
 const laneNow = new AsyncLocalStorage<GeometryLane>();
 const sweepingLanes = new Set<number>();
-const claimedLanes = new Set<number>();
+const claimedLanes = new Map<number, number>();
 const taskLanes = new Map<number, number>();
-const working = (id: number, by: number): void => { taskLanes.set(id, (taskLanes.get(id) ?? 0) + by); };
-const spareLanes = (here: GeometryLane): GeometryLane[] => lanesFor(laneCount()).filter(lane => lane.id !== here.id && !(taskLanes.get(lane.id) ?? 0) && !sweepingLanes.has(lane.id) && !claimedLanes.has(lane.id));
+const lentLanes = new Map<number, Promise<unknown>>();
+const joinLanes = new Map<number, Promise<unknown>>();
+const working = (id: number, by: number, lanes = taskLanes): void => { lanes.set(id, (lanes.get(id) ?? 0) + by); };
+const claim = (id: number, by: number): void => working(id, by, claimedLanes);
+const spareLanes = (here: GeometryLane): GeometryLane[] => lanesFor(laneCount()).filter(lane => lane.id !== here.id && !(taskLanes.get(lane.id) ?? 0) && !sweepingLanes.has(lane.id) && !claimedLanes.get(lane.id));
 
 interface OpenJoin { left: () => number; run: () => Promise<void>; helping: Promise<void>[] }
 const openJoins = new Set<OpenJoin>();
 async function helpJoins(lane: GeometryLane): Promise<void> {
   for (; ;) {
-    let best: OpenJoin | null = null;
-    for (const j of openJoins) if (j.left() > 0 && (!best || j.left() > best.left())) best = j;
-    if (!best) return;
-    claimedLanes.add(lane.id);
-    const running = best.run();
-    best.helping.push(running.catch(() => undefined));
-    try { await running; } finally { claimedLanes.delete(lane.id); }
+    claim(lane.id, 1);
+    try {
+      await Promise.all([lentLanes.get(lane.id), joinLanes.get(lane.id)]);
+      let best: OpenJoin | null = null;
+      for (const j of openJoins) if (j.left() > 0 && (!best || j.left() > best.left())) best = j;
+      if (!best) return;
+      const running = best.run();
+      best.helping.push(running.catch(() => undefined));
+      await running;
+    } finally { claim(lane.id, -1); }
+  }
+}
+
+async function borrowed<T>(lane: GeometryLane, by: Map<number, Promise<unknown>>, work: () => Promise<T>): Promise<T> {
+  claim(lane.id, 1);
+  const running = work();
+  by.set(lane.id, running.catch(() => undefined));
+  try { return await running; } finally {
+    by.delete(lane.id);
+    claim(lane.id, -1);
   }
 }
 
 const byPair = <T>(pairs: [string, string][], answer: T[]): Map<string, T> => new Map(pairs.map((pr, i) => [pairKey(...pr), answer[i] as T]));
-function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number, run: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Required<Pick<Probe, 'bound' | 'depth' | 'common'>> {
+function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number, run: <T>(work: () => Promise<T>) => Promise<T> = work => work()): Required<Pick<Probe, 'bound' | 'depth' | 'common' | 'advance'>> {
   const timeout = (): number => remainingMs(requestDeadline, 600000);
   return {
     bound: async (poses, pairs, within, decide) => byPair(pairs, await run(() => distanceBounds(project, sm.sample, g, pairs, sourcePoses(poses), BOUND_CAP_MM, timeout(), within, decide))),
     depth: async (poses, pairs) => byPair(pairs, (await run(() => distanceDepth(project, sm.sample, g, pairs, sourcePoses(poses), timeout()))).map(v => v ?? -1)),
     common: async (poses, pairs) => byPair(pairs, (await run(() => distanceCommon(project, sm.sample, g, pairs, sourcePoses(poses), timeout()))).map(v => v ?? { volume: -1, small: -1 })),
+    advance: async (from, to, pairs, starts, continues, turn) => {
+      const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle, travel: toSource(g, turn.travel) } : undefined;
+      const { events, calls } = await run(() => distanceAdvance(project, sm.sample, g, pairs, starts, continues, sourcePoses(from), sourcePoses(to), TOUCH_MM, BOUND_CAP_MM, inSource, timeout()));
+      return { events: byPair(pairs, events), calls };
+    },
   };
 }
 function laneProbe(project: Project, sm: SampleModel, g: BuildGeometry, lane: GeometryLane, involved: ReadonlySet<string>, sourcePoses: (poses: Map<string, Pose>) => Record<string, number[]>, requestDeadline: number): Probe {
   const own: BuildGeometry = { ...g, meshed: new Set(), meshGen: -1 };
-  const there = <T>(work: () => Promise<T>): Promise<T> => inLane(lane, work);
+  const there = <T>(work: () => Promise<T>): Promise<T> => inLane(lane, work), asked = meshProbe(project, sm, own, sourcePoses, requestDeadline, there);
   return {
     measure: () => Promise.reject(new GeometryUnavailable('an exact distance is measured in the sweep\'s own session')), warm: () => {
       unread(there(() => ensureMeshes(project, sm.sample, own, involved, remainingMs(requestDeadline, 600000))));
-    }, ...meshProbe(project, sm, own, sourcePoses, requestDeadline, there)
+    }, ...asked, advance: (...route) => borrowed(lane, lentLanes, () => asked.advance(...route))
   };
 }
 
@@ -601,11 +623,6 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
           return cur ? spareLanes(cur).map(lane => into(remote, lane, () => laneProbe(project, sm, g, lane, involved, sourcePoses, requestDeadline))) : [];
         },
         measure: (poses, pairs) => mover.measure(poses, pairs, requestDeadline),
-        advance: async (from, to, pairs, starts, continues, turn) => {
-          const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle, travel: toSource(g, turn.travel) } : undefined;
-          const ans = await distanceAdvance(project, sm.sample, g, pairs, starts, continues, mover.sourcePoses(from), mover.sourcePoses(to), TOUCH_MM, BOUND_CAP_MM, inSource, remainingMs(requestDeadline, 600000));
-          return { events: byPair(pairs, ans.events), calls: ans.calls };
-        },
         ...meshProbe(project, sm, g, sourcePoses, requestDeadline),
       };
       for (const other of probe.others?.() ?? []) other.warm?.();
@@ -650,7 +667,7 @@ async function checkOne(project: Project, sm: SampleModel, catalog: Catalog, joi
   const done: ({ ok: PieceResult } | { error: unknown })[] = [];
   const here = laneNow.getStore();
   const lanes = here ? [here, ...spareLanes(here).slice(0, Math.max(0, jobs.length - 1))] : [];
-  for (const lane of lanes.slice(1)) claimedLanes.add(lane.id);
+  for (const lane of lanes.slice(1)) claim(lane.id, 1);
   let next = 0;
   const runJob = async (): Promise<void> => {
     while (next < jobs.length) {
@@ -669,11 +686,13 @@ async function checkOne(project: Project, sm: SampleModel, catalog: Catalog, joi
   const open: OpenJoin = { left: () => jobs.length - next, run: runJob, helping: [] };
   openJoins.add(open);
   try {
-    if (lanes.length > 1) await Promise.all(lanes.map((lane, i) => i === 0 ? runJob() : inLane(lane, () => laneNow.run(lane, runJob))));
+    if (lanes.length > 1) await Promise.all(lanes.map((lane, i) => i === 0 ? runJob() : borrowed(lane, joinLanes, () => {
+      claim(lane.id, -1);
+      return inLane(lane, () => laneNow.run(lane, runJob));
+    })));
     else await runJob();
   } finally {
     openJoins.delete(open);
-    for (const lane of lanes.slice(1)) claimedLanes.delete(lane.id);
   }
   await Promise.all(open.helping);
   for (const [at, { op, pieces }] of work.entries()) {
@@ -855,15 +874,15 @@ export function checkJoins(project: Project, model: GraphModel, joins: string[],
     };
     const lanes = lanesFor(Math.min(laneCount(), Math.max(1, tasks.length)));
     let nextTask = 0;
+    for (const lane of lanes) working(lane.id, 1);
     await Promise.all(lanes.map(lane => inLane(lane, () => laneNow.run(lane, async () => {
-      while (nextTask < tasks.length) {
-        working(lane.id, 1);
-        try {
+      try {
+        while (nextTask < tasks.length) {
           const task = tasks[nextTask++] as Task;
           await withProofScope(() => runTask(task), { fresh: true });
-        } finally {
-          working(lane.id, -1);
         }
+      } finally {
+        working(lane.id, -1);
       }
       await helpJoins(lane);
     }))));
