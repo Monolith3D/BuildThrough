@@ -10,7 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { must } from '../../server/checked.ts';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { type BriefAnswer, codes, type Json, problemsOf, type WalkAnswer } from './joins_answer.support.ts';
+import { at, must } from '../../server/checked.ts';
+import type { Problem } from '../../server/joins/model.ts';
 import { openGuide, standsOf } from './opened_guide.support.ts';
 
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-test-'));
@@ -26,44 +29,42 @@ for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_P
 const { compiledGuide, fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { normalizeJoin } = await import('../../server/joins/model.ts');
 
-type Json = Record<string, any>;
 let rev = 0;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 
 test.after(() => fs.rmSync(store, { recursive: true, force: true }));
 
 test('a malformed join is refused before anything resolves', () => {
-  const problems: Json[] = [];
-  normalizeJoin({ base: { name: 'x' }, inputs: [{ part: 'y' }] }, problems as never);
+  const problems: Problem[] = [];
+  normalizeJoin({ base: { name: 'x' }, inputs: [{ part: 'y' }] }, problems);
   assert.ok(problems.some(p => p.code === 'BAD_SHAPE' && /how is required/.test(p.message)));
-  const more: Json[] = [];
-  normalizeJoin({ verb: 'reference', parts: ['a'], walk: 'early' }, more as never);
+  const more: Problem[] = [];
+  normalizeJoin({ verb: 'reference', parts: ['a'], walk: 'early' }, more);
   assert.ok(more.some(p => /has no walk/.test(p.message)));
-  const retired: Json[] = [];
-  normalizeJoin({ verb: 'reference', parts: ['a'], each: 'steps' }, retired as never);
+  const retired: Problem[] = [];
+  normalizeJoin({ verb: 'reference', parts: ['a'], each: 'steps' }, retired);
   assert.ok(retired.some(p => /each is not part of a join/.test(p.message)), 'each is retired: copies are instances');
 });
 
 test('the enclosure is one parametric design: families and sizes, one sample per family', async () => {
-  const answer = await handle({ op: 'configuration', dataset: 'enclosure' }) as Json;
+  const answer = await handle({ op: 'configuration', dataset: 'enclosure' }) as Answer & { space: { axes: unknown; dimensions: { id: string; min: number; max: number; step: number }[] }; samples: unknown[] };
   assert.equal(answer['ok'], true, JSON.stringify(answer).slice(0, 300));
-  assert.deepEqual(answer['space'].axes, [{ id: 'family', values: ['FL', 'FI'] }]);
-  assert.deepEqual(answer['space'].dimensions.map((d: Json) => [d.id, d.min, d.max, d.step]), [['build_x', 250, 600, 50], ['build_y', 250, 600, 50], ['build_z', 250, 600, 50]]);
-  assert.equal(answer['samples'].length, 2);
+  assert.deepEqual(answer.space.axes, [{ id: 'family', values: ['FL', 'FI'] }]);
+  assert.deepEqual(answer.space.dimensions.map(d => [d.id, d.min, d.max, d.step]), [['build_x', 250, 600, 50], ['build_y', 250, 600, 50], ['build_z', 250, 600, 50]]);
+  assert.equal(answer.samples.length, 2);
   // A family's sizes differ by their straights, never by their joins: each family is checked at one sample.
   assert.deepEqual(answer['checkedAt'], { FL: 'FL 250x250x250', FI: 'FI 250x250x250' });
   assert.equal(answer['coverage'], undefined, 'no coverage points: nothing is checked per size');
   // A configuration is parameter values. A size its CAD is not drawn at is refused, naming the samples.
-  const far = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 600, build_y: 600, build_z: 600 }, name: '*back_sheet' }) as Json;
+  const far = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 600, build_y: 600, build_z: 600 }, name: '*back_sheet' });
   assert.equal(far['ok'], false);
   assert.ok(codes(far).includes('UNKNOWN_CONFIG'));
-  assert.ok(far['problems'][0].alternatives.includes('config: "FI 250x250x250"'));
-  const near = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 250, build_y: 250, build_z: 250 }, name: '*back_sheet' }) as Json;
+  assert.ok(at(problemsOf(far), 0).alternatives?.includes('config: "FI 250x250x250"'));
+  const near = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 250, build_y: 250, build_z: 250 }, name: '*back_sheet' });
   assert.equal(near['ok'], true);
   assert.equal(near['sample'], 'FI 250x250x250');
 });
@@ -106,7 +107,7 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
 
   // One deliberate bad write per check, each refused with its code and nothing changed.
   const before = rev;
-  const refused: [string, Json][] = [
+  const refused: [string, Request][] = [
     ['UNKNOWN_PART', { op: 'add', join: { base: { result: 'rear_install' }, inputs: [{ part: { name: 'M3_Threaded_Inset' }, how: { kind: 'place', dir: '+z', distance: 20 } }] } }],
     ['JOINED_TWICE', { op: 'add', join: { base: { result: 'rear_install' }, inputs: [{ part: { name: 'latch_pin_x60', in: '*_Back' }, how: { kind: 'place', dir: '+z', distance: 20 } }] } }],
     ['RESULT_CONSUMED', { op: 'add', join: { base: { result: 'rear_install' }, inputs: [{ result: 'corner_prep', in: '*_Back', how: { kind: 'place', dir: '+z', distance: 100 } }] } }],
@@ -127,7 +128,7 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
     assert.ok(codes(answer).includes(code), `${code} expected, got ${codes(answer).join(', ')}: ${JSON.stringify(answer['problems']).slice(0, 300)}`);
   }
   const stale = await handle({ op: 'set-text', dataset: 'enclosure', expectedRev: rev - 1, id: 'rear_install', title: 'x' });
-  assert.ok(codes(stale as Json).includes('STALE_REVISION'));
+  assert.ok(codes(stale).includes('STALE_REVISION'));
   assert.equal(rev, before, 'no refused write changed the revision');
 
   // A screw before the parts it clamps (verified connection) is refused.
@@ -138,21 +139,21 @@ test('the enclosure authors through the API, refuses bad writes, and compiles on
   ] } });
   assert.ok(codes(order).includes('CONNECTION_ORDER'), JSON.stringify(order['problems']).slice(0, 300));
   // Its alternatives name moving the screw to the join where the clamped part is present, first.
-  const orderProblem = (order['problems'] as Json[]).find(p => p.code === 'CONNECTION_ORDER') as Json;
-  assert.match(String((orderProblem['alternatives'] as string[])[0]), /^if M3X16 SHCS fastens .+ leave it out of vertical_prep and install it in /, JSON.stringify(orderProblem));
+  const orderProblem = must(problemsOf(order).find(p => p.code === 'CONNECTION_ORDER'), 'CONNECTION_ORDER');
+  assert.match(String(orderProblem.alternatives?.[0]), /^if M3X16 SHCS fastens .+ leave it out of vertical_prep and install it in /, JSON.stringify(orderProblem));
 
   // The walk: prep branches first (early), the bench, then the frame.
-  const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as Json;
-  assert.deepEqual([...new Set(walk['steps'].map((s: Json) => s.join))], ['corner_prep', 'vertical_prep', 'back_sheet', 'vertical_install', 'rear_install']);
-  assert.ok(walk['steps'].length > 4, 'independent installations expose their own displayed operation heads');
-  const fixed = walk['steps'].find((s: Json) => s.join === 'vertical_prep');
+  const walk = await handle({ op: 'walk', dataset: 'enclosure' }) as WalkAnswer;
+  assert.deepEqual([...new Set(walk.steps.map(s => s.join))], ['corner_prep', 'vertical_prep', 'back_sheet', 'vertical_install', 'rear_install']);
+  assert.ok(walk.steps.length > 4, 'independent installations expose their own displayed operation heads');
+  const fixed = must(walk.steps.find(s => s.join === 'vertical_prep'), 'vertical_prep');
   // Split verticals: the fixed frame, no FL.
   assert.deepEqual(fixed.families, ['FI'], 'the split verticals are a fixed-frame step');
   assert.deepEqual(fixed.samples, ['FI 250x250x250']);
-  for (const step of walk['steps'].filter((s: Json) => !String(s.join).startsWith('vertical_'))) assert.deepEqual(step.families, ['FL', 'FI'], `${step.join} plays in both families`);
+  for (const step of walk.steps.filter(s => !s.join.startsWith('vertical_'))) assert.deepEqual(step.families, ['FL', 'FI'], `${step.join} plays in both families`);
 
   // One guide for every configuration.
-  const compiled = await handle({ op: 'compile', dataset: 'enclosure' }) as Json;
+  const compiled = await handle({ op: 'compile', dataset: 'enclosure' });
   assert.equal(compiled['ok'], true, JSON.stringify(compiled).slice(0, 1200));
   const guide = await compiledGuide(), { loadProject } = await import('../../server/joins/project.ts'), project = await loadProject('enclosure');
   const nameOf = (part: string): string => project.occ.get(part.slice(4))?.name ?? '', installs = new Map<string, Set<string>>();
@@ -195,35 +196,35 @@ test('the Builder beat: a path and a hinged arrival play their legs as consecuti
   });
   // Independent installations keep their own stops unless a coherent batch is declared.
   const one = beatsOf([op('a', 0, [['line', [0, 0, 10], [0, 0, 0]]]), op('b', 1, [['line', [0, 0, 10], [0, 0, 0]]]), op('c', 2, [['line', [0, 0, 10], [0, 0, 0]]])] as never);
-  assert.deepEqual(one.map((b: Json) => b.moves.length), [1, 1, 1]);
+  assert.deepEqual(one.map(b => b.moves.length), [1, 1, 1]);
   // Merely being already shown does not make two actuates one operation.
   const shown = beatsOf([op('a', 0, [['line', [0, 0, 0], [0, 0, 10]]], { kind: 'actuate' }), op('b', 1, [['line', [0, 0, 0], [0, 0, 10]]], { kind: 'actuate' })] as never);
-  assert.deepEqual(shown.map((b: Json) => b.moves.length), [1, 1]);
+  assert.deepEqual(shown.map(b => b.moves.length), [1, 1]);
   assert.ok(shown.every(beat => !beat.continues));
   // A dogleg of one part: its second leg is the next beat, and the part arriving after it a beat of its own.
   const dogleg = beatsOf([op('a', 0, [['line', [100, 0, 100], [0, 0, 100]], ['line', [0, 0, 100], [0, 0, 0]]]), op('b', 1, [['line', [0, 0, 10], [0, 0, 0]]])] as never);
-  assert.deepEqual(dogleg.map((b: Json) => b.moves.map((m: Json) => m.ops[0].key)), [['a'], ['a'], ['b']]);
+  assert.deepEqual(dogleg.map(b => b.moves.map(m => at(m.ops, 0).key)), [['a'], ['a'], ['b']]);
   // A hinged arrival: every turn a beat of its own, each leg held open a beat.
   const door = beatsOf([op('d', 0, [['turn', [0, 0, 50], [0, 0, 50], 0, 1.57], ['line', [0, 0, 50], [0, 0, 5], 1.57, 1.57], ['line', [0, 0, 5], [0, 0, 0], 1.57, 1.57], ['turn', [0, 0, 0], [0, 0, 0], 1.57, 0]])] as never);
-  assert.deepEqual(door.map((b: Json) => b.kind), ['turn', 'line', 'line', 'turn']);
+  assert.deepEqual(door.map(b => b.kind), ['turn', 'line', 'line', 'turn']);
 });
 
 test('deflection facts are declared through the API by name pattern, refused when a pattern names nothing', async () => {
   // Every deflection write names the facts revision, and names the partners the part deflects into.
-  const stale = await handle({ op: 'declare-deflection', dataset: 'enclosure', component: '*_seal_tape_*', deflects: 'spring', into: ['*_back_sheet'], reason: 'x' } as never) as Json;
+  const stale = await handle({ op: 'declare-deflection', dataset: 'enclosure', component: '*_seal_tape_*', deflects: 'spring', into: ['*_back_sheet'], reason: 'x' });
   assert.ok(codes(stale).includes('STALE_REVISION'));
-  const noInto = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*_seal_tape_*', deflects: 'spring', reason: 'x' } as never) as Json;
+  const noInto = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*_seal_tape_*', deflects: 'spring', reason: 'x' });
   assert.ok(codes(noInto).includes('BAD_SHAPE'), 'an excuse applies to declared partners only');
-  const everything = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*', deflects: 'spring', into: ['*'], reason: 'x' } as never) as Json;
+  const everything = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*', deflects: 'spring', into: ['*'], reason: 'x' });
   assert.ok(codes(everything).includes('BROAD_DECLARATION'), 'one declaration cannot excuse the whole design');
-  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*_seal_tape_*', deflects: 'spring', into: ['*_back_sheet', 'HFSB5-2020-*'], reason: 'Seal tape is compressed by the sheet and the frame at its seat.' } as never) as Json;
+  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*_seal_tape_*', deflects: 'spring', into: ['*_back_sheet', 'HFSB5-2020-*'], reason: 'Seal tape is compressed by the sheet and the frame at its seat.' }) as Answer & { declaration: { components: string[] } };
   assert.equal(declared['ok'], true, JSON.stringify(declared).slice(0, 400));
   // One declaration covers the tape of every size and family.
-  assert.ok(declared['declaration'].components.includes('FI_300_seal_tape_back') && declared['declaration'].components.includes('FL_250_seal_tape_back'));
+  assert.ok(declared.declaration.components.includes('FI_300_seal_tape_back') && declared.declaration.components.includes('FL_250_seal_tape_back'));
   assert.equal(declared['rev'], 1);
-  const nothing = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'latch_pin_x60', deflects: 'flexure', into: ['*_rear_pannel'], reason: 'A clip.' } as never) as Json;
+  const nothing = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'latch_pin_x60', deflects: 'flexure', into: ['*_rear_pannel'], reason: 'A clip.' });
   assert.ok(codes(nothing).includes('UNKNOWN_PART'), JSON.stringify(nothing).slice(0, 300));
-  const conflict = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'FI_300_seal_tape_*', deflects: 'flexure', into: ['*_back_sheet'], reason: 'Again.' } as never) as Json;
+  const conflict = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 1, component: 'FI_300_seal_tape_*', deflects: 'flexure', into: ['*_back_sheet'], reason: 'Again.' });
   assert.ok(codes(conflict).includes('DEFLECTION_CONFLICT'));
   // The project reads it: the tape deflects into the sheet and the frame.
   const { loadProject } = await import('../../server/joins/project.ts');
@@ -231,31 +232,31 @@ test('deflection facts are declared through the API by name pattern, refused whe
   const tape = [...project.occ.values()].find(o => o.name === 'FI_300_seal_tape_back');
   assert.equal(tape?.deflection?.kind, 'spring');
   assert.ok(tape?.deflection?.into?.includes('FI_300_back_sheet'));
-  const listed = await handle({ op: 'facts', dataset: 'enclosure' } as never) as Json;
-  assert.deepEqual(listed['deflections'].map((d: Json) => d.component), ['*_seal_tape_*']);
-  const removed = await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: 1, component: '*_seal_tape_*' } as never) as Json;
-  assert.ok(removed['removed'].length > 7);
-  assert.ok(codes(await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: 2, component: '*_seal_tape_*' } as never) as Json).includes('UNKNOWN_DEFLECTION'));
+  const listed = await handle({ op: 'facts', dataset: 'enclosure' });
+  assert.deepEqual((listed['deflections'] as { component: string }[]).map(d => d.component), ['*_seal_tape_*']);
+  const removed = await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: 1, component: '*_seal_tape_*' });
+  assert.ok((removed['removed'] as unknown[]).length > 7);
+  assert.ok(codes(await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: 2, component: '*_seal_tape_*' })).includes('UNKNOWN_DEFLECTION'));
 });
 
 test('a path waypoint can be moves along relative directions, resolved for each copy of a template', async () => {
   const brief = await handle({ op: 'brief', dataset: 'enclosure', config: 'FI 250x250x250', join: {
     base: { name: 'FI_*_upright_a_x6', in: '*Left_Flap*' },
     inputs: [{ part: { name: 'M3X16 SHCS', parent: 'FI_*' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 13 }, { dir: 'base:+x', distance: 20 }], [{ dir: 'head', distance: 13 }]] } }],
-  } } as never) as Json;
+  } }) as BriefAnswer;
   assert.equal(brief['ok'], true, JSON.stringify(brief).slice(0, 400));
-  const arrivals = brief['samples'][0].instances.flatMap((i: Json) => i.arrivals);
+  const arrivals = must(at(brief.samples, 0).instances, 'instances').flatMap(i => i.arrivals);
   assert.ok(arrivals.length >= 1);
   for (const a of arrivals) {
     assert.equal(a.kind, 'path');
     assert.equal(a.screw, true, 'a fastener whose last leg runs along its axis is screwed in');
   }
-  const bad = await handle({ op: 'brief', dataset: 'enclosure', join: { base: { name: 'FI_*_upright_a_x6' }, inputs: [{ part: { name: 'FI_*_upright_b_x6' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 5 }]] } }] } } as never) as Json;
-  assert.ok((bad['problems'] as Json[]).some(p => p.code === 'BAD_DIRECTION'), 'head needs a fastener');
+  const bad = await handle({ op: 'brief', dataset: 'enclosure', join: { base: { name: 'FI_*_upright_a_x6' }, inputs: [{ part: { name: 'FI_*_upright_b_x6' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 5 }]] } }] } });
+  assert.ok(problemsOf(bad).some(p => p.code === 'BAD_DIRECTION'), 'head needs a fastener');
 });
 
 test('review fixes: refusals that used to be accepted, a stale write-sequence, a hinge that played nothing, coverage over unchecked joins', async () => {
-  const rev0 = (await handle({ op: 'graph', dataset: 'enclosure' } as never) as Json)['rev'] as number;
+  const rev0 = (await handle({ op: 'graph', dataset: 'enclosure' }))['rev'] as number;
   rev = rev0;
   // A part named twice in one join arrives once: refused, naming both.
   const twice = await write({ op: 'add', join: { base: { result: 'rear_install' }, inputs: [
@@ -288,15 +289,15 @@ test('review fixes: refusals that used to be accepted, a stale write-sequence, a
   const titled = await write({ op: 'set-text', id: 'rear_install', title: 'Clip the rear panel on' });
   assert.equal(titled['ok'], true);
   // The guide teaches the first corner and the first vertical, and shows the other copies done: derived.
-  const walked = await handle({ op: 'walk', dataset: 'enclosure' } as never) as Json;
-  assert.ok(walked['steps'].some((x: Json) => x.key === 'js_corner_prep_copies' && x.kind === 'copies'), 'the copies of the corner are one copies step');
+  const walked = await handle({ op: 'walk', dataset: 'enclosure' }) as WalkAnswer;
+  assert.ok(walked.steps.some(x => x.key === 'js_corner_prep_copies' && x.kind === 'copies'), 'the copies of the corner are one copies step');
   // Retired legacy sync ops redirect to build, and build requires a matching expectedRev.
   for (const retired of ['write-sequence', 'adopt', 'install-preview']) {
-    const redirected = await handle({ op: retired, dataset: 'enclosure', expectedRev: rev } as never) as Json;
+    const redirected = await handle({ op: retired, dataset: 'enclosure', expectedRev: rev });
     assert.ok(codes(redirected).includes('RENAMED_OP'), `${retired}: ${JSON.stringify(redirected).slice(0, 300)}`);
   }
-  assert.ok(codes(await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev - 1 } as never) as Json).includes('STALE_REVISION'), 'build names the revision it ships');
-  const preview = await handle({ op: 'compile', dataset: 'enclosure', arrivals: false } as never) as Json;
+  assert.ok(codes(await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev - 1 })).includes('STALE_REVISION'), 'build names the revision it ships');
+  const preview = await handle({ op: 'compile', dataset: 'enclosure', arrivals: false });
   assert.equal(preview.ok, true);
   assert.equal(preview.rev, rev);
   const shipped = await compiledGuide();
@@ -304,12 +305,12 @@ test('review fixes: refusals that used to be accepted, a stale write-sequence, a
   assert.equal(shipped.rev, rev);
   // With no CAD source, a check answers unchecked, and its family is not called checked. A stored size
   // names its family, which is checked once, at its check sample.
-  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', joins: ['rear_install'] } as never) as Json;
+  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', joins: ['rear_install'] });
   assert.equal(checked['ok'], true, JSON.stringify(checked).slice(0, 300));
-  const families = checked['families'] as Json[];
+  const families = checked['families'] as { family: string; checkedAt: string; status: string; notChecked: string[] }[];
   assert.deepEqual(families.map(f => [f.family, f.checkedAt]), [['FI', 'FI 250x250x250']]);
-  assert.ok(/partly checked/.test(families[0]?.status) && families[0]?.notChecked.includes('rear_install'), JSON.stringify(families[0]));
-  assert.equal((checked['results'] as Json[]).filter(r => r.join === 'rear_install').length, 1, 'one check of the join for the family');
+  assert.ok(/partly checked/.test(at(families, 0).status) && at(families, 0).notChecked.includes('rear_install'), JSON.stringify(families[0]));
+  assert.equal((checked['results'] as { join: string }[]).filter(r => r.join === 'rear_install').length, 1, 'one check of the join for the family');
 });
 
 /** A stand-in for a configuration's solid catalog: each part one solid, its identity its geometry id, at its seat. */
@@ -331,14 +332,14 @@ test('a sweep is keyed by the identity of the solids it can meet, never by their
   assert.ok(sm && op, 'rear install has an operation at FI 250');
   // The rear panel's first corner, swept on its own as a unit part is.
   const corner = op.movers.find(id => project.occ.get(id)?.name === '[a]_gusset_x12') as string;
-  const base = testing.keyOf(project, sm as never, seatCatalog(sm as never, project) as never, op, [corner]);
+  const base = testing.keyOf(project, sm, seatCatalog(sm, project) as never, op, [corner]);
   assert.ok(base && base.partners.length, 'the corner can meet frame members');
   // A partner with the same box and another solid (a hollow member where a filled one was) is another situation.
   const member = base.partners.find(id => /HFSB5/.test(project.occ.get(id)?.name ?? '')) as string;
-  const hollow = testing.keyOf(project, sm as never, seatCatalog(sm as never, project, id => id === member ? 'hollow' : project.occ.get(id)?.geomId ?? id) as never, op, [corner]);
+  const hollow = testing.keyOf(project, sm, seatCatalog(sm, project, id => id === member ? 'hollow' : project.occ.get(id)?.geomId ?? id) as never, op, [corner]);
   assert.notEqual(hollow?.key, base.key, 'another solid at the same box: another key');
   // Re-evaluated geometry keeping its geometry id but not its solid: another key too.
-  const moved = testing.keyOf(project, sm as never, seatCatalog(sm as never, project, id => id === corner ? 'corner-with-a-new-slot' : project.occ.get(id)?.geomId ?? id) as never, op, [corner]);
+  const moved = testing.keyOf(project, sm, seatCatalog(sm, project, id => id === corner ? 'corner-with-a-new-slot' : project.occ.get(id)?.geomId ?? id) as never, op, [corner]);
   assert.notEqual(moved?.key, base.key, 'the mover\'s own solid identity is in the key');
 });
 
@@ -364,10 +365,10 @@ test('a sweep key holds the facts its pairs touch, not the whole facts file', as
   };
   const before = await keys();
   assert.ok(before.length);
-  const factsRev = (await handle({ op: 'facts', dataset: 'enclosure' } as never) as Json)['rev'];
+  const factsRev = (await handle({ op: 'facts', dataset: 'enclosure' }))['rev'];
   // A declaration about a part corner prep never meets (the FL 250 side sheet).
-  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: factsRev, component: 'FL_250_wall_sheet_L', deflects: 'flexure', into: ['HFSB5-2020-*'], reason: 'test' } as never) as Json;
+  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: factsRev, component: 'FL_250_wall_sheet_L', deflects: 'flexure', into: ['HFSB5-2020-*'], reason: 'test' });
   assert.equal(declared['ok'], true, String(JSON.stringify(declared['problems'])));
   assert.deepEqual(await keys(), before, 'corner prep at FL 250 stays answered');
-  await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: declared['rev'], component: 'FL_250_wall_sheet_L' } as never);
+  await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: declared['rev'], component: 'FL_250_wall_sheet_L' });
 });

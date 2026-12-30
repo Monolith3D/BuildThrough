@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { must } from '../../server/checked.ts';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { type BriefAnswer, codes, type Json, why } from './joins_answer.support.ts';
+import { at, must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { openAt } from './opened_guide.support.ts';
@@ -30,14 +32,11 @@ function scenario(name: string): string {
 scenario('boot');
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as unknown as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer?.error ?? answer)).slice(0, 600);
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 const add = async (join: Json): Promise<void> => { const r = await write({ op: 'add', join }); assert.equal(r.ok, true, why(r)); };
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -53,15 +52,15 @@ test('1b: the gate op answers each rule for the graph as it is', async () => {
   scenario('gate');
   // The rear sheet comes off the rest of the machine, the frame staying in it.
   await add({ id: 'rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '+y', distance: 30 } }] });
-  const answer = await handle({ op: 'gate', dataset: 'enclosure' }) as Json;
+  const answer = await handle({ op: 'gate', dataset: 'enclosure' }) as Answer & { invariants: { invariants: Json }; findings: { ok: boolean }; physical: { status: string } };
   assert.equal(answer['ok'], true, why(answer));
   assert.equal(answer['rev'], rev);
   // The six invariants on the graph itself, what the compiled guide shows, and where the measured motion stands.
-  assert.deepEqual(Object.keys(answer['invariants'].invariants), ['1', '2', '3', '4', '5', '6']);
-  assert.deepEqual([answer['findings'].ok, answer['physical'].status, answer['admitted']], [true, 'incomplete', false], JSON.stringify(answer['findings']).slice(0, 400));
+  assert.deepEqual(Object.keys(answer.invariants.invariants), ['1', '2', '3', '4', '5', '6']);
+  assert.deepEqual([answer.findings.ok, answer.physical.status, answer['admitted']], [true, 'incomplete', false], JSON.stringify(answer.findings).slice(0, 400));
   // Nothing is written by a gate.
   assert.ok(!fs.existsSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'compile-report.json')));
-  assert.ok((await handle({ op: 'ops' }) as Json)['ops'].read.includes('gate'));
+  assert.ok((await handle({ op: 'ops' }) as Answer & { ops: { read: string[] } }).ops.read.includes('gate'));
   // A repeat join is retired: copies are instances of one join, derived and proven.
   const refused = await write({ op: 'add', join: { id: 'bad', chapter: 'Fit', repeat: true, base: { result: 'rear' }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] } });
   assert.equal(refused['ok'], false);
@@ -99,7 +98,7 @@ test('1d: a reads worker that ends under a read refuses it with READS_WORKER_GON
     dies.kill();
     // Through the API, a read refused for missing geometry has a code, not a bare error.
     scenario('reads');
-    const r = await handle({ op: 'features', dataset: 'enclosure', part: '*_back_sheet', config: 'FL 250x250x250' }) as Json;
+    const r = await handle({ op: 'features', dataset: 'enclosure', part: '*_back_sheet', config: 'FL 250x250x250' });
     assert.equal(r['ok'], false);
     assert.ok(codes(r).length && !r['error'], JSON.stringify(r).slice(0, 300));
   } finally {
@@ -140,45 +139,46 @@ test('practice 16: the brief gives a result its whole inherited membership by oc
   await add({ id: 'clips', chapter: 'Prepare', base: { result: 'prep' }, inputs: [{ part: { name: 'latch_pin_x60', in: '*_Back' }, how: { kind: 'place', dir: '+z', distance: 20 } }] });
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'clips', how: { kind: 'place', dir: '+y', distance: 20 } }] });
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'frame' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 40 } }] });
-  const sample = 'FL 250x250x250';
-  const clips = await handle({ op: 'brief', dataset: 'enclosure', join: 'clips', config: sample }) as Json;
+  const sample = 'FL 250x250x250', instance = (brief: BriefAnswer) => at(must(at(brief.samples, 0).instances, 'instances'), 0);
+  const clips = await handle({ op: 'brief', dataset: 'enclosure', join: 'clips', config: sample }) as BriefAnswer;
   assert.equal(clips['ok'], true, why(clips));
-  const inst = clips['samples'][0].instances[0];
+  const inst = instance(clips);
   // The corner and its insert, inherited from the preparation it continues, and the two clips it adds.
   assert.equal(inst.members.count, inst.members.occ.length);
   assert.equal(inst.members.inherited.length, 2, JSON.stringify(inst.members).slice(0, 300));
   assert.equal(inst.members.added.length, 2);
   assert.deepEqual([...inst.members.inherited, ...inst.members.added].sort(), [...inst.members.occ].sort());
-  assert.deepEqual(inst.members.byName.map((g: Json) => g.name).sort(), ['M3_Threaded_Insert', '[a]_gusset_x12', 'latch_pin_x60'].sort());
+  assert.deepEqual(inst.members.byName.map(g => g.name).sort(), ['M3_Threaded_Insert', '[a]_gusset_x12', 'latch_pin_x60'].sort());
   // A consumer sees each unit it moves as every occurrence, never "N parts", the whole panel included.
-  const fit = await handle({ op: 'brief', dataset: 'enclosure', join: 'fit', config: sample }) as Json;
-  const panel = fit['samples'][0].instances[0].arrivals.find((a: Json) => a.kind === 'unit');
+  const fit = await handle({ op: 'brief', dataset: 'enclosure', join: 'fit', config: sample }) as BriefAnswer;
+  const panel = must(instance(fit).arrivals.find(a => a.kind === 'unit'), 'the panel');
   assert.ok(Array.isArray(panel.occ) && panel.occ.length === panel.count && panel.count === 17, JSON.stringify(panel).slice(0, 300));
-  const rear = await handle({ op: 'brief', dataset: 'enclosure', join: 'rear', config: sample }) as Json;
-  const merged = rear['samples'][0].instances[0].members;
+  const rear = await handle({ op: 'brief', dataset: 'enclosure', join: 'rear', config: sample }) as BriefAnswer;
+  const merged = instance(rear).members;
   assert.equal(merged.count, 17);
-  for (const a of rear['samples'][0].instances[0].arrivals) for (const o of a.occ) assert.ok(merged.occ.includes(o));
+  for (const a of instance(rear).arrivals) for (const o of a.occ) assert.ok(merged.occ.includes(o));
 });
 
+interface Coverage { sample: string; background: number; covered: number; missing: number; missingParts: { parts: string }[] }
 test('background parts of the decision matrix count as covered, and no join has to take them', async t => {
   scenario('background');
   const { loadProject } = await import('../../server/joins/project.ts'), { background, occ } = await loadProject('enclosure'), FL = 'FL 250x250x250';
   await add({ id: 'door', chapter: 'Assemble', base: { result: 'rest' }, inputs: [{ part: { name: '*_bond_tape_flap_L' }, how: { kind: 'place', dir: '+x', distance: 20 } }] });
-  const row = async (): Promise<Json> => (await handle({ op: 'report', dataset: 'enclosure', config: FL }) as Json)['families'].flatMap((f: Json) => f.samples).find((s: Json) => s.sample === FL), was = await row();
+  const row = async (): Promise<Coverage> => must((await handle({ op: 'report', dataset: 'enclosure', config: FL }) as Answer & { families: { samples: Coverage[] }[] }).families.flatMap(f => f.samples).find(s => s.sample === FL), FL), was = await row();
   for (const [id, { name }] of occ) if (/_bond_tape_rails_/.test(name)) background.add(id);
   t.after(() => { background.clear(); });
   const now = await row();
   assert.deepEqual([now.background, now.covered, now.missing], [5, was.covered + 5, was.missing - 5]);
-  assert.ok(!now.missingParts.some((m: Json) => /_bond_tape_rails_/.test(m.parts)), JSON.stringify(now.missingParts).slice(0, 300));
+  assert.ok(!now.missingParts.some(m => /_bond_tape_rails_/.test(m.parts)), JSON.stringify(now.missingParts).slice(0, 300));
 });
 
 test('one revision compiles once in a process', async () => {
   scenario('compiled-once');
   await add({ id: 'door', chapter: 'Assemble', base: { result: 'rest' }, inputs: [{ part: { name: '*_bond_tape_flap_L' }, how: { kind: 'place', dir: '+x', distance: 20 } }] });
-  const compile = async (): Promise<Json> => handle({ op: 'compile', dataset: 'enclosure', write: false }) as Promise<Json>, first = await compile(), again = await compile();
+  const compile = () => handle({ op: 'compile', dataset: 'enclosure', write: false }), first = await compile(), again = await compile();
   assert.equal(first['ok'], true, why(first));
   const timeless = ({ ms: _ms, ...rest }: Json): Json => rest;
-  assert.deepEqual([first, again].map(answer => 'compile' in answer['ms']), [true, false]);
+  assert.deepEqual([first, again].map(answer => 'compile' in answer.ms), [true, false]);
   assert.deepEqual(timeless(again), timeless(first));
 });
 

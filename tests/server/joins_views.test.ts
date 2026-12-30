@@ -10,8 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { codes, type Json, problemsOf, why } from './joins_answer.support.ts';
 import type { Graph, Join, How, Teaching } from '../../server/joins/model.ts';
-import { must } from '../../server/checked.ts';
+import { at, must } from '../../server/checked.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import type { BuildPage } from '../../core/guide.ts';
 import { rowLooks, type ViewRow } from '../../server/joins/views.ts';
@@ -34,16 +36,13 @@ scenario('boot');
 const { compiledGuide, fixtureHandle: handle } = await import('./joins_fixture.ts');
 const g = await import('../../core/gizmo-views.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as unknown as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 /** A compile summary's findings, counted by code. */
 const foundCodes = (answer: Json): Record<string, number> => (answer['findings'] as { byCode: Record<string, number> }).byCode;
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 const add = async (join: Json, given?: Json): Promise<void> => {
   // An authored view says why.
   const camera = given && (given['view'] !== undefined || given['zoom'] !== undefined) && given['reason'] === undefined ? { ...given, reason: 'The view this test fixes' } : given;
@@ -52,7 +51,7 @@ const add = async (join: Json, given?: Json): Promise<void> => {
 };
 /** Compiles the guide and opens it as a reader of every part does. */
 async function compile(): Promise<{ compiled: Json; pages: readonly BuildPage[]; page: (join: string) => BuildPage }> {
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string });
+  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', sizes: false });
   assert.equal(compiled.ok, true, why(compiled));
   const { pages } = openGuide(await compiledGuide());
   return { compiled, pages, page: join => must(pages.find(page => page.id.startsWith(`js_${join}`)), join) };
@@ -60,7 +59,7 @@ async function compile(): Promise<{ compiled: Json; pages: readonly BuildPage[];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('camera-data is a read operation and refuses a missing join', async () => {
-  const result = await handle({ op: 'camera-data', dataset: 'enclosure', id: 'missing' } as never) as Json;
+  const result = await handle({ op: 'camera-data', dataset: 'enclosure', id: 'missing' }) as Json;
   assert.equal(result.ok, false);
   assert.ok(codes(result).includes('UNKNOWN_JOIN'));
 });
@@ -86,7 +85,7 @@ test('a displayed step key given for a join is named as the step of its join, wi
   assert.equal(unknownJoin(graph, 'js_rl-assembled', 'edit').join, undefined, 'a key that only starts like a join names none');
 });
 
-const row = (id: string, camera?: Json, face?: string, more: Partial<ViewRow> = {}): ViewRow => ({ id, stage: 'bench', label: 'Prepare', join: { id, chapter: 'Prepare' }, follower: false, camera: camera as ViewRow['camera'], face: face as GizmoFace | undefined, ...more });
+const row = (id: string, camera?: Json, face?: string, more: Partial<ViewRow> = {}): ViewRow => ({ id, stage: 'bench', label: 'Prepare', join: { id, chapter: 'Prepare' }, follower: false, camera: camera, face: face as GizmoFace | undefined, ...more });
 const link = (join: string, transform = 'identity'): Json => ({ orientationLink: { join, transform } });
 
 test('a linked view is the view of its source, and links in a circle are refused', () => {
@@ -186,13 +185,13 @@ test('a camera names a gizmo view: a free quaternion is refused, a leaning view 
   await add(corners('prep_rear', '*_Back'));
   const quaternion = await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: [0.2798, 0.3647, 0.1159, 0.8805], zoom: 1.4 } });
   assert.deepEqual(codes(quaternion), ['VIEW_NOT_GIZMO'], why(quaternion));
-  assert.ok(quaternion['problems'][0].alternatives.includes('HOME') && quaternion['problems'][0].alternatives.includes('FRONT+RIGHT+TOP'), why(quaternion));
+  assert.ok(['HOME', 'FRONT+RIGHT+TOP'].every(view => at(problemsOf(quaternion), 0).alternatives?.includes(view)), why(quaternion));
   assert.deepEqual(codes(await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: 'FRONT twist' } })), ['VIEW_NOT_GIZMO']);
   // A view that lays the work on its side is written as given, with a warning for work on the floor.
   const leaning = await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: SIDE } });
   assert.equal(leaning.ok, true, why(leaning));
   assert.deepEqual(codes(leaning), ['VIEW_NOT_LEVEL'], why(leaning));
-  assert.match(leaning['problems'][0].message, /leans 90\.0 degrees from upright for work standing on the floor/);
+  assert.match(at(problemsOf(leaning), 0).message, /leans 90\.0 degrees from upright for work standing on the floor/);
   // The face the unit rests on is not the camera's: it is set on the join, with why.
   assert.ok(codes(await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: SIDE, ground: { face: SIDE_GROUND, reason: 'x' } } })).includes('BAD_SHAPE'));
   for (const rests of [{ face: SIDE_GROUND }, { face: SIDE_GROUND, reason: ' ' }, { face: 'SIDEWAYS', reason: 'x' }]) {
@@ -202,7 +201,7 @@ test('a camera names a gizmo view: a free quaternion is refused, a leaning view 
   assert.equal(rested.ok, true, why(rested));
   const grounded = await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: SIDE, zoom: 1.2 } });
   assert.equal(grounded.ok, true, why(grounded));
-  const graph = (await handle({ op: 'graph', dataset: 'enclosure' } as never) as unknown as { graph: Graph }).graph;
+  const graph = (await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph;
   assert.deepEqual(graph.presentation.steps?.['prep_rear']?.camera, { view: SIDE, zoom: 1.2, reason: 'The view this test fixes' });
   assert.deepEqual(graph.joins.find(j => j.id === 'prep_rear')?.rests, { face: SIDE_GROUND, reason: 'the corners lie on their side for the inserts' });
   // A projection is orthographic or perspective, and a linked camera plays its source's.
@@ -416,7 +415,7 @@ test('a chapter camera overriding the camera tool says why, as a step\'s does', 
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep_rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await install('Assemble', 'rear');
   const unreasoned = await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { view: 'FRONT', zoom: 0.65 } } } } });
-  const compiled: Json = unreasoned.ok ? await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string }) : unreasoned;
+  const compiled: Json = unreasoned.ok ? await handle({ op: 'compile', dataset: 'enclosure', sizes: false }) : unreasoned;
   assert.equal(compiled.ok, false);
   assert.ok(codes(compiled).includes('CAMERA_REASON_MISSING'), why(compiled));
   const reasoned = await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { view: 'FRONT', zoom: 0.65, reason: 'One authored view for this chapter' } } } } });

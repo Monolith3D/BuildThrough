@@ -4,16 +4,17 @@
 // Run from the repository root (after the browser build): node tests/server/joins_author.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
+import type { CheckProgress } from '../../server/joins/geometry.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { codes, type Json, why } from './joins_answer.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-author-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
-const OCCT_PYTHON = process.env['JOINS_OCCT_PYTHON'] ?? process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? '';
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
-void OCCT_PYTHON;
 let rev = 0;
 function scenario(name: string): string {
   const dir = path.join(root, name);
@@ -30,14 +31,11 @@ const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 const { loadProject } = await import('../../server/joins/project.ts');
 const { readGraph } = await import('../../server/joins/store.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
-const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('author gap 1: an early branch continued twice is walked in order, every join after what it continues', async () => {
@@ -94,7 +92,7 @@ test('author gap 6: generated names omit tree size, adoption writes them and kee
   assert.equal((await write({ op: 'add', join: { id: 'frame', verb: 'reference', parts: [{ name: 'HFSB5-2020-*', in: '*_Frame' }] } })).ok, true);
   assert.equal((await write({ op: 'add', join: { id: 'unit', verb: 'given', parts: ['*_back_sheet'] } })).ok, true);
   assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '+y', distance: 100 } }] } })).ok, true);
-  const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
+  const adopted = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Json;
   assert.equal(adopted.ok, true, 'nothing is served yet: unmeasured work refuses no adoption');
   const { buildModel } = await import('../../server/joins/resolve.ts');
   const { partNamesOf } = await import('../../server/joins/names.ts');
@@ -106,7 +104,7 @@ test('author gap 6: generated names omit tree size, adoption writes them and kee
   assert.equal((JSON.parse(fs.readFileSync(file, 'utf8')) as { names: Record<string, string> }).names['FI_250_back_sheet'], 'Back sheet', 'adoption writes the generated table');
   const manual = JSON.stringify({ version: 1, names: { ...names, FI_250_back_sheet: 'Rear sheet' } });
   fs.writeFileSync(file, manual);
-  const again = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev } as never) as Json;
+  const again = await handle({ op: 'build', dataset: 'enclosure', expectedRev: rev }) as Json;
   assert.equal(again.ok, true, JSON.stringify(again).slice(0, 400));
   assert.equal(fs.readFileSync(file, 'utf8'), manual, 'a table written by hand is left as it is');
 });
@@ -131,19 +129,19 @@ test('author gaps 18 and 19: a check sweeps a proposed path, or a join in a prop
   assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '+y', distance: 100 } }] } })).ok, true);
   const before = readGraph('enclosure');
   // A path not written yet, checked as it would be: the answer names the join it touched, and nothing is committed.
-  const proposed = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', timeoutMs: 1000, propose: [{ op: 'edit', id: 'install', set: { inputs: [{ result: 'unit', how: { kind: 'path', via: [[0, 120, 60], [0, 120, 0]] } }] } }] } as never) as Json;
+  const proposed = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', timeoutMs: 1000, propose: [{ op: 'edit', id: 'install', set: { inputs: [{ result: 'unit', how: { kind: 'path', via: [[0, 120, 60], [0, 120, 0]] } }] } }] }) as Json;
   assert.equal(proposed.ok, true, why(proposed));
   assert.equal(proposed['proposed'], true);
   assert.equal(proposed['committed'], false);
   assert.deepEqual(proposed['touched'], ['install']);
-  assert.ok(proposed['results'].every((r: Json) => r.join === 'install'), 'the touched join is the one checked');
+  assert.ok((proposed['results'] as { join: string }[]).every(r => r.join === 'install'), 'the touched join is the one checked');
   assert.deepEqual(readGraph('enclosure'), before, 'the graph is as it was');
   // A consumer not written yet gives the bench context: proposing it makes the unit a bench result.
-  const bench = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', timeoutMs: 1000, joins: ['install'], propose: [{ op: 'add', join: { id: 'later', base: { result: 'install' }, inputs: [{ part: { name: '*_wall_sheet_L' }, how: { kind: 'place', dir: '+x', distance: 50 } }] } }] } as never) as Json;
+  const bench = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', timeoutMs: 1000, joins: ['install'], propose: [{ op: 'add', join: { id: 'later', base: { result: 'install' }, inputs: [{ part: { name: '*_wall_sheet_L' }, how: { kind: 'place', dir: '+x', distance: 50 } }] } }] }) as Json;
   assert.equal(bench.ok, true, why(bench));
   assert.equal(readGraph('enclosure').rev, before.rev);
   // A proposal the instant checks refuse is refused, naming the proposal.
-  const bad = await handle({ op: 'check', dataset: 'enclosure', propose: [{ op: 'add', join: { id: 'twice', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '+y', distance: 10 } }] } }] } as never) as Json;
+  const bad = await handle({ op: 'check', dataset: 'enclosure', propose: [{ op: 'add', join: { id: 'twice', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '+y', distance: 10 } }] } }] }) as Json;
   assert.equal(bad.ok, false);
   assert.ok(codes(bad).length, why(bad));
 });
@@ -153,8 +151,8 @@ test('author gap 10: a long check says how far it is, one event per finished joi
   assert.equal((await write({ op: 'add', join: { id: 'frame', verb: 'reference', parts: [{ name: 'HFSB5-2020-*', in: '*_Frame' }] } })).ok, true);
   assert.equal((await write({ op: 'add', join: { id: 'unit', verb: 'given', parts: ['*_back_sheet'] } })).ok, true);
   assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '+y', distance: 100 } }] } })).ok, true);
-  const events: Json[] = [];
-  const answer = await handle({ op: 'check', dataset: 'enclosure', config: 'FI', timeoutMs: 1000 } as never, { onProgress: p => events.push(p) }) as Json;
+  const events: CheckProgress[] = [];
+  const answer = await handle({ op: 'check', dataset: 'enclosure', config: 'FI', timeoutMs: 1000 }, { onProgress: p => events.push(p as CheckProgress) });
   assert.equal(answer.ok, true, why(answer));
   const joins = events.filter(e => e.phase !== 'catalog');
   events.splice(0, events.length, ...joins);
@@ -182,7 +180,7 @@ test('author gaps 7 and 14: answers are kept per sweep, and a declaration that o
     const sm = buildModel(project, readGraph('enclosure')).samples.find(m => m.sample.label === 'FI 250x250x250');
     const op = sm?.operations.get('install')?.[0];
     assert.ok(sm && op);
-    return testing.keyOf(project, sm as never, seatCatalog(sm as never, project) as never, op, op.movers) as { key: string; order: string; ordered: string; bare: string; movers: string[]; partners: string[] };
+    return testing.keyOf(project, sm, seatCatalog(sm, project) as never, op, op.movers) as { key: string; order: string; ordered: string; bare: string; movers: string[]; partners: string[] };
   };
   const plain = await keyNow();
   assert.equal(plain.key, plain.bare, 'nothing declared: one key');
@@ -190,8 +188,8 @@ test('author gaps 7 and 14: answers are kept per sweep, and a declaration that o
   // Swept clear before anything was declared, excusing nothing.
   writeAnswer('enclosure', plain.key, { status: 'clear', probes: 3, findings: [], seat: [], deflection: [], thread: [], excusedNames: [] });
   writeAnswer('enclosure', plain.bare, { status: 'clear', probes: 3, findings: [], seat: [], deflection: [], thread: [], excusedNames: [] });
-  const facts = (await handle({ op: 'facts', dataset: 'enclosure' } as never) as Json)['rev'];
-  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: facts, component: 'FI_250_back_sheet', deflects: 'flexure', into: ['HFSB5-2020-*'], reason: 'test' } as never) as Json;
+  const facts = (await handle({ op: 'facts', dataset: 'enclosure' }) as Json)['rev'];
+  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: facts, component: 'FI_250_back_sheet', deflects: 'flexure', into: ['HFSB5-2020-*'], reason: 'test' }) as Json;
   assert.equal(declared.ok, true, why(declared));
   const after = await keyNow();
   assert.notEqual(after.key, plain.key, 'the declaration is part of the sweep it touches');
@@ -199,7 +197,7 @@ test('author gaps 7 and 14: answers are kept per sweep, and a declaration that o
   assert.equal(testing.keptAnswer('enclosure', after)?.status, 'clear', 'the clear proof that excused nothing still holds');
   // An answer that used the excuse is not kept once the declaration is gone.
   writeAnswer('enclosure', after.key, { status: 'clear', probes: 1, findings: [], seat: [], deflection: [{ m: 0, p: 0 }], thread: [], excusedNames: ['x'] });
-  await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: declared['rev'], component: 'FI_250_back_sheet' } as never);
+  await handle({ op: 'remove-deflection', dataset: 'enclosure', expectedRev: declared['rev'], component: 'FI_250_back_sheet' });
   const removed = await keyNow();
   assert.equal(removed.key, plain.key);
   writeAnswer('enclosure', removed.bare, { status: 'collision', probes: 1, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] });

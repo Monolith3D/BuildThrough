@@ -1,7 +1,7 @@
 import { guideOf } from '../../core/guide.support.ts';
 import type { Guide, Vec } from '../../core/guide.ts';
 
-type Json = Record<string, any>;
+type Json = Record<string, unknown>;
 export const OCC = { carrier: 'occ|carrier', late: 'occ|late' };
 
 /**

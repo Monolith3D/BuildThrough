@@ -8,8 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Answer, Request } from '../../server/joins/api.ts';
+import { type Json, why } from './joins_answer.support.ts';
 import type { BuildGuide } from '../../core/guide.ts';
-import { must } from '../../server/checked.ts';
+import { at, got, must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
 import { validateCopy } from '../../server/joins/copy.ts';
 import { partNamesOf } from '../../server/joins/names.ts';
@@ -33,22 +35,20 @@ function scenario(name: string): string {
 scenario('boot');
 const { fixtureHandle: handle } = await import('./joins_fixture.ts');
 
-type Json = Record<string, any>;
-async function write(op: Json): Promise<Json> {
-  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as unknown as { op: string });
+async function write(op: Request): Promise<Answer> {
+  const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
-const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer?.error ?? answer)).slice(0, 600);
 /** A join, and its presentation beside it (camera, teaching, labels): written as one revision. */
 const add = async (join: Json, step: Json = {}): Promise<void> => {
-  const ops: Json[] = [{ op: 'add', join }];
+  const ops: Request[] = [{ op: 'add', join }];
   if (step['camera']) ops.push({ op: 'set-camera', id: join['id'], camera: step['camera'] });
   if (step['teaching']) ops.push({ op: 'set-teaching', id: join['id'], teaching: step['teaching'] });
   const title = typeof step['title'] === 'string' ? step['title'] : undefined, copies = typeof step['copies'] === 'string' ? step['copies'] : undefined;
   if (title || copies) ops.push({ op: 'set-text', id: String(join['id']), ...(title ? { title } : {}), ...(copies ? { copies } : {}) });
   for (const [input, label] of Object.entries(step['labels'] ?? {})) ops.push({ op: 'set-label', id: join['id'], input: Number(input), label });
-  const r = await write(ops.length > 1 ? { op: 'batch', ops } : ops[0]!);
+  const r = await write(ops.length > 1 ? { op: 'batch', ops } : at(ops, 0));
   assert.equal(r.ok, true, why(r));
 };
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -69,17 +69,17 @@ test('S4: configured carrier slots and an ordinary input share one authored teac
   const project=await loadProject('enclosure');
   const rows=project.samples.map(sample=>{
     const selected=[...sample.occIds];
-    const carrier=selected.find(p=>{
-      const at=project.occ.get(p)!;
-      if(at.name!=='[a]_gusset_x12') return false;
-      const parent=at.path.slice(0,-1).join('|');
-      return ['M3 nut','latch_pin_x60'].every(name=>selected.some(q=>{const peer=project.occ.get(q)!;return peer.name===name&&peer.path.slice(0,-1).join('|')===parent;}));
-    })!;
+    const carrier=must(selected.find(p=>{
+      const occ=got(project.occ, p);
+      if(occ.name!=='[a]_gusset_x12') return false;
+      const parent=occ.path.slice(0,-1).join('|');
+      return ['M3 nut','latch_pin_x60'].every(name=>selected.some(q=>{const peer=got(project.occ, q);return peer.name===name&&peer.path.slice(0,-1).join('|')===parent;}));
+    }), 'carrier');
     assert.ok(carrier,sample.label);
-    const parent=project.occ.get(carrier)!.path.slice(0,-1).join('|');
-    const find=(name:string)=>selected.find(p=>{const at=project.occ.get(p)!;return at.name===name&&at.path.slice(0,-1).join('|')===parent;})!;
+    const parent=got(project.occ, carrier).path.slice(0,-1).join('|');
+    const find=(name:string)=>must(selected.find(p=>{const occ=got(project.occ, p);return occ.name===name&&occ.path.slice(0,-1).join('|')===parent;}), 'the match');
     return {carrier:find('[a]_gusset_x12'),nut:find('M3 nut'),clip:find('latch_pin_x60'),
-      foam:[...sample.occIds].find(p=>project.occ.get(p)!.name.endsWith('_seal_tape_lid'))!};
+      foam:must([...sample.occIds].find(p=>got(project.occ, p).name.endsWith('_seal_tape_lid')), 'the match')};
   });
   assert.ok(rows.every(row=>Object.values(row).every(Boolean)));
   await add({id:'load',chapter:'Prepare',base:{part:{occ:rows.map(r=>r.carrier)}},inputs:[

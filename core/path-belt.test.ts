@@ -1,6 +1,7 @@
 // Path-belt model: the closed-loop solve, the length invariant under a radius
 // change, a moving-node tension, project-owned planes, and the strict descriptor
 // refusals. Pure geometry: no renderer, no project data.
+import { at, must } from './checked.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -47,15 +48,15 @@ test('the closed loop solves with every seam arc and its loop length is the sum 
   const lines = path.primitives.filter(primitive => primitive.type === 'line');
   assert.equal(lines.length, 4, 'one tangent line per node pair, seam included');
   assert.equal(arcs.length, 4, 'every pulley wraps, the seam node included');
-  assert.equal(arcs.at(-1)!.node, 'front_right', 'the seam node wraps last, so no arc is lost at the start');
+  assert.equal(must(arcs.at(-1), 'the item of arcs').node, 'front_right', 'the seam node wraps last, so no arc is lost at the start');
   const sum = path.primitives.reduce((total, primitive) => total + primitive.length, 0);
   assert.ok(Math.abs(sum - path.totalLength) < 1e-9, 'the total is the sum of its primitives');
   for (let index = 1; index < path.primitives.length; index += 1) {
-    const before = path.primitives[index - 1]!, after = path.primitives[index]!;
+    const before = at(path.primitives, index - 1), after = at(path.primitives, index);
     const gap = Math.hypot(before.end[0] - after.start[0], before.end[1] - after.start[1]);
     assert.ok(gap < 1e-9, `primitive ${index} continues the one before it`);
   }
-  const closing = Math.hypot(path.primitives.at(-1)!.end[0] - path.primitives[0]!.start[0], path.primitives.at(-1)!.end[1] - path.primitives[0]!.start[1]);
+  const closing = Math.hypot(must(path.primitives.at(-1), 'the item of primitives').end[0] - at(path.primitives, 0).start[0], must(path.primitives.at(-1), 'the item of primitives').end[1] - at(path.primitives, 0).start[1]);
   assert.ok(closing < 1e-9, 'the loop closes on itself');
 });
 
@@ -63,11 +64,11 @@ test('the seated loop reproduces the drafted wraps and length', () => {
   const pose = pathBeltPose(zDescriptor(), 'seated', 'seated', 1);
   const wraps = Object.fromEntries(pose.geometry.path.primitives
     .filter(primitive => primitive.type === 'arc')
-    .map(primitive => [primitive.node, deg(Math.abs(primitive.sweep))]));
-  assert.ok(Math.abs(wraps.rear! - 126.870) < 0.001, 'rear wraps 126.870 degrees');
-  assert.ok(Math.abs(wraps.front_left! - 148.556) < 0.001, 'front left wraps 148.556 degrees');
-  assert.ok(Math.abs(wraps.front_right! - 148.556) < 0.001, 'front right wraps 148.556 degrees');
-  assert.ok(Math.abs(wraps.tensioner! - 63.981) < 0.001, 'the tensioner wraps 63.981 degrees, the other way');
+    .map((primitive): [string, number] => [String(primitive.node), deg(Math.abs(primitive.sweep))]));
+  assert.ok(Math.abs(must(wraps.rear, 'rear') - 126.870) < 0.001, 'rear wraps 126.870 degrees');
+  assert.ok(Math.abs(must(wraps.front_left, 'front_left') - 148.556) < 0.001, 'front left wraps 148.556 degrees');
+  assert.ok(Math.abs(must(wraps.front_right, 'front_right') - 148.556) < 0.001, 'front right wraps 148.556 degrees');
+  assert.ok(Math.abs(must(wraps.tensioner, 'tensioner') - 63.981) < 0.001, 'the tensioner wraps 63.981 degrees, the other way');
   assert.ok(Math.abs(pose.geometry.loopLengthMm - MATERIAL_MM) < 1e-6, 'the seated loop is the drafted 658.009 mm');
 });
 
@@ -78,10 +79,10 @@ test('a common radius addition preserves the loop length as the idler moves', ()
     'the slack state takes about +0.6985 mm on each lead-screw pulley');
   assert.ok(Math.abs(slack.geometry.loopLengthMm - MATERIAL_MM) < 1e-9, 'the slack loop is still the material length');
   const eff = slack.geometry.nodes.filter(node => node.id !== 'tensioner').map(node => node.radius_mm);
-  assert.ok(eff.every(radius => Math.abs(radius - eff[0]!) < 1e-12), 'the addition is common to all three pulleys');
+  assert.ok(eff.every(radius => Math.abs(radius - at(eff, 0)) < 1e-12), 'the addition is common to all three pulleys');
   for (let step = 0; step <= 10; step += 1) {
     const frame = pathBeltPose(desc, 'seated', 'slack', step / 10);
-    assert.ok(Math.abs(frame.geometry.lengthErrorMm!) < 1e-9, `frame ${step / 10}: the loop holds its length`);
+    assert.ok(Math.abs(must(frame.geometry.lengthErrorMm, 'lengthErrorMm')) < 1e-9, `frame ${step / 10}: the loop holds its length`);
   }
 });
 
@@ -99,7 +100,7 @@ test('a moving node tensions in any direction: the idler moves in Y and the rout
   const desc = zDescriptor();
   const seated = pathBeltPose(desc, 'seated', 'seated', 1);
   const slack = pathBeltPose(desc, 'seated', 'slack', 1);
-  const tensioner = (pose: typeof seated) => pose.geometry.nodes.find(node => node.id === 'tensioner')!.center_mm;
+  const tensioner = (pose: typeof seated) => must(pose.geometry.nodes.find(node => node.id === 'tensioner'), 'the match').center_mm;
   assert.deepEqual(tensioner(seated), [0, -48]);
   assert.deepEqual(tensioner(slack), [0, -53]);
   const sideways = validatePathBeltDescriptor(zLoop({states: {
@@ -108,7 +109,7 @@ test('a moving node tensions in any direction: the idler moves in Y and the rout
   }}), 'sideways');
   const moved = pathBeltPose(sideways, 'seated', 'sideways', 1);
   assert.deepEqual(tensioner(moved), [3, -48], 'an offset in X moves the same node');
-  assert.ok(Math.abs(moved.geometry.lengthErrorMm!) < 1e-9, 'and the loop still holds its length');
+  assert.ok(Math.abs(must(moved.geometry.lengthErrorMm, 'lengthErrorMm')) < 1e-9, 'and the loop still holds its length');
 });
 
 test('an open route threads by route progress and tensions a carriage end by its own offset', () => {
@@ -151,7 +152,7 @@ test('the teeth are periodic around the closed loop, the pitch fitting the loop 
   assert.equal(teeth.length, Math.round(MATERIAL_MM / PATH_BELT_TOOTH_PITCH_MM), 'the count is the loop length over the 2 mm pitch');
   const spacing = pose.totalLength / teeth.length;
   for (let index = 1; index < teeth.length; index += 1) {
-    const gap = teeth[index]!.materialDistance - teeth[index - 1]!.materialDistance;
+    const gap = at(teeth, index).materialDistance - at(teeth, index - 1).materialDistance;
     assert.ok(Math.abs(gap - spacing) < 1e-9, 'every tooth sits one spacing from the last, seam included');
   }
 });
