@@ -6,6 +6,7 @@ import { closeRender } from '../../server/joins/render.ts';
 import { errorText } from '../../server/errors.ts';
 import { ensureNodePluginsLoaded } from '../../server/plugin_runtime.ts';
 import { perform } from './commands.ts';
+import { killScripts } from './lifecycle.ts';
 import type { Reply } from './reply.ts';
 import { projectsOf, type Request } from './surface.ts';
 
@@ -31,6 +32,7 @@ async function close(): Promise<void> {
   if (closing) return;
   closing = true;
   const timer = setTimeout(() => process.exit(1), 5000);
+  killScripts();
   killReads();
   killSession();
   closeReads();

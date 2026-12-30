@@ -8,7 +8,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const START_MS = 60_000, PROGRESS_MS = 10_000, LONGEST_FOLDER = 70;
+const START_MS = 60_000, AGAIN_MS = 3000, PROGRESS_MS = 10_000, LONGEST_FOLDER = 70;
 
 /** @param {string} text @returns {unknown} */
 const value = text => { try { return JSON.parse(text); } catch { return text; } };
@@ -35,6 +35,7 @@ function read(argv) {
     if (['projects', 'plugins', 'out', 'file', 'timeout', 'marker'].includes(name)) {
       if (text === undefined) throw new Error(`--${name} needs a value`);
       if (name === 'projects' || name === 'plugins') roots[name]?.push(path.resolve(text));
+      else if (name === 'file' && words[0] === 'seed') fields['file'] = text;
       else if (name === 'file') body = parsed(fs.readFileSync(text, 'utf8'), text);
       else own[name] = name === 'timeout' ? Number(text) : path.resolve(text);
       continue;
@@ -55,7 +56,8 @@ function socketPath() {
   if (process.platform === 'win32') return `\\\\.\\pipe\\bt-${id}`;
   const dir = path.join(os.tmpdir().length > LONGEST_FOLDER ? '/tmp' : os.tmpdir(), `bt-${os.userInfo().uid}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (fs.statSync(dir).uid !== os.userInfo().uid) throw new Error(`${dir} belongs to somebody else`);
+  const found = fs.lstatSync(dir);
+  if (!found.isDirectory() || found.uid !== os.userInfo().uid || found.mode & 0o077) throw new Error(`${dir} is open to somebody else`);
   return path.join(dir, `${id}.sock`);
 }
 
@@ -67,13 +69,16 @@ const connect = socket => new Promise(resolve => {
 
 /** @param {string} socket @returns {Promise<net.Socket>} */
 async function start(socket) {
-  const log = process.platform === 'win32' ? path.join(os.tmpdir(), `${path.basename(socket)}.log`) : `${socket}.log`, out = fs.openSync(log, 'w');
-  const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'bt', 'daemon.ts'), socket], { cwd: ROOT, detached: true, stdio: ['ignore', out, out] });
-  fs.closeSync(out);
-  child.unref();
-  let ended = false;
-  child.once('exit', code => { ended = code !== 0; });
+  const log = process.platform === 'win32' ? path.join(os.tmpdir(), `${path.basename(socket)}.log`) : `${socket}.log`, out = fs.openSync(log, 'a');
+  let ended = false, quiet = true, asked = 0;
   for (const until = Date.now() + START_MS; Date.now() < until && !ended;) {
+    if (quiet && Date.now() - asked > AGAIN_MS) {
+      const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'bt', 'daemon.ts'), socket], { cwd: ROOT, detached: true, stdio: ['ignore', out, out] });
+      child.unref();
+      quiet = false;
+      asked = Date.now();
+      child.once('exit', code => { ended = code !== 0; quiet = true; });
+    }
     const connection = await connect(socket);
     if (connection) return connection;
     await new Promise(resolve => setTimeout(resolve, 25));
@@ -102,7 +107,9 @@ async function main() {
   if (request.command === 'daemon') {
     const running = await connect(socket);
     if (!running) { process.stdout.write('not running\n'); return 0; }
-    running.destroy();
+    const { reply } = await exchange(running, request, progress);
+    process.stdout.write(reply?.text ?? 'not running\n');
+    return 0;
   }
   for (let attempt = 0; attempt < 5; attempt++) {
     const { reply } = await exchange(await connect(socket) ?? await start(socket), request, progress);

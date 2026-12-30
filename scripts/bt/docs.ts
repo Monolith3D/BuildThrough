@@ -65,7 +65,7 @@ export function schema(name: string | undefined): Reply {
   if (!command && !op && !type) return render(failure('schema', 'UNKNOWN_NAME', `no command or type ${name}`, { hint: nearest(name).join(', ') || 'bt schema lists them' }));
   const parts = [
     ...(command ? [`bt ${command.usage}`, command.summary] : []),
-    ...(op ? [`${name}: ${op.summary}`, ...(op.needs?.length ? [`Needs ${op.needs.join(', ')}.`] : []), `bt ${name} <project> '${JSON.stringify(op.example)}'`] : []),
+    ...(op ? [`${name}: ${op.summary}`, ...(op.needs?.length ? [`Needs ${op.needs.join(', ')}.`] : []), `bt ${name === 'batch' ? 'edit' : name} <project> '${JSON.stringify(op.example)}'`] : []),
     ...(type && typeTexts().has(type) ? [withUsed(type)] : []),
   ];
   return plain(parts.join('\n\n'));

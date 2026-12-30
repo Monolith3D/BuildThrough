@@ -34,13 +34,14 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
 };
 
 const listed = (value: unknown): Json[] => (Array.isArray(value) ? value : [value]).filter((v): v is Json => typeof v === 'object' && v !== null);
+export const withDefaults = (op: string, fields: Json): Json => op === 'compile' ? { write: false, ...fields } : fields;
 const opWrites = (op: string, fields: Json): boolean =>
-  WRITE_OPS.has(op) || ['build', 'renumber', 'seed', 'declare-deflection', 'remove-deflection'].includes(op) || (op === 'compile' && fields['write'] === true);
+  WRITE_OPS.has(op) || ['build', 'renumber', 'seed', 'declare-deflection', 'remove-deflection'].includes(op) || (op === 'compile' && withDefaults(op, fields)['write'] !== false);
 
 export function writes({ command, fields, body }: Request): boolean {
   if (command === 'batch') return listed(body).some(item => opWrites(String(item['op']), item));
   if (command === 'sync') return fields['write'] === true;
-  return COMMANDS[command]?.writes ?? opWrites(command, { ...fields, ...(Array.isArray(body) ? {} : listed(body)[0]) });
+  return COMMANDS[command]?.writes ?? opWrites(command, { ...(Array.isArray(body) ? {} : listed(body)[0]), ...fields });
 }
 
 export function projectsOf({ command, words, fields, body }: Request): string[] {
@@ -50,7 +51,9 @@ export function projectsOf({ command, words, fields, body }: Request): string[] 
 }
 
 const LOOKUPS = new Set(['guide', 'status', 'find', 'show', 'diff', 'configuration', 'facts', 'catalog', 'inventory']);
-export const laneOf = (request: Request): string => LOOKUPS.has(request.command) && request.fields['joined'] !== true ? 'lookups' : projectsOf(request).join(',');
+export const isLookup = ({ command, fields, body }: Request): boolean => LOOKUPS.has(command) && ![fields, ...listed(body)].some(({ joined }) => joined === true);
+export const laneOf = (request: Request): string => isLookup(request) ? 'lookups' : projectsOf(request).join(',');
+export const alwaysReadable = ({ command }: Request): boolean => command === 'status' || command === 'guide';
 
 const DEFAULT_SECONDS = 600, GEOMETRY_SECONDS = 180;
 export function deadlineSeconds(request: Request): number {

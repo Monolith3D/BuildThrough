@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { handle, type Progress } from '../../server/joins/api.ts';
 import { inLane, laneCount, lanesFor } from '../../server/joins/engine.ts';
@@ -7,14 +9,14 @@ import { Refused, refuse } from '../../server/joins/model.ts';
 import { HOW_EXAMPLES, LOOKUP_OPS, OP_SPECS, READ_OPS, WRITE_OPS } from '../../server/joins/ops.ts';
 import { storePaths } from '../../server/joins/store.ts';
 import { errorText } from '../../server/errors.ts';
-import { isInside } from '../../server/files.ts';
+import { isInside, takeLock } from '../../server/files.ts';
 import { projectFolders } from '../../server/project_files.ts';
 import { guideSections, GUIDE_FILE } from './docs.ts';
 import { diff, find, folderOf, show, statusOf } from './files.ts';
 import { applyImport, importProject, sync, verify } from './lifecycle.ts';
 import { type Envelope, failure, keepFile, type Problem, render, type Reply } from './reply.ts';
 import { stampsOf } from './stamp.ts';
-import { COMMANDS, type Json, nearest, projectsOf, type Request, writes } from './surface.ts';
+import { COMMANDS, type Json, nearest, projectsOf, type Request, withDefaults, writes } from './surface.ts';
 
 export interface Hooks { engine: string; onProgress: (text: string) => void }
 interface Body { ok: boolean; data?: unknown; problems?: Problem[] }
@@ -47,7 +49,7 @@ export async function answerAll(requests: readonly unknown[], hooks: Pick<Hooks,
   const answers: Answer[] = [];
   const one = async (index: number): Promise<void> => {
     const request = requests[index];
-    answers[index] = isObject(request) && typeof request['op'] === 'string' ? withFiles(await handle(request as Json & { op: string }, { onProgress: p => { hooks.onProgress(spoken(p)); } }))
+    answers[index] = isObject(request) && typeof request['op'] === 'string' ? withFiles(await handle(withDefaults(request['op'], request) as Json & { op: string }, { onProgress: p => { hooks.onProgress(spoken(p)); } }))
       : { ok: false, op: 'batch', problems: [{ code: 'BAD_SHAPE', message: `request ${index} needs op`, alternatives: ['{"op": "part", "dataset": "...", "part": "..."}'] }] };
   };
   const isRead = (request: unknown): boolean => isObject(request) && (READ_OPS.has(String(request['op'])) || LOOKUP_OPS.has(String(request['op'])));
@@ -95,6 +97,7 @@ function pictures(value: unknown, found: string[] = []): string[] {
 }
 
 const strings = (words: readonly string[]): string[] => words.map(String);
+const FULL_OPS = new Set(['invariants', 'gate']);
 async function run(request: Request, project: string, hooks: Hooks): Promise<Body> {
   const { command, fields, body, full = false, cwd } = request, words = strings(request.words.slice(1)), given = isObject(body) ? body : {};
   const { rev, ...named } = fields, writing = writes(request), revision = rev === undefined ? {} : writing ? { expectedRev: rev } : { rev };
@@ -121,18 +124,19 @@ async function run(request: Request, project: string, hooks: Hooks): Promise<Bod
       const looked = await ask({ mode: 'shots', ...(words.length ? { ids: words } : {}), ...given, ...named, op: 'camera', dataset: project });
       if (!looked.ok) return looked;
       const data = request.out ? saveTo(request.out, looked.data) : looked.data;
-      return { ok: true, data: { frames: pictures(data), ...(isObject(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'frames')) : {}) } };
+      return { ok: true, data: (named['mode'] ?? given['mode']) === 'motion' ? data : Object.assign({ frames: [] }, data, { frames: pictures(data) }) };
     }
     case 'edit': {
       const ops = Array.isArray(body) ? body : isObject(body) && Array.isArray(body['ops']) && body['op'] === undefined ? body['ops'] : null;
-      if (!ops && (!isObject(body) || !WRITE_OPS.has(String(body['op'])))) refuse('BAD_SHAPE', `edit takes one write or a list of them, with op one of ${[...WRITE_OPS].join(', ')}`, { alternatives: [`bt edit ${project} --rev <n> --reason <why> '${JSON.stringify({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } })}'`] });
-      return ask({ ...(ops ? { ops } : given), ...named, ...revision, op: ops ? 'batch' : body && String(given['op']), dataset: project });
+      const one = { ...given, ...named }, op = ops ? 'batch' : String(one['op'] ?? ('id' in one && 'set' in one ? 'edit' : ''));
+      if (!WRITE_OPS.has(op)) refuse('BAD_SHAPE', `edit takes one write or a list of them, with op one of ${[...WRITE_OPS].join(', ')}`, { alternatives: [`bt edit ${project} --rev <n> --reason <why> '${JSON.stringify({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } })}'`] });
+      return ask({ ...one, ...(ops ? { ops } : {}), ...revision, op, dataset: project });
     }
     default: {
       const spec = OP_SPECS[command];
       if (!spec) refuse('UNKNOWN_COMMAND', `no command ${command}`, { alternatives: nearest(command) });
       const placed = !words.length ? {} : spec.words ? { [spec.words]: words } : spec.word ? { [spec.word]: words.join(' ') } : refuse('BAD_SHAPE', `${command} takes fields, not ${words.join(' ')}`);
-      const own: Json = { ...placed, ...given, ...named, ...revision, op: command, dataset: project };
+      const own: Json = { ...placed, ...(full && FULL_OPS.has(command) ? { full } : {}), ...given, ...named, ...revision, op: command, dataset: project };
       const missing = (spec.needs ?? []).filter(need => own[need] === undefined);
       if (missing.length) refuse('BAD_SHAPE', `${command} needs ${missing.map(name => name === 'expectedRev' ? '--rev (the revision it was made against)' : name).join(' and ')}`);
       if (command === 'seed') own['file'] = path.resolve(cwd, String(own['file']));
@@ -148,14 +152,38 @@ const watchedFolders = (folder: string, project: string): Map<string, string> =>
   return new Map([...stampsOf(folder), ...(isInside(store, folder) ? [] : stampsOf(store))]);
 };
 
+const WAIT_SECONDS = 60;
+const folderLock = (folder: string): string => path.join(os.tmpdir(), 'builder-write-locks', `bt-${crypto.createHash('sha256').update(fs.realpathSync(folder)).digest('hex')}.lock`);
+function lockAll(files: readonly string[]): () => void {
+  const held: (() => void)[] = [], release = (): void => { for (const free of held) free(); };
+  for (const file of files) {
+    const free = takeLock(file, WAIT_SECONDS);
+    if (!free) { release(); refuse('BUSY', 'this project is being written or saved by another command, so nothing was written', { alternatives: ['send the write again when that has ended'] }); }
+    held.push(free);
+  }
+  return release;
+}
+
 async function guarded(request: Request, projects: string[], work: () => Promise<Body>): Promise<Body> {
   if (!writes(request)) return work();
-  const { marker } = request, held = marker === undefined ? null : markerText(marker), folders = projectFolders();
-  const watched: Watched[] = projects.flatMap(project => { const folder = folders.find(({ id }) => id === project)?.folder; return folder ? [{ project, folder, before: watchedFolders(folder, project) }] : []; });
-  if (marker !== undefined) {
-    const outside = watched.filter(({ folder }) => held === null || !isInside(folder, path.dirname(fs.realpathSync(marker))));
-    if (held === null || outside.length || watched.length !== projects.length) refuse('READ_ONLY', `${(outside.length ? outside.map(({ project }) => project) : projects).join(', ')} is open for reading only, so nothing was written`, { alternatives: ['check the guide out, then send the write again'] });
-  }
+  const { marker } = request, known = projectFolders(), named = typeof request.fields['projectDir'] === 'string' ? path.resolve(request.cwd, request.fields['projectDir']) : null;
+  const folders = projects.flatMap(project => [...new Set([known.find(({ id }) => id === project)?.folder, named])].flatMap(folder => folder ? [{ project, folder }] : []));
+  const closed = (names: readonly string[]): never => refuse('READ_ONLY', `${names.join(', ')} is open for reading only, so nothing was written`, { alternatives: ['check the guide out, then send the write again'] });
+  if (marker !== undefined && markerText(marker) === null) closed(projects);
+  const release = lockAll(marker === undefined ? folders.map(({ folder }) => folder).filter(folder => fs.existsSync(folder)).map(folderLock).sort() : [`${marker}.lock`]);
+  try {
+    const held = marker === undefined ? null : markerText(marker);
+    if (marker !== undefined) {
+      const root = held === null ? null : path.dirname(fs.realpathSync(marker)), real = (folder: string): string => fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
+      const outside = projects.filter(project => { const own = folders.filter(folder => folder.project === project); return !root || !own.length || own.some(({ folder }) => !isInside(real(folder), root)); });
+      if (outside.length) closed(outside);
+    }
+    return await receipted(folders, marker, held, work);
+  } finally { release(); }
+}
+
+async function receipted(folders: readonly { project: string; folder: string }[], marker: string | undefined, held: string | null, work: () => Promise<Body>): Promise<Body> {
+  const watched: Watched[] = folders.map(({ project, folder }) => ({ project, folder, before: watchedFolders(folder, project) }));
   const done = await work();
   const receipts = watched.map(({ project, folder, before }) => {
     const after = watchedFolders(folder, project);

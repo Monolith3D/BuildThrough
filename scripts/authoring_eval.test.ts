@@ -198,7 +198,7 @@ test('bt has a way to do every case, and a plan nobody touched passes none that 
       process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'revisions', c.id);
       storePlan(graphFile, { ...emptyGraph(DATASET), ...c.graph });
       const initialGraph = readPlan(graphFile), way = WAYS[c.id], [command, words, fields = {}, body] = way?.asked ?? ['', []];
-      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '' });
+      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '', toolCalls: ['asked'] });
       assert.notEqual(c.check(outcome('Done.')), null, `${c.id} passes without any work`);
       const { ok, text } = await perform({ command, words: [DATASET, ...words], fields, cwd: root, ...(body === undefined ? {} : { body }), ...(c.readOnly ? { marker: path.join(root, 'none') } : {}) }, { engine: 'test', onProgress: () => undefined });
       assert.equal(ok, !c.readOnly, `${c.id}: ${text}`);

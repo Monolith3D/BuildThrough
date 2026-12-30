@@ -46,17 +46,18 @@ test('every operation has a summary and a type, and its example has the fields t
   for (const type of Object.keys(TYPE_NOTES)) assert.ok(typeTexts().has(type), type);
   assert.match(schema('add').text, /interface Join \{[\s\S]*interface Selector \{/);
   assert.equal(schema('nothing-like-it').ok, false);
-  const { handle } = await import('../../server/joins/api.ts');
   assert.equal((await edit(0, REAR)).ok, true);
-  const order = [...Object.keys(OP_SPECS).filter(op => !WRITE_OPS.has(op) && !['build', 'gate', 'compile', 'ops', 'seed', 'renumber'].includes(op)), ...[...WRITE_OPS].filter(op => op !== 'delete'), 'delete'];
+  const order = [...Object.keys(OP_SPECS).filter(op => !WRITE_OPS.has(op) && !['build', 'gate', 'compile', 'ops', 'renumber'].includes(op)), ...[...WRITE_OPS].filter(op => op !== 'delete'), 'delete'];
   for (const op of order) {
-    const { rev } = (await handle({ op: 'facts', dataset: 'enclosure' })), example = structuredClone(OP_SPECS[op]?.example ?? {});
+    const { rev } = (await ask('facts')).data as { rev: number }, example = structuredClone(OP_SPECS[op]?.example ?? {});
     if (op === 'add') (example['join'] as Json)['id'] = 'twin';
     if (op === 'delete') assert.equal((await edit(((await ask('status')).data?.['plan'] as { revision: number }).revision, { op, id: 'twin' })).ok, true);
     if (WRITE_OPS.has(op)) example['expectedRev'] = ((await ask('status')).data?.['plan'] as Json)['revision'];
     else if (op.endsWith('-deflection')) example['expectedRev'] = rev;
-    const answer = await handle({ ...example, op, dataset: 'enclosure' }), problems = (answer['problems'] ?? []) as { code: string; message: string }[];
-    assert.ok(!problems.some(({ code }) => ['BAD_SHAPE', 'UNKNOWN_OP', 'UNKNOWN_FIELD', 'UNKNOWN_JOIN', 'STALE_REVISION'].includes(code)) && (answer.ok || READ_OPS.has(op) || op === 'check'), `${op}: ${JSON.stringify(answer).slice(0, 600)}`);
+    if (op === 'seed') { example['file'] = 'served.json'; fs.writeFileSync(path.join(root, 'served.json'), JSON.stringify({ rev: 1, dataset: 'enclosure', pages: [] })); }
+    const shown = /^bt ([\w-]+) <project> '\{/m.exec(schema(op).text)?.[1] ?? '', answer = await ask(shown, [], { body: example });
+    const known = answer.problems.every(({ code }) => code === 'GEOMETRY_UNAVAILABLE');
+    assert.ok(answer.ok || (known && answer.problems.length > 0 && READ_OPS.has(op)), `${op}: ${JSON.stringify(answer).slice(0, 600)}`);
   }
 });
 
@@ -93,8 +94,25 @@ test('a write needs the checkout, and one that loses it says so', async () => {
   fs.mkdirSync(path.dirname(elsewhere));
   fs.writeFileSync(elsewhere, 'checkout 2');
   assert.deepEqual(codes(await edit(revision + 2, title('Not stored'), { marker: elsewhere })), ['READ_ONLY'], 'a checkout of one project does not open another');
+  const report = path.join(folder, 'guide', 'joins', 'compile-report.json'), before = fs.readdirSync(path.dirname(report));
+  for (const answer of [await ask('compile', [], { marker, fields: { arrivals: false } }), await ask('batch', [], { marker, body: [{ op: 'compile', dataset: 'enclosure', arrivals: false }] })]) assert.equal(answer.ok, true, JSON.stringify(answer));
+  assert.deepEqual(fs.readdirSync(path.dirname(report)), before, 'a compile that was not asked to write leaves the project as it was');
+  assert.deepEqual(codes(await ask('batch', [], { marker, body: [{ op: 'compile', dataset: 'enclosure', write: true }] })), ['READ_ONLY']);
+  assert.deepEqual(codes(await ask('compile', [], { marker, fields: { write: true }, body: { write: false } })), ['READ_ONLY'], 'a flag stands above the same field in the JSON');
   for (const request of [{ command: 'batch', body: [{ op: 'facts' }, REAR] }, { command: 'build' }, { command: 'compile', fields: { write: true } }, { command: 'sync', fields: { write: true } }, { command: 'apply' }]) assert.equal(writes({ words: [], fields: {}, cwd: root, ...request }), true, request.command);
   for (const command of ['compile', 'sync', 'graph', 'import', 'verify']) assert.equal(writes({ command, words: [], fields: {}, cwd: root }), false, command);
+});
+
+test('a write waits for a save of its checkout, and lands in it alone', async () => {
+  const { revision } = ((await ask('status')).data?.['plan'] as { revision: number }), marker = path.join(folder, '.writable'), title: Json = { op: 'set-text', id: 'rear', title: 'After the save' };
+  fs.writeFileSync(marker, 'checkout 3');
+  const saving = spawn('flock', [`${marker}.lock`, process.execPath, '-e', `process.stdout.write('held'); setTimeout(() => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'checkout 4'); }, 700)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise(resolve => { saving.stdout.once('data', resolve); });
+  const written = await edit(revision, title, { marker });
+  assert.equal(written.ok, true, JSON.stringify(written));
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'checkout 4', 'the write came after the save');
+  for (const command of ['apply', 'edit']) assert.deepEqual(codes(await ask(command, [], { marker, fields: { projectDir: ENCLOSURE, promote: true }, body: title })), ['READ_ONLY'], `${command} into a folder outside the checkout`);
+  fs.rmSync(marker);
 });
 
 test('a guide command names the notes of a project, and one that cannot be read', async () => {
@@ -145,11 +163,13 @@ const bt = (env: NodeJS.ProcessEnv, ...args: string[]): Promise<Run> & { kill: (
 test('a stuck project ends at its deadline and never holds up another one', { timeout: 60000 }, async () => {
   const env = environment({ BT_WORKER: WORKER });
   await Promise.all([bt(env, 'ops'), bt(env, 'ops'), bt(env, 'ops')]);
-  const stuck = [1, 2, 3].map(() => bt(env, 'walk', 'zero', '--wait', 'forever', '--timeout', '4'));
-  const [other, light] = await Promise.all([bt(env, 'graph', 'fans', '--timeout', '30'), bt(env, 'status', 'zero', '--timeout', '30')]);
-  assert.deepEqual([light.code, light.out], [0, 'zero\n'], 'a lookup does not wait for the project that is stuck');
+  let ended = 0;
+  const stuck = [['walk', 'zero'], ['walk', 'zero'], ['walk', 'zero'], ['catalog', 'zero', '{"joined": true}'], ['status', 'zero'], ['find', 'zero']].map(words => bt(env, ...words, '--wait', 'forever', '--timeout', '5').finally(() => { ended++; }));
+  while (((JSON.parse((await bt(env, 'daemon', 'status')).out) as { data: { workers: { seconds?: number }[] } }).data.workers.filter(({ seconds }) => seconds !== undefined)).length < 2) await turn();
+  const [other, light] = await Promise.all([bt(env, 'graph', 'fans', '--timeout', '30'), bt(env, 'status', 'fans', '--timeout', '30')]);
+  assert.deepEqual([light.code, light.out], [0, 'fans\n'], 'a lookup does not wait for the project that is stuck');
   assert.deepEqual([other.code, other.out], [0, 'fans\n']);
-  assert.ok(await Promise.race([Promise.all(stuck).then(() => false), Promise.resolve(true)]), 'the stuck reads are still running');
+  assert.equal(ended, 0, 'the stuck reads are still running');
   const daemon = JSON.parse((await bt(env, 'daemon', 'status')).out) as { data: { workers: unknown[] } };
   assert.ok(daemon.data.workers.length <= 4);
   for (const { code, out } of await Promise.all(stuck)) {
@@ -175,6 +195,26 @@ test('writes of a project go one after another, a dropped one never starts, and 
   const big = await bt(env, 'graph', 'zero', '--big', '200000');
   assert.equal(big.out.length, 200005, 'a long answer arrives whole through a pipe');
   assert.match((await bt(env, 'batch', '{bad')).out, /is not JSON/);
+});
+
+test('writes that share a project never overlap, and a stop waits for the one that runs', { timeout: 60000 }, async () => {
+  const env = environment({ BT_WORKER: WORKER, BT_TRACE_FILE: path.join(root, 'trace-2.log') }), log = path.join(root, 'order-2.log'), asked = (): number => fs.readFileSync(path.join(root, 'trace-2.log'), 'utf8').trim().split('\n').length;
+  const batch = bt(env, 'batch', 'both', '[{"op": "edit", "dataset": "zero"}, {"op": "edit", "dataset": "fans"}]', '--wait', '2500', '--log', log);
+  while (!fs.existsSync(log)) await turn();
+  const later = [bt(env, 'edit', 'zero', '--wait', '2500', '--log', log)];
+  while (asked() < 2) await turn();
+  later.push(bt(env, 'graph', 'zero', '--log', log));
+  while (asked() < 3) await turn();
+  assert.equal((await bt(env, 'status', 'zero')).code, 0);
+  assert.equal(fs.readFileSync(log, 'utf8'), 'both in\n', 'a status does not wait for a write');
+  await Promise.all([batch, ...later]);
+  assert.equal(fs.readFileSync(log, 'utf8'), 'both in\nboth out\nzero in\nzero out\nzero in\nzero out\n');
+  const last = bt(env, 'edit', 'zero', '--wait', '1500'), stuck = bt(env, 'walk', 'fans', '--wait', 'forever');
+  while (asked() < 6) await turn();
+  assert.match((await bt(env, 'daemon', 'stop')).out, /^stopp/);
+  assert.deepEqual([(await last).code, (await stuck).code], [0, 1]);
+  assert.match((await stuck).out, /STOPPED/);
+  assert.equal((await bt(env, 'daemon', 'status')).out, 'not running\n');
 });
 
 test('deadlines follow the slowest request asked for', () => {
