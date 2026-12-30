@@ -70,11 +70,11 @@ const connect = socket => new Promise(resolve => {
 
 /** @param {string} socket @returns {Promise<net.Socket>} */
 async function start(socket) {
-  const log = process.platform === 'win32' ? path.join(os.tmpdir(), `${path.basename(socket)}.log`) : `${socket}.log`, out = fs.openSync(log, 'a');
+  const beside = process.platform === 'win32' ? path.join(os.tmpdir(), path.basename(socket)) : socket, log = `${beside}.log`, out = fs.openSync(log, 'a');
   let ended = false, quiet = true, asked = 0;
   for (const until = Date.now() + START_MS; Date.now() < until && !ended;) {
     if (quiet && Date.now() - asked > AGAIN_MS) {
-      const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'bt', 'daemon.ts'), socket], { cwd: ROOT, detached: true, stdio: ['ignore', out, out] });
+      const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'bt', 'daemon.ts'), socket, beside], { cwd: ROOT, detached: true, stdio: ['ignore', out, out] });
       child.unref();
       quiet = false;
       asked = Date.now();

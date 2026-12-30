@@ -75,7 +75,8 @@ test('an edit says where it landed, and a wrong one says what to send', async ()
   assert.equal(wrong.ok, false);
   assert.ok(wrong.problems[0]?.example, JSON.stringify(wrong));
   assert.match((await ask('brief')).problems[0]?.message ?? '', /needs join/);
-  assert.match((await ask('camra')).problems[0]?.code ?? '', /UNKNOWN_COMMAND/);
+  assert.deepEqual(codes(await ask('camra')), ['UNKNOWN_COMMAND']);
+  assert.deepEqual(codes(JSON.parse((await perform({ command: 'camra', words: [], fields: {}, cwd: root }, { engine: 'test', onProgress: () => undefined })).text) as Envelope), ['UNKNOWN_COMMAND']);
   const compared = await ask('diff', [String(revision), String(revision + 1)]);
   assert.match(JSON.stringify(compared.data), /"rear":\{"from":null,"to":\{"title":"Fit the back panel"/);
   fs.writeFileSync(path.join(root, 'plan.json'), '{"presentation": {"look": "plain", "steps": {"rear": {"title": "Old"}}}}');

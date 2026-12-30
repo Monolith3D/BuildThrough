@@ -200,9 +200,9 @@ export async function perform(request: Request, hooks: Hooks): Promise<Reply> {
   const frame = { op, engine: hooks.engine };
   let envelope: Envelope;
   try {
+    if (!COMMANDS[command] && !OP_SPECS[command]) refuse('UNKNOWN_COMMAND', `no command ${command}`, { alternatives: nearest(command) });
     if (command !== 'batch' && !project) refuse('BAD_SHAPE', `${command} needs a project`, { alternatives: projectFolders().map(({ id }) => `bt ${command} ${id}`) });
     if (command === 'guide' && !projectFolders().some(({ id }) => id === project)) refuse('UNKNOWN_SECTION', `no section or project ${project}`, { alternatives: [...guideSections(), ...projectFolders().map(({ id }) => id)] });
-    if (!COMMANDS[command] && !OP_SPECS[command]) refuse('UNKNOWN_COMMAND', `no command ${command}`, { alternatives: nearest(command) });
     if (command !== 'batch' && command !== 'import' && command !== 'apply' && command !== 'seed') folderOf(project);
     const body = await guarded(request, () => run(request, project, hooks)), rev = isObject(body.data) ? body.data['rev'] ?? body.data['revision'] : undefined;
     const root = projects.length === 1 ? projectFolders().find(({ id }) => id === project)?.folder : undefined;

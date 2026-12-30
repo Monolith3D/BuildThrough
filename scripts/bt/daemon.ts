@@ -20,11 +20,11 @@ const IDLE_MS = setting('BT_IDLE_SECONDS', 900) * 1000, WORKER_FILE = process.en
 interface Job { id: number; request: Request; lane: string; projects: string[]; lookup: boolean; write: boolean; connection: net.Socket; seconds: number; started: number; timer?: NodeJS.Timeout }
 interface Worker { child: ChildProcess; lane: string; job: Job | null; proving: boolean; used: number }
 
-const socket = process.argv[2] ?? '';
-const release = takeLock(`${socket}.lock`);
+const [socket = '', beside = ''] = process.argv.slice(2);
+const release = takeLock(`${beside}.lock`);
 if (!release) process.exit(0);
 if (!WINDOWS) fs.rmSync(socket, { force: true });
-try { fs.truncateSync(`${socket}.log`); } catch {}
+try { fs.truncateSync(`${beside}.log`); } catch {}
 
 const stampNow = (): string => engineStamp(pluginsRoots());
 const stamp = stampNow(), engine = `${path.basename(ROOT)}@${stamp}`;
@@ -73,7 +73,7 @@ function start(lane: string): Worker {
   const ended = (why: string): void => {
     const job = finish(worker);
     stop(worker);
-    if (job) refuse(job, 'WORKER_ENDED', `the process working on ${job.lane || 'this'} ended (${why}). Nothing it had not finished counts as checked`, { ...(job.write ? outcome(job) : {}), log: `${socket}.log` });
+    if (job) refuse(job, 'WORKER_ENDED', `the process working on ${job.lane || 'this'} ended (${why}). Nothing it had not finished counts as checked`, { ...(job.write ? outcome(job) : {}), log: `${beside}.log` });
     schedule();
   };
   child.once('exit', (code, signal) => { if (workers.has(worker)) ended(signal ?? `exit ${code}`); });
