@@ -1,14 +1,35 @@
 import { MATRIX_STATE } from '../../state-matrix.js';
 import type { MatrixConfig } from '../../matrix-selection.js';
 import type { MatrixRow } from '../../matrix-selection-domain.js';
+import { invertRigid, multiply, type Matrix16 } from '../../matrix.js';
 import { IDENTITY } from '../assembler.js';
 import type { AssemblyInput, StepSource } from '../assembler.js';
 import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowsInBuild, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
-import type { CadRecipe, HiddenPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
+import type { CadRecipe, HiddenPart, ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
 
 export interface StationFilesOptions extends StepAdapterOptionsBase {
   name: string;
   recipes?: ReadonlyMap<string, CadRecipe> | undefined;
+}
+
+const sameMatrix = (a: Matrix16, b: Matrix16): boolean => a.every((v, i) => Math.abs(v - (b[i] as number)) < (i % 4 === 3 ? 0.01 : 1e-4));
+
+/** The rigid move that puts every part of one row on a part of the other, or null when the rows are not copies. */
+function moveBetween(from: readonly ManifestPart[], to: readonly ManifestPart[]): Matrix16 | null {
+  const seats = (parts: readonly ManifestPart[]) => parts.flatMap(part => part.m ? [{ comp: part.comp, at: part.m.map((v, i) => i % 4 === 3 && i < 12 ? v * 10 : v) }] : []);
+  const own = seats(from), other = seats(to), first = own[0];
+  if (!first || own.length !== from.length || other.length !== to.length || own.length !== other.length) return null;
+  const back = invertRigid(first.at);
+  for (const target of other) {
+    if (target.comp !== first.comp) continue;
+    const move = multiply(target.at, back), left = [...other];
+    if (own.every(part => {
+      const at = multiply(move, part.at), found = left.findIndex(o => o.comp === part.comp && sameMatrix(o.at, at));
+      if (found >= 0) left.splice(found, 1);
+      return found >= 0;
+    })) return move;
+  }
+  return null;
 }
 
 export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
@@ -21,7 +42,8 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
   const missing: MissingSource[] = [];
   const placedSections = new Set<string>();
   const seenRecipes = new Set<string>();
-  const urlSources = new Map<string, StepSource & { seatIds?: string[][] }>();
+  const partOf = new Map(o.parts.map(part => [part.occId, part]));
+  const urlSources = new Map<string, { entry: StepSource & { seats: Matrix16[]; seatIds: string[][] }; rows: ManifestPart[][] }>();
   rows.forEach(row => {
     const link = rowStepLink(row);
     const url = link ? o.sourceUrl(link) : null;
@@ -40,19 +62,23 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
       return;
     }
     const rowOccs = (row.occurrences || []).map(String).filter(Boolean);
+    const rowParts = rowOccs.flatMap(occId => partOf.get(occId) ?? []);
     const known = urlSources.get(url);
     if (known) {
-      if (rowOccs.length) {
-        if (!known.seatIds) known.seatIds = [[]];
-        known.seatIds[0]?.push(...rowOccs);
-      }
+      const { seats, seatIds } = known.entry;
+      // A row that repeats another row of this file in a second place is a second copy of the file. Any other row is more of the same file.
+      const move = known.rows.map(row => moveBetween(row, rowParts)).find(m => m && !sameMatrix(m, IDENTITY));
+      if (!move) known.rows.push(rowParts);
+      let seat = move ? seats.findIndex(at => sameMatrix(at, move)) : 0;
+      if (move && seat < 0) seat = seats.push(move) - 1;
+      (seatIds[seat] ??= []).push(...rowOccs);
       return;
     }
-    const entry: StepSource & { seatIds?: string[][] } = {
+    const entry = {
       url, folder: subassemblyFolderLabel(link), label: subassemblyFileLabel(link),
-      seats: [[...IDENTITY]], seatAt: [...IDENTITY], ...(rowOccs.length ? { seatIds: [rowOccs] } : {}),
+      seats: [[...IDENTITY]] as Matrix16[], seatAt: [...IDENTITY], seatIds: [rowOccs],
     };
-    urlSources.set(url, entry);
+    urlSources.set(url, { entry, rows: [rowParts] });
     sources.push(entry);
   });
 

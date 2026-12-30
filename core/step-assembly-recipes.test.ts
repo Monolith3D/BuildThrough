@@ -142,3 +142,18 @@ test('a station made from a recipe is the station its one file gives, in every b
     assert.deepEqual(stationFilesStepManifest({ ...ask, matrix: byRecipe, recipes: new Map() }).missing, [{ what: own[1], file: own[1], reason: 'its recipe could not be read' }]);
   }
 });
+
+test('a row that repeats another one elsewhere places its file a second time, and any other row of the file does not', () => {
+  const file = ADDON + 'CAD/duct.step', halfTurn = [-1, 0, 0, 32, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], turned = ([x, y, z]: readonly [number, number, number]) => [-1, 0, 0, 32 - x, 0, -1, 0, -y, 0, 0, 1, z, 0, 0, 0, 1];
+  const places = { duct: [1, 2, 3], screwA: [4, 5, 6], screwB: [4, -5, 6] } as const, comp = (name: string) => name.startsWith('screw') ? 'Screw' : 'Duct';
+  const first = Object.entries(places).map(([name, [x, y, z]]) => ({ occId: name, comp: comp(name), path: name, m: moved(x, y, z) })), second = Object.entries(places).map(([name, at]) => ({ occId: name + '-2', comp: comp(name), path: name + '-2', m: turned(at) })).reverse();
+  const plate = { occId: 'plate', comp: 'Plate', path: 'plate', m: moved(0, 0, 0) }, loose = second.map((part, i) => i ? part : { ...part, occId: 'loose', m: moved(9, 9, 9) }), parts: ManifestPart[] = [...first, ...second, plate, ...loose.slice(0, 1)], ids = (list: readonly ManifestPart[]) => list.map(({ occId }) => occId);
+  const sourcesOf = (rows: Record<string, readonly ManifestPart[]>) => stationFilesStepManifest({
+    config: {}, build: { config: {}, rows: Object.keys(rows) }, hidden: { hidden: new Set(), outOfBuild: new Set() }, parts, guide: listGuide(), sourceUrl, name: 'Duct Pack',
+    matrix: { schema: 2, axes: [], rows: Object.entries(rows).map(([id, list]) => ({ id, name: id, kind: 'subassembly', section: 'Ducts', occurrences: ids(list), files: [{ url: file }] })) } as unknown as MatrixDocument,
+  }).input.sources.map(({ url, seats, seatIds }) => ({ url, seats, seatIds }));
+  const url = readFrom(file), mm = halfTurn.map((v, i) => i === 3 ? v * 10 : v);
+  assert.deepEqual(sourcesOf({ one: first, two: second }), [{ url, seats: [[...IDENTITY], mm], seatIds: [ids(first), ids(second)] }], 'a copy');
+  assert.deepEqual(sourcesOf({ one: first, plate: [plate], two: second }), [{ url, seats: [[...IDENTITY], mm], seatIds: [[...ids(first), 'plate'], ids(second)] }], 'a copy beside other parts of the file');
+  for (const [what, rows] of [['other parts', { one: first, plate: [plate] }], ['the same place', { one: first, two: [...first] }], ['one screw elsewhere', { one: first, two: loose }]] as const) assert.deepEqual(sourcesOf(rows).map(({ seats }) => seats), [[[...IDENTITY]]], what);
+});
