@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-export { PROG_KEY } from './progress-constants.js';
+export { PROG_KEY } from './progress-constants.ts';
 
 export const ISO=new THREE.Vector3(-0.5, Math.SQRT1_2, 0.5);
 

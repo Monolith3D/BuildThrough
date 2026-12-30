@@ -1,4 +1,4 @@
-import type { TopoDS_Face } from '../core/step-assembly/occt-types.js';
+import type { TopoDS_Face } from '../core/step-assembly/occt-types.ts';
 import type { Oc } from './step_kernel.ts';
 
 export function edgeToleranceMm(oc: Oc, face: TopoDS_Face): number {

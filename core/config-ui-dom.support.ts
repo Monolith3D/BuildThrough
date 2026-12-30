@@ -4,7 +4,7 @@
 // requestAnimationFrame queue the test flushes by hand so the baseline frame
 // (positionThumbs shows the previous state, then animates to the new one) can
 // be observed and then settled. Nothing here is used at runtime.
-import { at, must } from './checked.js';
+import { at, must } from './checked.ts';
 
 class FakeStyle { [key:string]:unknown; setProperty(name:string, value:unknown){ this[name]=value; } }
 

@@ -9,9 +9,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, afterEach, test } from 'node:test';
-import { appModuleFiles, appModuleUrl } from '../../server/builder_contexts.ts';
 import { at, must } from '../../server/checked.ts';
-import { appHostHooks, host, loadApp, reloadApp } from '../../server/app_host.ts';
+import { appModuleFiles, appModuleUrl, appHostHooks, host, loadApp, reloadApp } from '../../server/app_host.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const savedImport = appHostHooks.importApp;
@@ -25,7 +24,7 @@ after(() => {
 
 test('an edited module answers with the new code after a reload', async () => {
   // The app tag only follows Builder files, so the probe lives in the checkout for the length of this test.
-  const folder = fs.mkdtempSync(path.join(ROOT, '.reload-probe-'));
+  const folder = fs.mkdtempSync(path.join(ROOT, 'server', '.reload-probe-'));
   try {
     const entry = path.join(folder, 'probe.ts');
     const dependency = path.join(folder, 'answer.ts');
@@ -44,6 +43,21 @@ test('an edited module answers with the new code after a reload', async () => {
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('server reloads keep one browser state and one Three.js instance', async () => {
+  const folder = fs.mkdtempSync(path.join(ROOT, 'server', '.reload-core-'))
+  try {
+    const file = path.join(folder, 'entry.ts')
+    fs.writeFileSync(file, "export { ST } from '../../core/state.ts'\nexport { Object3D } from 'three'\n")
+    const first = await import(appModuleUrl(file, 'a')) as Pick<typeof import('../../core/state.ts'), 'ST'> & Pick<typeof import('three'), 'Object3D'>
+    const second = await import(appModuleUrl(file, 'b')) as typeof first
+    assert.notEqual(first, second)
+    assert.equal(first.ST, (await import('../../core/state.ts')).ST)
+    assert.equal(first.ST, second.ST)
+    assert.equal(first.Object3D, second.Object3D)
+    assert.equal(first.Object3D, (await import('three')).Object3D)
+  } finally { fs.rmSync(folder, { recursive: true, force: true }) }
+})
 
 test('a reload swaps the app, carries its state and says serve.ts did not reload', async () => {
   const first = await loadApp();
@@ -91,9 +105,10 @@ test('repeated reloads forget previous app graph records so filesOf does not gro
   await loadApp();
   const report1 = await reloadApp();
   assert.ok(report1.ok);
+  const previous = String(host.app?.memoryReport().appCopy)
+  assert.ok(appModuleFiles(previous).length)
   const report2 = await reloadApp();
   assert.ok(report2.ok);
-  const appGraphs = [...(globalThis.__builderModules?.filesOf.keys() ?? [])]
-    .filter(key => /^\d+$/.test(key));
-  assert.equal(appGraphs.length, 1, `expected 1 active app graph after reloads, found ${JSON.stringify(appGraphs)}`);
-});
+  assert.deepEqual(appModuleFiles(previous), [])
+  assert.ok(report2.reloaded.every(name => name.startsWith('server/') || name.startsWith('pipeline/')))
+})

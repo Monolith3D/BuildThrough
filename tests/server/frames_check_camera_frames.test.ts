@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { BoxGeometry, Mesh, Vector3 } from 'three';
 import type { Guide, GuidePage, Vec } from '../../core/guide.ts';
-import { registerSmartObjectDriver } from '../../core/smart-objects.js';
+import { registerSmartObjectDriver } from '../../core/smart-objects.ts';
 import { nonNull, present } from '../../server/checked.ts';
 import { cameraSummary, checkCameras, main, selectPages, type CameraReport } from '../../server/frames/check_camera_frames.ts';
 import { bootHeadlessBuilder } from '../../server/frames/headless_builder.ts';
@@ -17,6 +17,8 @@ import { configureProjects } from '../../server/project_files.ts';
 import { fixture } from './authoring_fixture.support.ts';
 import { box, writeGlb } from './glb.support.ts';
 
+const initialLocation = globalThis.location
+after(() => assert.equal(globalThis.location, initialLocation))
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'camera-check-'));
 process.env['JOINS_STORE_DIR'] = path.join(scratch, 'STORE_DIR');
 after(() => { fs.rmSync(scratch, { recursive: true, force: true }); });

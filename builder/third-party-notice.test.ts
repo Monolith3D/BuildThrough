@@ -8,13 +8,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { must } from '../core/checked.js';
+import { must } from '../core/checked.ts';
 import * as packager from '../pipeline/package_builder_deploy.ts';
 
 const read=(path:string)=>readFileSync(new URL(path,import.meta.url),'utf8');
 const notice=read('../NOTICE');
-const about=await import('./about-surface.js');
-const kernel=await import('../core/step-assembly/kernel.js');
+const about=await import('./about-surface.ts');
+const kernel=await import('../core/step-assembly/kernel.ts');
 
 /** NOTICE's entries: a heading line at the left margin and the indented lines under it. */
 function noticeEntries(text:string):Array<{ head:string; body:string }>{

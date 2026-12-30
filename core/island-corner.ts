@@ -1,4 +1,4 @@
-import { ISLAND_SELECTOR, type IslandPlacement } from './island-frame.js';
+import { ISLAND_SELECTOR, type IslandPlacement } from './island-frame.ts';
 
 type CornerSlot = 'island' | 'header';
 export const ISLAND_SLOT_MIN_H = 500;

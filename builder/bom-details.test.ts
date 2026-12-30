@@ -1,19 +1,19 @@
 // What stands behind a row of the parts list: the bodies its picture turns, its record in the catalogue, and what the open row prints.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sizedBomRows, type BomDocument, type BomItem } from '../core/bom.js';
-import type { MatrixDocument } from '../core/build-resolve.js';
-import { parseCatalogue, type CatalogueRecord } from '../core/catalogue.js';
-import { must } from '../core/checked.js';
-import { partNamesDocument, setPartNames } from '../core/part-names.js';
-import { registerGeneratorPlugin } from '../core/project-plugins.js';
-import { setBuilderDocs } from '../core/state-builder-docs.js';
-import { setConfiguration } from '../core/state-configuration.js';
+import { sizedBomRows, type BomDocument, type BomItem } from '../core/bom.ts';
+import type { MatrixDocument } from '../core/build-resolve.ts';
+import { parseCatalogue, type CatalogueRecord } from '../core/catalogue.ts';
+import { must } from '../core/checked.ts';
+import { partNamesDocument, setPartNames } from '../core/part-names.ts';
+import { registerGeneratorPlugin } from '../core/project-plugins.ts';
+import { setBuilderDocs } from '../core/state-builder-docs.ts';
+import { setConfiguration } from '../core/state-configuration.ts';
 import { partial, registryEntries } from '../core/state-doubles.support.ts';
-import { setGuide } from '../core/state-guide.js';
-import { setMatrix } from '../core/state-matrix.js';
-import { setModel } from '../core/state-model.js';
-import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, bomRowRecord, catalogueRecordFor, flaggedRowKey, rowSubject, safeHttpUrl } from './bom-details.js';
+import { setGuide } from '../core/state-guide.ts';
+import { setMatrix } from '../core/state-matrix.ts';
+import { setModel } from '../core/state-model.ts';
+import { bomDetail, bomDetailHtml, bomDrawerHtml, bomKitProductHtml, bomPreviewIndex, bomRowDetails, bomRowForItem, bomRowKey, bomRowRecord, catalogueRecordFor, flaggedRowKey, rowSubject, safeHttpUrl } from './bom-details.ts';
 
 // Two motors bought whole, each a body and a shaft. Three screws. A bracket made of two that are the same.
 const motor = { name: 'Motor', componentId: 'asm:motor' }, screw = { name: 'Screw', componentId: 'cmp_screw' }, bracket = { name: 'Bracket', componentId: 'cmp_bracket', mergedFrom: ['cmp_copy'] };

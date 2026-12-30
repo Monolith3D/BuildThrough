@@ -1,4 +1,4 @@
-import { at } from '../checked.js';
+import { at } from '../checked.ts';
 
 export type Vec2 = [number, number];
 export type WrapDirection = 'ccw' | 'cw';

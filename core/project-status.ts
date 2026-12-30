@@ -1,4 +1,4 @@
-import { SETTINGS_STATE } from './state-settings.js';
+import { SETTINGS_STATE } from './state-settings.ts';
 
 export const STATUS_MAX = 24;
 export type StatusPlace = 'project' | 'bom';

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { claimOccurrenceSlot, indexOccurrenceSlots, occurrenceSlotRepresentative, uniqueOccurrenceSlots } = await import('./instance.js');
-const { setModel } = await import('./state-model.js');
+const { claimOccurrenceSlot, indexOccurrenceSlots, occurrenceSlotRepresentative, uniqueOccurrenceSlots } = await import('./instance.ts');
+const { setModel } = await import('./state-model.ts');
 const { registryEntries } = await import('./state-doubles.support.ts');
 
 const identity = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1], shifted = [1,0,0,12,0,1,0,0,0,0,1,0,0,0,0,1];

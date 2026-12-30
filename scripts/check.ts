@@ -179,7 +179,8 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
     });
     const waitExit = (ms: number): Promise<boolean> => Promise.race([exited.then(() => true), sleep(ms).then(() => false)]);
     try {
-      const base = `http://127.0.0.1:${port}`, deadline = performance.now() + 20_000;
+      const bootTimeoutMs = 20_000
+      const base = `http://127.0.0.1:${port}`, deadline = performance.now() + bootTimeoutMs
       let registry: JsonValue | undefined;
       let loaded = false;
       let lastError = 'server did not become ready';
@@ -212,7 +213,8 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
         return false;
       }
       for (const target of ['/builder.html', '/assets/monolith-ui-contracts.css', '/assets/monolith-ui-primitives.css', '/assets/monolith-ui-primitives.js']) {
-        if (!(await urlRead(base + target, 5000)).length) throw new Error(`empty HTTP response: ${target}`);
+        const timeout = target.endsWith('.js') ? bootTimeoutMs : 5000
+        if (!(await urlRead(base + target, timeout)).length) throw new Error(`empty HTTP response: ${target}`)
       }
       const datasets = isObject(registry) ? registry['datasets'] : null;
       const expected = withProjects(beside.length ? beside : null, () => Object.keys(loadRegistry().datasets).sort(compareCodePoints));

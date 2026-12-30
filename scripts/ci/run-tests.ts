@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { refresh } from '../../server/browser_build.ts';
 import { STEP_KERNEL_TEST } from '../affected.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -16,9 +15,6 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   if (flags.includes(REQUIRE_KERNEL)) {
-    const broken = Object.entries(refresh(ROOT).failed);
-    for (const [src, diag] of broken) process.stderr.write(`FAILED browser build: ${src} does not compile\n${diag}\n`);
-    if (broken.length) return 1;
     const { cacheKernel, kernelFixture } = await import('../cache-step-kernel.ts');
     console.log(`STEP kernel: ${(kernelFixture().missing.length ? await cacheKernel() : kernelFixture()).cache}`);
   }

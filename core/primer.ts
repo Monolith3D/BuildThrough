@@ -1,5 +1,5 @@
-import { matrixAxes, type BuildMatrix } from './build-lanes.js';
-import { isRecord } from './doc-check.js';
+import { matrixAxes, type BuildMatrix } from './build-lanes.ts';
+import { isRecord } from './doc-check.ts';
 
 export const PRIMER_TAGS = ['Decide', 'Buy', 'Print', 'Check', 'Know'] as const;
 export type PrimerTag = (typeof PRIMER_TAGS)[number];

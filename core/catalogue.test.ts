@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at } from './checked.js';
-import { catalogueDetail, parseCatalogue, type CatalogueSnapshot } from './catalogue.js';
+import { at } from './checked.ts';
+import { catalogueDetail, parseCatalogue, type CatalogueSnapshot } from './catalogue.ts';
 
 function fixture(): CatalogueSnapshot {
   return { schema: 1, revision: 'one', publishedAt: '2026-10-11T00:00:00Z', records: [{ id: 'shared', kind: 'product', name: 'M3 × 8', offers: Array.from({ length: 12 }, (_, index) => ({ label: `Vendor ${index}`, url: `https://example.org/${index}` })), githubSources: [], resources: [] }], bindings: [{ projectId: 'sample', componentId: 'native-id', catalogueId: 'shared' }, { projectId: 'alpha', kitId: 'kit-id', catalogueId: 'shared' }] };

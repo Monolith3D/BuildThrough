@@ -1,6 +1,6 @@
-import { SETTINGS_STATE } from './state-settings.js';
-import { projectSelectorHooks, projectSelectorOffered } from './project-selector.js';
-import { projectsHomeLanes } from './builder-settings-document.js';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { projectSelectorHooks, projectSelectorOffered } from './project-selector.ts';
+import { projectsHomeLanes } from './builder-settings-document.ts';
 
 export function builderLane(hostname: string, mainAddress: string): 'dev' | 'main' {
   const host = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');

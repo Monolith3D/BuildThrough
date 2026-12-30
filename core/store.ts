@@ -1,15 +1,15 @@
-import { projectRecords } from './project-links.js';
-import { PLAYER_STATE } from './state-player.js';
-import { GUIDE_STATE, pages } from './state-guide.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { PROJECT_STATE } from './state-project.js';
-import { PROG_KEY, PROG_V, isBuilderDeploy } from './progress-constants.js';
-import { routeConfigCode } from './builder-route.js';
-import { isPhaseName } from './primitives.js';
-import { cfgCode } from './util.js';
-import { configurableMatrix, usesProjectBuildKey } from './dimensions.js';
-import type { BuildGuide, BuildPage, Guide, GuidePage } from './guide.js';
-import { readList } from './guide-lists.js';
+import { projectRecords } from './project-links.ts';
+import { PLAYER_STATE } from './state-player.ts';
+import { GUIDE_STATE, pages } from './state-guide.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { PROJECT_STATE } from './state-project.ts';
+import { PROG_KEY, PROG_V, isBuilderDeploy } from './progress-constants.ts';
+import { routeConfigCode } from './builder-route.ts';
+import { isPhaseName } from './primitives.ts';
+import { cfgCode } from './util.ts';
+import { configurableMatrix, usesProjectBuildKey } from './dimensions.ts';
+import type { BuildGuide, BuildPage, Guide, GuidePage } from './guide.ts';
+import { readList } from './guide-lists.ts';
 
 interface ProgressGroupNode { n: number; r: number; at?: number; fp?: string | undefined }
 interface ProgressBuild { tot: number | null; ts: number; groups: Record<string, ProgressGroupNode> }

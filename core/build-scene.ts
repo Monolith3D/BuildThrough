@@ -1,21 +1,21 @@
 import * as THREE from 'three';
-import type { BuildConfig } from './build-lanes.js';
-import { alignmentOf, allPartners, chosenParts, contextOf, currentBuild, guideOf, leftOut, stageBuild, type Build, type BuildProject } from './build-projects.js';
-import { must } from './checked.js';
-import { configureHides } from './configure-hidden.js';
-import { syncCopies } from './copies.js';
-import { selectedOccurrenceIds } from './matrix-selection-domain.js';
-import { putBack, seatMatrix } from './meshlib.js';
-import { guideOfPartner } from './open-guide.js';
-import { matches, pairEffects, type Alignment, type Place } from './pairs.js';
-import { generatorPlugin, generatorReferenceBox } from './project-plugins.js';
-import type { Box3 } from './size-recipe.js';
-import { atSize, boxAround, boxAsLoaded, drawSizes, type View } from './sizing.js';
-import { applySmartObjectsConfigureState } from './smart-objects.js';
-import type { BuilderRegistryEntry } from './state.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
-import { occurrenceRegistryKey } from './util.js';
+import type { BuildConfig } from './build-lanes.ts';
+import { alignmentOf, allPartners, chosenParts, contextOf, currentBuild, guideOf, leftOut, stageBuild, type Build, type BuildProject } from './build-projects.ts';
+import { must } from './checked.ts';
+import { configureHides } from './configure-hidden.ts';
+import { syncCopies } from './copies.ts';
+import { selectedOccurrenceIds } from './matrix-selection-domain.ts';
+import { putBack, seatMatrix } from './meshlib.ts';
+import { guideOfPartner } from './open-guide.ts';
+import { matches, pairEffects, type Alignment, type Place } from './pairs.ts';
+import { generatorPlugin, generatorReferenceBox } from './project-plugins.ts';
+import type { Box3 } from './size-recipe.ts';
+import { atSize, boxAround, boxAsLoaded, drawSizes, type View } from './sizing.ts';
+import { applySmartObjectsConfigureState } from './smart-objects.ts';
+import type { BuilderRegistryEntry } from './state.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { occurrenceRegistryKey } from './util.ts';
 
 type Axis = 'x' | 'y' | 'z';
 interface Span { readonly axis: Axis; readonly mid: number; readonly delta: number }

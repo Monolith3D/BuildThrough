@@ -1,9 +1,9 @@
-import { geometryArrived } from '../core/boot.js';
-import { likelyShapes, loadShapes, missingShapes, takeArrivals, type ShapesFor } from '../core/build-geometry.js';
-import { partnerOf } from '../core/build-projects.js';
-import { inGuideOf } from '../core/guest-guide.js';
-import { SURFACES_STATE } from '../core/state-surfaces.js';
-import { updateAssetDownloadPill } from '../core/status-chrome.js';
+import { geometryArrived } from '../core/boot.ts';
+import { likelyShapes, loadShapes, missingShapes, takeArrivals, type ShapesFor } from '../core/build-geometry.ts';
+import { partnerOf } from '../core/build-projects.ts';
+import { inGuideOf } from '../core/guest-guide.ts';
+import { SURFACES_STATE } from '../core/state-surfaces.ts';
+import { updateAssetDownloadPill } from '../core/status-chrome.ts';
 
 const PILL_AFTER_MS = 250;
 let turn = 0, quiet = 0;

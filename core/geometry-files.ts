@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GEOMETRY_FILE_KEY, GEOMETRY_NODE_KEY } from './geometry-format.js';
-import { bakeLibraryGeometry } from './meshlib.js';
+import { GEOMETRY_FILE_KEY, GEOMETRY_NODE_KEY } from './geometry-format.ts';
+import { bakeLibraryGeometry } from './meshlib.ts';
 
 type Scene = THREE.Object3D;
 
@@ -20,12 +20,16 @@ function shapes(scene: Scene, visit: (geometry: THREE.BufferGeometry, key: strin
 }
 
 export class GeometryFiles {
+  readonly files: readonly string[]
+  private readonly read: (path: string) => Promise<Scene>
   private readonly fileOf = new Map<string, Set<number>>();
   private readonly empty = new Map<string, THREE.BufferGeometry>();
   private readonly coming = new Map<string, Promise<void>>();
   private readonly here = new Set<string>();
 
-  constructor(index: Scene, readonly files: readonly string[], private readonly read: (path: string) => Promise<Scene>) {
+  constructor(index: Scene, files: readonly string[], read: (path: string) => Promise<Scene>) {
+    this.files = files
+    this.read = read
     shapes(index, (geometry, key, name, file) => {
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();

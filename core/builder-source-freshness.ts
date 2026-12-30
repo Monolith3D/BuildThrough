@@ -1,5 +1,5 @@
-import { staticBundleId } from './data-transport.js';
-import { loadResponse } from './save-response.js';
+import { staticBundleId } from './data-transport.ts';
+import { loadResponse } from './save-response.ts';
 
 const revision = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
 

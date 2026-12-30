@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import { browserFile } from './browser_emit.support.ts'
 import path from 'node:path';
 import { after, before } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -26,7 +27,7 @@ export function browserTests(pages: (base: string) => Record<string, string> = (
   const open = {} as { browser: Browser; base: string };
   const server = http.createServer((request, response) => {
     const name = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname), own = { '/variants/_registry/datasets.json': '{"schemaVersion":3,"datasets":{}}', ...pages(open.base) }[name];
-    const file = path.resolve(ROOT, '.' + name), found = own ?? (file.startsWith(ROOT + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(file) : null);
+    const found = own ?? browserFile(name)
     response.writeHead(found === null ? 404 : 200, { 'Content-Type': own !== undefined && !name.endsWith('.json') ? 'text/html' : TYPES[path.extname(name)] ?? 'text/javascript' });
     response.end(found);
   });

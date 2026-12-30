@@ -1,16 +1,16 @@
 // The options of a build as the reader sets them: which fields are shown, the pages they are on, and the sizes with their buttons.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerCommand } from './app-control.js';
-import { buildNow } from './flags.js';
-import { must } from './checked.js';
+import { registerCommand } from './app-control.ts';
+import { buildNow } from './flags.ts';
+import { must } from './checked.ts';
 import { installFakeDom, tabStrip } from './config-ui-dom.support.ts';
-import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.js';
-import { setMatrix } from './state-matrix.js';
-import { ST } from './state.js';
+import { CONFIGURATION_STATE, setConfiguration } from './state-configuration.ts';
+import { setMatrix } from './state-matrix.ts';
+import { ST } from './state.ts';
 
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
-const { buildConfigPanel, captureThumbs, configurableAxisStates, renderConfigHead } = await import('./config-ui.js');
+const { buildConfigPanel, captureThumbs, configurableAxisStates, renderConfigHead } = await import('./config-ui.ts');
 const dom = installFakeDom('cfgSel');
 type Options = Parameters<typeof buildConfigPanel>[0];
 

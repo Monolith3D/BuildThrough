@@ -1,7 +1,7 @@
-import { bodiesOf, slotsOf, waitsOf, type BoxOf } from './arrivals.js';
-import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.js';
-import { ease, screwProgress, screwTimeSplit, type ScrewThread } from './motion-progress.js';
-import { magazineFeed, magazineQueuePose } from './magazine-motion.js';
+import { bodiesOf, slotsOf, waitsOf, type BoxOf } from './arrivals.ts';
+import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.ts';
+import { ease, screwProgress, screwTimeSplit, type ScrewThread } from './motion-progress.ts';
+import { magazineFeed, magazineQueuePose } from './magazine-motion.ts';
 
 export const REACHED = 0.999;
 export interface Queue { group: number; offset: number; feed: (readonly [start: number, by: number, ms: number])[] }

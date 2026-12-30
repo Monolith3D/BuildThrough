@@ -12,14 +12,14 @@ globalThis.localStorage = { getItem() { return null; }, setItem() {}, removeItem
 globalThis.self = globalThis as unknown as typeof globalThis.self;
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
-const { buildMeshLib } = await import('../../core/meshlib.js');
-const { GeometryFiles } = await import('../../core/geometry-files.js');
-const { likelyShapes, loadShapes, missingShapes, openModel, takeArrivals } = await import('../../core/build-geometry.js');
-const { setMatrix } = await import('../../core/state-matrix.js');
-const { setModel } = await import('../../core/state-model.js');
-const { setProject } = await import('../../core/state-project.js');
-const { setConfiguration } = await import('../../core/state-configuration.js');
-const { recipeSizer } = await import('../../core/recipe-sizer.js');
+const { buildMeshLib } = await import('../../core/meshlib.ts');
+const { GeometryFiles } = await import('../../core/geometry-files.ts');
+const { likelyShapes, loadShapes, missingShapes, openModel, takeArrivals } = await import('../../core/build-geometry.ts');
+const { setMatrix } = await import('../../core/state-matrix.ts');
+const { setModel } = await import('../../core/state-model.ts');
+const { setProject } = await import('../../core/state-project.ts');
+const { setConfiguration } = await import('../../core/state-configuration.ts');
+const { recipeSizer } = await import('../../core/recipe-sizer.ts');
 
 const parse = async (bytes: Uint8Array) => {
   const loader = new GLTFLoader();

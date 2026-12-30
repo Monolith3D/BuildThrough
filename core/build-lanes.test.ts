@@ -1,9 +1,9 @@
 // The choices of a decision matrix: which go together, what gives way, how a build is named, and the code in its address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codePositions, configCode, fieldOnTab, fieldTab, hasGuide, matrixBuildConfigs, optionExclusions, parseConfigCode, readCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, type BuildConfig, type BuildMatrix, type MatrixAxis } from './build-lanes.js';
-import { at } from './checked.js';
-import type { MatrixRow } from './matrix-selection-domain.js';
+import { applyCodeFieldLetters, axisValueLabel, buildConfigAllowed, buildConfigLabel, buildConfigState, canonicalBuildConfig, codeFieldsOf, codePositions, configCode, fieldOnTab, fieldTab, hasGuide, matrixBuildConfigs, optionExclusions, parseConfigCode, readCode, resolveAxisValue, resolveBuildConfig, SINGLE_BUILD_CODE, type BuildConfig, type BuildMatrix, type MatrixAxis } from './build-lanes.ts';
+import { at } from './checked.ts';
+import type { MatrixRow } from './matrix-selection-domain.ts';
 
 /** A choice with its values. A value written `code:Label` has a name, and `*` marks the default. */
 const axis = (id: string, codes: string, more: object = {}) => ({ id, values: codes.split(' ').map(text => { const [code = '', label] = text.replace('*', '').split(':'); return { code, ...(label !== undefined && { label }), ...(text.includes('*') && { default: true }) }; }), ...more });

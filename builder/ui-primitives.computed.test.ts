@@ -4,12 +4,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { emittedScript } from '../tests/browser_emit.support.ts'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
-import { builderShellHTML } from './shell.js';
-import { NEUTRAL_THEME } from '../core/theme.js';
-import { CLOSE_MARK_HTML, ENTRY_MARKS_HTML, journeyHTML, tileCaptionHTML } from '../core/primitives.js';
-import { solveIslandFrame } from '../core/island-frame.js';
-import type { DeviceCategory } from '../core/island-frame.js';
+import { builderShellHTML } from './shell.ts';
+import { NEUTRAL_THEME } from '../core/theme.ts';
+import { CLOSE_MARK_HTML, ENTRY_MARKS_HTML, journeyHTML, tileCaptionHTML } from '../core/primitives.ts';
+import { solveIslandFrame } from '../core/island-frame.ts';
+import type { DeviceCategory } from '../core/island-frame.ts';
 
 // The sheets in the order builder.html links them.
 const BUILDER_SHEETS = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css', 'core/tokens.css',
@@ -979,7 +980,7 @@ async function devicePage(page: Page): Promise<void> {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: documentHTML(BUILDER_SHEETS) });
     if (!/^\/core\/[a-z-]+\.js$/.test(pathname)) return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ contentType: 'text/javascript', body: readFileSync(new URL('.' + pathname, ROOT), 'utf8') });
+    return route.fulfill({ contentType: 'text/javascript', body: emittedScript(pathname.slice(1)) });
   });
   await page.goto(DEVICE_ORIGIN + '/');
   await page.evaluate(async (urls: readonly string[]) => {
@@ -1404,7 +1405,7 @@ test('a part section is the markup the rows above pin, lays out its strip at onc
   const cell = '<span class="build-choice-cell" data-axis="a"><b>Axis</b><span>Value</span></span>';
   const seen = await open.page.evaluate(async (html: string) => {
     const modulePath = '/core/primitives.js';
-    const primitives = await import(modulePath) as typeof import('../core/primitives.js');
+    const primitives = await import(modulePath) as typeof import('../core/primitives.ts');
     const host = document.querySelector<HTMLElement>('#buildTiles');
     if (!host) throw new Error('no stage grid');
     const collapse = primitives.partCollapse();

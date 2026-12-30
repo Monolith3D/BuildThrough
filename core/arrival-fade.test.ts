@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { drawArriving, type FadeRenderer } from './arrival-fade.js';
+import { drawArriving, type FadeRenderer } from './arrival-fade.ts';
 
 test('new parts are drawn over the scene that is there, under the picture without them, which gives way as they arrive', () => {
   const kept = new THREE.Mesh(), fresh = new THREE.Mesh(), scene = new THREE.Scene().add(kept, fresh), camera = new THREE.PerspectiveCamera(), calls: unknown[] = [], textures = new Set<THREE.Texture>();

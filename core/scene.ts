@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ST } from './state.js';
-import { setPlayer } from './state-player.js';
-import { setCursor } from './state-cursor.js';
-import { setConfiguration } from './state-configuration.js';
-import { setSurfaces } from './state-surfaces.js';
-import { setModel } from './state-model.js';
-import { LIGHT0, applyEnvironment, loadBuilderEnvironment } from './appearance.js';
-import { BUILDER_LOOK_PROFILE } from './environment.js';
-import { narrowCells, widenCells } from './part-mesh.js';
-import { restoreMouseOrbitUp } from './spacemouse.js';
+import { ST } from './state.ts';
+import { setPlayer } from './state-player.ts';
+import { setCursor } from './state-cursor.ts';
+import { setConfiguration } from './state-configuration.ts';
+import { setSurfaces } from './state-surfaces.ts';
+import { setModel } from './state-model.ts';
+import { LIGHT0, applyEnvironment, loadBuilderEnvironment } from './appearance.ts';
+import { BUILDER_LOOK_PROFILE } from './environment.ts';
+import { narrowCells, widenCells } from './part-mesh.ts';
+import { restoreMouseOrbitUp } from './spacemouse.ts';
 
 export function builderPixelRatio(): number {
   const dpr = (typeof devicePixelRatio === 'number' && devicePixelRatio > 0) ? devicePixelRatio : 1;

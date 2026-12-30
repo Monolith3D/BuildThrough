@@ -11,8 +11,8 @@ import { emptyGraph, normalizeJoin, normalizeStepPresentation } from '../../serv
 import type { Problem } from '../../server/joins/model.ts';
 import type { Occurrence, Project, Sample } from '../../server/joins/project.ts';
 globalThis.location={search:'',pathname:'/builder.html'} as Location;
-const {builderCalloutName}=await import('../../core/callout-name.js');
-const {setModel}=await import('../../core/state-model.js');
+const {builderCalloutName}=await import('../../core/callout-name.ts');
+const {setModel}=await import('../../core/state-model.ts');
 const nameParts=(occ:ReadonlyMap<string,Occurrence>):unknown=>setModel('registry',new Map([...occ].map(([id,p])=>['occ|'+id,{comp:p.name,name:p.name,meshes:[]}])) as never);
 
 // A carrier (an extrusion with its plate) brought with two screws put in held, mounted whole, then retightened: the held

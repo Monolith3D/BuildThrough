@@ -1,6 +1,6 @@
-import { isRecord } from './doc-check.js';
-import { bundleLacksData, fetchData } from './data-transport.js';
-import { LIBRARY_PART_NAMES } from './dataset-schema.js';
+import { isRecord } from './doc-check.ts';
+import { bundleLacksData, fetchData } from './data-transport.ts';
+import { LIBRARY_PART_NAMES } from './dataset-schema.ts';
 
 export { LIBRARY_PART_NAMES };
 

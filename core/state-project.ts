@@ -1,6 +1,6 @@
-import type { DatasetRow } from './datasets.js';
-import type { Lease } from './state-lease.js';
-import { stateOwner } from './state.js';
+import type { DatasetRow } from './datasets.ts';
+import type { Lease } from './state-lease.ts';
+import { stateOwner } from './state.ts';
 
 interface ProjectFields {
   DS: DatasetRow;

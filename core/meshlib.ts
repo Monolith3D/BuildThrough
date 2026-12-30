@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { ORIENT_STATE, ST } from './state.js';
-import { MODEL_STATE } from './state-model.js';
-import { FLIPY } from './constants.js';
-import { at } from './checked.js';
+import { ORIENT_STATE, ST } from './state.ts';
+import { MODEL_STATE } from './state-model.ts';
+import { FLIPY } from './constants.ts';
+import { at } from './checked.ts';
 
 export interface MeshLibraryEntry { geom: THREE.BufferGeometry; mat: THREE.Material; meshIndex: number }
 export type MeshLibrary = Map<string, MeshLibraryEntry[]>;

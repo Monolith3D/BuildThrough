@@ -5,7 +5,6 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import { parseCatalogue, type CatalogueSnapshot } from '../core/catalogue.ts';
 import * as browserBuild from './browser_build.ts';
-import { appTagOf, forgetApp } from './builder_contexts.ts';
 import { at, must } from './checked.ts';
 import { FileSystemError, InputError, OperationError, StaleRevError, errorText } from './errors.ts';
 import { isDir, isFile, isInside, isSymlink, mtimeSeconds, readBytes, readText, resolvePath, samePath, slashRelative } from './files.ts';
@@ -146,7 +145,7 @@ function injectAbsentFiles(html: string, files: readonly string[]): string {
 }
 
 extensions.provideRevisionHistory(revisionHistory);
-const APP_TAG = appTagOf(import.meta.url);
+const APP_TAG = new URL(import.meta.url).searchParams.get('builderapp');
 const rootDirs = (root: string) => ({
   studioDir: root, dataRoot: root, lookDir: areaFolder(root, 'look'),
   builderCopyDir: areaFolder(root, 'builderCopy'), formDir: areaFolder(root, 'form'),
@@ -216,7 +215,6 @@ export function configureBuilderDataRoot(dataRoot: string | null = null, options
 }
 
 export function close(): Promise<void> {
-  if (APP_TAG !== null) forgetApp(APP_TAG);
   return Promise.resolve();
 }
 
@@ -744,10 +742,19 @@ class BuilderRequest {
       }
       target = index;
     }
-    const compileError = compiledModuleError(target);
-    if (compileError !== null) {
-      this.sendBytes(500, 'text/plain; charset=utf-8', compileError + '\n', withBody, [], 'Browser module does not compile');
-      return;
+    if (/^(?:(?:core|builder)\/.+|assets\/monolith-ui-primitives)\.js(?:\.map)?$/.test(served)) {
+      const compileError = compiledModuleError(served)
+      if (compileError !== null) {
+        this.sendBytes(500, 'text/plain; charset=utf-8', compileError + '\n', withBody, [], 'Browser module does not compile')
+        return
+      }
+      const output = browserBuild.browserOutput(APP_DIR, served)
+      if (output !== undefined) {
+        this.sendBytes(200, guessType(target), output, withBody)
+        return
+      }
+      this.sendError(404, 'File not found')
+      return
     }
     if (target.endsWith('/')) {
       this.sendError(404, 'File not found');
@@ -831,21 +838,18 @@ function browserBuildFailed(error: unknown): void {
   const text = errorText(error);
   if (text === browserBuildUnavailable) return;
   browserBuildUnavailable = text;
-  process.stderr.write(`[builder] browser modules are not compiled, the files on disk are served as they are (run pnpm install): ${text}\n`);
+  process.stderr.write(`[builder] browser modules are not compiled, run pnpm install: ${text}\n`);
 }
 
-function compiledModuleError(target: string): string | null {
-  if (!target.endsWith('.js') && !target.endsWith('.js.map')) return null;
-  const rel = path.relative(APP_DIR, target);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+function compiledModuleError(rel: string): string | null {
   let state: browserBuild.OutputState | null;
-  try { state = browserBuild.ensureOutput(APP_DIR, rel.split(path.sep).join('/')); }
+  try { state = browserBuild.ensureOutput(APP_DIR, rel); }
   catch (error) {
     browserBuildFailed(error);
-    return null;
+    return errorText(error)
   }
   if (state?.error == null) return null;
-  process.stderr.write(`[builder] ${rel.split(path.sep).join('/')} does not compile:\n${state.error}\n`);
+  process.stderr.write(`[builder] ${rel} does not compile:\n${state.error}\n`);
   return state.error;
 }
 

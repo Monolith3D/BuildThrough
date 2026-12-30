@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BufferAttribute, InterleavedBufferAttribute, Material } from 'three';
-import type { SectionProfile } from '../core/profile-sweep.js';
+import type { SectionProfile } from '../core/profile-sweep.ts';
 import { parseMemberSpecs } from '../core/generated-member-specs.ts';
 import { f32At, numAt } from '../server/checked.ts';
 import { requireDatasetRow } from '../server/dataset_documents.ts';
@@ -20,10 +20,6 @@ interface CacheMesh {
 
 const BUILDER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MEMBER_CACHE_NAME = folderName('generatedMembers');
-
-export function stubBuilderLocation(): void {
-  if (!('location' in globalThis)) Object.assign(globalThis, { location: { search: '', pathname: '/builder.html' } });
-}
 
 function registryRow(project: string): Required<RegistryRow> {
   return requireDatasetRow(project) as unknown as Required<RegistryRow>;
@@ -76,10 +72,9 @@ export function encodeGlb(meshes: CacheMesh[], extras: Record<string, unknown>):
 }
 
 export async function memberCacheBytes(project: string): Promise<{ bytes: Uint8Array; members: string[]; meshes: number }> {
-  stubBuilderLocation();
   const row = registryRow(project);
   const [{ GLTFLoader }, { buildMeshLib }, { memberProfileIds, memberLibraryKey, overlayGeneratedMembers }, { profileFilePath }] = await Promise.all([
-    import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.js'), import('../core/generated-members.js'), import('../core/profile-sweep.js'),
+    import('three/addons/loaders/GLTFLoader.js'), import('../core/meshlib.ts'), import('../core/generated-members.ts'), import('../core/profile-sweep.ts'),
   ]);
   const specsFile = projectFile(BUILDER_ROOT, project, 'members');
   const specs = fs.existsSync(specsFile) ? parseMemberSpecs(JSON.parse(fs.readFileSync(specsFile, 'utf8'))) : [];

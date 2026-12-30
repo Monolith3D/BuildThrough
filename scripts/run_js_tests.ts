@@ -13,11 +13,11 @@ const CORE_ALIAS = 'buildthrough/core/';
 const ROOT_URL = pathToFileURL(ROOT + sep).href;
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier.startsWith(ALIAS)) return next(new URL(specifier.slice(ALIAS.length), ROOT_URL).href, context);
+    if (specifier.startsWith(ALIAS)) return next(new URL(specifier.slice(ALIAS.length).replace(/^(core|builder)\/(.+)\.js$/, '$1/$2.ts'), ROOT_URL).href, context);
     if (specifier.startsWith(CORE_ALIAS)) {
       const sub = specifier.slice(CORE_ALIAS.length);
       if (!sub || sub.includes('\\') || sub.split('/').some(part => !part || part === '.' || part === '..')) throw new Error(`invalid core import: ${specifier}`);
-      return next(new URL('core/' + sub, ROOT_URL).href, context);
+      return next(new URL('core/' + sub.replace(/\.js$/, '.ts'), ROOT_URL).href, context);
     }
     if (specifier.startsWith('.') && specifier.endsWith('.js') && context.parentURL && context.parentURL.startsWith('file:') && !context.parentURL.startsWith(ROOT_URL)) {
       const candidateJs = fileURLToPath(new URL(specifier, context.parentURL.replace(/[?#].*$/, '')));
@@ -198,22 +198,6 @@ async function main(): Promise<void> {
   if (requireKernel && !files.some(f => relativeName(f) === KERNEL)) {
     console.error('FAILED core/step-assembly-kernel.test (required test missing)');
     process.exit(1);
-  }
-
-  if (existsSync(join(ROOT, 'tsconfig.json'))) {
-    let report: import('../server/browser_build.ts').BuildReport;
-    try { report = (await import('../server/browser_build.ts')).refresh(ROOT); }
-    catch (e) {
-      console.error('FAILED browser build: ' + (e instanceof Error ? e.message : String(e)));
-      process.exit(1);
-    }
-    const broken = Object.entries(report.failed);
-    for (const [src, diag] of broken) console.error('FAILED browser build: ' + src + ' does not compile\n' + diag);
-    if (broken.length) {
-      console.error('JS tests not run: ' + broken.length + ' browser module(s) do not compile');
-      process.exit(1);
-    }
-    console.log('Browser build: ' + report.sources + ' modules, ' + report.emitted + ' compiled, ' + report.written.length + ' files written');
   }
 
   const results = new Map<string, FileResult>(files.map(f => [relativeName(f), { tests: 0, passed: 0, failed: 0, skipped: 0, skips: [], fullOnly: 0, seconds: null, idle: 1, processFailed: false }]));

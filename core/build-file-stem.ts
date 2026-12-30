@@ -1,6 +1,6 @@
-import { projectLabels } from './datasets.js';
-import { MEMBER_JOIN } from './member-ids.js';
-import { THEME } from './theme.js';
+import { projectLabels } from './datasets.ts';
+import { MEMBER_JOIN } from './member-ids.ts';
+import { THEME } from './theme.ts';
 
 function hyphenated(value:string){
   return value.replace(/[^A-Za-z0-9_+]+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');

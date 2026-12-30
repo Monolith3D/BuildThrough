@@ -1,4 +1,4 @@
-import { at } from './checked.js';
+import { at } from './checked.ts';
 
 export const BUILDER_ENVIRONMENT_SIGMA = 0;
 export const BUILDER_ENVIRONMENT_WIDTH = 512;

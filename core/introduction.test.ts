@@ -3,8 +3,8 @@
 //   node core/introduction.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceOf, codeOfChoice, fieldsOf, introductionConcludes, introductionDocValid, nextOffered, pageSkipped, shownAt, type IntroductionDocument, type IntroductionPage } from './introduction.js';
-import { at, must } from './checked.js';
+import { choiceOf, codeOfChoice, fieldsOf, introductionConcludes, introductionDocValid, nextOffered, pageSkipped, shownAt, type IntroductionDocument, type IntroductionPage } from './introduction.ts';
+import { at, must } from './checked.ts';
 
 const doc: IntroductionDocument = {
   version: 4,

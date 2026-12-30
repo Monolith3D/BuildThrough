@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import * as dsreg from '../../pipeline/dataset_registry.ts';
-import { buildDatasets } from '../../core/datasets.js';
+import { buildDatasets } from '../../core/datasets.ts';
 import { must } from '../../server/checked.ts';
 import { projectFolder, requireDatasetRow } from '../../server/dataset_documents.ts';
 import { storePaths } from '../../server/joins/store.ts';

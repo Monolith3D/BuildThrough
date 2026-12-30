@@ -2,7 +2,7 @@
 // for every occurrence of it, an occurrence id for that one: its facts, configurations, the joins that take or move it,
 // the shared values those joins hold and the findings accepted on it, grouped by reason. Nothing is written.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_part.test.ts
+// Run from the repository root: node tests/server/joins_part.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

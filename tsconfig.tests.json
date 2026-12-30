@@ -2,9 +2,7 @@
 //
 // Every test is TypeScript and runs natively under Node 24's type stripping
 // through run_js_tests.ts, so it may only use erasable syntax and imports its
-// sibling .ts helpers by their real names. The browser modules it exercises are
-// imported by their .ts names or by their emitted .js names, which Bundler
-// resolution maps back to the .ts source for the checker.
+// sibling helpers and the browser modules under test by their .ts names.
 //
 // The app's options apply unchanged, noUncheckedIndexedAccess included. A
 // fixture handed to a typed export is checked against that export's type, so an

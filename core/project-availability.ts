@@ -1,6 +1,6 @@
-import { DATASETS } from './datasets.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { isLocalReview } from './deploy-flags.js';
+import { DATASETS } from './datasets.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { isLocalReview } from './deploy-flags.ts';
 
 export const projectDefaultEnabled = (key: string) => Object.hasOwn(DATASETS, key);
 

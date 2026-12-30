@@ -1,6 +1,6 @@
-import { ST } from './state.js';
-import { setSurfaces } from './state-surfaces.js';
-import { at } from './checked.js';
+import { ST } from './state.ts';
+import { setSurfaces } from './state-surfaces.ts';
+import { at } from './checked.ts';
 
 export interface AppCommand { handler: (detail?: unknown) => unknown; meta: object }
 export interface UiMode {

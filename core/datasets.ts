@@ -1,6 +1,6 @@
-import { DERIVED_FILES, PROJECT_BASE_FILES, SCHEMA_VERSION, SITE_REGISTRY, validateDatasetRegistry } from './dataset-schema.js';
-import { fetchData } from './data-transport.js';
-import type { DerivedKey } from './dataset-schema.js';
+import { DERIVED_FILES, PROJECT_BASE_FILES, SCHEMA_VERSION, SITE_REGISTRY, validateDatasetRegistry } from './dataset-schema.ts';
+import { fetchData } from './data-transport.ts';
+import type { DerivedKey } from './dataset-schema.ts';
 
 interface DatasetRegistryRow {
   label: string;

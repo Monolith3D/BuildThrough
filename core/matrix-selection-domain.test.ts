@@ -3,14 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.location = { search: '', pathname: '/builder.html', origin: 'http://localhost' } as unknown as Location;
-const { buildSpecFromMatrix } = await import('./build-resolve.js');
-const { at, must } = await import('./checked.js');
-const { buildHas } = await import('./in-build.js');
-const { backgroundParts, cellSelected, cellsSelected, duplicateParts, partsLeftOut, rowSelected, selectedMatrixRows, selectedOccurrenceIds } = await import('./matrix-selection-domain.js');
-const page = await import('./matrix-selection.js');
-const { setConfiguration } = await import('./state-configuration.js');
-const { MATRIX_STATE, setMatrix } = await import('./state-matrix.js');
-const { setModel } = await import('./state-model.js');
+const { buildSpecFromMatrix } = await import('./build-resolve.ts');
+const { at, must } = await import('./checked.ts');
+const { buildHas } = await import('./in-build.ts');
+const { backgroundParts, cellSelected, cellsSelected, duplicateParts, partsLeftOut, rowSelected, selectedMatrixRows, selectedOccurrenceIds } = await import('./matrix-selection-domain.ts');
+const page = await import('./matrix-selection.ts');
+const { setConfiguration } = await import('./state-configuration.ts');
+const { MATRIX_STATE, setMatrix } = await import('./state-matrix.ts');
+const { setModel } = await import('./state-model.ts');
 
 test('a cell asks for its choices, or refuses some', () => {
   const cases: [Record<string, string> | undefined, string | undefined, boolean][] = [[undefined, undefined, true], [{}, 'unknown', true], [{ A: 'need' }, 'A', true], [{ A: 'need' }, 'B', false], [{ A: 'need' }, undefined, false], [{ A: 'need', B: 'need' }, 'B', true], [{ A: 'need', B: 'out' }, 'B', false],

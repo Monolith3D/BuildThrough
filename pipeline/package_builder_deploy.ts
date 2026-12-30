@@ -72,7 +72,6 @@ const SHARED_UI_DIR = path.join(INITIAL_ROOT, 'assets');
 export const SHARED_UI_ASSETS: Record<string, string> = {
   'assets/monolith-ui-contracts.css': path.join(SHARED_UI_DIR, 'monolith-ui-contracts.css'),
   'assets/monolith-ui-primitives.css': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.css'),
-  'assets/monolith-ui-primitives.js': path.join(SHARED_UI_DIR, 'monolith-ui-primitives.js'),
 };
 const COMPUTED_RUNTIME_IMPORTS: Record<string, string[]> = { 'core/step-assembly/kernel.js': ['options.moduleUrl'], 'core/project-plugins.js': ['moduleUrl'], [`${THREE_URL_PREFIX}addons/libs/meshopt_decoder.module.js`]: ['new Worker(url)'] };
 const RUNTIME_RESOURCE_SCRIPTS: Record<string, string[]> = { 'builder/reader-deliverables.js': ['assets/package/checklist.js'] };
@@ -349,28 +348,47 @@ function ensureTypeScript(node: string): void {
   throw new OperationError('packaging needs the typescript package (devDependency) and it could not be installed. Run pnpm install or npm install before packaging' + (failures.length ? `. Attempts: ${failures.join('. ')}` : '. No pnpm or npm was found'));
 }
 
-const BROWSER_RUNTIME_BUILT = new Set<string>();
+const UI_SCRIPT = 'assets/monolith-ui-primitives.js'
+const compiled = new Map<string, ReadonlyMap<string, string>>()
 
-export function buildBrowserRuntime(): void {
-  const root = resolvePath(packagerConfig.ROOT);
-  if (BROWSER_RUNTIME_BUILT.has(root) || !fs.existsSync(path.join(root, 'tsconfig.json'))) return;
-  ensureTypeScript(nodeExecutable());
-  let report: browserBuild.BuildReport;
+export function buildBrowserRuntime(root = packagerConfig.ROOT): ReadonlyMap<string, string> {
+  const key = resolvePath(root)
+  const cached = compiled.get(key)
+  if (cached) return cached
+  if (!fs.existsSync(path.join(key, 'tsconfig.json'))) return new Map()
+  ensureTypeScript(nodeExecutable())
+  const modules = new Map<string, string>()
   try {
-    report = browserBuild.buildStrict(root);
+    for (const [file, text] of browserBuild.emitProgram(key)) {
+      if (isScript(file)) modules.set(posixRelative(file, key), text)
+    }
   } catch (error) {
-    throw new OperationError(`the browser runtime does not compile:\n${errorText(error)}`);
+    throw new OperationError(`the browser runtime does not compile:\n${errorText(error)}`)
   }
-  BROWSER_RUNTIME_BUILT.add(root);
-  say(`  browser runtime: ${String(report.sources)} modules compiled, ${String(report.written.length)} output files changed on disk`);
+  compiled.set(key, modules)
+  say(`  browser runtime: ${String(modules.size)} modules compiled`)
+  return modules
+}
+
+function sharedScript(): Buffer {
+  return withoutSourceMapLink(Buffer.from(must(buildBrowserRuntime().get(UI_SCRIPT), UI_SCRIPT)))
 }
 
 export function copyRuntimeTree(source: string, outDir: string, destination: string, removedFields: string[] | null = null, withheldFiles: Set<string> | null = null, runtimeFiles: Set<string> | null = null): void {
   if (!fs.existsSync(source)) return;
+  const typed = fs.existsSync(path.join(source, '..', 'tsconfig.json'))
+  if (typed && (destination === 'core' || destination === 'builder')) {
+    for (const [relative, text] of buildBrowserRuntime(path.dirname(source))) {
+      if (!relative.startsWith(destination + '/') || (runtimeFiles && !runtimeFiles.has(relative)) || withheldFiles?.has(relative)) continue
+      if (deployPolicy.forbiddenBundlePathReason(relative)) throw new OperationError(`forbidden browser module: ${relative}`)
+      writeBytesTo(path.join(outDir, relative), withoutSourceMapLink(Buffer.from(text)))
+    }
+  }
   for (const item of rglob(source)) {
     if (!isRegularFile(item) || isLink(item)) continue;
     const relative = destination + '/' + posixRelative(item, source);
     const suffix = suffixOf(item);
+    if (typed && suffix === '.js' && (destination === 'core' || destination === 'builder' || relative === UI_SCRIPT)) continue
     if (relative === 'builder/builder.html' || relative === 'builder/favicon.svg') continue;
     if ((suffix === '.js' || suffix === '.mjs') && runtimeFiles !== null && !runtimeFiles.has(relative)) continue;
     if (withheldFiles?.has(relative)) {
@@ -432,7 +450,7 @@ export function verifyNotices(outDir: string, violations: string[]): void {
 }
 
 export function copySharedUiAssets(outDir: string): void {
-  buildBrowserRuntime();
+  writeBytesTo(path.join(outDir, UI_SCRIPT), sharedScript())
   const sharedRoot = resolvePath(SHARED_UI_DIR);
   for (const [destination, source] of Object.entries(SHARED_UI_ASSETS)) {
     if (!samePath(path.dirname(resolvePath(source)), sharedRoot) || isLink(source) || !isRegularFile(source)) throw new OperationError(`invalid shared UI source: ${source}`);
@@ -682,7 +700,7 @@ export function copyPartSteps(outDir: string, options: { includeFrame?: boolean;
 
 type HasBuild = (project: string, code: string) => boolean;
 export async function buildsOf(registry: Registry): Promise<HasBuild> {
-  const [{ buildConfigState }, { applySizeKeys }, { buildCode, readBuildCode }] = await Promise.all([import('../core/build-lanes.js'), import('../core/dimensions.js'), import('../core/pairs.js')]);
+  const [{ buildConfigState }, { applySizeKeys }, { buildCode, readBuildCode }] = await Promise.all([import('../core/build-lanes.ts'), import('../core/dimensions.ts'), import('../core/pairs.ts')]);
   return (project, code) => {
     const file = Object.hasOwn(registry.datasets, project) ? packagerHooks.datasetPaths(project, registry).matrix : null;
     const matrix = file && fs.existsSync(file) ? readJsonText(file) as MatrixDocument : null, read = matrix && readBuildCode(matrix, code);
@@ -1416,6 +1434,7 @@ export function runtimeClosure(root: string, auditAll = false, mounts: Readonly<
       staticProfiles: { metadata: scripts.entries }, auditEntries: scriptPaths,
       externalImports: deployPolicy.ALLOWED_EXTERNAL_DYNAMIC_IMPORTS, computedImports: COMPUTED_RUNTIME_IMPORTS, resourceScripts: RUNTIME_RESOURCE_SCRIPTS,
       importMap: Object.fromEntries(Object.entries(deployPolicy.importmapImports(html)).flatMap(([k, v]) => typeof v === 'string' ? [[k, v.replace(/^\.\//, '')]] : [])),
+      ...(!auditAll && samePath(root, packagerConfig.ROOT) && fs.existsSync(path.join(root, 'tsconfig.json')) ? { modules: buildBrowserRuntime(root) } : {}),
       mounts, withheldModules,
     }) as unknown as Dict;
   } catch (error) { throw new OperationError(`Builder runtime closure failed: ${errorText(error)}`); }
@@ -1829,8 +1848,8 @@ export function verifyPlayedScenes(outDir: string, violations: string[]): Dict {
 }
 
 export function verifySharedUiAssets(outDir: string, violations: string[]): Dict {
-  buildBrowserRuntime();
-  const rows: Dict[] = [];
+  const script = path.join(outDir, UI_SCRIPT)
+  const rows: Dict[] = []
   for (const [destination, source] of Object.entries(SHARED_UI_ASSETS)) {
     const bundled = path.join(outDir, destination);
     if (!isRegularFile(source) || isLink(source)) {
@@ -1844,6 +1863,12 @@ export function verifySharedUiAssets(outDir: string, violations: string[]): Dict
     const bytes = fs.readFileSync(bundled);
     if (!bytes.equals(withoutSourceMapLink(fs.readFileSync(source)))) violations.push(`shared UI asset differs from source: ${destination}`);
     rows.push({ path: destination, source: path.basename(source), sha256: sha256Bytes(bytes) });
+  }
+  if (!isRegularFile(script) || isLink(script)) violations.push(`shared UI asset missing or unsafe: ${UI_SCRIPT}`)
+  else {
+    const bytes = fs.readFileSync(script)
+    if (!bytes.equals(sharedScript())) violations.push(`shared UI asset differs from source: ${UI_SCRIPT}`)
+    rows.push({ path: UI_SCRIPT, source: path.basename(script), sha256: sha256Bytes(bytes) })
   }
   return { count: rows.length, assets: rows };
 }
@@ -1929,10 +1954,11 @@ export async function packageBundle(outDirInput: string, datasets: string[] | nu
 async function buildBundleImpl(outDir: string, datasets: string[] | null, options: BuildOptions): Promise<Dict> {
   const includeDisabled = options.includeDisabled ?? false;
   fs.mkdirSync(outDir);
-  buildBrowserRuntime();
+  compiled.delete(resolvePath(packagerConfig.ROOT))
+  buildBrowserRuntime()
   const plugins = loadPlugins(options.plugins ?? pluginsRoots());
   if (plugins.length) await ensureNodePluginsLoaded({ plugins });
-  const { sizerFor } = await import('../core/sizing.js');
+  const { sizerFor } = await import('../core/sizing.ts');
   const browserPlugins = plugins.filter(plugin => plugin.browser !== null);
   const pluginStage = browserPlugins.length ? fs.mkdtempSync(path.join(os.tmpdir(), 'builder-plugins-stage-')) : null;
   try {

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type { BuildGuide, BuildPage, GuideCopy, PartState, Vec } from './guide.js';
-import { dress } from './materials.js';
-import { restTurn } from './meshlib.js';
-import { GUIDE_STATE } from './state-guide.js';
-import { MODEL_STATE } from './state-model.js';
+import type { BuildGuide, BuildPage, GuideCopy, PartState, Vec } from './guide.ts';
+import { dress } from './materials.ts';
+import { restTurn } from './meshlib.ts';
+import { GUIDE_STATE } from './state-guide.ts';
+import { MODEL_STATE } from './state-model.ts';
 
 const MAX_COPY_MESHES = 2048;
 

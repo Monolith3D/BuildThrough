@@ -9,13 +9,13 @@ globalThis.localStorage=({
   removeItem:(key: string)=>{delete store[key];}
 }) as unknown as Storage;
 
-const { setSettings }=await import('./state-settings.js');
+const { setSettings }=await import('./state-settings.ts');
 const {
   isPhaseSurfaceEnabled,
   phaseSurfaceAvailability,
   phaseSurfaceDefaultEnabled,
   projectSurfacePhase
-}=await import('./phase-surfaces.js');
+}=await import('./phase-surfaces.ts');
 
 test('phase surface defaults and switches',()=>{
   assert.equal(phaseSurfaceDefaultEnabled('builder.guide','sample-project'), true);

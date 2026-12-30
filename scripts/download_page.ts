@@ -1,18 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import type { BuildMatrix } from '../core/build-lanes.ts'
+import { selectedMatrixRows, partsLeftOut, duplicateParts } from '../core/matrix-selection-domain.ts'
+import { partNameKey } from '../core/part-names.ts'
 import { DOWNLOAD_PAGE_FORMAT, type DownloadPage } from '../core/download-page.ts';
-import { duplicateParts } from '../core/matrix-selection-domain.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { PROJECT_DOCUMENT, folderFile } from '../server/project_files.ts';
 import { dumps } from '../server/storage_json.ts';
 
 type Row = Record<string, unknown>;
-type Config = Record<string, string>;
 const isRecord = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 const bare = (id: unknown): string => String(id ?? '').replace(/^occ\|/, '').trim();
-const ROOT = path.resolve(import.meta.dirname, '..');
 
 export type WithheldOptions = Record<string, string[]>;
 export interface Withholding { matrix: Row; scene: Row; occurrences: Set<string> }
@@ -29,21 +28,6 @@ export interface PageSource {
 }
 export interface PageOptions { intro?: string; withheld?: WithheldOptions }
 export interface PageReport { lines: number; occurrences: number }
-interface Selection {
-  matrixBuildConfigs: (matrix: unknown) => Config[];
-  selectedMatrixRows: (matrix: unknown, config: Config) => Row[];
-  partsLeftOut: (matrix: unknown, config: Config) => Set<string>;
-  partNameKey: (name: string) => string;
-}
-
-async function coreSelection(): Promise<Selection> {
-  const load = (name: string): Promise<Row> => import(pathToFileURL(path.join(ROOT, 'core', name)).href) as Promise<Row>;
-  const [lanes, selection, names] = await Promise.all([load('build-lanes.js'), load('matrix-selection-domain.js'), load('part-names.js')]);
-  return {
-    matrixBuildConfigs: lanes['matrixBuildConfigs'] as Selection['matrixBuildConfigs'], selectedMatrixRows: selection['selectedMatrixRows'] as Selection['selectedMatrixRows'],
-    partsLeftOut: selection['partsLeftOut'] as Selection['partsLeftOut'], partNameKey: names['partNameKey'] as Selection['partNameKey'],
-  };
-}
 
 const isWithheld = (withheld: WithheldOptions, field: unknown, code: unknown): boolean => (withheld[String(field)] ?? []).includes(String(code));
 const allowed = (row: Row, withheld: WithheldOptions): Row | null => {
@@ -54,7 +38,6 @@ const allowed = (row: Row, withheld: WithheldOptions): Row | null => {
 const allAllowed = (rows: unknown, withheld: WithheldOptions): Row[] => (rows as Row[]).map(row => allowed(row, withheld)).filter(row => row !== null);
 
 export async function withholdOptions(project: string, matrix: Row, withheld: WithheldOptions): Promise<Withholding> {
-  const { matrixBuildConfigs, selectedMatrixRows, partsLeftOut } = await coreSelection();
   const axes = Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : [];
   const refuse = (why: string): never => { throw new Error(`${project}: withheld options ${why}`); };
   for (const [field, codes] of Object.entries(withheld)) {
@@ -75,12 +58,14 @@ export async function withholdOptions(project: string, matrix: Row, withheld: Wi
   const options = allAllowed(matrix['rows'], withheld).filter(row => !(row['kind'] === 'option' && out(row['optAxis'], row['optCode'])));
   const sizes = (matrix['dimensions'] as Row[] | undefined)?.map(size => size['bounds'] ? { ...when(size), bounds: allAllowed(size['bounds'], withheld) } : when(size));
   const tree = { ...matrix, axes: kept, rows: options, ...(sizes ? { dimensions: sizes } : {}) };
-  const configs = matrixBuildConfigs(tree);
+  const builds = tree as unknown as BuildMatrix & Required<Pick<BuildMatrix, 'axes'>>
+  const { matrixBuildConfigs } = await import('../core/build-lanes.ts')
+  const configs = matrixBuildConfigs(builds)
   if (!configs.length) refuse('leave no build to choose');
   const selected = new Set<unknown>(), excluded = new Map<string, number>();
   for (const config of configs) {
-    for (const row of selectedMatrixRows(tree, config)) selected.add(row);
-    for (const id of partsLeftOut(tree, config)) excluded.set(id, (excluded.get(id) ?? 0) + 1);
+    for (const row of selectedMatrixRows(builds, config)) selected.add(row);
+    for (const id of partsLeftOut(builds, config)) excluded.set(id, (excluded.get(id) ?? 0) + 1);
   }
   const never = new Set([...excluded].filter(([, count]) => count === configs.length).map(([id]) => bare(id)));
   const cells = (row: Row): Row => isRecord(row['cells']) ? {
@@ -189,7 +174,7 @@ export async function writeProjectPage(folder: string, out: string, options: Pag
   const { page, report } = configuredPage({
     project, label: String(registry['label'] ?? project), ...(intro ? { intro } : {}),
     matrix, bom: readJson(at('bom')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
-    ...(withholding ? { withholding } : {}), partNameKey: (await coreSelection()).partNameKey,
+    ...(withholding ? { withholding } : {}), partNameKey,
   });
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${project}.json`);

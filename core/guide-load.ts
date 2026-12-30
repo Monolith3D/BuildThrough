@@ -1,5 +1,5 @@
-import { fetchApiOrStaticDoc } from './doc-loader.js';
-import { GUIDE_FORMAT, type Guide } from './guide.js';
+import { fetchApiOrStaticDoc } from './doc-loader.ts';
+import { GUIDE_FORMAT, type Guide } from './guide.ts';
 
 export async function fetchGuide(dataset: string): Promise<{ guide: Guide | null; failure: string; staticFallback: boolean }> {
   const { doc, failure, source } = await fetchApiOrStaticDoc({

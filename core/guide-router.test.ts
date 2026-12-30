@@ -1,11 +1,11 @@
 // The questions of the guided setup: which are asked, which answers are left, and the build the answers lead to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { FormDocument, FormQuestionTreeRule, RecommendationCase } from './form.js';
-import { activeGuideQuestions, guideAnswerRoutes, guideQuestionPhase, questionTreeAnswerVisible, questionTreeEffectiveAnswers, questionTreeImpliedAnswers, questionTreeQuestionVisible, questionTreeRetirement, questionTreeRuleMatches, questionTreeRulesFor, resolveGuideRecommendation, validateGuideRoute, visibleGuideAnswers } from './guide-router.js';
-import { at } from './checked.js';
-import { setConfiguration } from './state-configuration.js';
-import { setMatrix } from './state-matrix.js';
+import type { FormDocument, FormQuestionTreeRule, RecommendationCase } from './form.ts';
+import { activeGuideQuestions, guideAnswerRoutes, guideQuestionPhase, questionTreeAnswerVisible, questionTreeEffectiveAnswers, questionTreeImpliedAnswers, questionTreeQuestionVisible, questionTreeRetirement, questionTreeRuleMatches, questionTreeRulesFor, resolveGuideRecommendation, validateGuideRoute, visibleGuideAnswers } from './guide-router.ts';
+import { at } from './checked.ts';
+import { setConfiguration } from './state-configuration.ts';
+import { setMatrix } from './state-matrix.ts';
 
 /** A question with its answers. An answer written `id=code` chooses that value of the axis `sets`. */
 const ask = (id: string, answers: string, { sets = id, ...more }: { sets?: string; type?: 'multi'; phase?: 'direction' | 'package' } = {}) => ({ id, ...more, answers: answers.split(' ').map(text => { const [own = '', code] = text.split('='); return { id: own, ...(code && { route: { tree: { [sets]: code } } }) }; }) });

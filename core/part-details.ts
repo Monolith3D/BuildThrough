@@ -1,4 +1,4 @@
-import { isRecord, requireRecord } from './doc-check.js';
+import { isRecord, requireRecord } from './doc-check.ts';
 
 export interface PartDetails {
   geometryMeta?: Record<string, { description?: string; note?: string; links?: { label?: string; url?: string }[] }>;

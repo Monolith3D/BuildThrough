@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateDatasetRegistry } from './dataset-schema.js';
-import { buildDatasets } from './datasets.js';
-import { must } from './checked.js';
+import { validateDatasetRegistry } from './dataset-schema.ts';
+import { buildDatasets } from './datasets.ts';
+import { must } from './checked.ts';
 
 // Registry documents as JSON: the cases below write fields and values the validator must refuse.
 const sample: {schemaVersion:number; datasets:{'sample-project':Record<string,unknown>}}={
@@ -20,7 +20,7 @@ const sample: {schemaVersion:number; datasets:{'sample-project':Record<string,un
   }
 };
 // Built from the sample by the first test and read again by the generator test.
-let datasets: Record<string,import('./datasets.js').DatasetRow> | undefined;
+let datasets: Record<string,import('./datasets.ts').DatasetRow> | undefined;
 
 test('a sample registry builds its derived paths', () => {
   assert.equal(validateDatasetRegistry(sample), true);

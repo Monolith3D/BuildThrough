@@ -1,8 +1,8 @@
-import { MEMBER_LIMIT } from './member-ids.js';
-import { cellsSelected, cellSelected, selectedOccurrenceIds, type MatrixRow } from './matrix-selection-domain.js';
-import { configCode, optionExclusions, readCode, withDefaults, type BuildConfig, type MatrixAxis, type MatrixDimension } from './build-lanes.js';
-import { effectiveDimensionValues, matrixDimensions } from './dimensions.js';
-import type { MatrixDocument } from './matrix-document.js';
+import { MEMBER_LIMIT } from './member-ids.ts';
+import { cellsSelected, cellSelected, selectedOccurrenceIds, type MatrixRow } from './matrix-selection-domain.ts';
+import { configCode, optionExclusions, readCode, withDefaults, type BuildConfig, type MatrixAxis, type MatrixDimension } from './build-lanes.ts';
+import { effectiveDimensionValues, matrixDimensions } from './dimensions.ts';
+import type { MatrixDocument } from './matrix-document.ts';
 
 type When = Record<string, string[]>;
 type Coordinate = number | { size: string; times?: number; plus?: number };

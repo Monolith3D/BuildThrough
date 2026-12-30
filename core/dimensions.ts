@@ -1,4 +1,4 @@
-import { matrixAxes, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.js';
+import { matrixAxes, singleBuildMatrix, sizeKeyed, type BuildConfig, type BuildMatrix, type MatrixDimension } from './build-lanes.ts';
 
 export const matrixDimensions = (matrix: BuildMatrix | null | undefined): MatrixDimension[] => Array.isArray(matrix?.dimensions) ? matrix.dimensions : [];
 

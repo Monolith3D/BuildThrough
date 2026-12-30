@@ -1,8 +1,8 @@
-import { DATASETS, labelOf } from '../core/datasets.js';
-import { activePairs, evaluateSelection } from '../core/pairs.js';
-import { isProjectEnabled } from '../core/project-availability.js';
-import { pairs } from '../core/project-selector.js';
-import { guideProject, routeProjects, type BuilderRoute } from '../core/builder-route.js';
+import { DATASETS, labelOf } from '../core/datasets.ts';
+import { activePairs, evaluateSelection } from '../core/pairs.ts';
+import { isProjectEnabled } from '../core/project-availability.ts';
+import { pairs } from '../core/project-selector.ts';
+import { guideProject, routeProjects, type BuilderRoute } from '../core/builder-route.ts';
 
 export function admittedProject(route: BuilderRoute): string {
   const project = route.project || (route.code ? Object.keys(DATASETS)[0] ?? '' : '');

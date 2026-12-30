@@ -23,13 +23,13 @@ globalThis.fetch = (async (url: unknown) => {
   return { ok: false, status: 404, json: async () => ({}) };
 }) as unknown as typeof fetch;
 
-const { loadBuilderSettings } = await import('../core/builder-settings.js');
-const { admittedProject } = await import('./project-gallery.js');
-const { leaveForProjects } = await import('../core/projects-home.js');
-const { readBuilderRoute } = await import('../core/builder-route.js');
-const { createReaderSurfaces } = await import('./reader-surfaces.js');
-const { builderShellHTML } = await import('./shell.js');
-const { PHASE_SURFACES } = await import('../core/phase-surface-policy.js');
+const { loadBuilderSettings } = await import('../core/builder-settings.ts');
+const { admittedProject } = await import('./project-gallery.ts');
+const { leaveForProjects } = await import('../core/projects-home.ts');
+const { readBuilderRoute } = await import('../core/builder-route.ts');
+const { createReaderSurfaces } = await import('./reader-surfaces.ts');
+const { builderShellHTML } = await import('./shell.ts');
+const { PHASE_SURFACES } = await import('../core/phase-surface-policy.ts');
 
 // builder/main.ts loads the settings, then admits the project before the scene runtime is imported.
 await loadBuilderSettings();

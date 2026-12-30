@@ -94,7 +94,7 @@ test('full gate runs the JavaScript tests once, without a duplicate lifecycle', 
     ['scripts/check-builder-journey.ts', ...check.journeyRendererArgs()]);
 });
 
-test('the rows that read the checkout as it stands end before tsc rewrites it, and the rows that load its output start after', async () => {
+test('the check runner preserves the order of the browser typecheck and its dependent checks', async () => {
   const events: string[] = [];
   const timed = async (label: string, command: string[]): Promise<check.CheckRow> => {
     const script = command[1] ?? '';
@@ -107,7 +107,6 @@ test('the rows that read the checkout as it stands end before tsc rewrites it, a
   const smoke = async (): Promise<boolean> => { events.push('start smoke'); return true; };
   assert.equal(await withFixtureProject(() => withHooks({ run: timed, httpSmoke: smoke }, () => check.main(['--quick', '--node', 'fixture-node']))), 0);
   const at = (event: string): number => { assert.ok(events.includes(event), event); return events.indexOf(event); };
-  // A generated .js holding what the repository row refuses must be read before tsc replaces it.
   for (const first of ['scripts/check_repository.ts', 'pipeline/check_dataset_native.ts', 'pipeline/check_dataset_conformance.ts']) {
     assert.ok(at('end ' + first) < at('start scripts/typecheck.ts'), first);
   }
@@ -130,40 +129,30 @@ test('the quick gate settings switch on one project and change nothing else', ()
   assert.deepEqual(check.quickGateSettings(null, 'x'), { projectAvailability: { x: true } });
 });
 
-test('the JS runner compiles the browser modules first, stops on one that does not compile, and reports files run side by side as one at a time', () => {
+test('the JS runner uses TypeScript directly and reports parallel files in order', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-js-build-'));
   try {
     for (const directory of ['core', 'scripts', 'server']) fs.mkdirSync(path.join(root, directory));
     fs.copyFileSync(path.join(BUILDER, 'scripts/run_js_tests.ts'), path.join(root, 'scripts/run_js_tests.ts'));
     fs.copyFileSync(path.join(BUILDER, 'scripts/site_profile_env.ts'), path.join(root, 'scripts/site_profile_env.ts'));
-    fs.writeFileSync(path.join(root, 'server/browser_build.ts'),
-      `export * from ${JSON.stringify(pathToFileURL(path.join(BUILDER, 'server/browser_build.ts')).href)};\n`);
     fs.writeFileSync(path.join(root, 'package.json'), '{"private": true, "type": "module"}\n');
-    fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({
-      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true, noEmitOnError: true, sourceMap: true, verbatimModuleSyntax: true, types: [] },
-      include: ['core/**/*.ts'], exclude: ['**/*.test.ts', '**/*.support.ts'],
-    }));
+    const stale = path.join(root, 'core/answer.js')
+    fs.writeFileSync(stale, 'throw Error(123)')
+    const before = fs.statSync(stale, { bigint: true }).mtimeNs
     fs.writeFileSync(path.join(root, 'core/answer.ts'), 'export const answer: number = 6 * 7;\n');
     fs.writeFileSync(path.join(root, 'core/answer.test.ts'), "import { test } from 'node:test';\n"
       + "import assert from 'node:assert/strict';\n"
-      + "import { answer } from './answer.js';\n"
-      + "test('the compiled module is there', () => { assert.equal(answer, 42); });\n");
-    // TypeScript comes from the checkout's own devDependency, found through NODE_PATH from the fixture.
-    const env = { ...process.env, BUILDER_RELEASED_PROJECTS: '', NODE_PATH: path.join(BUILDER, 'node_modules') };
+      + "import { answer } from './answer.ts';\n"
+      + "test('the source module is used', () => { assert.equal(answer, 42); });\n");
+    const env = { ...process.env, BUILDER_RELEASED_PROJECTS: '' }
     const runJs = (...flags: string[]) => spawnSync(process.execPath, ['scripts/run_js_tests.ts', ...flags], { cwd: root, encoding: 'utf8', timeout: 120_000, env });
     const clean = runJs();
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
-    assert.ok(clean.stdout.includes('Browser build: 1 modules, 1 compiled, 2 files written'), clean.stdout);
-    assert.ok(fs.existsSync(path.join(root, 'core/answer.js')) && fs.existsSync(path.join(root, 'core/answer.js.map')));
-    assert.ok(clean.stdout.includes('JS tests: 1 files, 1 tests: 1 passed, 0 failed, 0 skipped'), clean.stdout);
-    fs.writeFileSync(path.join(root, 'core/broken.ts'), "export const wrong: number = 'text';\n");
-    const broken = runJs();
-    assert.equal(broken.status, 1, broken.stdout + broken.stderr);
-    assert.ok(broken.stderr.includes('FAILED browser build: core/broken.ts does not compile'), broken.stderr);
-    assert.ok(!broken.stdout.includes('# core/answer.test.ts'), broken.stdout);
-    assert.ok(!fs.existsSync(path.join(root, 'core/broken.js')));
+    assert.equal(fs.statSync(stale, { bigint: true }).mtimeNs, before)
+    assert.ok(!fs.existsSync(path.join(root, 'core/answer.js.map')))
+    assert.ok(clean.stdout.includes('JS tests: 1 files, 1 tests: 1 passed, 0 failed, 0 skipped'), clean.stdout)
+
     // Side by side, a file that ends first waits its turn: its output stays under its own header and its failure under its own name.
-    fs.rmSync(path.join(root, 'core/broken.ts'));
     const write = (name: string, body: string): void => { fs.writeFileSync(path.join(root, 'core', name), "import { test } from 'node:test';\n" + body); };
     write('a-slow.test.ts', "console.log('slow starts');\ntest('slow', async () => { await new Promise(done => setTimeout(done, 1500)); console.log('slow ends'); (await import('node:fs')).writeFileSync('slow.done', ''); });\n");
     write('bad.test.ts', "console.log('bad speaks');\ntest('bad', () => { throw new Error('bad fails'); });\n");

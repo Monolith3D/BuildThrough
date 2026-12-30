@@ -1,5 +1,5 @@
-import { qrotate } from './gizmo-views.js';
-import type { PartState, Vec } from './guide.js';
+import { qrotate } from './gizmo-views.ts';
+import type { PartState, Vec } from './guide.ts';
 
 type Point = readonly number[];
 export type Outline = readonly [min: Point, max: Point, corners?: readonly Point[]];

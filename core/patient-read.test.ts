@@ -1,7 +1,7 @@
 // Trying a read again: what may pass is asked for again for a while, what will not is told at once, and a package waits only once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answered, isAbsent, patience, patientReader } from './patient-read.js';
+import { answered, isAbsent, patience, patientReader } from './patient-read.ts';
 
 const failed = (more: object = {}, name = 'TypeError') => Object.assign(new Error('failed'), { name }, more);
 /** Runs `work` on a clock of its own, where only waiting takes time. */

@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { BuildMatrix, MatrixDimension } from '../core/build-lanes.ts';
 import type { Matrix16 } from '../core/matrix.ts';
 import { recipeShapes, SIZE_SHAPES_FILE, sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe } from '../core/size-recipe.ts';
-import type { Sizer } from '../core/sizing.ts';
+import { sizerFor, type Sizer } from '../core/sizing.ts';
 import { must } from '../server/checked.ts';
 import { runCli } from '../server/cli_args.ts';
 import { InputError } from '../server/errors.ts';
@@ -95,7 +95,7 @@ export async function main(argv: string[]): Promise<number> {
   let problems: string[];
   if (sizesFile !== folderName('sizeRecipe')) {
     await ensureNodePluginsLoaded();
-    const sizer = fs.existsSync(new URL('../core/sizing.js', import.meta.url)) ? (await import('../core/sizing.js')).sizerFor(sizesFile) : null;
+    const sizer = sizerFor(sizesFile);
     problems = sizeShapeProblems(folder, sizesFile, sizer);
   } else if (!fs.existsSync(path.join(folder, sizesFile))) {
     problems = [`${SIZE_SHAPES_FILE} was not checked: ${sizesFile} is missing`];

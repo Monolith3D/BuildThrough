@@ -1,6 +1,6 @@
 import { gathered, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
 import { joined, moved } from '../../core/outlines.ts';
-import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
+import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwTimeSplit, screwTurn } from '../../core/motion-progress.ts';
 import { at as elemAt, must } from '../checked.ts';
 import type { GuideStep, StepState } from './guide.ts';
 import { type Join, type Problem, type Teaching, benchInspection, literalOf } from './model.ts';

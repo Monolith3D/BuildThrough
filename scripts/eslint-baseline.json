@@ -62,10 +62,6 @@
     "tests/server/browser_build.test.ts": {
       "garden/no-source-text": 1
     },
-    "tests/server/builder_contexts.test.ts": {
-      "@typescript-eslint/no-unsafe-assignment": 1,
-      "@typescript-eslint/no-unsafe-member-access": 1
-    },
     "tests/server/builder_static_transport.test.ts": {
       "garden/no-source-text": 2
     },
@@ -92,14 +88,6 @@
       "@typescript-eslint/no-unsafe-call": 2,
       "@typescript-eslint/no-unsafe-member-access": 2,
       "@typescript-eslint/no-unsafe-return": 3
-    },
-    "tests/server/joins_configure.test.ts": {
-      "@typescript-eslint/no-explicit-any": 7,
-      "@typescript-eslint/no-unsafe-argument": 1,
-      "@typescript-eslint/no-unsafe-assignment": 9,
-      "@typescript-eslint/no-unsafe-call": 10,
-      "@typescript-eslint/no-unsafe-member-access": 23,
-      "@typescript-eslint/no-unsafe-return": 5
     },
     "tests/server/joins_deflection_bound.test.ts": {
       "@typescript-eslint/no-non-null-assertion": 44,

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { setOrient } from './state.js';
-import { CURSOR_STATE } from './state-cursor.js';
-import { viewAt } from './camera-fit.js';
-import { setCellWorld } from './meshlib.js';
+import { setOrient } from './state.ts';
+import { CURSOR_STATE } from './state-cursor.ts';
+import { viewAt } from './camera-fit.ts';
+import { setCellWorld } from './meshlib.ts';
 
 export function applyPageView(): void {
   const view = viewAt(CURSOR_STATE.cur);

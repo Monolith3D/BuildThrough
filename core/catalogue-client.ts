@@ -1,5 +1,5 @@
-import { projectId } from './project-links.js';
-import { parseCatalogue, type CatalogueSnapshot } from './catalogue.js';
+import { projectId } from './project-links.ts';
+import { parseCatalogue, type CatalogueSnapshot } from './catalogue.ts';
 
 const STORAGE_KEY = 'monolith.catalogue.v1';
 

@@ -1,10 +1,10 @@
 import type * as THREE from 'three';
-import type { BuildMatrix } from './build-lanes.js';
-import type { SavedRoute } from './builder-route.js';
-import type { Build, BuildProject } from './build-projects.js';
-import type { DatasetRow } from './datasets.js';
-import type { Box3 } from './size-recipe.js';
-import { installFlagReceiver, type FlagReceiver } from './flags.js';
+import type { BuildMatrix } from './build-lanes.ts';
+import type { SavedRoute } from './builder-route.ts';
+import type { Build, BuildProject } from './build-projects.ts';
+import type { DatasetRow } from './datasets.ts';
+import type { Box3 } from './size-recipe.ts';
+import { installFlagReceiver, type FlagReceiver } from './flags.ts';
 
 export const OVERLAY_LAYER = 1;
 const PLUGIN_MODULE_RE = /^\.\/(?:_runtime\/[a-f0-9]{64}\/)?plugins\/[a-z0-9][a-z0-9-]*\/.+\.m?js$/;

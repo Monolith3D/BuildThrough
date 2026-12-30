@@ -1,7 +1,7 @@
-import { must } from './checked.js';
-import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.js';
-import { beforePage } from './guide-past.js';
-import { dot, inOneChannel, joined, middle, offLine, onAxis, planeOf, reach, roundsApart, sidesOf, touch, TOUCH_MM, widthOf, type Outline } from './outlines.js';
+import { must } from './checked.ts';
+import { SEATED, type BuildMove, type BuildPage, type PartState, type Quat, type Vec } from './guide.ts';
+import { beforePage } from './guide-past.ts';
+import { dot, inOneChannel, joined, middle, offLine, onAxis, planeOf, reach, roundsApart, sidesOf, touch, TOUCH_MM, widthOf, type Outline } from './outlines.ts';
 
 export const GAP_MM = 12, AT_ONCE = 2;
 export const standsClear = (mm: number): boolean => mm > 1.95;

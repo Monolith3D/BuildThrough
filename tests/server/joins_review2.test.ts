@@ -1,7 +1,7 @@
 // The second review's API reproductions, each replayed through the one API in a fresh scratch store,
 // and what the system answers now. No geometry: SolidCraft is never started here.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_review2.test.ts
+// Run from the repository root: node tests/server/joins_review2.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

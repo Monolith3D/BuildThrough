@@ -1,15 +1,15 @@
-import { matrixAxes, optionExclusions, resolveBuildConfig, type BuildConfig } from './build-lanes.js';
-import { currentBuild, drawnParts, stageBuild } from './build-projects.js';
-import { formatByteProgress } from './download-progress.js';
-import { GeometryFiles } from './geometry-files.js';
-import { followModels, modelName, type ModelAsset, type ModelLoader } from './model-files.js';
-import type { ProjectPayload } from './project-payload.js';
-import { assetsOfGuide } from './scene-asset-runtime.js';
-import { CONFIGURATION_STATE } from './state-configuration.js';
-import { SIZE_SHAPES_FILE } from './size-recipe.js';
-import { atSize } from './sizing.js';
-import { MATRIX_STATE } from './state-matrix.js';
-import { sani } from './util.js';
+import { matrixAxes, optionExclusions, resolveBuildConfig, type BuildConfig } from './build-lanes.ts';
+import { currentBuild, drawnParts, stageBuild } from './build-projects.ts';
+import { formatByteProgress } from './download-progress.ts';
+import { GeometryFiles } from './geometry-files.ts';
+import { followModels, modelName, type ModelAsset, type ModelLoader } from './model-files.ts';
+import type { ProjectPayload } from './project-payload.ts';
+import { assetsOfGuide } from './scene-asset-runtime.ts';
+import { CONFIGURATION_STATE } from './state-configuration.ts';
+import { SIZE_SHAPES_FILE } from './size-recipe.ts';
+import { atSize } from './sizing.ts';
+import { MATRIX_STATE } from './state-matrix.ts';
+import { sani } from './util.ts';
 
 interface Model { files: GeometryFiles; meshes: ReadonlyMap<string, string> }
 interface MeshPart { comp?: string; componentId?: string; geomId?: string }

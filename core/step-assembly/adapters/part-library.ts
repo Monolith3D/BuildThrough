@@ -1,10 +1,10 @@
-import { PART_STEP_DIR, projectStepDir } from '../../dataset-schema.js';
-import type { MatrixConfig } from '../../matrix-selection.js';
-import { effectiveMatrixMm } from '../../placement.js';
-import { treeName } from '../assembler.js';
-import type { AssemblyInput, Matrix16, StepSource } from '../assembler.js';
-import { settledBuild } from '../adapter.js';
-import type { ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.js';
+import { PART_STEP_DIR, projectStepDir } from '../../dataset-schema.ts';
+import type { MatrixConfig } from '../../matrix-selection.ts';
+import { effectiveMatrixMm } from '../../placement.ts';
+import { treeName } from '../assembler.ts';
+import type { AssemblyInput, Matrix16, StepSource } from '../assembler.ts';
+import { settledBuild } from '../adapter.ts';
+import type { ManifestPart, MissingSource, StepAdapter, StepAdapterOptionsBase, StepManifest } from '../adapter.ts';
 
 export const CAD_SOURCES_FILE = 'cad_sources.json';
 

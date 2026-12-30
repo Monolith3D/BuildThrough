@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { occurrenceSlotIndex } from './playback-ordering.js';
+import { occurrenceSlotIndex } from './playback-ordering.ts';
 
 test('parts of one geometry at one place are alternatives of each other', () => {
   const parts={a:{geomId:'same',c:[0.0000005,0,0]},b:{geomId:'same',c:[0.000001,0,0]},c:{geomId:'other',c:[0.000001,0,0]},empty:{}};

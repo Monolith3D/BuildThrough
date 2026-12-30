@@ -1,4 +1,4 @@
-import type { PrimerDocument } from './primer.js';
+import type { PrimerDocument } from './primer.ts';
 
 export const DOWNLOADS_SURFACE = 'builder.downloads-only';
 export const DOWNLOAD_PAGE_FORMAT = 'builder-download-page-v1';

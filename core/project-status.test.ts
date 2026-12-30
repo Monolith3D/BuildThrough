@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { setSettings }=await import('./state-settings.js');
-const { projectStatusLabel, STATUS_MAX }=await import('./project-status.js');
+const { setSettings }=await import('./state-settings.ts');
+const { projectStatusLabel, STATUS_MAX }=await import('./project-status.ts');
 
 const settings=(projectPresentation: Record<string, Record<string, unknown>>)=>
   setSettings('BUILDER_SETTINGS', {version:1,_rev:0,projectAvailability:{},phaseSurfaces:{},cfgCameraDir:null,projectPresentation});

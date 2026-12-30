@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   magazineFeed,
   magazineQueuePose,
-} from './magazine-motion.js';
+} from './magazine-motion.ts';
 
 const eq=(actual: unknown,expected: unknown,message: string)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),message);
 

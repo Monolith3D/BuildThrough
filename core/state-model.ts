@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
-import type { BuildSpec } from './build-resolve.js';
-import type { PartDetails } from './part-details.js';
-import type { BuilderFaceGroupCatalog, BuilderManifest, BuilderRegistryEntry } from './state.js';
-import { stateOwner } from './state.js';
+import type { BuildSpec } from './build-resolve.ts';
+import type { PartDetails } from './part-details.ts';
+import type { BuilderFaceGroupCatalog, BuilderManifest, BuilderRegistryEntry } from './state.ts';
+import { stateOwner } from './state.ts';
 
 export interface ModelFields {
   MATERIAL_BINDINGS: Record<string, string>;

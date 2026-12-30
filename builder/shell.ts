@@ -1,9 +1,9 @@
-import { THEME, type Theme } from '../core/theme.js';
-import { builderCreditHTML, builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, PARTS_PAGE, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.js';
-import { enterMode, handleModeKey, initAppControl } from '../core/app-control.js';
-import { flagHTML, type FlagSubject } from '../core/flags.js';
-import { installAppHeight } from '../core/viewport.js';
-import { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.js';
+import { THEME, type Theme } from '../core/theme.ts';
+import { builderCreditHTML, builderPageIntroHTML, builderPageTopHTML, CLOSE_MARK_HTML, DOWNLOAD_MARK_HTML, INFO_MARK_HTML, mountShellHTML, PARTS_PAGE, RESET_VIEW_MARK_HTML, SHARE_MARK_HTML } from '../core/primitives.ts';
+import { enterMode, handleModeKey, initAppControl } from '../core/app-control.ts';
+import { flagHTML, type FlagSubject } from '../core/flags.ts';
+import { installAppHeight } from '../core/viewport.ts';
+import { ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.ts';
 
 const flagLineHTML = (id: string, subject: FlagSubject): string => {
   const flag = flagHTML(subject, { room: '.flagline', worded: true });
@@ -36,8 +36,8 @@ const CONFIGURE_CORNER_HTML = islandCornerHTML('cfgCorner', [
   { id: 'vcSpin', title: 'Turn showcase rotation off', aria: 'Auto-rotate view', glyph: '&#x21BB;', attrs: 'aria-pressed="true"' }
 ], { id: 'cfgQr', title: 'Share this build (QR + link)', aria: 'Share this build', glyph: SHARE_MARK_HTML });
 
-export type { IslandHeadSlot } from '../core/island-head.js';
-export { islandHeadHTML, ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.js';
+export type { IslandHeadSlot } from '../core/island-head.ts';
+export { islandHeadHTML, ASSEMBLE_HEAD_HTML, CONFIGURE_HEAD_HTML } from '../core/island-head.ts';
 
 const INTRO_CORNER_HTML = islandCornerHTML('introCorner', [], { id: 'introExit', title: 'Back', aria: 'Back', glyph: CLOSE_MARK_HTML, chip: 'Esc', label: 'Back' });
 

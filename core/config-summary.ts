@@ -1,4 +1,4 @@
-import { axisValueLabel, buildConfigState, matrixAxes, sizeKeyed } from './build-lanes.js';
+import { axisValueLabel, buildConfigState, matrixAxes, sizeKeyed } from './build-lanes.ts';
 
 interface ConfigAxis {
   id: string;

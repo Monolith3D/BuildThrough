@@ -7,8 +7,8 @@ import {
   openAtStart,
   selectOverviewChoiceRows,
   showCover
-} from './reader-stages.js';
-import { at } from '../core/checked.js';
+} from './reader-stages.ts';
+import { at } from '../core/checked.ts';
 
 test('the project open at the start has stages, first the guide asked for, then the one that is next', () => {
   const section = (project: string, state: 'unwritten' | 'withheld' | 'open') => ({ part: { label: project.toUpperCase(), project, guide: false }, state });

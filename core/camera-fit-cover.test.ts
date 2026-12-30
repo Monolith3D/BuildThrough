@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 globalThis.location = { search: '', pathname: '/builder.html' } as unknown as Location;
 globalThis.document = { body: { classList: { contains: () => false } }, querySelectorAll: () => [], querySelector: () => null, documentElement: { dataset: {} } } as unknown as Document;
 const THREE = await import('three');
-const { configureIso, fitCover, projectPictureDir, rectFit, revolvedSamples } = await import('./camera-fit.js');
-const { at } = await import('./checked.js');
-const { REFERENCE_FOV_DEGREES } = await import('./reference-frame.js');
-const { ST } = await import('./state.js');
-const { SETTINGS_STATE, setSettings } = await import('./state-settings.js');
+const { configureIso, fitCover, projectPictureDir, rectFit, revolvedSamples } = await import('./camera-fit.ts');
+const { at } = await import('./checked.ts');
+const { REFERENCE_FOV_DEGREES } = await import('./reference-frame.ts');
+const { ST } = await import('./state.ts');
+const { SETTINGS_STATE, setSettings } = await import('./state-settings.ts');
 
 const FRONT = new THREE.Vector3(0, 0.578, 0.816).normalize(), LEVEL = new THREE.Vector3(0, 0, 1);
 const points = (samples: ArrayLike<number>) => Array.from({ length: samples.length / 3 }, (_, i) => new THREE.Vector3(at(samples, i * 3), at(samples, i * 3 + 1), at(samples, i * 3 + 2)));

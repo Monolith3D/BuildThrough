@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import { must } from '../core/checked.ts';
+import { emittedScript } from '../tests/browser_emit.support.ts'
 import { browserTests, moduleDocument, pagesOf, styledDocument } from '../tests/browser_page.support.ts';
-import { builderShellHTML } from './shell.js';
+import { builderShellHTML } from './shell.ts';
 
 const SIZE_FIELD = moduleDocument('config', '<div class="cfg-selector" id="cfgSel"></div><button id="done">Done</button>', `
   const { setMatrix } = await import('core/state-matrix.js');
@@ -160,7 +161,7 @@ const TAB_NAMES = ['Frame', 'Long project name', 'Another long project', 'Panels
 const frames = (page: Page) => page.evaluate(() => new Promise<void>(done => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); }));
 const tabPage = (width: number, run: (page: Page) => Promise<void>, options: Parameters<Browser['newPage']>[0] = {}, tabNames = TAB_NAMES) => pageWith(async page => {
   for (const sheet of ['monolith-ui-contracts.css', 'monolith-ui-primitives.css']) await page.addStyleTag({ path: asset(sheet) });
-  await page.addScriptTag({ path: asset('monolith-ui-primitives.js') });
+  await page.addScriptTag({ content: emittedScript('assets/monolith-ui-primitives.js') });
   await page.evaluate(([names, rowWidth]) => {
     const tabs = names.map((name, index) => `<button type="button" class="m-ui-tab" role="tab" aria-controls="panel" aria-selected="${String(!index)}">${name}</button>`).join('');
     document.body.innerHTML = `<div style="width:${String(rowWidth)}px"><div class="m-ui-tabs" role="tablist" data-m-ui-tabs data-m-ui-row>${tabs}</div></div><div id="panel">Panel</div>`;
@@ -457,7 +458,7 @@ test('a tab chosen while the row is still sliding stays whole in view', async t 
         page.setDefaultTimeout(10_000);
         page.on('pageerror', error => { errors.push(String(error)); });
         for (const sheet of ['monolith-ui-contracts.css', 'monolith-ui-primitives.css']) await page.addStyleTag({ path: asset(sheet) });
-        await page.addScriptTag({ path: asset('monolith-ui-primitives.js') });
+        await page.addScriptTag({ content: emittedScript('assets/monolith-ui-primitives.js') });
         await page.evaluate(([names, w]) => {
           const tabs = names.map((name, index) => `<button type="button" class="m-ui-tab" role="tab" aria-controls="panel" aria-selected="${String(!index)}">${name}</button>`).join('');
           document.body.innerHTML = `<div style="width:${String(w)}px"><div class="m-ui-tabs" role="tablist" data-m-ui-tabs data-m-ui-row>${tabs}</div></div><div id="panel">Panel</div>`;
@@ -496,7 +497,7 @@ test('the shown link, the QR code and Copy link name the address the dialog open
   await page.goto(at.base + '/builder.html#project/CODE/front-idlers/1');
   const shown = await page.evaluate(async () => {
     const chromePath = 'core/chrome.js';
-    const chrome = await import(chromePath) as typeof import('../core/chrome.js');
+    const chrome = await import(chromePath) as typeof import('../core/chrome.ts');
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => { document.body.dataset.copied = text; return Promise.resolve(); } } });
     const shell = chrome.shareDialog({ url: () => location.href });
     const link = (shell.q('.qrlink')?.textContent ?? '').replace(/\s/g, ''), expected = document.createElement('div');

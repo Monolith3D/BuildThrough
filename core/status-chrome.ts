@@ -1,4 +1,4 @@
-import { flagHTML } from './flags.js';
+import { flagHTML } from './flags.ts';
 
 
 interface ByteProgressView { text: string; fraction: number | null; label?: string }

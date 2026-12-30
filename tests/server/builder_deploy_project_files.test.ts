@@ -88,10 +88,10 @@ test('the runtime closure retains lazy, worker and classic dependencies', tempor
   assert.deepEqual(violations, ['unreachable runtime module: core/editor-only.js']);
   const out = path.join(root, 'out');
   await withRoot(root, () => {
-    for (const directory of ['core', 'assets']) packager.copyRuntimeTree(path.join(root, directory), out, directory, null, null, expected);
+    for (const directory of ['builder', 'core', 'assets']) packager.copyRuntimeTree(path.join(root, directory), out, directory, null, null, expected);
   });
   assert.ok(!fs.existsSync(path.join(out, 'core/editor-only.js')));
-  for (const name of ['core/studio.css', 'assets/license.txt', 'assets/classic.js']) {
+  for (const name of ['builder/main.js', 'core/studio.css', 'assets/license.txt', 'assets/classic.js']) {
     assert.deepEqual(fs.readFileSync(path.join(out, name)), fs.readFileSync(path.join(root, name)));
   }
 }));

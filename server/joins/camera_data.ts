@@ -8,14 +8,13 @@ import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_l
 import { Refused, continues, type Join } from './model.ts';
 import type { Project, Sample } from './project.ts';
 import type { Guide } from '../../core/guide.ts';
-import type { BuildConfig } from '../../core/build-lanes.js';
+import type { BuildConfig } from '../../core/build-lanes.ts';
 import type { ViewJoinFacts } from './rest_lint.ts';
 import type { Compiled } from './build.ts';
 import type { CameraSource, CameraSources } from './views.ts';
 import { InputError } from '../errors.ts';
 import { errMsg, into, occName, pushTo as pushMap } from './util.ts';
 import { boxVolume, dot, len, round, sub, unit } from './vec.ts';
-import '../builder_contexts.ts';
 
 type Json = Record<string, unknown>;
 type Visibility = typeof import('../frames/mesh_visibility.ts');

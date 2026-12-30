@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { ST } from './state.js';
-import { pages } from './state-guide.js';
-import { SETTINGS_STATE } from './state-settings.js';
-import { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V } from './reference-frame.js';
-import type { PageView } from './guide.js';
-import { compositionFrame } from './viewport-safe.js';
-import { at } from './checked.js';
+import { ST } from './state.ts';
+import { pages } from './state-guide.ts';
+import { SETTINGS_STATE } from './state-settings.ts';
+import { REFERENCE_TAN_HALF_H, REFERENCE_TAN_HALF_V } from './reference-frame.ts';
+import type { PageView } from './guide.ts';
+import { compositionFrame } from './viewport-safe.ts';
+import { at } from './checked.ts';
 
 export function useCam(cam: THREE.PerspectiveCamera | THREE.OrthographicCamera) {
   if (ST.camera === cam) return;

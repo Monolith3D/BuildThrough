@@ -10,7 +10,7 @@ import * as fidelity from '../../pipeline/source_fidelity.ts';
 import type { LibMesh, Library } from '../../pipeline/source_fidelity.ts';
 import { freshKernel } from '../../pipeline/step_kernel.ts';
 import type { Oc } from '../../pipeline/step_kernel.ts';
-import type { XCAFDoc_ShapeTool } from '../../core/step-assembly/occt-types.js';
+import type { XCAFDoc_ShapeTool } from '../../core/step-assembly/occt-types.ts';
 import * as importer from '../../pipeline/step_obj_import.ts';
 import * as sx from '../../pipeline/step_structure_extract.ts';
 import { at, f64At, got, must, numAt } from '../../server/checked.ts';

@@ -1,24 +1,24 @@
 // How far a reader has come: kept on the device for one configuration of each project, stage by stage, and asked about before it is lost.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Guide, GuidePage, Quat } from './guide.js';
-import type { SizeTable } from './size-recipe.js';
+import type { Guide, GuidePage, Quat } from './guide.ts';
+import type { SizeTable } from './size-recipe.ts';
 
 globalThis.location = { search: '?builder=1', pathname: '/builder.html' } as unknown as Location;
 const kept = new Map<string, string>();
 globalThis.localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } } as unknown as Storage;
-const { must } = await import('./checked.js');
+const { must } = await import('./checked.ts');
 const { guideOf, openTestGuide } = await import('./guide.support.ts');
-const { BuildGuide } = await import('./guide.js');
-const { PROG_KEY } = await import('./progress-constants.js');
-const { installProjectLinks } = await import('./project-links.js');
-const { setConfiguration } = await import('./state-configuration.js');
-const { GUIDE_STATE, setGuide } = await import('./state-guide.js');
-const { setMatrix } = await import('./state-matrix.js');
-const { PLAYER_STATE, setPlayer } = await import('./state-player.js');
-const { setProject } = await import('./state-project.js');
-const { liveGroups, persistReconcile, progForBuild, progressForCode, progressSwitchImpact, readStore, recordReach, resumeFrom, switchProgressToCurrentBuild } = await import('./store.js');
-const { cfgCode } = await import('./util.js');
+const { BuildGuide } = await import('./guide.ts');
+const { PROG_KEY } = await import('./progress-constants.ts');
+const { installProjectLinks } = await import('./project-links.ts');
+const { setConfiguration } = await import('./state-configuration.ts');
+const { GUIDE_STATE, setGuide } = await import('./state-guide.ts');
+const { setMatrix } = await import('./state-matrix.ts');
+const { PLAYER_STATE, setPlayer } = await import('./state-player.ts');
+const { setProject } = await import('./state-project.ts');
+const { liveGroups, persistReconcile, progForBuild, progressForCode, progressSwitchImpact, readStore, recordReach, resumeFrom, switchProgressToCurrentBuild } = await import('./store.ts');
+const { cfgCode } = await import('./util.ts');
 
 type Stages = Record<string, [pages: number, parts: string]>;
 const guideWith = (stages: Stages, rev = 0) => guideOf(Object.entries(stages).flatMap(([stage, [count, parts]]) => Array.from({ length: count }, (_, i) => ({ stage, id: `${stage}_${i}`, opens: [`${parts}:${i ? i - 1 : 'base'}`], shows: [`${parts}:${i}`] }))), { rev });
@@ -216,8 +216,8 @@ test('in a build of two projects each guide has its place, and another configura
 
 for (const width of [200, 300]) test(`a stage saved at ${width} mm keeps its place when the partner guide is open`, async () => {
   const { everyAlignment, only, openBuild } = await import('./build-scene.support.ts');
-  const { currentBuild } = await import('./build-projects.js');
-  const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.js');
+  const { currentBuild } = await import('./build-projects.ts');
+  const { guideOfPartner, openGuideOfBuild } = await import('./open-guide.ts');
   const world = only(everyAlignment(width), 'chassis', 'clips'), still = { dims: [], values: [0] };
   const guide = guideOf([{ stage: 'Assembly', id: 'mount', shows: ['occ|left'] }], {
     sizes: { grid: { width: [200, 300] }, shifts: [[{ dims: ['width'], values: [0, 100] }, still, still]] },

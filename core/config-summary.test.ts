@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { configChoiceRows, meaningfulConfigValue } from './config-summary.js';
+import { configChoiceRows, meaningfulConfigValue } from './config-summary.ts';
 
 const matrix={
   axes:[

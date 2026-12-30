@@ -1,7 +1,7 @@
 // The landing test's written guide (six authors): the compiler defects it showed,
 // each replayed through the API in a fresh scratch store. No SolidCraft is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_landing.test.ts
+// Run from the repository root: node tests/server/joins_landing.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -353,7 +353,7 @@ test('landing R4: the copies stay out of sight until a later join takes them, th
   // The Builder draws every copy.
   (globalThis as { location?: unknown }).location ??= { search: '', pathname: '/builder.html' };
   const { bootHeadlessBuilder } = await import('../../server/frames/headless_builder.ts');
-  const { syncCopies } = await import('../../core/copies.js');
+  const { syncCopies } = await import('../../core/copies.ts');
   bootHeadlessBuilder('enclosure', { guide: must(opened[0], 'a build')[1].guide });
   assert.deepEqual(syncCopies(), []);
 });

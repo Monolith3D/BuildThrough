@@ -1,17 +1,17 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, captureBomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
-import { at, must } from './checked.js';
-import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
-import { setPartNames, type PartNamesDocument } from './part-names.js';
-import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js';
-import type { PartDetails } from './part-details.js';
-import { setBuilderDocs } from './state-builder-docs.js';
-import { setConfiguration } from './state-configuration.js';
-import { setGuide } from './state-guide.js';
-import { MATRIX_STATE, setMatrix } from './state-matrix.js';
-import { MODEL_STATE, setModel } from './state-model.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, captureBomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.ts';
+import { at, must } from './checked.ts';
+import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.ts';
+import { setPartNames, type PartNamesDocument } from './part-names.ts';
+import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.ts';
+import type { PartDetails } from './part-details.ts';
+import { setBuilderDocs } from './state-builder-docs.ts';
+import { setConfiguration } from './state-configuration.ts';
+import { setGuide } from './state-guide.ts';
+import { MATRIX_STATE, setMatrix } from './state-matrix.ts';
+import { MODEL_STATE, setModel } from './state-model.ts';
 
 const rows: BomItem[] = [{ name: 'Bracket', category: 'Parts', quantity: 3, componentId: 'cmp_a', geomId: 'geo_a' }, { name: 'Spacer', category: 'Parts', quantity: 1, componentId: 'cmp_b', geomId: 'geo_b' }];
 const manifestOf = (parts: Record<string, string>): ManifestDocument => ({ assembly: { parts: Object.entries(parts).map(([occId, componentId]) => ({ occId, name: componentId, componentId })) } });

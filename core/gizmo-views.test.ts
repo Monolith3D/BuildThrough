@@ -7,8 +7,8 @@ globalThis.location=(({search:'',pathname:'/builder.html'} as unknown) as Locati
 globalThis.window=(({} as unknown) as Window & typeof globalThis);
 
 const THREE=await import('three');
-const { ISO }=await import('./constants.js');
-const g=await import('./gizmo-views.js');
+const { ISO }=await import('./constants.ts');
+const g=await import('./gizmo-views.ts');
 type Quat=[number,number,number,number];
 
 test('each side ground has a callable level above-work three-axis corner',()=>{

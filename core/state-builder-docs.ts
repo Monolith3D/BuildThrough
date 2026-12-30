@@ -1,14 +1,14 @@
-import type { BuilderCopyDocument } from './builder-copy.js';
-import type { FormDocument } from './form.js';
-import type { BuilderDeliverables, BuilderFailure } from './state.js';
-import { generation, type Lease } from './state-lease.js';
-import { stateOwner } from './state.js';
+import type { BuilderCopyDocument } from './builder-copy.ts';
+import type { FormDocument } from './form.ts';
+import type { BuilderDeliverables, BuilderFailure } from './state.ts';
+import { generation, type Lease } from './state-lease.ts';
+import { stateOwner } from './state.ts';
 
 interface BuilderDocsFields {
   FORM: FormDocument | null;
   BUILDER_COPY: BuilderCopyDocument;
-  INTRO: import('./introduction.js').IntroductionDocument | null;
-  PRIMER: import('./primer.js').PrimerDocument | null;
+  INTRO: import('./introduction.ts').IntroductionDocument | null;
+  PRIMER: import('./primer.ts').PrimerDocument | null;
   _deliv: BuilderDeliverables | null;
   _delivFailures: Record<string, BuilderFailure>;
 }

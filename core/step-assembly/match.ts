@@ -1,5 +1,5 @@
-import { invertRigid, multiply, type Matrix16 } from '../matrix.js';
-import { at } from '../checked.js';
+import { invertRigid, multiply, type Matrix16 } from '../matrix.ts';
+import { at } from '../checked.ts';
 
 export const MATCH_TOLERANCE_MM = 0.5, POSE_TOLERANCE_MM = 0.05;
 const ROTATION_TOLERANCE = 1e-3;

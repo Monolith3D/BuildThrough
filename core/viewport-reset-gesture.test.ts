@@ -5,10 +5,10 @@
 // than waited out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { must } from './checked.js';
+import { must } from './checked.ts';
 
 const { installViewportResetGesture, DRAG_SLOP_PX, DOUBLE_TAP_MS, DOUBLE_TAP_PX } =
-  await import('./viewport-reset-gesture.js');
+  await import('./viewport-reset-gesture.ts');
 
 type Listener=(event: Event)=>void;
 class Node {

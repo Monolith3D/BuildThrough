@@ -1,5 +1,5 @@
-import type { BuildPage, Guide, GuidePage } from './guide.js';
-import { markList, readList } from './guide-lists.js';
+import type { BuildPage, Guide, GuidePage } from './guide.ts';
+import { markList, readList } from './guide-lists.ts';
 
 export interface Before { last: ReadonlyMap<string, number>; there: ReadonlySet<string>; went: ReadonlySet<string>; units: ReadonlyMap<string, readonly string[]>; built: ReadonlyMap<string, readonly string[]> }
 interface Past { at: ReadonlyMap<GuidePage, number>; entries: ReadonlyMap<string, readonly number[]>; first: Record<'shows' | 'moving', Int32Array>; held: ReadonlyMap<number, readonly (readonly [cart: string, from: number, unit: boolean])[]>; members: ReadonlyMap<string, ReadonlyMap<number, number>>; marks: Uint8Array[] }

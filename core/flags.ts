@@ -1,5 +1,5 @@
-import { readBuilderRoute } from './builder-route.js';
-import { escHTML } from './primitives.js';
+import { readBuilderRoute } from './builder-route.ts';
+import { escHTML } from './primitives.ts';
 
 export type FlagSurface = 'home_picker' | 'project_card' | 'primer_item' | 'configure_option' | 'configure_note' | 'cad_viewer' | 'project_page' | 'stage' | 'guide_step' | 'assemble_part' | 'bom_row' | 'bom_shop_link' | 'download' | 'download_file' | 'page';
 
@@ -68,7 +68,7 @@ export function installFlagReceiver(next: FlagReceiver | null): void {
   receiver = next;
   if (typeof document === 'undefined') return;
   document.querySelectorAll('.builder-page-intro').forEach(flagPage);
-  void import('./flag-panel.js').then(panel => panel.installFlagPanel(next));
+  void import('./flag-panel.ts').then(panel => panel.installFlagPanel(next));
 }
 
 let shownBuild = (): string => '';

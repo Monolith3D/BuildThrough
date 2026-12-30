@@ -1,6 +1,6 @@
-import { at, must } from './checked.js';
-import { NEUTRAL_THEME, THEME, type Theme } from './theme.js';
-import { flagPage } from './flags.js';
+import { at, must } from './checked.ts';
+import { NEUTRAL_THEME, THEME, type Theme } from './theme.ts';
+import { flagPage } from './flags.ts';
 
 type AttributeMap = Record<string, string | number | boolean | null | undefined>;
 

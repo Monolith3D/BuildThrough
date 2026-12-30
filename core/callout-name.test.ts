@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 // Deliberately partial: the flag readers touch only `search` and `pathname`.
 globalThis.location=(({search:'',pathname:'/builder.html'} as unknown) as Location);
 
-const { manualNameForComp, calloutMultiplier, manualPartName, builderCalloutName }=await import('./callout-name.js');
-const { setPartNames }=await import('./part-names.js');
-const { pages }=await import('./state-guide.js');
+const { manualNameForComp, calloutMultiplier, manualPartName, builderCalloutName }=await import('./callout-name.ts');
+const { setPartNames }=await import('./part-names.ts');
+const { pages }=await import('./state-guide.ts');
 const { guideOf, openTestGuide }=await import('./guide.support.ts');
-const { at }=await import('./checked.js');
-const { MODEL_STATE, setModel }=await import('./state-model.js');
+const { at }=await import('./checked.ts');
+const { MODEL_STATE, setModel }=await import('./state-model.ts');
 
 const SAMPLE_CALLOUTS={
   version:1,

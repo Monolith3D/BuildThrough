@@ -1,6 +1,6 @@
-import type { MatrixDocument } from './build-resolve.js';
-import type { ProjectSizes } from './sizing.js';
-import { stateOwner } from './state.js';
+import type { MatrixDocument } from './build-resolve.ts';
+import type { ProjectSizes } from './sizing.ts';
+import { stateOwner } from './state.ts';
 
 export interface MatrixFields {
   MAT: MatrixDocument | null;

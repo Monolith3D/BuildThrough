@@ -1,7 +1,7 @@
-import { currentPage } from './state-guide.js';
-import type { BuildPage } from './guide.js';
-import { uniqueOccurrenceSlots } from './instance.js';
-import { listPhrase, partTypeName } from './util.js';
+import { currentPage } from './state-guide.ts';
+import type { BuildPage } from './guide.ts';
+import { uniqueOccurrenceSlots } from './instance.ts';
+import { listPhrase, partTypeName } from './util.ts';
 
 function namedCounts(keys: readonly string[]) {
   const counts = new Map<string, number>();

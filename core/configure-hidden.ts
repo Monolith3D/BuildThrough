@@ -1,7 +1,7 @@
-import { isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.js';
-import { BuildGuide } from './guide.js';
-import { backgroundParts, type MatrixRow } from './matrix-selection-domain.js';
-import { occurrenceRegistryKey } from './util.js';
+import { isLeftOut, leftOut, type Build, type BuildProject } from './build-projects.ts';
+import { BuildGuide } from './guide.ts';
+import { backgroundParts, type MatrixRow } from './matrix-selection-domain.ts';
+import { occurrenceRegistryKey } from './util.ts';
 
 export interface ConfigureHidden { outOfBuild: Set<string>; hidden: Set<string> }
 

@@ -1,5 +1,5 @@
-import { bundleLacksData, fetchData, readJsonSnapshot, setJsonSourceHash, staticBundleId } from './data-transport.js';
-import { loadResponse } from './save-response.js';
+import { bundleLacksData, fetchData, readJsonSnapshot, setJsonSourceHash, staticBundleId } from './data-transport.ts';
+import { loadResponse } from './save-response.ts';
 
 export const errorMessage = (error: unknown, fallback = 'unknown error'): string => error instanceof Error ? error.message : String(error || fallback);
 

@@ -1,9 +1,9 @@
-import { at, must } from '../checked.js';
-import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.js';
-import { STEP_PREDEFINED_COLORS, enumOf, listOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf } from './step-parse.js';
-import type { StepArg } from './step-parse.js';
+import { at, must } from '../checked.ts';
+import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.ts';
+import { STEP_PREDEFINED_COLORS, enumOf, listOf, parseComplexParts, parseStepParameters, refOf, scanStepEntities, textOf } from './step-parse.ts';
+import type { StepArg } from './step-parse.ts';
 
-export { IDENTITY16, invertRigid, multiply } from '../matrix.js';
+export { IDENTITY16, invertRigid, multiply } from '../matrix.ts';
 
 export interface StepLeaf {
   names: readonly string[];

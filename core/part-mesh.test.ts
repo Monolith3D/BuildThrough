@@ -2,13 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { setPartHighlight } from './appearance.js';
-import { at } from './checked.js';
-import { buildShared } from './loader.js';
-import { dress } from './materials.js';
-import { ModelGroup, narrowCells, returnToSharedFinish, takeOwnFinish, widenCells } from './part-mesh.js';
-import { setModel } from './state-model.js';
-import { ST, type BuilderRegistryEntry } from './state.js';
+import { setPartHighlight } from './appearance.ts';
+import { at } from './checked.ts';
+import { buildShared } from './loader.ts';
+import { dress } from './materials.ts';
+import { ModelGroup, narrowCells, returnToSharedFinish, takeOwnFinish, widenCells } from './part-mesh.ts';
+import { setModel } from './state-model.ts';
+import { ST, type BuilderRegistryEntry } from './state.ts';
 
 ST._selEm = new THREE.Color();
 Object.assign(globalThis, { document: { documentElement: {} }, getComputedStyle: () => ({ getPropertyValue: () => 'rgb(120, 60, 200)' }) });

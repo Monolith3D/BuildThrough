@@ -1,11 +1,11 @@
 // What the page is made of before anything runs: the island from top to bottom, its two heads, and what stays hidden until the start is over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { islandHeadHTML } from '../core/island-head.js';
-import { journeyHTML, PARTS_PAGE, phaseLabel, PHASES, tileCaptionHTML } from '../core/primitives.js';
+import { islandHeadHTML } from '../core/island-head.ts';
+import { journeyHTML, PARTS_PAGE, phaseLabel, PHASES, tileCaptionHTML } from '../core/primitives.ts';
 import { browserTests, moduleDocument, styledDocument } from '../tests/browser_page.support.ts';
-import { NEUTRAL_THEME } from '../core/theme.js';
-import { builderShellHTML } from './shell.js';
+import { NEUTRAL_THEME } from '../core/theme.ts';
+import { builderShellHTML } from './shell.ts';
 
 const BRANDED = moduleDocument('', '<script type="application/json" id="builder-brand">{"name":"Shop"}</script><main></main>', `
   const { builderCreditHTML } = await import('core/primitives.js');

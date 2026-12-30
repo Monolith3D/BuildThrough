@@ -5,7 +5,7 @@
 // cannot keep a carriage on its rail. The forward given that listed the bodies is refused, and the refusal names this
 // form where its parts are one piece. Shapes first, then the shipped Gantry CAD, then a synthetic chain.
 //
-// Run from the repository root (after the browser build): node --test tests/server/joins_supplied.test.ts
+// Run from the repository root: node --test tests/server/joins_supplied.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -1,7 +1,7 @@
-import { at } from '../checked.js';
-import { isRecord } from '../doc-check.js';
-import { buildLoopPath, buildPath, frameAtDistance, samplePath, samplePathPrefix, tangentFromWraps } from './path_solver.js';
-import type { ArcFit, BeltPath, PathNode, PathSample, Topology, Vec2, WrapDirection } from './path_solver.js';
+import { at } from '../checked.ts';
+import { isRecord } from '../doc-check.ts';
+import { buildLoopPath, buildPath, frameAtDistance, samplePath, samplePathPrefix, tangentFromWraps } from './path_solver.ts';
+import type { ArcFit, BeltPath, PathNode, PathSample, Topology, Vec2, WrapDirection } from './path_solver.ts';
 
 export const PATH_BELT_MODEL = 'path-belt';
 export const HOLD_LENGTH = 'hold-length';

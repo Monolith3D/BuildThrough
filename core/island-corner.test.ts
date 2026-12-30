@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { cornerSlot, ISLAND_SLOT_MIN_H } = await import('./island-corner.js');
+const { cornerSlot, ISLAND_SLOT_MIN_H } = await import('./island-corner.ts');
 
 test('the strip lives in a sidebar at least 500px tall, and nowhere else', () => {
   const cells: [string, number, 'sidebar' | 'bottombar', string][] = [
