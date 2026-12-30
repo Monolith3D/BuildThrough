@@ -8,6 +8,12 @@ const whole = (m: Matrix16): Sixteen => {
   return m as Sixteen;
 };
 
+/** Below zero for a matrix that mirrors. */
+export function determinant(matrix: Matrix16): number {
+  const m = whole(matrix);
+  return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]);
+}
+
 export function multiply(left: Matrix16, right: Matrix16): number[] {
   const a = whole(left), b = whole(right), out: number[] = [];
   for (let row = 0; row < 16; row += 4) {

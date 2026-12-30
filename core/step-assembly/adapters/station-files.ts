@@ -1,7 +1,7 @@
 import { MATRIX_STATE } from '../../state-matrix.js';
 import type { MatrixConfig } from '../../matrix-selection.js';
 import type { MatrixRow } from '../../matrix-selection-domain.js';
-import { invertRigid, multiply, type Matrix16 } from '../../matrix.js';
+import { determinant, invertRigid, multiply, type Matrix16 } from '../../matrix.js';
 import { IDENTITY } from '../assembler.js';
 import type { AssemblyInput, StepSource } from '../assembler.js';
 import { fetchRowRecipes, RECIPE_LINK, recipeSources, rowsInBuild, rowStepLink, settledBuild, subassemblyFileLabel, subassemblyFolderLabel } from '../adapter.js';
@@ -14,22 +14,28 @@ export interface StationFilesOptions extends StepAdapterOptionsBase {
 
 const sameMatrix = (a: Matrix16, b: Matrix16): boolean => a.every((v, i) => Math.abs(v - (b[i] as number)) < (i % 4 === 3 ? 0.01 : 1e-4));
 
-/** The rigid move that puts every part of one row on a part of the other, or null when the rows are not copies. */
+/** The larger this is, the less the move turns. It is 3 for a move that only shifts. */
+const trace = (m: Matrix16): number => (m[0] as number) + (m[5] as number) + (m[10] as number);
+
+/** The rigid move that puts every part of one row on a part of the other, or null when the rows are not copies.
+    Parts placed symmetrically allow several moves. The one that turns the least is taken. */
 function moveBetween(from: readonly ManifestPart[], to: readonly ManifestPart[]): Matrix16 | null {
-  const seats = (parts: readonly ManifestPart[]) => parts.flatMap(part => part.m ? [{ comp: part.comp, at: part.m.map((v, i) => i % 4 === 3 && i < 12 ? v * 10 : v) }] : []);
+  const seats = (parts: readonly ManifestPart[]) => parts.flatMap(part => part.m?.length === 16 ? [{ comp: part.comp, at: part.m.map((v, i) => i % 4 === 3 && i < 12 ? v * 10 : v) }] : []);
   const own = seats(from), other = seats(to), first = own[0];
   if (!first || own.length !== from.length || other.length !== to.length || own.length !== other.length) return null;
   const back = invertRigid(first.at);
+  let best: Matrix16 | null = null;
   for (const target of other) {
     if (target.comp !== first.comp) continue;
     const move = multiply(target.at, back), left = [...other];
+    if (determinant(move) < 0 || best && trace(move) <= trace(best)) continue;
     if (own.every(part => {
       const at = multiply(move, part.at), found = left.findIndex(o => o.comp === part.comp && sameMatrix(o.at, at));
       if (found >= 0) left.splice(found, 1);
       return found >= 0;
-    })) return move;
+    })) best = move;
   }
-  return null;
+  return best;
 }
 
 export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
@@ -62,7 +68,7 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
       return;
     }
     const rowOccs = (row.occurrences || []).map(String).filter(Boolean);
-    const rowParts = rowOccs.flatMap(occId => partOf.get(occId) ?? []);
+    const found = rowOccs.flatMap(occId => partOf.get(occId) ?? []), rowParts = found.length === rowOccs.length ? found : [];
     const known = urlSources.get(url);
     if (known) {
       const { seats, seatIds } = known.entry;

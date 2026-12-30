@@ -156,4 +156,13 @@ test('a row that repeats another one elsewhere places its file a second time, an
   assert.deepEqual(sourcesOf({ one: first, two: second }), [{ url, seats: [[...IDENTITY], mm], seatIds: [ids(first), ids(second)] }], 'a copy');
   assert.deepEqual(sourcesOf({ one: first, plate: [plate], two: second }), [{ url, seats: [[...IDENTITY], mm], seatIds: [[...ids(first), 'plate'], ids(second)] }], 'a copy beside other parts of the file');
   for (const [what, rows] of [['other parts', { one: first, plate: [plate] }], ['the same place', { one: first, two: [...first] }], ['one screw elsewhere', { one: first, two: loose }]] as const) assert.deepEqual(sourcesOf(rows).map(({ seats }) => seats), [[[...IDENTITY]]], what);
+  // Two screws opposite each other also fit on themselves after half a turn, and a mirrored part is no copy.
+  const screw = (occId: string, x: number, y: number, side: 1 | -1) => ({ occId, comp: 'Screw', path: occId, m: [side, 0, 0, x, 0, side, 0, y, 0, 0, 1, 0, 0, 0, 0, 1] });
+  const pair = [screw('up', 0, 1, 1), screw('down', 0, -1, -1)], shifted = [screw('down-2', 32, -1, -1), screw('up-2', 32, 1, 1)], mirrored = [{ ...plate, occId: 'mirrored', m: [-1, 0, 0, 20, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }];
+  parts.push(...pair, ...shifted, ...mirrored);
+  const seatsOf = (rows: Record<string, readonly ManifestPart[]>) => sourcesOf(rows).map(({ seats }) => seats);
+  assert.deepEqual(seatsOf({ one: pair, two: [...pair].reverse() }), [[[...IDENTITY]]], 'the same screws in another order');
+  assert.deepEqual(seatsOf({ one: pair, two: shifted }), [[[...IDENTITY], [1, 0, 0, 320, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]], 'shifted screws in another order');
+  assert.deepEqual(seatsOf({ one: [plate], two: mirrored }), [[[...IDENTITY]]], 'a mirrored part');
+  assert.deepEqual(seatsOf({ one: [plate], two: [...mirrored, { ...plate, occId: 'unknown' }] }), [[[...IDENTITY]]], 'a part the model does not have');
 });
