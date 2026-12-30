@@ -126,14 +126,23 @@ for (const item of ['../x.js', 'assets/../x.js', 'core//x.js', 'core/a%2fb.js', 
 const hostMatch = (item: string, rule: string): boolean => new RegExp('^' + rule.split(/(:[A-Za-z]\w*|\*)/)
   .map(part => part === '*' ? '.*' : /^:[A-Za-z]\w*$/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$').test(item);
 
-test('cache rules cover immutable families without caching mutable aliases', () => {
+test('asset rules require revalidation even on missing runtime, data and geometry paths', () => {
   const paths: string[] = [];
   for (let number = 0; number < 300; number++) paths.push(`_runtime/${'a'.repeat(64)}/core/file-${number}.js`);
   for (let number = 0; number < 300; number++) paths.push(`variants/_sequence/sample.${number.toString(16).padStart(64, '0')}.json`);
   for (let number = 0; number < 300; number++) paths.push(`variants/projects/sample/shared.${number.toString(16).padStart(64, '0')}.glb`);
   for (let number = 0; number < 300; number++) paths.push(`variants/projects/other-${number}/shared.${'b'.repeat(64)}.glb`);
-  const rules = geometryCacheHeaders(paths).split('\n').filter(line => line.startsWith('/')).map(line => line.slice(1));
+  const headers = geometryCacheHeaders(paths);
+  assert.doesNotMatch(headers, /immutable|31536000/i);
+  const rules = headers.split('\n').filter(line => line.startsWith('/')).map(line => line.slice(1));
   assert.equal(rules.length, 3, 'every project folder shares one rule per addressed file name');
+  const missing = [`_runtime/${'b'.repeat(64)}/builder/main.js`, `_runtime/${'a'.repeat(64)}/missing.js`,
+    `variants/_sequence/next.${'c'.repeat(64)}.json`, `variants/projects/next/shared.${'d'.repeat(64)}.glb`];
+  for (const item of missing) {
+    const matching = rules.filter(rule => hostMatch(item, rule));
+    assert.ok(matching.length);
+    for (const rule of matching) assert.ok(headers.includes(`/${rule}\n  Cache-Control: no-cache, max-age=0, must-revalidate\n\n`));
+  }
   assert.ok(paths.every(item => rules.some(rule => hostMatch(item, rule))));
   for (const item of ['builder.html', 'builder-version.json', 'variants/_sequence/sample.json', 'variants/projects/sample/shared.glb']) {
     assert.ok(!rules.some(rule => hostMatch(item, rule)));
