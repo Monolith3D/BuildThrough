@@ -549,3 +549,26 @@ test('--fail-fast also stops a row that is still running when another fails', { 
   const pid = Number(fs.readFileSync(marker, 'utf8'));
   assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row was stopped, not waited for');
 }));
+
+test('a check that is told to stop ends the row it runs and starts none of the rest', { timeout: 60_000 }, () => withTemp('builder-check-stop-', async root => {
+  const marker = path.join(root, 'pid'), report = path.join(root, 'report.json'), started: string[] = [];
+  const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
+  const rows = (label: string, command: string[]): Promise<check.CheckRow> | check.CheckRow => {
+    started.push(label);
+    if (label === 'Current dataset integrity') return original.run(label, sleeper);
+    return { label, command, ok: true, returnCode: 0, output: '' };
+  };
+  const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, async () => {
+    const whole = check.main(['--quick', '--node', 'fixture-node', '--report', report]);
+    while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
+    check.stopChecks('SIGTERM');
+    const late = await original.run('Late row', sleeper);
+    assert.equal(late.ok, false, 'a row that starts after the stop does not run');
+    return whole;
+  }));
+  assert.equal(status, 1);
+  const pid = Number(fs.readFileSync(marker, 'utf8'));
+  assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row is gone and the late one never took its place');
+  assert.ok(!started.includes('Strict TypeScript'), 'the build that follows never starts');
+  assert.ok(!fs.existsSync(report), 'and a stopped check writes no receipt');
+}));

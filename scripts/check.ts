@@ -62,8 +62,9 @@ async function withTempDir<T>(prefix: string, body: (dir: string) => Promise<T>)
 }
 
 const running = new Set<ChildProcess>();
-let leader = false, ending: NodeJS.Signals | null = null;
+let leader = false, stopping = false, ending: NodeJS.Signals | null = null;
 export function stopRunning(signal: NodeJS.Signals = 'SIGTERM'): void {
+  if (!running.size) return;
   if (leader) {
     ending = signal;
     try { process.kill(-process.pid, signal); return; } catch { ending = null; }
@@ -75,10 +76,16 @@ function track(child: ChildProcess): void {
   child.once('close', () => running.delete(child));
   child.once('error', () => running.delete(child));
 }
+export function stopChecks(signal: NodeJS.Signals): void {
+  stopping = true;
+  stopRunning(signal);
+}
 async function endRows(signal: NodeJS.Signals): Promise<never> {
-  for (const child of running) child.kill(signal);
+  stopChecks(signal);
   for (const deadline = Date.now() + 5000; running.size && Date.now() < deadline;) await sleep(50);
-  for (const child of running) child.kill('SIGKILL');
+  if (running.size && WINDOWS) spawnSync('taskkill', ['/PID', String(process.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  else if (running.size && leader) process.kill(-process.pid, 'SIGKILL');
+  else for (const child of running) child.kill('SIGKILL');
   process.exit(128 + (os.constants.signals[signal] ?? 0));
 }
 
@@ -91,6 +98,7 @@ const print = (text: string): void => {
 
 export async function run(label: string, command: string[], options: { cwd?: string; verdict?: boolean; env?: NodeJS.ProcessEnv } = {}): Promise<CheckRow> {
   print(`\n[${label}]`);
+  if (stopping) return { label, command, ok: false, scope: STOPPED };
   const started = performance.now();
   return withTempDir('builder-check-output-', async holder => {
     const capture = path.join(holder, 'output.txt'), fd = fs.openSync(capture, 'w+');
@@ -182,6 +190,7 @@ async function urlRead(url: string, timeoutMs: number): Promise<Buffer> {
 
 export async function httpSmoke(node: string, site?: string | null): Promise<boolean> {
   print('\n[HTTP boot smoke]');
+  if (stopping) return false;
   const port = await freePort(), beside = liveProjectFolders(site);
   return withTempDir('builder-check-smoke-', async holder => {
     const logFile = path.join(holder, 'server.log');
@@ -579,7 +588,10 @@ function checkArguments(argv: string[]) {
   return { parser, args, lowerLint, full, affected, report, problem: bad?.[1] ?? null };
 }
 
+const STOPPED = 'not run: the check was stopped';
+
 export async function main(argv: string[], checkout: Checkout | null = null): Promise<number> {
+  stopping = false;
   const { parser, args, lowerLint, full, affected, report, problem } = checkArguments(argv);
   const usageError = (msg: string): number => {
     process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
@@ -669,8 +681,8 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
       const lane = (label: string, after: Promise<unknown> | undefined, step: () => CheckRow | Promise<CheckRow>): Lane => {
         const pending = block.run([], async (): Promise<[CheckRow, string[]]> => {
           await after;
-          if (stopped) {
-            const scope = 'not run: an earlier row failed (--fail-fast)';
+          if (stopped || stopping) {
+            const scope = stopping ? STOPPED : 'not run: an earlier row failed (--fail-fast)';
             print(`\n[${label}]\n${scope}`);
             return [{ label, ok: false, scope }, block.getStore() ?? []];
           }
@@ -740,7 +752,7 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
       } finally { await Promise.allSettled(lanes); }
     });
 
-    if (report !== null) {
+    if (report !== null && !stopping) {
       let sourceAfter: SourceIdentity | null = null;
       try {
         sourceAfter = await hooks.sourceIdentity();
@@ -789,7 +801,8 @@ const settingsEnv = (): Array<[string, string]> =>
 function lintInputs(): string | null {
   const names = process.env['BUILDER_PROJECT_NAMES']?.trim();
   try {
-    return JSON.stringify({ node: process.version, tsconfig: process.env['BUILDER_TEST_TSCONFIG'] ?? '', names: names ? sha256(readBytes(path.resolve(ROOT, names))) : '' });
+    const tsconfig = process.env['BUILDER_TEST_TSCONFIG']?.trim(), contents = (file: string | undefined): string => file ? sha256(readBytes(path.resolve(ROOT, file))) : '';
+    return JSON.stringify({ node: process.version, tsconfig: contents(tsconfig), names: contents(names) });
   } catch { return null; }
 }
 

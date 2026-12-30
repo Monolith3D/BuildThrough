@@ -52,7 +52,7 @@ export async function treeOf(root: string, dir: string): Promise<string> {
 export const alive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (error) { return codeOf(error) === 'EPERM'; }
 };
-const running = (holder: Holder): boolean => alive(holder.pid) || (!WINDOWS && holder.group > 0 && alive(-holder.group));
+const running = (holder: Holder): boolean => alive(holder.pid) || (holder.group > 0 && alive(WINDOWS ? holder.group : -holder.group));
 const ageOf = (file: string): number => {
   try { return Date.now() - fs.statSync(file).mtimeMs; } catch { return 0; }
 };
@@ -94,8 +94,10 @@ const rewrite = (guard: Required<Pick<Guard, 'dir' | 'graceMs' | 'pollMs'>>, loc
   underReap(guard.dir, guard.graceMs, guard.pollMs, () => {
     if (!sameHolder(lock, holder)) return;
     const part = `${lock}.${String(process.pid)}.${crypto.randomUUID()}`;
-    fs.writeFileSync(part, JSON.stringify(holder));
-    fs.renameSync(part, lock);
+    try {
+      fs.writeFileSync(part, JSON.stringify(holder));
+      fs.renameSync(part, lock);
+    } finally { fs.rmSync(part, { force: true }); }
   });
 
 function signal(holder: Holder, name: NodeJS.Signals): void {
@@ -105,17 +107,25 @@ function signal(holder: Holder, name: NodeJS.Signals): void {
   }
 }
 async function stopStale(guard: Required<Pick<Guard, 'dir' | 'graceMs' | 'pollMs' | 'stopMs'>>, lock: string, seen: Holder): Promise<void> {
-  signal(seen, 'SIGTERM');
-  const until = async (ms: number, done: () => boolean): Promise<void> => {
-    for (const deadline = Date.now() + ms; Date.now() < deadline && !done();) await sleep(guard.pollMs);
+  let holder = seen;
+  const latest = (): Holder => {
+    const now = readHolder(lock);
+    if (now?.token === seen.token) {
+      if (now.group > 0 && now.group !== holder.group) signal(now, 'SIGTERM');
+      holder = now;
+    }
+    return holder;
   };
-  await until(guard.stopMs, () => !running(seen) && !sameHolder(lock, seen));
-  const latest = readHolder(lock), holder = latest?.token === seen.token ? latest : seen;
+  const until = async (ms: number): Promise<void> => {
+    for (const deadline = Date.now() + ms; Date.now() < deadline && running(latest());) await sleep(guard.pollMs);
+  };
+  signal(latest(), 'SIGTERM');
+  await until(guard.stopMs);
   if (running(holder)) {
     signal(holder, 'SIGKILL');
-    await until(guard.stopMs, () => !running(holder));
+    await until(guard.stopMs);
   }
-  await freeIf(guard, lock, held => held?.token === holder.token);
+  await freeIf(guard, lock, held => held?.token === seen.token);
 }
 
 const resultFile = (dir: string, kind: string, tree: string): string => path.join(dir, `result-${sha256(kind).slice(0, 16)}-${tree}.json`);
@@ -170,19 +180,15 @@ export async function guarded(given: Guard): Promise<number> {
   for (;;) {
     const done = reusable(guard, tree, began);
     if (done) return replay(guard, done);
-    const holder: Holder = { pid: process.pid, group: 0, token: crypto.randomUUID(), kind: guard.kind, tree, started: now() };
-    if (createOnce(lock, JSON.stringify(holder))) {
-      try {
-        if (waited) {
-          await look();
-          if (tree !== holder.tree) {
-            holder.tree = tree;
-            await rewrite(guard, lock, holder);
-          }
-        }
-        const finished = reusable(guard, tree, began);
-        return finished ? replay(guard, finished) : await hold(guard, lock, holder);
-      } finally { await freeIf(guard, lock, held => held?.token === holder.token); }
+    if (!fs.existsSync(lock)) {
+      if (waited) await look();
+      const holder: Holder = { pid: process.pid, group: 0, token: crypto.randomUUID(), kind: guard.kind, tree, started: now() };
+      if (createOnce(lock, JSON.stringify(holder))) {
+        try {
+          const finished = reusable(guard, tree, began);
+          return finished ? replay(guard, finished) : await hold(guard, lock, holder);
+        } finally { await freeIf(guard, lock, held => held?.token === holder.token); }
+      }
     }
     waited = true;
     const held = readHolder(lock);

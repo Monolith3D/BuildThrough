@@ -42,10 +42,17 @@ function guardOn(dir: string, tree: { now: string }, more: Partial<Guard> & { ru
     ...rest,
   };
 }
+const sleepers = new Set<number>();
+test.after(() => { for (const pid of sleepers) try { process.kill(pid, 'SIGKILL'); } catch { continue; } });
 /** A process group: a leader that starts a child and both wait, with the pids of both. */
 function group(): { leader: number; child: Promise<number>; ended: Promise<void> } {
   const leader = spawn(process.execPath, ['-e', "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   const child = new Promise<number>(resolve => leader.stdout.once('data', (chunk: Buffer) => resolve(Number(String(chunk).trim()))));
+  if (leader.pid) {
+    const pid = leader.pid;
+    sleepers.add(-pid);
+    leader.once('exit', () => sleepers.delete(-pid));
+  }
   return { leader: leader.pid ?? 0, child, ended: new Promise<void>(resolve => leader.once('exit', () => resolve())) };
 }
 
@@ -141,7 +148,8 @@ test('another check on the same files waits for the one running, then runs on th
 
 test('a check of files that have changed since it started is stopped with its whole process group', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
   const stale = group(), child = await stale.child, guard = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  const guardEnded = new Promise<void>(resolve => guard.once('exit', () => resolve()));
+  if (guard.pid) sleepers.add(guard.pid);
+  const guardEnded = new Promise<void>(resolve => guard.once('exit', () => { sleepers.delete(guard.pid ?? 0); resolve(); }));
   fs.writeFileSync(path.join(dir, 'lock'), holderOf({ pid: guard.pid ?? 0, group: stale.leader, kind: 'affected', tree: OLD }));
   const runs: string[] = [], printed: string[] = [];
   assert.equal(await guarded(guardOn(dir, { now: NEW }, { runs, print: printer(printed) })), 0);
@@ -149,6 +157,39 @@ test('a check of files that have changed since it started is stopped with its wh
   assert.deepEqual([alive(stale.leader), alive(child), alive(guard.pid ?? 0)], [false, false, false], 'the check, what it started and its guard are gone');
   assert.deepEqual(runs, [NEW], 'and the current files were checked');
   assert.ok(printed.some(line => line.startsWith('Stopping the check of an earlier state')));
+}));
+
+test('a stale run that leaves its lock behind is stopped as soon as its processes end, and a worker recorded meanwhile is stopped too', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
+  const lock = path.join(dir, 'lock'), stale = group(), worker = group();
+  await Promise.all([stale.child, worker.child]);
+  const held = { pid: stale.leader, tree: OLD, token: 'late' };
+  fs.writeFileSync(lock, holderOf(held));
+  const tree = { now: NEW }, runs: string[] = [], took = performance.now();
+  const print = (text: string): void => { if (text.startsWith('Stopping')) fs.writeFileSync(lock, holderOf({ ...held, group: worker.leader })); poke(); };
+  assert.equal(await guarded(guardOn(dir, tree, { runs, print, stopMs: 15_000 })), 0);
+  await Promise.all([stale.ended, worker.ended]);
+  assert.ok(performance.now() - took < 15_000, 'it does not wait out the stop time for a lock nobody is left to free');
+  assert.deepEqual(runs, [NEW]);
+}));
+
+test('a check that waited never names the earlier files in the lock it takes', { timeout: 20_000 }, () => withTemp(async dir => {
+  const tree = { now: T1 }, gate = later(), printed: string[] = [], named: Array<string | undefined> = [], lock = path.join(dir, 'lock');
+  const first = guarded(guardOn(dir, tree, { kind: 'lower-lint-baseline', writes: true, gate: gate.promise }));
+  await until(() => fs.existsSync(lock));
+  let looks = 0;
+  const files = async (): Promise<string> => {
+    looks++;
+    await new Promise(resolve => setImmediate(resolve));
+    const held = readHolder(lock);
+    if (looks > 1 && held?.kind === 'affected') named.push(held.tree);
+    return tree.now;
+  };
+  const second = guarded(guardOn(dir, tree, { kind: 'affected', tree: files, print: printer(printed) }));
+  await until(() => printed.some(line => line.startsWith('Waiting for another check')));
+  tree.now = T2;
+  gate.resolve();
+  await Promise.all([first, second]);
+  assert.ok(named.length > 0 && named.every(name => name === T2), `the lock named ${named.join(', ')}`);
 }));
 
 test('a waiting check looks again for edits and stops the run it waits for once the files change', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
