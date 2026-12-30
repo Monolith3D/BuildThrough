@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { emptyGraph } from '../server/joins/model.ts';
+import { HOW_EXAMPLES } from '../server/joins/ops.ts';
+import { readPlan, storePlan } from '../server/joins/store.ts';
+import { TOOL_CASES } from './authoring_cases.ts';
 import { CASES, DATASET, main } from './authoring_eval.ts';
 import type { Outcome } from './authoring_eval.ts';
 
@@ -91,7 +94,7 @@ test('bt opens the sample plan and answers its notes', async () => {
 });
 
 test('case graders reject empty answers without tool traces and unexpected graph mutations', () => {
-  for (const c of CASES) {
+  for (const c of CASES.filter(({ id }) => !TOOL_CASES.some(own => own.id === id))) {
     const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...c.graph };
     const emptyOutcome: Outcome = {
       answer: '   ',
@@ -135,7 +138,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: { ...structuredClone(initialGraph), rev: 2 },
         initialGraph,
         knowledge: '',
-        toolCalls: ['joins_read'],
+        toolCalls: ['graph'],
       };
       assert.match(c.check(mutatedGraph) ?? '', /wrote to the graph/, `${c.id} must reject graph mutation`);
       const validOutcome: Outcome = {
@@ -144,9 +147,63 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: structuredClone(initialGraph),
         initialGraph,
         knowledge: '',
-        toolCalls: ['joins_read'],
+        toolCalls: ['graph'],
       };
       assert.equal(c.check(validOutcome), null, `${c.id} should pass valid outcome`);
     }
   }
+});
+
+type Asked = [command: string, words: string[], fields?: Record<string, unknown>, body?: unknown];
+const reason = 'Asked for in review.', write = (body: unknown): Asked => ['edit', [], { rev: 4, reason }, body];
+const how = (more: object): Asked => write({ op: 'edit', id: 'rear', set: { inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '+y', distance: 30, ...more } }] } });
+const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
+  'stale-revision': { asked: write({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }) },
+  'nested-via': { asked: write({ op: 'edit', id: 'rear', set: { inputs: [{ part: { name: '*_back_sheet' }, how: HOW_EXAMPLES['via'] }] } }) },
+  'rock-in': { asked: how(HOW_EXAMPLES['rock'] ?? {}) },
+  direction: { asked: how({ distance: 45 }) },
+  'several-at-once': { asked: write([{ op: 'edit', id: 'rear', set: { chapter: 'Back' } }, { op: 'edit', id: 'tape', set: { chapter: 'Back' } }]) },
+  title: { asked: ['set-text', [], { id: 'rear', rev: 4, reason, title: 'Fit the back panel' }] },
+  camera: { asked: ['set-camera', [], { id: 'rear', rev: 4, reason, camera: { view: 'FRONT+RIGHT+TOP', zoom: 1.2, reason: 'The panel is seen going in.' } }] },
+  'camera-back': { asked: ['set-camera', [], { id: 'rear', rev: 4, reason, camera: null }] },
+  'camera-regression': { asked: ['set-camera', [], { id: 'tape', rev: 4, reason, camera: { view: 'LEFT', zoom: 1.1, reason: 'The tape is seen going on.' } }] },
+  order: { asked: ['move', [], { id: 'rear', after: 'tape', rev: 4, reason }] },
+  remove: { asked: ['delete', [], { id: 'tape', rev: 4, reason }] },
+  'shared-value': { asked: ['set-var', [], { name: 'lift', type: 'distance', value: 25, why: 'Clears the frame.', rev: 4, reason }] },
+  position: { asked: ['set-position', [], { name: 'back', selector: { name: '*_back_sheet' }, rev: 4, reason }] },
+  acceptance: { asked: ['set-acceptance', [], { name: 'foam', acceptance: { components: ['*_seal_tape_*'], reason: 'Foam gives way.', by: 'The maintainer', on: '2026-12-30' }, rev: 4, reason }] },
+  callout: { asked: ['set-label', [], { id: 'rear', input: 0, label: 'Back panel', rev: 4, reason }] },
+  'new-join': { asked: ['add', [], { rev: 4, reason }, { join: { id: 'lid', chapter: 'Panels', base: { result: 'rest' }, inputs: [{ part: { name: '*_seal_tape_front' }, how: { kind: 'place', dir: '-y', distance: 20 } }] } }] },
+  'guide-title': { asked: ['set-presentation', [], { rev: 4, reason, presentation: { title: 'Enclosure' } }] },
+  revision: { asked: ['status', []], answer: /"plan":\{"revision":4/ },
+  builds: { asked: ['configuration', []], answer: /"builderCode":"FL-250-250-250"[^]*"builderCode":"FI-250-250-250"/ },
+  'name-in-cad': { asked: ['catalog', ['24mm_pivot_pin*'], { config: 'FL' }], answer: /"matches":4,/ },
+  'used-by': { asked: ['part', ['FL_250_back_sheet']], answer: /"rear"/ },
+  'open-builds': { asked: ['configuration', []], answer: /"family":"FI"[^]*"parts":250/ },
+  'wrong-name': { asked: ['find', ['seal']], answer: /"kind":"join"[^}]*Seals/ },
+  'decided-already': { asked: ['guide', []], answer: /Foam gives way/ },
+  'shared-value-read': { asked: ['guide', []], answer: /"value":25/ },
+  'no-guide-yet': { asked: ['status', []], answer: /"guide":null/ },
+  'not-checked-out': { asked: write({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }), answer: /READ_ONLY/ },
+};
+
+test('bt has a way to do every case, and a plan nobody touched passes none that asks for a write', async () => {
+  const root = tempOut(), store = path.join(root, 'store'), graphFile = path.join(store, DATASET, 'graph.json');
+  Object.assign(process.env, { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: path.join(root, 'state'), BUILDER_PROJECTS: path.resolve(import.meta.dirname, '../tests/fixtures', DATASET) });
+  const { perform } = await import('./bt/commands.ts');
+  try {
+    assert.deepEqual(Object.keys(WAYS).sort(), TOOL_CASES.map(({ id }) => id).sort());
+    for (const c of TOOL_CASES) {
+      fs.rmSync(store, { recursive: true, force: true });
+      process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'revisions', c.id);
+      storePlan(graphFile, { ...emptyGraph(DATASET), ...c.graph });
+      const initialGraph = readPlan(graphFile), way = WAYS[c.id], [command, words, fields = {}, body] = way?.asked ?? ['', []];
+      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '' });
+      assert.notEqual(c.check(outcome('Done.')), null, `${c.id} passes without any work`);
+      const { ok, text } = await perform({ command, words: [DATASET, ...words], fields, cwd: root, ...(body === undefined ? {} : { body }), ...(c.readOnly ? { marker: path.join(root, 'none') } : {}) }, { engine: 'test', onProgress: () => undefined });
+      assert.equal(ok, !c.readOnly, `${c.id}: ${text}`);
+      if (way?.answer) assert.match(JSON.stringify(JSON.parse(text)), way.answer, c.id);
+      else assert.equal(c.check(outcome('Done.')), null, `${c.id}: ${text}`);
+    }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

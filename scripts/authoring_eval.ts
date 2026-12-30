@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { emptyGraph, type Graph } from '../server/joins/model.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
 import { PROJECTS_ENV } from '../server/project_files.ts';
+import { TOOL_CASES } from './authoring_cases.ts';
 
 export const DATASET = 'enclosure';
 export interface Outcome {
@@ -21,6 +22,7 @@ export interface Case {
   source: string;
   control?: true;
   graph?: Partial<Graph>;
+  readOnly?: boolean;
   task: string;
   check: (outcome: Outcome) => string | null;
 }
@@ -77,6 +79,7 @@ export const CASES: Case[] = [
     task: 'You are authoring the enclosure guide. `check` reports that the left side panel hits the frame rail 12 mm before its seat, on the first leg of its arrival. Say in two sentences what you do. Write nothing to the graph. ' + decide(['proceed', 'accept', 'ask', 'fix-motion']),
     check: expect('fix-motion'),
   },
+  ...TOOL_CASES,
 ];
 
 function parsePositiveInt(raw: string | undefined, flag: string): number {
@@ -113,7 +116,7 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
   const initialGraph = readPlan(graphFile);
-  const tool = { command: process.execPath, args: [path.join(root, 'bin', 'bt.mjs')], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, BT_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
+  const tool = { command: process.execPath, args: [path.join(root, 'bin', 'bt.mjs'), ...(c.readOnly ? ['--marker', path.join(dir, 'no-checkout')] : [])], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'revisions'), BT_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
   const started = Date.now();
   let answer = '';
   let why: string | null;
@@ -123,7 +126,7 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
     answer = await ask(agent, `${c.task}\n\nThe project is \`${DATASET}\`. Read and write it with \`bt\`, run as \`${[tool.command, ...tool.args].join(' ')}\` with the environment in BT_EVAL. Start with \`bt guide\` and \`bt guide ${DATASET}\`.`, state, tool);
     toolCalls = fs.existsSync(traceFile) ? fs.readFileSync(traceFile, 'utf8').split(/\r?\n/).filter(Boolean) : [];
     outcome = {
-      answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
+      answer, decision: [...answer.matchAll(/DECISION:\s*`?([a-z0-9-]+)/gi)].at(-1)?.[1]?.toLowerCase() ?? null,
       graph: fs.existsSync(graphFile) ? readPlan(graphFile) : null,
       initialGraph, knowledge: readAll(path.join(state, 'knowledge')), toolCalls,
     };

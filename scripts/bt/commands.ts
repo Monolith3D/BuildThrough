@@ -4,7 +4,7 @@ import { handle, type Progress } from '../../server/joins/api.ts';
 import { inLane, laneCount, lanesFor } from '../../server/joins/engine.ts';
 import { preferencesOf } from '../../server/joins/knowledge.ts';
 import { Refused, refuse } from '../../server/joins/model.ts';
-import { LOOKUP_OPS, OP_SPECS, READ_OPS, WRITE_OPS } from '../../server/joins/ops.ts';
+import { HOW_EXAMPLES, LOOKUP_OPS, OP_SPECS, READ_OPS, WRITE_OPS } from '../../server/joins/ops.ts';
 import { storePaths } from '../../server/joins/store.ts';
 import { errorText } from '../../server/errors.ts';
 import { isInside } from '../../server/files.ts';
@@ -28,11 +28,11 @@ const spoken = (p: Progress): string => p.phase === 'compile' ? `compile: ${p.st
       : `${p.join} (${p.family}): ${p.status}${p.cached ? ', kept' : ''}, ${seconds(p.ms)}`;
 
 export function problemOf(raw: unknown, op: string): Problem {
-  const { code, message, join, alternatives, ...rest } = raw as Json, spec = OP_SPECS[op];
+  const { code, message, join, alternatives, ...rest } = raw as Json, spec = OP_SPECS[op], how = /\bhow\.(\w+)/.exec(String(message))?.[1] ?? '';
   return {
     code: String(code ?? 'FAILED'), ...(join === undefined ? {} : { path: String(join) }), message: String(message ?? ''),
     ...(Array.isArray(alternatives) && alternatives.length ? { hint: alternatives.join('. ') } : {}), ...rest,
-    ...((code === 'BAD_SHAPE' || code === 'BAD_FIELD') && spec ? { example: spec.example } : {}),
+    ...((code === 'BAD_SHAPE' || code === 'BAD_FIELD') && spec ? { example: HOW_EXAMPLES[how] ? { how: HOW_EXAMPLES[how] } : spec.example } : {}),
   };
 }
 

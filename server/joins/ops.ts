@@ -70,6 +70,10 @@ export const OP_SPECS: Readonly<Record<string, OpSpec>> = {
   ops: { summary: 'This list.', example: {} },
 };
 
+export const HOW_EXAMPLES: Readonly<Record<string, Json>> = {
+  rock: { kind: 'place', dir: '+y', distance: 30, rock: { axis: '+x', pivot: { part: { name: '*_back_sheet' }, point: [0, 0, 0] }, angle: 8 } },
+  via: { kind: 'path', via: [[{ dir: '+z', distance: 10 }], [{ dir: '+y', distance: 40 }]] },
+};
 export const TYPE_NOTES: Readonly<Record<string, string>> = {
   Join: [
     'Every join takes parts off the rest of the machine: base {"result": "rest"}, inputs leave outward along how.dir, and the engine plays it backwards.',
@@ -81,7 +85,7 @@ export const TYPE_NOTES: Readonly<Record<string, string>> = {
   How: [
     'dir: "+x" to "-z", [x, y, z], "head", "-head", "axis", "-axis" or "outward". Millimetres, Z up.',
     'via holds paths, start first and the seat left out: [[{"dir": "+z", "distance": 20}], [{"dir": "+x", "distance": 10}]] or [[x, y, z], ...].',
-    'rock {axis, pivot, angle, coupled} swings the part in. thread {pitch, length} only when the name and the CAD do not say.',
+    'rock swings the part in. Its pivot is a point of a part in millimetres, or at: [0 to 1, ...] in its extents. thread {pitch, length} only when the name and the CAD do not say.',
   ].join('\n'),
   Selector: [
     'A CAD name with * for any text, "@position", or an object. in names an ancestor, parent the subassembly right above, occ exact occurrences.',
