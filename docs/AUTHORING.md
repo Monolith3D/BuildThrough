@@ -114,7 +114,7 @@ Backticked ops are commands: `bt check <project> <join>`. `bt ops` lists them, `
 
 - **Inspect:** read notes, `graph` (`last` marks the last named stage), `report`, `compile` (`write: false`), `inventory`, and batched geometry reads.
 - **Plan and ground:** pick removal order, clear direction or pivot, and bench units. Check `rest-faces`: default to the largest stable footprint (or print-bed face for a lone printed part) with work reachable. Use `hand: true` only when no face is stable.
-- **Write in batches:** write a stage in one `batch`, share values (`set-var`), name a stack or a pattern in one input, and set titles/cameras. Review blast radius (`stale`, `staleCameras`, `stageContinuity`), `motions`, `camera`, and lint.
+- **Write in batches:** write a stage in one `batch`, share values (`set-var`), name a stack or a pattern in one input, and set titles/cameras. Review blast radius (`stale`, `staleCameras`, `stageContinuity`), `motions`, `camera`, and lint (`verdicts: true`).
 - **Verify and build:** test fixes with `check` `propose`, then `check` until parts arrive `clear` or `accepted`. `check` measures what has no answer yet, with `propose` the joins it changes. A write lists the joins it `changes`. Run `build` early.
 
 ## Collisions and acceptances

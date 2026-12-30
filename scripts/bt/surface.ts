@@ -62,7 +62,7 @@ export function deadlineSeconds(request: Request): number {
   if (request.timeout) return request.timeout;
   const { command, fields, body } = request, inner = listed(body), asked = Math.max(0, ...[fields, ...inner].map(f => Number(f['timeoutMs'] ?? 0) / 1000));
   const of = (op: string): number => OP_SPECS[op]?.seconds ?? (READ_OPS.has(op) ? GEOMETRY_SECONDS : DEFAULT_SECONDS);
-  const usual = Math.max(COMMANDS[command]?.seconds ?? of(command), ...inner.map(item => of(String(item['op'] ?? command))));
+  const usual = Math.max(COMMANDS[command]?.seconds ?? of(command), ...inner.map(item => of(String(item['op'] ?? command))), ...[fields, ...inner].map(f => f['verdicts'] === true ? of('compile') : 0));
   return Math.max(usual, asked && asked + 120);
 }
 

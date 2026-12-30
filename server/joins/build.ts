@@ -36,7 +36,8 @@ const clock = (): number => performance.now();
 const ms = (t0: number): number => Math.round((clock() - t0) * 10) / 10;
 const readIfFile = (file: string): Buffer | null => fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file) : null;
 const counted = (list: readonly { code?: unknown }[]): Json => ({ count: list.length, byCode: countByCode(list) });
-const openBefore = (file: string): string[] | null => { try { return (JSON.parse(fs.readFileSync(file, 'utf8')) as { open?: string[] }).open ?? null; } catch { return null; } };
+export const lastReport = (file: string): { open?: string[]; graphRev?: number } | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as { open?: string[]; graphRev?: number }; } catch { return null; } };
+const openBefore = (file: string): string[] | null => lastReport(file)?.open ?? null;
 const PLAYED_CODES = ['HAND_REST_HAS_STABLE_FACE', 'PLAYED_PASS_THROUGH', 'REST_NOT_LARGEST'];
 const openAfter = (before: readonly string[] | null, open: readonly string[], arrivals: boolean): string[] => [...new Set([...open, ...(before ?? []).filter(key => !arrivals && PLAYED_CODES.includes(key.split('|')[0] ?? ''))])].sort();
 

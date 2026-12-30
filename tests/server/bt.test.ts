@@ -296,6 +296,7 @@ test('deadlines follow the slowest request asked for', () => {
   const of = (request: Partial<Request>): number => deadlineSeconds({ command: 'batch', words: [], fields: {}, cwd: root, ...request });
   assert.equal(of({ command: 'distance' }), 180);
   assert.equal(of({ command: 'graph', timeout: 5 }), 5);
+  assert.ok(of({ command: 'edit', body: { op: 'edit', verdicts: true } }) >= 1800);
   assert.equal(of({ command: 'check', fields: { timeoutMs: 3_600_000 } }), 3720);
   assert.ok(of({ body: [{ op: 'distance' }, { op: 'check' }] }) >= 1800);
 });
