@@ -137,6 +137,7 @@ function csvRows(text: string): string[][] {
 
 const startedAt = performance.now();
 let deadline: ReturnType<typeof setTimeout> | undefined, timedOut = false;
+const failurePicture = async (): Promise<void> => { await page?.screenshot({ path: resolve(artifacts, 'failure.png'), timeout: 10000 }).catch(() => {}); };
 try {
   const mesaVendor = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
   if (software) await stat(mesaVendor);
@@ -147,7 +148,7 @@ try {
   });
   if (timeoutMs !== null) deadline = setTimeout(() => {
     timedOut = true;
-    void browserServer?.kill().catch(() => {});
+    void failurePicture().finally(() => browserServer?.kill()).catch(() => {});
   }, Math.max(1, timeoutMs - (performance.now() - startedAt)));
   browser = await chromium.connect(browserServer.wsEndpoint(), { timeout: Math.min(30000, timeoutMs ?? 30000) });
   receipt.browser = browser.version();
@@ -313,7 +314,7 @@ try {
   if (page) {
     receipt.failedURL = page.url();
     receipt.visibleText = await page.locator('body').innerText().catch(() => null);
-    await page.screenshot({ path: resolve(artifacts, 'failure.png') }).catch(() => {});
+    if (!timedOut) await failurePicture();
   }
 } finally {
   await browserServer?.kill().catch(() => {});

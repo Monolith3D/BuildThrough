@@ -114,7 +114,7 @@ test('what is packaged, and a test with full-only cases, run packaging with --fu
   for (const file of ['pipeline/package_builder_deploy.ts', 'variants/projects/sample/shared.glb',
     'scripts/builder-runtime-closure.ts', 'tests/pipeline/package.test.ts']) {
     const result = out(pr([file]));
-    assert.equal(result['packaging'], 'true', file);
+    assert.deepEqual([result['packaging'], result['browser']], ['true', 'true'], file);
     assert.equal(result['full_files'], 'tests/pipeline/package.test.ts', file);
   }
   assert.equal(out(pr(['tests/pipeline/runner.test.ts']))['packaging'], 'false');
