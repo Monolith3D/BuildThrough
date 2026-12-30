@@ -70,6 +70,13 @@ test('a sealed tree keeps the relative runtime graph and shared large assets', t
     fs.writeFileSync(path.join(view, 'core/site.css'), 'modified');
   });
   assert.deepEqual(runtime.validate(root), value);
+  await runtime.withLogicalView(root, view => {
+    assert.equal(runtime.identity(view), null);
+    assert.equal(fs.statSync(path.join(view, 'assets/picture.svg')).ino, fs.statSync(path.join(root, base, 'assets/picture.svg')).ino, 'immutable asset is hardlinked');
+    assert.notEqual(fs.statSync(path.join(view, 'builder.html')).ino, fs.statSync(path.join(root, 'builder.html')).ino, 'rewritten page is copied');
+    fs.writeFileSync(path.join(view, 'builder.html'), 'rewritten html');
+  }, { readonly: true });
+  assert.deepEqual(runtime.validate(root), value, 'readonly hardlinked view keeps sealed runtime and pages intact');
 }));
 
 for (const change of ['bytes', 'missing', 'extra', 'alias', 'page', 'identity', 'marker']) {

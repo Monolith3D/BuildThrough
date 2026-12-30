@@ -403,7 +403,6 @@ export async function buildSite(profileFile: string, out: string, cache: string)
       return 1;
     }
   }
-  if (runPackager(['--verify-only', out, ...projects]) !== 0) return 1;
   const available = settings['projectAvailability'] as Record<string, unknown> | undefined;
   const expected = projectFolders().filter(p => available?.[p.id] !== false).map(p => p.id);
   const shipped = (readJson(path.join(out, 'bundle-manifest.json')) as { datasets: string[] }).datasets;

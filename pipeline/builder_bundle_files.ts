@@ -98,14 +98,49 @@ export function copyVerifiedRetained(previous: string, current: string, relative
   fs.writeFileSync(target, content);
 }
 
+const VIEW_MUTATED = new Set([...HTML_PAGES, 'builder-version.json', '_headers', 'bundle-manifest.json']);
+
+function makeViewDir(root: string, tempPrefix: string, sameMount: boolean): string {
+  if (sameMount) {
+    try {
+      return fs.mkdtempSync(path.join(path.dirname(root), '.' + tempPrefix));
+    } catch {
+      return fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
+    }
+  }
+  return fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
+}
+
+function linkOrCopy(source: string, target: string): void {
+  try {
+    fs.linkSync(source, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EXDEV' || code === 'EPERM' || code === 'EACCES' || code === 'EMLINK' || code === 'ENOTSUP') {
+      fs.copyFileSync(source, target);
+    } else throw error;
+  }
+}
+
 export async function withLogicalBundleView<T>(
   root: string, tempPrefix: string,
-  options: { skipTopDirs?: readonly string[]; skipTopFiles?: readonly string[]; mapFile?: (relative: string) => string | null; afterCopy?: (view: string) => void },
+  options: {
+    skipTopDirs?: readonly string[]; skipTopFiles?: readonly string[];
+    mapFile?: (relative: string) => string | null;
+    afterCopy?: (view: string, place: (source: string, target: string) => void) => void;
+    readonly?: boolean;
+  },
   action: (view: string) => T | Promise<T>,
 ): Promise<T> {
   const skipDirs = new Set(['.git', ...(options.skipTopDirs ?? [])]);
   const skipFiles = new Set(['.git', ...(options.skipTopFiles ?? [])]);
-  const view = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
+  const readonly = Boolean(options.readonly);
+  const view = makeViewDir(root, tempPrefix, readonly);
+  const place = (source: string, target: string, mapped?: string): void => {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (readonly && !(mapped !== undefined && VIEW_MUTATED.has(mapped))) linkOrCopy(source, target);
+    else fs.copyFileSync(source, target);
+  };
   try {
     for (const step of walk(root)) {
       if (step.directory === root) {
@@ -120,12 +155,10 @@ export async function withLogicalBundleView<T>(
         const source = path.join(step.directory, name);
         const mapped = options.mapFile ? options.mapFile(posixRelative(source, root)) : posixRelative(source, root);
         if (mapped === null) continue;
-        const target = path.join(view, mapped);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(source, target);
+        place(source, path.join(view, mapped), mapped);
       }
     }
-    options.afterCopy?.(view);
+    options.afterCopy?.(view, (source, target) => { place(source, target, posixRelative(target, view)); });
     return await action(view);
   } finally { fs.rmSync(view, { recursive: true, force: true }); }
 }
@@ -215,7 +248,7 @@ export function createSealedAssetStore<TId, TRow>(spec: SealedAssetSpec<TId, TRo
     fs.writeFileSync(path.join(current, spec.historyFile), body, spec.receiptEncoding);
     validate(current);
   };
-  const withLogicalView = async <T>(root: string, action: (view: string) => T | Promise<T>): Promise<T> =>
-    withLogicalBundleView(root, spec.tempPrefix, spec.logicalViewOptions(root, validate(root)), action);
+  const withLogicalView = async <T>(root: string, action: (view: string) => T | Promise<T>, viewOptions?: { readonly?: boolean }): Promise<T> =>
+    withLogicalBundleView(root, spec.tempPrefix, { ...spec.logicalViewOptions(root, validate(root)), ...(viewOptions?.readonly ? { readonly: true } : {}) }, action);
   return { identity, paths, validate, seal, retentionPlan, retain, withLogicalView };
 }
