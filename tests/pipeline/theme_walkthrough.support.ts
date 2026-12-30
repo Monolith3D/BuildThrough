@@ -194,7 +194,7 @@ async function readStepState(page: Page): Promise<WalkthroughSnapshot['step1']> 
   return { ...dom, visibleParts: await visiblePartCount(page) };
 }
 
-export async function runThemeWalkthrough(browser: Browser, projectDir: string, theme: string | null): Promise<WalkthroughSnapshot> {
+export async function runThemeWalkthrough(browser: Browser, projectDir: string, theme: string | null, mark?: (page: Page, point: 'start' | 'open' | 'choice' | 'page') => Promise<void>): Promise<WalkthroughSnapshot> {
   const server = await startPreviewServer({ projectDir, theme });
   let context: BrowserContext | null = null;
   try {
@@ -244,9 +244,11 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     };
     const configureBefore = await readConfig();
 
+    await mark?.(page, 'start')
     await page.locator('#cfgSel [data-detail-key="family"] button[data-val="FI"]').click();
     await page.waitForFunction(() => document.querySelector('#cfgSel [data-detail-key="family"] button.on')?.getAttribute('data-val') === 'FI');
     addresses.push(relativeUrl());
+    await mark?.(page, 'choice')
     const configureAfter = await readConfig();
 
     await page.locator('#cfgDone').click();
@@ -256,6 +258,7 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
 
     const firstStage = page.locator('#buildTiles .stagetile').first();
     const locked = await firstStage.evaluate(el => el.classList.contains('seqlocked'));
+    await mark?.(page, 'start')
     await firstStage.click();
     if (locked) {
       await page.locator('.dok').waitFor({ state: 'visible' });
@@ -268,14 +271,17 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
       return Boolean(title) && (label === 'Play' || label === 'Replay');
     });
     addresses.push(relativeUrl());
+    await mark?.(page, 'open')
     const step1 = await readStepState(page);
 
+    await mark?.(page, 'start')
     await advanceAssemblyStep(page, step1.title);
     await page.waitForFunction(() => {
       const label = document.getElementById('playLbl')?.textContent?.trim();
       return label === 'Play' || label === 'Replay';
     });
     addresses.push(relativeUrl());
+    await mark?.(page, 'page')
     const step2 = await readStepState(page);
 
     assert.deepEqual(pageErrors, [], 'no browser page errors');

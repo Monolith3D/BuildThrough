@@ -1,0 +1,38 @@
+# Before merging a performance-sensitive change, choose its branch under Run workflow.
+# Locally, after the setup below, run node tests/pipeline/runtime.support.ts.
+# The enclosure has two families. Each distance edit commits a new validated revision
+# so the full compile cannot reuse its last result. Each graph read uses a fresh Node
+# process. Packaging verifies a new release directory with browser code already built.
+# The reader opens the first stage, advances one page and changes family in Configure.
+# Compare five CPU samples per operation, using renderer thread time for browser tasks.
+# Two spikes cannot move the median past the other three. Allow 50% for Node and
+# 75% for browser rendering. Confirm a repeatable improvement of at least 10% with
+# --lower and commit the suggested diff. This workflow never pushes changes.
+name: Runtime
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-${{ github.ref }}
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build
+      - run: node node_modules/playwright/cli.js install chromium
+      - name: Time the enclosure guide and show tighter baselines
+        run: |
+          node tests/pipeline/runtime.support.ts --lower
+          git diff -- scripts/runtime-baseline.json
