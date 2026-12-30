@@ -5,10 +5,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { serveFolder } from '../../scripts/frames/bundle_page.ts';
 import { type Dict, FULL, PACKAGE_TIMEOUT_MS, ROOT, readJson, sharedBundle, temporary } from './package_builder_deploy.support.ts';
-import { stageWalkthroughProject } from './theme_walkthrough.support.ts';
+import { stageReleaseProject } from './theme_walkthrough.support.ts';
 
 function softwareRenderingSkip(): string | false {
-  if (process.platform !== 'linux') return 'Non-Linux software-rendering coverage is not set up';
+  if (process.platform !== 'linux') return 'The software-rendered browser tests are for Linux only (.github/CONTRIBUTING.md)';
   try { fs.statSync('/usr/share/glvnd/egl_vendor.d/50_mesa.json'); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -25,11 +25,7 @@ const run = (...args: string[]) => {
 const packaged = { timeout: PACKAGE_TIMEOUT_MS, skip: FULL ? false : 'full only: package a path bundle' };
 const { bundle } = sharedBundle(out => {
   const directory = path.dirname(out), report = path.join(directory, 'package.json');
-  const project = stageWalkthroughProject(directory), file = path.join(project, 'project.json');
-  const doc = readJson(file);
-  doc.registry = { ...doc.registry as object, repo: 'example/enclosure', repoLicense: 'MIT' };
-  fs.writeFileSync(file, JSON.stringify(doc));
-  run('pipeline/package_builder_deploy.ts', '--projects', project, '--out', out, '--deploy-flags', '{"projectPaths":true}', '--report', report);
+  run('pipeline/package_builder_deploy.ts', '--projects', stageReleaseProject(directory), '--out', out, '--deploy-flags', '{"projectPaths":true}', '--report', report);
   return Promise.resolve(readJson(report).verification as Dict);
 });
 

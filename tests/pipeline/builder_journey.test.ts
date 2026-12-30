@@ -11,7 +11,7 @@ import {advanceAssemblyStep} from '../../scripts/builder-journey-navigation.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 function softwareRenderingSkip(): string | false {
-  if (process.platform !== 'linux') return 'Non-Linux software-rendering coverage is not set up'
+  if (process.platform !== 'linux') return 'The software-rendered browser tests are for Linux only (.github/CONTRIBUTING.md)'
   try { statSync('/usr/share/glvnd/egl_vendor.d/50_mesa.json') }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error

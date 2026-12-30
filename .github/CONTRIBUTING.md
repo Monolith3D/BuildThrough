@@ -6,7 +6,7 @@ Write every issue and PR for a human reader first: plain title and 1 to 2 plain-
 
 ## Issues
 
-- Report bugs with the bug form, one problem per issue, after searching open issues. Feature ideas start in [Ideas](https://github.com/Monolith3D/BuildThrough/discussions/categories/ideas).
+- Report bugs with the bug form, one problem per issue, after searching open issues. Feature ideas start in Ideas.
 - Link finished issues with `Fixes #n`. Small obvious fixes need no issue.
 
 ## Pull requests
@@ -26,4 +26,4 @@ node scripts/install_git_hooks.ts
 node scripts/check.ts --affected origin/main
 ```
 
-[AGENTS.md](../AGENTS.md) lists the gate and code rules and applies to people too. Project tests live in `<project-folder>/checks/tests/` (`node scripts/run_js_tests.ts --projects <project-folder>`). Exact join checks need OpenCascade ([README](../README.md#author-a-guide)).
+[AGENTS.md](../AGENTS.md) lists the gate and code rules and applies to people too. Project tests live in `<project-folder>/checks/tests/` (`node scripts/run_js_tests.ts --projects <project-folder>`). Exact join checks need OpenCascade ([README](../README.md#author-a-guide)). The software-rendered browser tests are for Linux only.
