@@ -17,7 +17,6 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-review2-'));
 // No geometry here, whatever the environment: a check answers unchecked at once, saying why.
 const OCCT_PYTHON = process.env['JOINS_OCCT_PYTHON'] ?? process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? '';
 for (const name of ['SOLIDCRAFT_CLI', 'JOINS_OCCT_PYTHON', 'STUDIO_NATIVE_OCCT_PYTHON', 'JOINS_CAD_SOURCE_ROOT', 'STUDIO_CAD_SOURCE_ROOT']) delete process.env[name];
-void OCCT_PYTHON;
 let rev = 0;
 /** A fresh store, state root, facts file and write-sequence target for one scenario. */
 function scenario(name: string): void {
@@ -40,7 +39,7 @@ type Json = Record<string, any>;
 async function write(op: Json): Promise<Json> {
   const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
@@ -69,7 +68,7 @@ test('H1: a result on a waypoint path plays the path it was checked on, not a di
 
 test('H6: checking one join never calls a family checked while another join there has no answer', async () => {
   // Continues the H1 graph: the bench unit and its install into the rest of the machine.
-  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', joins: ['unit'] } as never) as Json;
+  const checked = await handle({ op: 'check', dataset: 'enclosure', config: 'FI 250x250x250', joins: ['unit'] }) as Json;
   assert.equal(checked.ok, true, why(checked));
   const family = (checked.families as Json[]).find(p => p.family === 'FI');
   assert.ok(family, 'FI 250x250x250 names the FI family');
@@ -93,7 +92,7 @@ test('H5: a fastener on a path is a screw operation, and a last leg across its a
   // Along the head side it is accepted, it turns in on its last leg, and the connection order is checked.
   const good = await write({ op: 'add', join: { id: 'good_screw', base: { result: 'base' }, inputs: [{ part: { name: 'M3X6 BHCS', in: '*_Back' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 30 }, { dir: '+x', distance: 20 }], [{ dir: 'head', distance: 30 }]] } }] } });
   assert.ok(codes(good).includes('CONNECTION_ORDER') || good.ok, why(good));
-  const brief = await handle({ op: 'brief', dataset: 'enclosure', join: 'good_screw', config: 'FI 250x250x250' } as never) as Json;
+  const brief = await handle({ op: 'brief', dataset: 'enclosure', join: 'good_screw', config: 'FI 250x250x250' }) as Json;
   assert.ok((brief.problems as Json[]).some(p => p.code === 'CONNECTION_ORDER'), 'the screw threads into corners nothing has joined yet: said, not skipped');
   assert.ok(JSON.stringify(brief).includes('"screw":true'), 'a fastener on a path is a screw operation');
 });
@@ -145,7 +144,7 @@ test('M5: inside one batch a branch name means the branch as the batch has made 
     { op: 'add', join: { id: 'side', base: { result: 'Frame' }, inputs: [{ part: { name: '*_wall_sheet_L' }, how: { kind: 'place', dir: '-x', distance: 80 } }] } },
   ] });
   assert.equal(batch.ok, true, why(batch));
-  const graph = (await handle({ op: 'graph', dataset: 'enclosure' } as never) as Json).graph as Json;
+  const graph = (await handle({ op: 'graph', dataset: 'enclosure' }) as Json).graph as Json;
   assert.deepEqual(graph.joins.find((j: Json) => j.id === 'side').base, { result: 'rear' }, 'the second Frame is the end of the branch the first one continued');
 });
 
@@ -233,7 +232,7 @@ async function boxWorld(boxes: Record<string, [number[], number[]]>) {
   const box = (id: string) => { const b = boxes[id]; return b ? { min: b[0] as [number, number, number], max: b[1] as [number, number, number] } : undefined; };
   const probe = { measure: async (poses: Map<string, { offset: [number, number, number] }>, pairs: [string, string][]) => new Map(pairs.map(([m, c]) => [`${m}|${c}`, boxDistance(shiftBox(box(m) as never, poses.get(m)?.offset ?? [0, 0, 0]), shiftBox(box(c) as never, poses.get(c)?.offset ?? [0, 0, 0]))])) };
   const line = (to: [number, number, number]) => [{ kind: 'line' as const, from: { offset: [0, 0, 0] as [number, number, number], angle: 0 }, to: { offset: to, angle: 0 }, permits: { seat: true, deflection: true, thread: false }, label: 'into the seat', weight: 1 }];
-  const sweep = (movers: string[], present: string[], to: [number, number, number]) => testing.sweepWith({ movers, present, displaced: new Map(), phases: line(to), hinge: null, box, turnsInto: new Set(), deflects: () => false }, probe as never);
+  const sweep = (movers: string[], present: string[], to: [number, number, number]) => testing.sweepWith({ movers, present, displaced: new Map(), phases: line(to), hinge: null, box, turnsInto: new Set(), deflects: () => false }, probe);
   return { sweep };
 }
 
@@ -320,7 +319,7 @@ test('the OCCT worker and SolidCraft never outlive a failed start', async () => 
 
 test('M8: a declaration is its patterns, resolved against the CAD as it is, never a list to refresh', async () => {
   scenario('m8');
-  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*_seal_tape_*', deflects: 'spring', into: ['*_back_sheet'], reason: 'Seal tape is compressed at its seat.' } as never) as Json;
+  const declared = await handle({ op: 'declare-deflection', dataset: 'enclosure', expectedRev: 0, component: '*_seal_tape_*', deflects: 'spring', into: ['*_back_sheet'], reason: 'Seal tape is compressed at its seat.' }) as Json;
   assert.equal(declared.ok, true, why(declared));
   // The authored file holds the patterns only.
   const authored = JSON.parse(fs.readFileSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'deflections.json'), 'utf8'));

@@ -34,7 +34,7 @@ type Json = Record<string, any>;
 async function write(op: Json): Promise<Json> {
   const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as unknown as { op: string });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer?.error ?? answer)).slice(0, 600);
 const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
@@ -175,7 +175,7 @@ test('background parts of the decision matrix count as covered, and no join has 
 test('one revision compiles once in a process', async () => {
   scenario('compiled-once');
   await add({ id: 'door', chapter: 'Assemble', base: { result: 'rest' }, inputs: [{ part: { name: '*_bond_tape_flap_L' }, how: { kind: 'place', dir: '+x', distance: 20 } }] });
-  const compile = async (): Promise<Json> => handle({ op: 'compile', dataset: 'enclosure', write: false }) as Promise<Json>, first = await compile(), again = await compile();
+  const compile = async (): Promise<Json> => handle({ op: 'compile', dataset: 'enclosure', write: false }), first = await compile(), again = await compile();
   assert.equal(first['ok'], true, why(first));
   const timeless = ({ ms: _ms, ...rest }: Json): Json => rest;
   assert.deepEqual([first, again].map(answer => 'compile' in answer['ms']), [true, false]);

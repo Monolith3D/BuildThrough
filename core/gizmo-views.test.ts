@@ -1,5 +1,6 @@
 // The views a person can make with the view gizmo (core/gizmo-views.ts): the set, its names, its
 // quaternions against the Builder's own gizmo math done with three.js, and the level rule and grounds.
+import { at, must } from './checked.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -14,14 +15,14 @@ type Quat=[number,number,number,number];
 test('each side ground has a callable level above-work three-axis corner',()=>{
   for(const face of ['BACK','FRONT','LEFT','RIGHT'] as const){
     const names=g.groundViews(face).filter(name=>{
-      const q=g.gizmoView(name)!;
+      const q=must(g.gizmoView(name), 'q');
       const eye=g.qrotate([-q[0],-q[1],-q[2],q[3]],g.GIZMO_CAMERA);
-      return Math.min(...eye.map(Math.abs))>0.3&&eye.reduce((sum,v,i)=>sum+v*g.groundUp(face)[i]!,0)>0.3;
+      return Math.min(...eye.map(Math.abs))>0.3&&eye.reduce((sum,v,i)=>sum+v*at(g.groundUp(face), i),0)>0.3;
     });
     assert.ok(names.length>0,`${face} needs an above-work corner`);
     for(const name of names){
-      assert.ok(g.viewLevel(g.gizmoView(name)!,face).level,name);
-      assert.equal(g.gizmoViewName(g.gizmoView(name)!),name);
+      assert.ok(g.viewLevel(must(g.gizmoView(name), 'the answer of gizmoView'),face).level,name);
+      assert.equal(g.gizmoViewName(must(g.gizmoView(name), 'the answer of gizmoView')),name);
     }
   }
 });

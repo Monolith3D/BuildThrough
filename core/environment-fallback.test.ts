@@ -1,6 +1,7 @@
 // The builder environment after the HDR light tent could not load (core/appearance.ts).
 // The synthetic gradient is a load-time placeholder only. An exhausted load commits a neutral, even
 // environment in its place with the next picture, and puts a notice on the page that blocks nothing.
+import { must } from './checked.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -45,7 +46,7 @@ ST.L={...DEFAULT_LIGHT_SETTINGS} as unknown as typeof ST.L;
 
 const distinctLuminance=(data:Uint8Array)=>{
   const values=new Set<number>();
-  for(let i=0;i<data.length;i+=4) values.add(data[i]!*65536+data[i+1]!*256+data[i+2]!);
+  for(let i=0;i<data.length;i+=4) values.add(must(data[i], 'an entry of data')*65536+must(data[i+1], 'an entry of data')*256+must(data[i+2], 'an entry of data'));
   return values.size;
 };
 
@@ -63,7 +64,7 @@ test('an exhausted HDR load rests on a neutral environment and says so', async (
     assert.equal(document.documentElement.dataset.environmentSource,'hdr-failed');
     applyEnvironment();
     assert.notEqual(committed,placeholder,'the next picture gets a new environment, without waiting for a light change');
-    const neutral=committed!;
+    const neutral=must(committed, 'neutral');
     assert.equal(distinctLuminance(neutral),1,'the resting environment is an even field, not the gradient');
     // The same mean as the placeholder, so the model keeps its exposure.
     assert.ok(BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE>0&&BUILDER_ENVIRONMENT_NEUTRAL_LUMINANCE<BUILDER_ENVIRONMENT_FALLBACK_PEAK);
@@ -72,7 +73,7 @@ test('an exhausted HDR load rests on a neutral environment and says so', async (
     assert.ok(ST.needsRender>0,'and that picture is asked for');
     ST.L={...DEFAULT_LIGHT_SETTINGS, cameraTemperature:4200} as unknown as typeof ST.L;
     applyEnvironment();
-    assert.equal(distinctLuminance(committed!),1,'a re-tint after the failure stays neutral');
+    assert.equal(distinctLuminance(must(committed, 'committed')),1,'a re-tint after the failure stays neutral');
 
     const notice=appended.find(el=>el.id==='environmentNotice');
     assert.ok(notice,'the page carries a notice');

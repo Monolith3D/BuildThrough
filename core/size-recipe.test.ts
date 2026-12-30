@@ -22,10 +22,10 @@ interface Part { occId:string;name:string;tree:string;box:Box3 }
 function boxOf(part:any):Box3{
   const m=part.m as number[], b=bbox[part.geomId].bounds as number[][];
   const min:Vec3=[Infinity,Infinity,Infinity], max:Vec3=[-Infinity,-Infinity,-Infinity];
-  for(const x of [b[0]![0]!,b[1]![0]!]) for(const y of [b[0]![1]!,b[1]![1]!]) for(const z of [b[0]![2]!,b[1]![2]!]){
+  for(const x of [at(at(b, 0), 0),at(at(b, 1), 0)]) for(const y of [at(at(b, 0), 1),at(at(b, 1), 1)]) for(const z of [at(at(b, 0), 2),at(at(b, 1), 2)]){
     for(let i=0;i<3;i++){
-      const v=m[i*4]!*x+m[i*4+1]!*y+m[i*4+2]!*z+m[i*4+3]!*10;
-      min[i]=Math.min(min[i]!,v); max[i]=Math.max(max[i]!,v);
+      const v=at(m, i*4)*x+at(m, i*4+1)*y+at(m, i*4+2)*z+at(m, i*4+3)*10;
+      min[i]=Math.min(at(min, i),v); max[i]=Math.max(at(max, i),v);
     }
   }
   return {min,max};
@@ -33,8 +33,8 @@ function boxOf(part:any):Box3{
 const parts:Part[]=(Object.values(manifest) as any[]).flatMap(v=>v.parts).map((p:any)=>({occId:p.occId,name:p.name,tree:String(p.path.split('+')[1]).replace(/:\d+$/,''),box:boxOf(p)}));
 const byId=new Map(parts.map(p=>[p.occId,p]));
 const referenceBox=(id:string)=>byId.get(id)?.box;
-const centre=(b:Box3)=>[0,1,2].map(i=>(b.min[i]!+b.max[i]!)/2);
-const dist=(a:number[],b:number[])=>Math.hypot(...a.map((v,i)=>v-b[i]!));
+const centre=(b:Box3)=>[0,1,2].map(i=>(at(b.min, i)+at(b.max, i))/2);
+const dist=(a:number[],b:number[])=>Math.hypot(...a.map((v,i)=>v-at(b, i)));
 /** A name with its size taken out: the same part in another tree. */
 const neutral=(name:string)=>name.replace(/_Cube/g,'').replace(/\d+/g,'#');
 
@@ -79,17 +79,17 @@ test('at every stored size, every part is within 0.5 mm of where the stored tree
     let seat=0, corner=0, matched=0;
     const predicted=scene.named.map(id=>[id,sizedBox(must(scene.part(id),id),must(referenceBox(id),id))] as const);
     for(const [id,box] of predicted){
-      const name=neutral(byId.get(id)!.name);
+      const name=neutral(must(byId.get(id), 'the entry of byId').name);
       let best:Part|null=null, gap=Infinity;
       for(const p of stored){
         if(!free.has(p.occId)||neutral(p.name)!==name) continue;
         const d=dist(centre(p.box),centre(box));
         if(d<gap){ gap=d; best=p; }
       }
-      assert.ok(best,`${tree}: ${byId.get(id)!.name} has its part`);
+      assert.ok(best,`${tree}: ${must(byId.get(id), 'the entry of byId').name} has its part`);
       free.delete(best.occId);
       matched++;
-      const faces=[0,1,2].flatMap(i=>[Math.abs(best.box.min[i]!-box.min[i]!),Math.abs(best.box.max[i]!-box.max[i]!)]);
+      const faces=[0,1,2].flatMap(i=>[Math.abs(at(best.box.min, i)-at(box.min, i)),Math.abs(at(best.box.max, i)-at(box.max, i))]);
       seat=Math.max(seat,gap);
       corner=Math.max(corner,...faces);
     }

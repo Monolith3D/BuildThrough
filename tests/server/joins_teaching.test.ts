@@ -15,7 +15,7 @@ function operation(input: number, order: number, part: string, legs = 1): Operat
   }));
   return { key: `join|body|${input}|${order}|0|${part}`, join: 'join', instance: 'body', input,
     order, sub: 0, kind: 'place', movers: [part], hinge: null, frame: [0, 0, 0],
-    start: phases[0]!.from, end: phases.at(-1)!.to, phases, screw: false, stack: null,
+    start: must(phases[0], 'an entry of phases').from, end: must(phases.at(-1), 'the item of phases').to, phases, screw: false, stack: null,
     unit: null, returns: false, present: ['receiver'], displaced: [] };
 }
 
@@ -35,8 +35,8 @@ test('S4: a teaching batch orders stack slots and ordinary inputs without splitt
   // Taught without magazines: the stack's pieces are slots of the batch like the ordinary inputs.
   const beats = beatsOf([clamp, washer, screw, cover], { batches: [[0, 1, 2]], magazine: false });
   assert.equal(beats.length, 1);
-  assert.deepEqual(beats[0]!.moves.map(move => move.ops.flatMap(op => op.movers)), [['clamp'], ['washer'], ['screw'], ['cover']]);
-  assert.deepEqual(beats[0]!.workingSet, ['clamp', 'cover', 'screw', 'washer']);
+  assert.deepEqual(must(beats[0], 'an entry of beats').moves.map(move => move.ops.flatMap(op => op.movers)), [['clamp'], ['washer'], ['screw'], ['cover']]);
+  assert.deepEqual(must(beats[0], 'an entry of beats').workingSet, ['clamp', 'cover', 'screw', 'washer']);
   const separate = beatsOf([clamp, washer, screw, cover]);
   assert.equal(separate.length, 3, 'unbatched inputs retain their independent stops');
 });
@@ -62,13 +62,13 @@ test('S4: independent magazine bundles keep their parallel clocks unless a teach
     return op;
   });
   const parallel=beatsOf(ops);
-  assert.equal(parallel.length,1);assert.equal(parallel[0]!.kind,'magazine');
-  assert.deepEqual(parallel[0]!.moves.map(move=>move.ops.map(op=>op.movers[0])),[['a0','a1'],['b0','b1']]);
+  assert.equal(parallel.length,1);assert.equal(must(parallel[0], 'an entry of parallel').kind,'magazine');
+  assert.deepEqual(must(parallel[0], 'an entry of parallel').moves.map(move=>move.ops.map(op=>op.movers[0])),[['a0','a1'],['b0','b1']]);
   const ordered=beatsOf(ops,{batches:[[0]],magazine:false});
-  assert.equal(ordered.length,1);assert.equal(ordered[0]!.kind,'line');
+  assert.equal(ordered.length,1);assert.equal(must(ordered[0], 'an entry of ordered').kind,'line');
   // Batched with magazines (the default), the bundles stay magazines.
   assert.equal(beatsOf(ops,{batches:[[0]]})[0]?.kind,'magazine');
-  assert.deepEqual(ordered[0]!.moves.map(move=>move.ops.map(op=>op.movers[0])),[['a0'],['a1'],['b0'],['b1']]);
+  assert.deepEqual(must(ordered[0], 'an entry of ordered').moves.map(move=>move.ops.map(op=>op.movers[0])),[['a0'],['a1'],['b0'],['b1']]);
 });
 
 test('S1: a declared clamp and screw batch has ordered slots and the original checked phases', () => {
@@ -82,11 +82,11 @@ test('S1: a declared clamp and screw batch has ordered slots and the original ch
   assert.ok(join);
   const beats = beatsOf(ops, teaching ?? undefined);
   assert.equal(beats.length, 1, 'one displayed batch');
-  assert.deepEqual(beats[0]!.moves.map(move => move.input), [0, 1]);
-  assert.deepEqual(beats[0]!.workingSet, ['clamp', 'screw']);
-  for (const move of beats[0]!.moves) {
+  assert.deepEqual(must(beats[0], 'an entry of beats').moves.map(move => move.input), [0, 1]);
+  assert.deepEqual(must(beats[0], 'an entry of beats').workingSet, ['clamp', 'screw']);
+  for (const move of must(beats[0], 'an entry of beats').moves) {
     assert.equal(move.ops[0], ops[move.input]);
-    assert.equal(checkPhases(move.ops[0]!)[0]!.kind, move.ops[0]!.phases[move.phase]!.kind);
+    assert.equal(must(checkPhases(must(move.ops[0], 'an entry of ops'))[0], 'an entry of the answer of checkPhases').kind, must(must(move.ops[0], 'an entry of ops').phases[move.phase], 'an entry of phases').kind);
   }
 });
 
@@ -95,7 +95,7 @@ test('S1: continuous legs keep one introduced body while the next installation s
   door.kind = 'unit'; door.unit = 'prepared_door';
   const beats = beatsOf([door, operation(1, 1, 'retainer')]);
   assert.deepEqual(beats.map(beat => beat.continues), [false, true, true, true, false]);
-  assert.ok(beats.slice(0, 4).every(beat => beat.moves[0]!.ops[0] === door));
+  assert.ok(beats.slice(0, 4).every(beat => must(beat.moves[0], 'an entry of moves').ops[0] === door));
 });
 
 test('S1: batch preferences refer to contiguous existing inputs without duplicating membership', () => {

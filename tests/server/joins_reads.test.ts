@@ -46,19 +46,19 @@ test.after(() => {
 });
 
 test('a read is refused with a reason before any geometry is read', async () => {
-  const absent = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'prep_corner', part: SCREW, dir: 'head' } as never) as Json;
+  const absent = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'prep_corner', part: SCREW, dir: 'head' }) as Json;
   assert.equal(absent.ok, false);
   assert.deepEqual(codes(absent), ['NOT_PRESENT'], why(absent));
-  const many = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'ldoor_frame', part: 'M3X16 SHCS', dir: 'head' } as never) as Json;
+  const many = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, at: 'ldoor_frame', part: 'M3X16 SHCS', dir: 'head' }) as Json;
   assert.deepEqual(codes(many), ['AMBIGUOUS_PART'], why(many));
   assert.ok((many['problems'][0].alternatives as string[]).some(a => a.includes(SCREW)), 'the alternatives name each screw by its occurrence');
-  const bad = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: STRAIGHT, dir: 'head' } as never) as Json;
+  const bad = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: STRAIGHT, dir: 'head' }) as Json;
   assert.deepEqual(codes(bad), ['BAD_DIRECTION'], 'a straight has no head side');
-  const base = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: SCREW, dir: 'base:+z' } as never) as Json;
+  const base = await handle({ op: 'obstruction', dataset: 'enclosure', config: FL, part: SCREW, dir: 'base:+z' }) as Json;
   assert.deepEqual(codes(base), ['BAD_DIRECTION'], 'base: needs a join');
-  const join = await handle({ op: 'free-directions', dataset: 'enclosure', config: FL, at: 'no_such_join', part: SCREW } as never) as Json;
+  const join = await handle({ op: 'free-directions', dataset: 'enclosure', config: FL, at: 'no_such_join', part: SCREW }) as Json;
   assert.deepEqual(codes(join), ['UNKNOWN_JOIN']);
-  const config = await handle({ op: 'distance', dataset: 'enclosure', config: 'FX 999', a: SCREW, b: STRAIGHT } as never) as Json;
+  const config = await handle({ op: 'distance', dataset: 'enclosure', config: 'FX 999', a: SCREW, b: STRAIGHT }) as Json;
   assert.deepEqual(codes(config), ['UNKNOWN_CONFIG']);
   const band = await handle({ op: 'rest-faces', dataset: 'enclosure', config: FL, part: STRAIGHT, tolerance: 0 }) as Json;
   assert.deepEqual(codes(band), ['BAD_SHAPE'], 'a rest-faces contact band is more than 0 mm');

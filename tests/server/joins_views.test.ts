@@ -38,7 +38,7 @@ type Json = Record<string, any>;
 async function write(op: Json): Promise<Json> {
   const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as unknown as { op: string });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 /** A compile summary's findings, counted by code. */
@@ -52,7 +52,7 @@ const add = async (join: Json, given?: Json): Promise<void> => {
 };
 /** Compiles the guide and opens it as a reader of every part does. */
 async function compile(): Promise<{ compiled: Json; pages: readonly BuildPage[]; page: (join: string) => BuildPage }> {
-  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string });
+  const compiled: Json = await handle({ op: 'compile', dataset: 'enclosure', sizes: false });
   assert.equal(compiled.ok, true, why(compiled));
   const { pages } = openGuide(await compiledGuide());
   return { compiled, pages, page: join => must(pages.find(page => page.id.startsWith(`js_${join}`)), join) };
@@ -60,7 +60,7 @@ async function compile(): Promise<{ compiled: Json; pages: readonly BuildPage[];
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('camera-data is a read operation and refuses a missing join', async () => {
-  const result = await handle({ op: 'camera-data', dataset: 'enclosure', id: 'missing' } as never) as Json;
+  const result = await handle({ op: 'camera-data', dataset: 'enclosure', id: 'missing' }) as Json;
   assert.equal(result.ok, false);
   assert.ok(codes(result).includes('UNKNOWN_JOIN'));
 });
@@ -86,7 +86,7 @@ test('a displayed step key given for a join is named as the step of its join, wi
   assert.equal(unknownJoin(graph, 'js_rl-assembled', 'edit').join, undefined, 'a key that only starts like a join names none');
 });
 
-const row = (id: string, camera?: Json, face?: string, more: Partial<ViewRow> = {}): ViewRow => ({ id, stage: 'bench', label: 'Prepare', join: { id, chapter: 'Prepare' }, follower: false, camera: camera as ViewRow['camera'], face: face as GizmoFace | undefined, ...more });
+const row = (id: string, camera?: Json, face?: string, more: Partial<ViewRow> = {}): ViewRow => ({ id, stage: 'bench', label: 'Prepare', join: { id, chapter: 'Prepare' }, follower: false, camera: camera, face: face as GizmoFace | undefined, ...more });
 const link = (join: string, transform = 'identity'): Json => ({ orientationLink: { join, transform } });
 
 test('a linked view is the view of its source, and links in a circle are refused', () => {
@@ -202,7 +202,7 @@ test('a camera names a gizmo view: a free quaternion is refused, a leaning view 
   assert.equal(rested.ok, true, why(rested));
   const grounded = await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: SIDE, zoom: 1.2 } });
   assert.equal(grounded.ok, true, why(grounded));
-  const graph = (await handle({ op: 'graph', dataset: 'enclosure' } as never) as unknown as { graph: Graph }).graph;
+  const graph = (await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph;
   assert.deepEqual(graph.presentation.steps?.['prep_rear']?.camera, { view: SIDE, zoom: 1.2, reason: 'The view this test fixes' });
   assert.deepEqual(graph.joins.find(j => j.id === 'prep_rear')?.rests, { face: SIDE_GROUND, reason: 'the corners lie on their side for the inserts' });
   // A projection is orthographic or perspective, and a linked camera plays its source's.
@@ -416,7 +416,7 @@ test('a chapter camera overriding the camera tool says why, as a step\'s does', 
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep_rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await install('Assemble', 'rear');
   const unreasoned = await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { view: 'FRONT', zoom: 0.65 } } } } });
-  const compiled: Json = unreasoned.ok ? await handle({ op: 'compile', dataset: 'enclosure', sizes: false } as { op: string }) : unreasoned;
+  const compiled: Json = unreasoned.ok ? await handle({ op: 'compile', dataset: 'enclosure', sizes: false }) : unreasoned;
   assert.equal(compiled.ok, false);
   assert.ok(codes(compiled).includes('CAMERA_REASON_MISSING'), why(compiled));
   const reasoned = await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { view: 'FRONT', zoom: 0.65, reason: 'One authored view for this chapter' } } } } });

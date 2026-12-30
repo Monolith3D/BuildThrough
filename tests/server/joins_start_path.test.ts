@@ -16,7 +16,7 @@ async function sweep(boxOf: (id: string) => Box, movers: string[], present: stri
     const [a, b] = [m, c].map(boxOf) as [Box, Box], [x, y] = [m, c].map(id => poses.get(id)?.offset ?? [0, 0, 0]) as [Vec3, Vec3];
     return [`${m}|${c}`, measure([0, 1, 2].map(i => Math.max(numAt(a.min, i) + numAt(x, i) - numAt(b.max, i) - numAt(y, i), numAt(b.min, i) + numAt(y, i) - numAt(a.max, i) - numAt(x, i))))];
   }));
-  return (await testing.sweepWith({ movers, present, displaced, phases, hinge: null, box: boxOf, turnsInto: new Set<string>(), deflects: () => false }, { measure: read(gaps => Math.hypot(...gaps.map(gap => Math.max(0, gap)))), depth: read(gaps => Math.max(0, Math.min(...gaps.map(gap => -gap)))) } as never)).status;
+  return (await testing.sweepWith({ movers, present, displaced, phases, hinge: null, box: boxOf, turnsInto: new Set<string>(), deflects: () => false }, { measure: read(gaps => Math.hypot(...gaps.map(gap => Math.max(0, gap)))), depth: read(gaps => Math.max(0, Math.min(...gaps.map(gap => -gap)))) })).status;
 }
 
 /** A pin loaded with a line of members, alone or in one batch between a clamp and a cover. A clamp that is `blind` keeps its written place, before the members that have to pass it. */

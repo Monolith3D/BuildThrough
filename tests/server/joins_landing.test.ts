@@ -38,7 +38,7 @@ type Json = Record<string, any>;
 async function write(op: Json): Promise<Json> {
   const answer = await handle({ dataset: 'enclosure', expectedRev: rev, ...op } as Json as { op: string });
   if (answer.ok) rev = answer['rev'] as number;
-  return answer as Json;
+  return answer;
 }
 const why = (answer: Json): string => String(JSON.stringify(answer?.problems ?? answer)).slice(0, 600);
 const codes = (answer: Json): string[] => (answer['problems'] ?? []).map((p: Json) => p.code);
@@ -267,28 +267,28 @@ test('landing tape (R5): a part sliding along a boundary it shares grazes, one e
   // A strip of tape (1 x 1 x 0.2 mm) leaves its seat along +x and, 3 mm on, slides along the top of a straight
   // whose face is level with the tape's underside: in contact, no common volume (the landing's 1.76 mm case).
   const along = boxWorld({ tape: [{ c: [0, 0, 0.1], h: [0.5, 0.5, 0.1] }], straight: [{ c: [9, 0, -1], h: [5.5, 2, 1] }] });
-  const graze = await testing.sweepWith(spec(along, ['straight'], [20, 0, 0]) as never, along.probe as never);
+  const graze = await testing.sweepWith(spec(along, ['straight'], [20, 0, 0]), along.probe);
   assert.equal(graze.status, 'clear', JSON.stringify(graze));
   assert.deepEqual(graze.findings, []);
   // The two faces meet at one exact plane, so the source bounds certify the slide (geometry.ts, exact-boundary slides).
   assert.equal(along.calls.common, 0, 'certified by the exact boundary, no common volume asked');
   // The same straight standing 0.05 mm higher: the tape enters its material where it comes into contact.
   const into = boxWorld({ tape: [{ c: [0, 0, 0.1], h: [0.5, 0.5, 0.1] }], straight: [{ c: [9, 0, -0.95], h: [5.5, 2, 1] }] });
-  const entry = await testing.sweepWith(spec(into, ['straight'], [20, 0, 0]) as never, into.probe as never);
+  const entry = await testing.sweepWith(spec(into, ['straight'], [20, 0, 0]), into.probe);
   assert.equal(entry.status, 'collision', JSON.stringify(entry));
   const at = entry.findings[0]?.at ?? -1;
   assert.ok(at >= 2.9 && at <= 3.1, `met where it comes into contact, at ${at} mm`);
   // Two faces modelled a hair into each other (0.001 mm), sliding: a sliver thinner than contact, a graze,
   // however long the slide (the landing's compound tape on its straight).
   const hair = boxWorld({ tape: [{ c: [0, 0, 0.1], h: [0.5, 0.5, 0.1] }], straight: [{ c: [9, 0, -0.999], h: [5.5, 2, 1] }] });
-  const sliver = await testing.sweepWith(spec(hair, ['straight'], [20, 0, 0]) as never, hair.probe as never);
+  const sliver = await testing.sweepWith(spec(hair, ['straight'], [20, 0, 0]), hair.probe);
   assert.equal(sliver.status, 'clear', JSON.stringify(sliver));
   assert.ok(hair.calls.common > 0, 'a positive graze is decided by the common volume');
   // A tiny part never passes a thin ledge unseen while following a contact: the looks are bounded by the
   // parts' own extents along the motion (the third review's N4 fixture, with the witness), and a part
   // wholly inside another enters it however small.
   const ledge = boxWorld({ tape: [{ c: [0.005, 0, 0], h: [0.005, 0.005, 0.005] }], straight: [{ c: [-0.5, 0, 0], h: [0.5, 0.5, 0.5] }, { c: [0.15, 0, 0], h: [0.05, 0.5, 0.5] }] });
-  const thin = await testing.sweepWith(spec(ledge, ['straight'], [20, 0, 0]) as never, ledge.probe as never);
+  const thin = await testing.sweepWith(spec(ledge, ['straight'], [20, 0, 0]), ledge.probe);
   assert.equal(thin.status, 'collision', JSON.stringify(thin));
 });
 
@@ -307,13 +307,13 @@ test('landing R1: one look deeper than a press fit is never cleared by a shallow
   const spec = (w: Json) => ({ movers: ['cube'], present: ['rail'], displaced: new Map(), phases: [{ kind: 'line', from: { offset: [0, 0, 0], angle: 0 }, to: { offset: [20, 0, 0], angle: 0 }, permits: { seat: true, deflection: false, thread: false }, label: 'out of the seat', weight: 1 }], hinge: null, box: w.box, turnsInto: new Set<string>(), deflects: () => false });
   // The fourth review's rib: 0.63 mm at the 1.75 mm look, 0.39 and 0.38 at the looks either side.
   const rib = world(x => x >= 1.12 && x <= 2.38 ? Math.max(0, 0.63 - 0.96 * Math.abs(x - 1.75)) : 0);
-  const ribbed = await testing.sweepWith(spec(rib) as never, rib.probe as never);
+  const ribbed = await testing.sweepWith(spec(rib) as never, rib.probe);
   assert.equal(ribbed.status, 'collision', JSON.stringify(ribbed));
   const at = ribbed.findings[0]?.at ?? -1;
   assert.ok(at > 1.6 && at < 1.75, `met on the rib, at ${at} mm`);
   // A single look deeper than a fit that no look around it repeats is not resolved: unchecked, never clear.
   const spike = world(x => Math.abs(x - 1.75) < 1e-9 ? 0.63 : x >= 1.12 && x <= 2.38 ? 0.39 : 0);
-  const lone = await testing.sweepWith(spec(spike) as never, spike.probe as never);
+  const lone = await testing.sweepWith(spec(spike) as never, spike.probe);
   assert.equal(lone.status, 'unchecked', JSON.stringify(lone));
   assert.match(String(lone.reason), /not resolved, so not cleared/);
 });
