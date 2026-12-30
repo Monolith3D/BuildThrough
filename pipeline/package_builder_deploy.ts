@@ -1067,7 +1067,7 @@ export function geometryRetentionPlan(outDir: string, previous: string): Promise
   try {
     let previousGeometry: GeometryCacheReport | null = null;
     const sourceBundle = verifiedPreviousBundle(outDir, previous, 'geometry', (issues, scan) => {
-      previousGeometry = verifyGeometryCache(previous, issues, scan);
+      previousGeometry = verifyGeometryFiles(previous, issues, scan);
     });
     if (sourceBundle === null || previousGeometry === null) return Promise.resolve([]);
     const geometry: GeometryCacheReport = previousGeometry;
@@ -1102,10 +1102,7 @@ export const retainRuntime = (outDir: string, previous: string, rows: builderRun
 
 const LIBRARY_ASSET = new RegExp(`^${BUILDER_FILES.library.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-z0-9_-]+/`);
 const PROJECT_FOLDER = new RegExp(`^${PROJECTS_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^/]+/`);
-const cacheHeaderLines = (items: Iterable<string>): string => [...new Set(items)].sort(compareCodePoints).map(item => `/${item}\n  Cache-Control: public, max-age=31536000, immutable\n\n`).join('');
-
 const ADDRESSED_NAME = new RegExp(`^[^/]+\\.[a-f0-9]{64}\\.(glb|${DATA_SUFFIXES.join('|')})$`, 'i');
-const CONTENT_ADDRESS = /(?:^|[/.])[a-f0-9]{64}(?=[/.])/i;
 
 export function geometryCacheHeaders(paths: string[]): string {
   const rules = new Set(paths.map(item => {
@@ -1114,15 +1111,8 @@ export function geometryCacheHeaders(paths: string[]): string {
     if (!addressed) return item;
     return `${folder.replace(LIBRARY_ASSET, `${BUILDER_FILES.library}:asset/`).replace(PROJECT_FOLDER, `${PROJECTS_DIR}:project/`)}:name.:hash.${at(addressed, 1)}`;
   }));
-  if (rules.size > 100) throw new InputError("immutable asset families exceed the host's 100 header rules");
-  return cacheHeaderLines(rules);
-}
-
-const hostRule = (rule: string): RegExp => new RegExp(`^${rule.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/:[A-Za-z]\w*/g, '[^/]+')).join('.*')}$`);
-
-function unaddressedImmutable(headers: string, files: string[]): string | undefined {
-  const rules = headers.split('\n').filter(line => line.startsWith('/')).map(hostRule);
-  return files.find(item => !CONTENT_ADDRESS.test(item) && rules.some(rule => rule.test(`/${item}`)));
+  if (rules.size > 100) throw new InputError("asset families exceed the host's 100 header rules");
+  return [...rules].sort(compareCodePoints).map(rule => `/${rule}\n  Cache-Control: no-cache, max-age=0, must-revalidate\n\n`).join('');
 }
 
 function writeAddressed(source: string, root: string, contents: readonly Buffer[]): string[] {
@@ -1184,6 +1174,19 @@ export function addressGeometry(outDir: string, registry: Registry): Map<string,
 interface GeometryCacheReport { libraries: string[]; retainedLibraries: string[] }
 
 export function verifyGeometryCache(outDir: string, violations: string[], scan?: BundleScan): GeometryCacheReport {
+  const report = verifyGeometryFiles(outDir, violations, scan);
+  try {
+    const expected = geometryCacheHeaders([...report.libraries, ...report.retainedLibraries, ...builderDataAssets.paths(outDir), ...builderRuntimeAssets.paths(outDir)]);
+    const headers = fs.readFileSync(path.join(outDir, '_headers'), 'utf8').replace(/\r\n?/g, '\n');
+    if (headers !== expected) throw new InputError('cache rules differ from the packaged asset rules');
+  } catch (error) {
+    if (!isBundleDataError(error, MissingKeyError, NotAnObjectError)) throw error;
+    violations.push(`geometry cache: ${errorText(error)}`);
+  }
+  return report;
+}
+
+function verifyGeometryFiles(outDir: string, violations: string[], scan?: BundleScan): GeometryCacheReport {
   const paths: string[] = [], root = resolvePath(outDir);
   let retained: string[] = [];
   const digestOf = (relative: string, target: string): string => (scan ? scan.sha256(relative) : sha256File(target));
@@ -1212,14 +1215,6 @@ export function verifyGeometryCache(outDir: string, violations: string[], scan?:
       : new Set([...rglobSuffix(path.join(outDir, PROJECTS_DIR), '.glb'), ...rglobSuffix(path.join(outDir, BUILDER_FILES.library), '.glb')].filter(item => ADDRESSED_GLB.test(path.basename(item))).map(item => posixRelative(item, outDir)));
     const expectedAddressed = new Set([...paths, ...retained]);
     if (addressed.size !== expectedAddressed.size || [...addressed].some(item => !expectedAddressed.has(item))) throw new InputError('addressed mesh libraries differ from registry and retention receipt');
-    const dataPaths = builderDataAssets.paths(outDir);
-    const accepted = new Set([geometryCacheHeaders([...paths, ...retained, ...dataPaths, ...builderRuntimeAssets.paths(outDir)])]);
-    if (builderRuntimeAssets.identity(outDir) === null) accepted.add(cacheHeaderLines([...paths, ...retained, ...dataPaths]));
-    const headers = fs.readFileSync(path.join(outDir, '_headers'), 'utf8').replace(/\r\n?/g, '\n');
-    if (!accepted.has(headers)) throw new InputError('immutable cache rules differ from addressed mesh libraries');
-    const files = scan ? scan.entries.filter(e => e.isFile && !e.inTopGit).map(e => e.relative) : rglob(outDir).filter(isRegularFile).map(item => posixRelative(item, outDir));
-    const loose = unaddressedImmutable(headers, files);
-    if (loose) throw new InputError(`an immutable cache rule matches a file without a content address: ${loose}`);
   } catch (error) {
     if (!isBundleDataError(error, MissingKeyError, NotAnObjectError)) throw error;
     violations.push(`geometry cache: ${errorText(error)}`);

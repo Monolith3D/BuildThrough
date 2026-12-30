@@ -544,6 +544,14 @@ async function verifyRuntimeArtifact(root: string): Promise<VerifyReport> {
 test('an old page first lazy runtime reads survive two staged releases', temporary(async root => {
   const staging = path.join(root, 'staging');
   const old = runtimeArtifact(staging, 0);
+  // A package produced before the cache fix can supply retained files only.
+  const headers = path.join(staging, '_headers');
+  fs.writeFileSync(headers, fs.readFileSync(headers, 'utf8').replaceAll('no-cache, max-age=0, must-revalidate', 'public, max-age=31536000, immutable'));
+  packager.stampStaticBundle(staging);
+  const previous = JSON.parse(fs.readFileSync(path.join(staging, packager.MANIFEST_NAME), 'utf8')) as Dict;
+  previous.files = packager.manifest(staging);
+  packager.writeJson(path.join(staging, packager.MANIFEST_NAME), previous);
+  assert.ok((await verifyRuntimeArtifact(staging)).violations.some(issue => issue.includes('cache rules differ')));
   fs.mkdirSync(path.join(staging, '.git'));
   deploy.deployHooks.verifyBundle = verifyRuntimeArtifact;
   const page = fs.readFileSync(path.join(staging, 'builder.html'), 'latin1');
@@ -565,6 +573,7 @@ test('an old page first lazy runtime reads survive two staged releases', tempora
     assert.equal(fs.readFileSync(path.join(staging, runtimeAssets.prefix(held) + logical), 'utf8'), expected);
   }
   assert.equal(rglobSuffix(staging, '.glb').length, MODEL_FILES, 'runtime history must not duplicate shared geometry');
+  assert.doesNotMatch(fs.readFileSync(headers, 'utf8'), /immutable|31536000/);
   assert.equal(fs.readFileSync(path.join(staging, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('/')).length, 4, 'geometry, the sequence, the project list and the runtime');
   const repeat = await deploy.copyBundleToStaging(out, staging, { dryRun: false });
   assert.equal(repeat.retainedRuntime.length, 2);
