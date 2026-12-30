@@ -526,11 +526,14 @@ test('only combined sourcing shows one selected project and keeps all choices in
   assert.deepEqual(await select.locator('option').allTextContents(), ['Configuration', 'Shared', 'Other']);
   assert.equal(await picker.locator('dd').count(), 0);
   for (const id of ['primerChoiceStrip', 'buildChoiceStrip']) assert.deepEqual(await own.locator('#' + id + ' .build-choice-cell').evaluateAll(cells => cells.map(c => c.getAttribute('title'))), ['Size: Small', 'Brace: None']);
-  const checkLayout = async (width: number, height: number) => {
+  const checkLayout = async (width: number, height: number, stacked = width <= 980) => {
     await own.setViewportSize({ width, height });
     const [bar, bom, file, download] = await Promise.all(['.source-picker', '#bomSec', '#pkgList', '#dlPkg'].map(css => own.locator(css).evaluate(el => el.getBoundingClientRect().top)));
     assert.ok(bar && bom && file && download && bar < bom && bom < height);
-    if (width < 980) assert.ok(bar < download && download < bom && bom < file);
+    if (stacked) {
+      assert.ok(bar >= await own.locator('#delivHd').evaluate(el => el.getBoundingClientRect().bottom), 'the selector clears the heading');
+      assert.ok(bar < download && download < bom && bom < file);
+    } else assert.ok(await picker.evaluate(el => el.getBoundingClientRect().left) > await own.locator('#bomSec').evaluate(el => el.getBoundingClientRect().right));
   };
   await checkLayout(1440, 900);
   assert.equal(await picker.locator('small').textContent(), '', 'an option named Size is not a measured build size');
@@ -547,6 +550,13 @@ test('only combined sourcing shows one selected project and keeps all choices in
   assert.equal(await select.inputValue(), '');
   await select.selectOption({ label: 'Other' });
   assert.deepEqual(await picker.locator('dd').allTextContents(), ['None']);
+  const root = own.locator('html'), mode = await root.getAttribute('class');
+  try {
+    await root.evaluate(el => { el.classList.remove('dev-pointer'); el.classList.add('dev-touch'); });
+    await checkLayout(1194, 834, true);
+    await root.evaluate(el => { el.classList.remove('dev-touch'); el.classList.add('dev-pointer'); });
+    await checkLayout(1194, 834);
+  } finally { await root.evaluate((el, original) => { el.className = original ?? ''; }, mode); }
   await checkLayout(390, 844);
   const option = select.locator('option').last();
   await option.evaluate(el => { el.textContent = 'Other'.repeat(20); });
