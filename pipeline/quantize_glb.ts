@@ -160,6 +160,35 @@ function setNodeMatrix(node: Dict, matrix: Mat): void {
   setKey(node, 'matrix', values);
 }
 
+export function pointsBounds(...groups: Float64Array[]): [number[], number[]] {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  for (const values of groups) for (let i = 0; i < values.length; i++) {
+    const v = f64At(values, i), a = i % 3;
+    low[a] = Math.min(numAt(low, a), v);
+    high[a] = Math.max(numAt(high, a), v);
+  }
+  return [low, high];
+}
+
+export function positionGrid(groups: Float64Array[]) {
+  if (!groups.some(g => g.length)) throw new InputError('zero-size array to reduction operation minimum which has no identity');
+  const [low, high] = pointsBounds(...groups);
+  const centre = low.map((v, a) => (v + numAt(high, a)) / 2);
+  const extent = Math.max(...low.map((v, a) => numAt(high, a) - v));
+  const scale = extent > 0 ? extent / (2 * POSITION_RANGE) : 1;
+  const dequantize: Mat = [[scale, 0, 0, numAt(centre, 0)], [0, scale, 0, numAt(centre, 1)], [0, 0, scale, numAt(centre, 2)], [0, 0, 0, 1]];
+  return { centre, scale, dequantize, encode: (v: number, i: number) => clamp(rint((v - numAt(centre, i % 3)) / scale), POSITION_RANGE) + 0 };
+}
+
+export function meshOwners(document: Dict): Map<number, Dict[]> {
+  const owners = new Map<number, Dict[]>();
+  for (const node of dicts(document.nodes)) if (Object.hasOwn(node, 'mesh')) {
+    const id = int(node.mesh), group = owners.get(id);
+    if (group) group.push(node); else owners.set(id, [node]);
+  }
+  return owners;
+}
+
 function quantizeDocument(document: Dict, binary: Buffer): [Dict, Buffer, QuantizeReport] {
   const report: QuantizeReport = { meshes: 0, primitives: 0, positions: 0, normals: 0, indices: 0, droppedAttributes: 0, maxDisplacementMm: 0, maxNormalDegrees: 0, skippedUnplacedMeshes: [] };
   if (list(document.extensionsRequired).includes(EXTENSION)) {
@@ -167,16 +196,7 @@ function quantizeDocument(document: Dict, binary: Buffer): [Dict, Buffer, Quanti
     return [document, binary, report];
   }
   const meshes = dicts(document.meshes);
-  const nodes = dicts(document.nodes);
-  const nodesByMesh = new Map<number, number[]>();
-  const payloads = new Map<number, Payload>();
-  nodes.forEach((node, i) => {
-    if (!Object.hasOwn(node, 'mesh')) return;
-    const m = int(node.mesh);
-    const o = nodesByMesh.get(m);
-    if (o) o.push(i);
-    else nodesByMesh.set(m, [i]);
-  });
+  const nodesByMesh = meshOwners(document), payloads = new Map<number, Payload>();
   meshes.forEach((mesh, meshIndex) => {
     const primitives = dicts(mesh.primitives).filter(i => isFilled(i.attributes) && Object.hasOwn(i.attributes as Dict, 'POSITION'));
     if (!primitives.length) return;
@@ -185,38 +205,17 @@ function quantizeDocument(document: Dict, binary: Buffer): [Dict, Buffer, Quanti
       report.skippedUnplacedMeshes.push(isFilled(mesh.name) ? mesh.name : meshIndex);
       return;
     }
-    const positions = primitives.map(i => {
-      const d = accessorData(document, binary, int((i.attributes as Dict).POSITION));
-      return { rows: d.rows, values: accessorValues(d) };
-    });
-    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-    let totalRows = 0;
-    for (const { rows, values } of positions) {
-      totalRows += rows;
-      for (let r = 0; r < rows; r++) for (let a = 0; a < 3; a++) {
-        const v = f64At(values, r * 3 + a);
-        if (v < numAt(low, a) || Number.isNaN(v)) low[a] = v;
-        if (v > numAt(high, a) || Number.isNaN(v)) high[a] = v;
-      }
-    }
-    if (!totalRows) throw new InputError('zero-size array to reduction operation minimum which has no identity');
-    const centre = [0, 1, 2].map(a => (numAt(low, a) + numAt(high, a)) / 2);
-    const extent = [0, 1, 2].reduce((b, a) => maxOf(b, numAt(high, a) - numAt(low, a)), -Infinity);
-    const scale = extent > 0 ? extent / (2 * POSITION_RANGE) : 1;
+    const positions = primitives.map(i => accessorValues(accessorData(document, binary, int((i.attributes as Dict).POSITION))));
+    const { centre, scale, dequantize, encode } = positionGrid(positions);
     primitives.forEach((primitive, pos) => {
       const source = at(positions, pos), attrs = primitive.attributes as Dict;
-      if (!source.values.length) throw new InputError('zero-size array to reduction operation maximum which has no identity');
-      const quantized = new Float64Array(source.values.length);
-      let displacement = -Infinity;
-      for (let i = 0; i < source.values.length; i++) {
-        const v = f64At(source.values, i);
-        const c = numAt(centre, i % 3);
-        const q = clamp(rint((v - c) / scale), POSITION_RANGE);
-        quantized[i] = q;
-        displacement = maxOf(displacement, Math.abs((c + q * scale) - v));
+      if (!source.length) throw new InputError('zero-size array to reduction operation maximum which has no identity');
+      const quantized = source.map(encode);
+      for (const [i, v] of source.entries()) {
+        const error = numAt(centre, i % 3) + f64At(quantized, i) * scale - v;
+        report.maxDisplacementMm = maxOf(report.maxDisplacementMm, Math.abs(error));
       }
-      report.maxDisplacementMm = maxOf(report.maxDisplacementMm, displacement);
-      payloads.set(int(attrs.POSITION), { values: quantized, rows: source.rows, componentType: SHORT, kind: 'VEC3', normalized: false });
+      payloads.set(int(attrs.POSITION), { values: quantized, rows: source.length / 3, componentType: SHORT, kind: 'VEC3', normalized: false });
       report.positions++;
       const normalIndex = Object.hasOwn(attrs, 'NORMAL') ? attrs.NORMAL : null;
       if (isPresent(normalIndex)) {
@@ -268,8 +267,7 @@ function quantizeDocument(document: Dict, binary: Buffer): [Dict, Buffer, Quanti
       }
       report.primitives++;
     });
-    const dequantize: Mat = [[scale, 0, 0, numAt(centre, 0)], [0, scale, 0, numAt(centre, 1)], [0, 0, scale, numAt(centre, 2)], [0, 0, 0, 1]];
-    for (const owner of owners) setNodeMatrix(at(nodes, owner), mul(gltfNodeMatrix(at(nodes, owner)), dequantize));
+    for (const owner of owners) setNodeMatrix(owner, mul(gltfNodeMatrix(owner), dequantize));
     report.meshes++;
   });
   const [rewritten, blob] = rewriteBuffers(document, binary, payloads, accessorUsage(document));

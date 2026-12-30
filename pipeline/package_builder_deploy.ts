@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import * as dsreg from './dataset_registry.ts';
 import type { ReleasedGuide } from './builder_stage_release.ts';
+import { displayMaterialName } from '../core/material-identity.ts';
+import { requireSameAppearances } from './mesh_rules.ts';
+import { changedAppearances, componentKey, glbLibrary } from './source_meshes.ts';
 import * as quantizeGlb from './quantize_glb.ts';
 import { geometryGroups, isPacked, joinGeometry, packModel, splitGeometry } from './geometry_files.ts';
 import * as deployPolicy from './builder_deploy_policy.ts';
@@ -17,7 +20,7 @@ import { DOWNLOADS_SURFACE, DOWNLOAD_PAGES_DIR, MODEL_FILE, downloadFilesDir, do
 import { cardRecordProves } from '../core/project-card-record.ts';
 import type { Guide } from '../core/guide.ts';
 import { DATA_SUFFIXES } from '../core/data-files.ts';
-import * as builderVersion from './builder_version.ts';
+import * as builderVersion from '../server/builder_version.ts';
 import * as builderDataAssets from './builder_data_assets.ts';
 import * as builderRuntimeAssets from './builder_runtime_assets.ts';
 import { computeRuntimeClosure } from './builder_runtime_closure.ts';
@@ -33,7 +36,7 @@ import { compareCodePoints, isFilled, isObject, jsonEquals, manifestParts, show 
 import { toFixedHalfEven } from '../server/rounding.ts';
 import { sani } from '../server/text.ts';
 import { SIZE_SHAPES_FILE } from '../core/size-recipe.ts';
-import { sizeShapeProblems } from './size_shapes.ts';
+import { sizeShapeProblems, type ShapeSizer } from './size_shapes.ts';
 import { siteGlobalLook } from '../server/global_look.ts';
 import { JsonFloat, deepCopy, dumps, objectFrom, objectKeys, parse, parseBytes, setKey } from '../server/storage_json.ts';
 import { lockedTargets } from '../server/studio_file_transaction.ts';
@@ -43,7 +46,7 @@ import { LEGACY_BRAND_OPTION_ERROR, hasLegacyBrandOption, loadTheme, siteThemeLe
 import { CORE_IMPORT_PREFIX, PLUGINS_DIR, PLUGINS_ENV, configurePlugins, loadPlugins, pluginEntryPaths, pluginManifestFromHtml, pluginsPage, pluginsRoots, stagePluginBrowserFiles } from '../server/plugins.ts';
 import { ensureNodePluginsLoaded } from '../server/plugin_runtime.ts';
 import { projectSceneAssets } from '../server/scene_assets.ts';
-import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
+import { PART_STEP_DIR, hardwarePackNames, hardwarePackStepFile, hardwarePackSteps, libraryPartNames, partLibraryStepEntries, readCatalogue, readPartLibraryStep, type PartLibraryStep } from './standard_components.ts';
 import {
   BUILDER_FILES, DATA_DIR, PROJECTS_DIR, PROJECTS_ENV, PROJECT_FILE_KINDS, areaFolderRel, builderFile, configureProjects, dataArea, folderName, profileFiles, projectAddress, projectCheckFile, projectFileRel,
   projectFolders, settingsWithProjects, shippedAreas, sourceFile, spec,
@@ -513,6 +516,32 @@ interface CopyOptions {
   everyStage?: boolean
 }
 
+export function checkPartAppearances(root: string, source: string, bundled: string): void {
+  const record = (file: string, key: string): Dict => {
+    const target = path.join(root, file);
+    const doc = fs.existsSync(target) ? readJsonText(target) : null;
+    return isObject(doc) && isObject(doc[key]) ? doc[key] : {};
+  };
+  const components = record(folderName('sourceContract'), 'components'), products = record(folderName('importMeta'), 'product_materials');
+  let library: ReturnType<typeof glbLibrary> | undefined, catalogue: ReturnType<typeof readCatalogue> | undefined;
+  for (const part of new Set([...Object.keys(components), ...Object.keys(products)])) {
+    const sourcePart = components[part], product = products[part];
+    const expected = isObject(sourcePart) ? sourcePart.appearances : null;
+    const id = isObject(product) && typeof product.library === 'string' ? product.library : null;
+    const names = id ? (catalogue ??= readCatalogue(packagerConfig.ROOT))[id]?.appearances : isObject(product) ? product.materials : null;
+    if (id && !(Array.isArray(names) && names.length)) throw new OperationError(`${part}: no source appearances for library part ${id}`);
+    if (!id && !Array.isArray(expected) && !(Array.isArray(names) && names.length)) continue;
+    const meshes = (library ??= glbLibrary(bundled)).get(componentKey(part)) ?? [];
+    const issues = changedAppearances(part, expected, meshes);
+    if (Array.isArray(names) && (id || !Array.isArray(expected))) {
+      const used = new Set(meshes.map(mesh => displayMaterialName(mesh.appearance)));
+      for (const name of names.map(displayMaterialName)) if (!used.has(name)) issues.push(`${part}: no faces with source appearance ${name}`);
+    }
+    if (issues.length) throw new OperationError(issues.join('\n'));
+  }
+  requireSameAppearances(source, bundled);
+}
+
 export async function copyProjectData(outDir: string, registry: Registry, options: CopyOptions = {}): Promise<string[]> {
   const { applyToBundleSettings, stageReleased } = await import('./builder_stage_release.ts');
   const copied: string[] = [];
@@ -882,12 +911,13 @@ export const writePayloadSidecars = (outDir: string, registry: Registry): string
 const derivedMap = (paths: dsreg.DatasetPaths, base?: (target: string) => string): Map<string, string> =>
   new Map(objectKeys(paths.derived).filter(n => paths.derived[n]).map(n => [n, base ? base(paths.derivedFile(n)) : paths.derivedFile(n)]));
 
-export function validateSourceProvenance(registry: Registry): SourceHashes {
+export function validateSourceProvenance(registry: Registry, sizerOf?: (file: string | undefined) => ShapeSizer | null): SourceHashes {
   const hashes: SourceHashes = new PathMap();
   for (const id of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(id, registry);
     const artifacts = derivedMap(paths);
-    const issues = [...refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts }), ...sizeShapeProblems(paths.root)];
+    const sizesFile = typeof paths.row.sizes === 'string' && paths.row.sizes ? paths.row.sizes : undefined;
+    const issues = [...refreshDerivedData.validateGenerated(id, { manifestPath: paths.manifest, glbPath: paths.glb, artifacts }), ...sizeShapeProblems(paths.root, sizesFile, sizerOf?.(sizesFile))];
     if (issues.length) throw new OperationError('invalid source provenance: ' + issues.join('; '));
     for (const [name, target] of artifacts) if (name !== 'provenance') hashes.set(target, refreshDerivedData.sha256(target));
     if (!paths.derived.provenance) continue;
@@ -909,13 +939,16 @@ export function validateSourceProvenance(registry: Registry): SourceHashes {
 export function rebuildDerivedProvenance(outDir: string, registry: Registry): void {
   for (const id of objectKeys(registry.datasets)) {
     const paths = packagerHooks.datasetPaths(id, registry);
-    if (!paths.derived.provenance) continue;
-    const artifacts = derivedMap(paths, target => path.join(outDir, rel(target)));
-    const document = withWholeLibrary(outDir, datasetRow(registry, id), glbPath => refreshDerivedData.provenanceDocument(id, {
-      manifestPath: path.join(outDir, rel(paths.manifest)), glbPath, artifacts,
-      sourcePaths: new Map([['manifest', paths.manifest], ['geometry', paths.glb], ['faceGroups', path.join(path.dirname(paths.manifest), folderName('faceGroups'))]]),
-    }));
-    writeJson(got(artifacts, 'provenance'), document);
+    const source = path.join(paths.root, folderName('meshLibrary'));
+    withWholeLibrary(outDir, datasetRow(registry, id), glbPath => {
+      if (quantizeGlb.isGlb(source) || quantizeGlb.isGlb(glbPath)) checkPartAppearances(paths.root, source, glbPath);
+      if (!paths.derived.provenance) return;
+      const artifacts = derivedMap(paths, target => path.join(outDir, rel(target)));
+      writeJson(got(artifacts, 'provenance'), refreshDerivedData.provenanceDocument(id, {
+        manifestPath: path.join(outDir, rel(paths.manifest)), glbPath, artifacts,
+        sourcePaths: new Map([['manifest', paths.manifest], ['geometry', paths.glb], ['faceGroups', path.join(path.dirname(paths.manifest), folderName('faceGroups'))]]),
+      }));
+    });
   }
 }
 
@@ -1899,6 +1932,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
   buildBrowserRuntime();
   const plugins = loadPlugins(options.plugins ?? pluginsRoots());
   if (plugins.length) await ensureNodePluginsLoaded({ plugins });
+  const { sizerFor } = await import('../core/sizing.js');
   const browserPlugins = plugins.filter(plugin => plugin.browser !== null);
   const pluginStage = browserPlugins.length ? fs.mkdtempSync(path.join(os.tmpdir(), 'builder-plugins-stage-')) : null;
   try {
@@ -1968,7 +2002,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), pluginsPage(fs.readFileSync(path.join(outDir, name), 'utf8'), plugins));
     }
     writeJson(registryFile(outDir), registry);
-    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry), bundleSettings, settings, flags, everyStage: includeDisabled });
+    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry, sizerFor), bundleSettings, settings, flags, everyStage: includeDisabled });
     data.push(...copyPairs(outDir, projects, await buildsOf(registry), undefined, assembliesOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.cardFilms) data.push(...copyCardFilms(outDir, options.cardFilms, bundleSettings.cardFilms as Record<string, CardFilm>));

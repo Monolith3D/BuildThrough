@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Guide, Vec } from '../../core/guide.ts';
-import { sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
+import { recipeFamily, sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
 import { type CopyPattern, copyGridFor, type GuideStep, guideScenes } from './guide.ts';
 import type { Problem } from './model.ts';
 import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
@@ -37,8 +37,10 @@ const recipeText = new WeakMap<SizeRecipe, string>();
 const sizedSamples = new WeakMap<Sample, Map<string, Sample>>();
 interface Offered { dims: string[]; grid: Record<string, number[]>; samples: Sample[] }
 function offeredSizes(project: Project, recipe: SizeRecipe, sample: Sample): Offered | null {
-  const family = recipe.families[String(sample.params[recipe.axis])], dims = Object.keys(family?.size ?? {}), grid: Offered['grid'] = {}, text = memoWeak(recipeText, recipe, () => sha256(JSON.stringify(recipe)));
-  if (!family || dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) return null;
+  const key = recipeFamily(recipe, sample.params), family = key && recipe.families[key];
+  if (!family) return null;
+  const dims = Object.keys(family.size), grid: Offered['grid'] = {}, text = memoWeak(recipeText, recipe, () => sha256(JSON.stringify(recipe)));
+  if (dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) return null;
   for (const dim of dims) {
     const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, offered = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
     grid[dim] = offered.length ? offered : [family.size[dim] as number];
@@ -60,12 +62,12 @@ export class Sizes {
   static of({ project, graph, samples, problems }: GraphModel): Sizes | null {
     const recipe = readSizeRecipe(project), sizes = new Sizes(), keyOf = ({ code, join }: Problem): string => `${code}|${join ?? ''}`, known = new Set([...problems, ...samples.flatMap(sm => sm.problems)].map(keyOf));
     if (!recipe) return null;
-    for (const { sample } of samples) {
+    for (const { sample, optionalRoot } of samples) {
       const offered = offeredSizes(project, recipe, sample);
       if (!offered) continue;
       const { dims, grid } = offered;
       Object.assign(sizes.grid, grid);
-      const model = buildModel(project, graph, [sample, ...offered.samples]), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
+      const model = buildModel(project, graph, [sample, ...offered.samples], optionalRoot), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
       for (const { problem, at: size } of [...model.problems.map(problem => ({ problem, at: sample.label })), ...model.samples.flatMap(sm => sm.problems.map(problem => ({ problem, at: sm.sample.label })))]) if (!problem.warning && !known.has(keyOf(problem))) { known.add(keyOf(problem)); sizes.problems.push({ ...problem, sample: size }); }
       for (const { key, join } of model.steps) {
         const odd = own?.samples[0]?.states.get(key)?.active ? undefined : at.find(({ samples: [sm] }) => sm?.states.get(key)?.active)?.samples[0];

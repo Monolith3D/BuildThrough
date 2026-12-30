@@ -73,12 +73,32 @@ function candidateSource(root: string, rel: string): string | null {
 }
 
 function isOrphanCompiledOutput(source: string): boolean {
-  const [, mapFile] = outputsOf(source);
-  if (stat(mapFile) === null) return false;
+  const [js, mapFile] = outputsOf(source);
   try {
-    const parsed = JSON.parse(fs.readFileSync(mapFile, 'utf8')) as { sources?: unknown };
-    return Array.isArray(parsed.sources) && parsed.sources.includes(path.basename(source));
+    if (fs.lstatSync(source, { throwIfNoEntry: false }) || !fs.lstatSync(mapFile).isFile()) return false;
+    const parsed = JSON.parse(fs.readFileSync(mapFile, 'utf8')) as { version?: unknown; file?: unknown; sources?: unknown; sourceRoot?: unknown };
+    if (parsed.version !== 3 || parsed.file !== path.basename(js) || parsed.sourceRoot ||
+        !Array.isArray(parsed.sources) || parsed.sources.length !== 1 || parsed.sources[0] !== path.basename(source)) return false;
+    const script = fs.lstatSync(js, { throwIfNoEntry: false });
+    return !script || (script.isFile() && fs.readFileSync(js, 'utf8').trimEnd().endsWith('//# sourceMappingURL=' + path.basename(mapFile)));
   } catch { return false; }
+}
+
+export function pruneBrowserOutputs(root: string): void {
+  const { config } = browserBuildHooks.loadTypeScript(root).readConfigFile(path.join(root, 'tsconfig.json'), name => fs.readFileSync(name, 'utf8')) as { config?: { include?: string[] } };
+  function visit(dir: string, deep: boolean): void {
+    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory() && deep) visit(file, deep);
+      if (!entry.isFile() || !entry.name.endsWith('.js.map')) continue;
+      const source = file.slice(0, -7) + '.ts';
+      if (!isOrphanCompiledOutput(source)) continue;
+      for (const output of outputsOf(source)) fs.rmSync(output, { force: true });
+    }
+  }
+  for (const spec of config?.include ?? []) if (!DECLARATION_FILE.test(spec)) visit(path.join(root, path.dirname(spec.replace(/[*?].*/, '_'))), spec.includes('**'));
 }
 
 const invalidate = (state: RootState): void => {
@@ -315,6 +335,7 @@ export function ensureOutput(root: string, rel: string): OutputState | null {
 export function refresh(root: string): BuildReport {
   const key = path.resolve(root), state = rootState(key, true);
   readConfig(state, key);
+  pruneBrowserOutputs(key);
   const sources = [...state.fileNames].filter(f => !DECLARATION_FILE.test(f)).sort();
   const current = validate(state, key, true);
   const report: BuildReport = { sources: sources.length, emitted: 0, written: [], failed: { ...state.errors } };
@@ -347,6 +368,7 @@ export function emitProgram(root: string): Map<string, string> {
 export function buildStrict(root: string): BuildReport {
   const key = path.resolve(root);
   const outputs = emitProgram(key);
+  pruneBrowserOutputs(key);
   const state = rootState(key, false);
   const report: BuildReport = { sources: 0, emitted: 0, written: [], failed: {} };
   writeOutputs(key, outputs, report.written);

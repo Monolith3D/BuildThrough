@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve as pathResolve } from 'node:path';
 import { partnerModel } from '../scene_assets.ts';
 import { projectBase } from '../../core/dataset-schema.ts';
-import { BUILDER_FILES, folderName, projectFileRel, settingsWithProjects, sourceFile } from '../project_files.ts';
+import { BUILDER_FILES, folderName, projectFileRel, projectFolders, settingsWithProjects, sourceFile } from '../project_files.ts';
+import { sizeRecipeFile } from '../joins/project.ts';
 import * as THREE from 'three';
 import { ST } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
@@ -23,7 +24,7 @@ import { buildSpecFromMatrix, type MatrixDocument } from '../../core/build-resol
 import { defCfg, normalizeCfg } from '../../core/config-resolve.js';
 import type { ManifestEntry, ManifestPart } from '../../core/bom.js';
 import type { MeshLibrary } from '../../core/meshlib.js';
-import type { SizeRecipe } from '../../core/size-recipe.js';
+import { recipeFamily, type SizeRecipe } from '../../core/size-recipe.js';
 import type { MeshFrame } from '../../core/placement.js';
 import { sceneOccurrences } from '../../core/placement.js';
 import { openSceneAsset, sceneAssetDescriptors } from '../../core/scene-assets.js';
@@ -108,9 +109,16 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
 
   const axisIds = codePositions(MATRIX_STATE.MAT);
   const codeOf = (config: BuildConfig) => configCode(reconciled.document, config);
-  const recipeFile = `${projectDir}/${folderName('sizeRecipe')}`, recipe = existsSync(pathResolve(sourceFile(root, recipeFile))) ? JSON.parse(text(recipeFile)) as SizeRecipe : null;
+  const own = projectFolders().find(folder => folder.id === project);
+  const sizes = typeof own?.row['sizes'] === 'string' && own.row['sizes'] ? own.row['sizes'] : folderName('sizeRecipe');
+  const found = sizeRecipeFile({ base: projectDir, sizes }, root);
+  const recipe = found && existsSync(found) ? (options.onRead?.(pathResolve(found)), JSON.parse(readFileSync(found, 'utf8')) as SizeRecipe) : null;
   let byCode: Map<string, BuildConfig> | undefined;
-  const codeIndex = () => byCode ??= new Map((singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document)).map(config => { applySizeKeys(reconciled.document, config, recipe?.families[config[recipe.axis] ?? '']?.size); return [codeOf(config), config]; }));
+  const codeIndex = () => byCode ??= new Map((singleBuildMatrix(reconciled.document) ? [{}] : matrixBuildConfigs(reconciled.document)).map(config => {
+    const family = recipe && recipeFamily(recipe, config);
+    applySizeKeys(reconciled.document, config, family ? recipe?.families[family]?.size : undefined);
+    return [codeOf(config), config];
+  }));
   const opened = new Map<string, { spec: NonNullable<ReturnType<typeof buildSpecFromMatrix>>; open: BuildGuide | null; rev: number }>();
   let revision = GUIDE_STATE.guideRev;
   const reopen = (): void => {

@@ -1,6 +1,7 @@
 import { runtimeResourceURL } from '../core/data-transport.js';
 import { escHTML as esc, externalLinkHTML } from '../core/primitives.js';
 import { projectFileLabel } from '../core/project-selector.js';
+import { githubFile } from '../core/step-assembly/client.js';
 
 interface LicenceEntry {
   name: string;
@@ -12,12 +13,13 @@ interface LicenceEntry {
   text: string
 }
 interface LicenceGroup { name: string; items: readonly LicenceEntry[] }
-interface AboutProject { label: string; repo?: string | undefined; repoLicense?: string | undefined }
+export interface AboutProject { id?: string | undefined; label: string; repo?: string | undefined; repoLicense?: string | undefined }
 interface BuilderVersion { version: string; commit?: string; local?: boolean }
 interface AboutFacts {
   geometryCredits?: readonly LicenceEntry[];
   projectLabel: string;
   project?: AboutProject | undefined;
+  extraProjects?: readonly AboutProject[] | undefined;
   sequenceRevision: number | null;
   builderVersion?: BuilderVersionAnswer | undefined
 }
@@ -45,11 +47,34 @@ export const PACKAGE_NOTICE_NAME = 'NOTICE.txt';
 export const VERSION_UNAVAILABLE = 'unavailable';
 export type BuilderVersionAnswer = BuilderVersion | null | typeof VERSION_UNAVAILABLE;
 
-export const geometryGroup = (project: AboutProject): LicenceGroup => ({
+interface MemberProject { id: string; label: string; repo: string; licence: string }
+interface NamedProject { name: string; repo: string; licence: string }
+interface RepoNotice { refs: Set<string>; projects: NamedProject[] }
+
+const memberProjects = (project: AboutProject, extra: readonly AboutProject[]): NamedProject[] => {
+  const byKey = new Map<string, MemberProject>(), labelCounts = new Map<string, number>();
+  for (const item of [project, ...extra]) {
+    const id = item.id || '', repo = item.repo || '', licence = item.repoLicense || '';
+    const key = id ? 'id|' + id : repo + '|' + item.label + '|' + licence;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, { id, label: item.label, repo, licence });
+      if (item.label) labelCounts.set(item.label, (labelCounts.get(item.label) || 0) + 1);
+    } else if (!prev.licence && licence) prev.licence = licence;
+  }
+  return [...byKey.values()].map(({ id, label, repo, licence }) => ({
+    name: !label ? id : (labelCounts.get(label) || 0) > 1 && id && id !== label ? label + ' · ' + id : label,
+    repo, licence,
+  }));
+};
+
+const geometryEntry = ({ name, repo, licence }: NamedProject): LicenceEntry => repo
+  ? { name, licence, what: GEOMETRY_NOTICE, source: 'https://github.com/' + repo, text: 'https://github.com/' + repo + '/blob/main/LICENSE' }
+  : { name, licence: '', what: GEOMETRY_NOTICE, source: '', text: 'assets/project-geometry-license.txt' };
+
+export const geometryGroup = (project: AboutProject, extra: readonly AboutProject[] = []): LicenceGroup => ({
   name: 'Project geometry',
-  items: [project.repo
-    ? { name: project.label, licence: project.repoLicense || '', what: GEOMETRY_NOTICE, source: 'https://github.com/' + project.repo, text: 'https://github.com/' + project.repo + '/blob/main/LICENSE' }
-    : { name: project.label, licence: '', what: GEOMETRY_NOTICE, source: '', text: 'assets/project-geometry-license.txt' }],
+  items: memberProjects(project, extra).map(geometryEntry),
 });
 
 export function packageSheetNames(project: string, label: string, build: string): { label: string; title: string } {
@@ -57,16 +82,48 @@ export function packageSheetNames(project: string, label: string, build: string)
   return { label: named, title: [named, build].filter(Boolean).join(' | ') };
 }
 
-export function packageNoticeText(project: AboutProject, urls: readonly string[]): string {
-  const repos = new Map<string, string>(project.repo ? [[project.repo, 'main']] : []);
-  for (const url of urls) {
-    const [, repo, ref] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\/([^/]+)\//.exec(String(url)) || [];
-    if (repo && ref && !repos.has(repo)) repos.set(repo, ref);
+const noticeLicenceLines = (projects: readonly NamedProject[]): string[] => {
+  const byLicence = new Map<string, string[]>();
+  let unlicenced = false;
+  for (const { name, licence } of projects) {
+    if (!licence) { unlicenced = true; continue; }
+    let names = byLicence.get(licence);
+    if (!names) byLicence.set(licence, names = []);
+    if (name) names.push(name);
   }
-  const rows = [...repos].map(([repo, ref]) => [repo,
-    ...(repo === project.repo && project.repoLicense ? ['  Licence: ' + project.repoLicense] : []),
-    '  Source: https://github.com/' + repo, '  Licence text: https://github.com/' + repo + '/blob/' + ref + '/LICENSE', ''].join('\n'));
-  return [project.label, '', 'The files fetched into this package, and the whole-build STEP assembled from',
+  if (!byLicence.size) return [];
+  if (byLicence.size === 1 && !unlicenced) return ['  Licence: ' + [...byLicence.keys()][0]];
+  const entries = [...byLicence.entries()].map(([licence, names]) => [licence, [...names].sort((a, b) => a.localeCompare(b))] as const);
+  entries.sort((a, b) => (a[1][0] || '').localeCompare(b[1][0] || '') || a[0].localeCompare(b[0]));
+  return entries.map(([licence, names]) => '  Licence: ' + licence + (names.length ? ' (' + names.join(', ') + ')' : ''));
+};
+
+export function packageNoticeText(project: AboutProject, urls: readonly string[], extra: readonly AboutProject[] = [], heading = project.label): string {
+  const members = memberProjects(project, extra), combined = members.length > 1;
+  const repos = new Map<string, RepoNotice>();
+  const ensure = (repo: string): RepoNotice => {
+    let entry = repos.get(repo);
+    if (!entry) repos.set(repo, entry = { refs: new Set(), projects: [] });
+    return entry;
+  };
+  for (const item of members) {
+    if (!item.repo) continue;
+    const entry = ensure(item.repo);
+    entry.projects.push(item);
+    if (!combined) entry.refs.add('main');
+  }
+  for (const url of urls) {
+    const file = githubFile(url);
+    if (!file) continue;
+    const entry = ensure(file.owner + '/' + file.repo);
+    if (combined || !entry.refs.size) entry.refs.add(file.ref);
+  }
+  const rows = [...repos].map(([repo, { refs, projects }]) => [repo,
+    ...noticeLicenceLines(projects),
+    '  Source: https://github.com/' + repo,
+    ...(refs.size ? [...refs].sort((a, b) => a.localeCompare(b)) : ['main']).map(ref => '  Licence text: https://github.com/' + repo + '/blob/' + ref + '/LICENSE'),
+    ''].join('\n'));
+  return [heading, '', 'The files fetched into this package, and the whole-build STEP assembled from',
     'them, keep the licence of the repository they come from. The software',
     'licence of the Builder that made this package does not apply to them.', '', ...rows].join('\n');
 }
@@ -91,8 +148,8 @@ export function licenceRowHTML(item: LicenceEntry): string {
   return '<tr><td class="qty">' + esc(item.licence) + '</td><td>' + name + '<div class="delivnote">' + esc(item.what) + '</div></td><td class="filescell">' + links + '</td></tr>';
 }
 
-export const aboutGroups = (project?: AboutProject, credits: readonly LicenceEntry[] = []): LicenceGroup[] =>
-  [...LICENCE_GROUPS, ...(project ? [geometryGroup(project)] : []), ...(credits.length ? [{ name: 'Narration geometry', items: credits }] : [])];
+export const aboutGroups = (project?: AboutProject, credits: readonly LicenceEntry[] = [], extraProjects: readonly AboutProject[] = []): LicenceGroup[] =>
+  [...LICENCE_GROUPS, ...(project ? [geometryGroup(project, extraProjects)] : []), ...(credits.length ? [{ name: 'Narration geometry', items: credits }] : [])];
 export const licenceCount = (groups: readonly LicenceGroup[] = LICENCE_GROUPS): number => groups.reduce((n, g) => n + g.items.length, 0);
 export const licenceGroupsHTML = (groups: readonly LicenceGroup[] = LICENCE_GROUPS): string => groups.map(g =>
   '<details class="bomcat"><summary><span class="bcname">' + esc(g.name) + '</span><span class="bccount">' + g.items.length + ' project' + (g.items.length === 1 ? '' : 's') + '</span></summary><table class="bom"><tbody>' + g.items.map(licenceRowHTML).join('') + '</tbody></table></details>').join('');
@@ -108,8 +165,8 @@ export function renderAbout(doc: Document, facts: AboutFacts): void {
   const host = doc.getElementById('aboutLicences');
   const count = doc.getElementById('aboutLicenceCount');
   if (versions) versions.innerHTML = versionRowsHTML(facts);
-  const list = aboutGroups(facts.project, facts.geometryCredits);
-  const key = (facts.project ? facts.project.label + '|' + (facts.project.repo || '') + '|' + (facts.project.repoLicense || '') : '') + JSON.stringify(facts.geometryCredits || []);
+  const list = aboutGroups(facts.project, facts.geometryCredits, facts.extraProjects);
+  const key = JSON.stringify([facts.project, facts.extraProjects || [], facts.geometryCredits || []]);
   if (host && (!host.childElementCount || host.dataset.project !== key)) {
     host.innerHTML = licenceGroupsHTML(list);
     host.dataset.project = key;

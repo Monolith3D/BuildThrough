@@ -14,12 +14,13 @@ import { setMatrix } from '../../core/state-matrix.js';
 import { setModel } from '../../core/state-model.js';
 import { must } from '../../server/checked.ts';
 import { compileNow } from '../../server/joins/build.ts';
+import { compileGraph } from '../../server/joins/compile.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem } from '../../server/joins/model.ts';
 import { loadProject, registryRow, sameSample, sizeRecipeFile } from '../../server/joins/project.ts';
 import { arrivalProblems } from '../../server/joins/played_arrivals.ts';
-import { atSize, everyBuild, readSizeRecipe } from '../../server/joins/sizes.ts';
+import { atSize, everyBuild, readSizeRecipe, Sizes } from '../../server/joins/sizes.ts';
 import { PROJECTS_ENV, configureProjects } from '../../server/project_files.ts';
-import { box, design, graphOf, type Json, type Part, place, root } from './joins_boxes.support.ts';
+import { blocking, box, design, graphOf, type Json, modelOf, type Part, place, root } from './joins_boxes.support.ts';
 import './enclosure_fixture.support.ts';
 import { readAlike, type Size, sizedGuide, withSizes } from './joins_sizes.support.ts';
 
@@ -44,6 +45,34 @@ for (const chaptered of [true, false]) test(`the enclosure ${chaptered ? 'in cha
   const builds = sized.model.samples.map(sm => sm.sample).filter((sample, i, all) => all.findIndex(own => own.family === sample.family) === i);
   assert.equal(builds.length, 2);
   for (const { label } of builds) for (const [size, tolerance] of [[{ build_x: 600, build_y: 400, build_z: 300 }, 2e-3], [{ build_x: 332, build_y: 332, build_z: 332 }, 0.5]] as [Size, number][]) assert.ok(readAlike(sized.at(size, label), await sized.compiled(size, label), tolerance) > 10);
+});
+
+test('a single build with no choices compiles and checks every offered size', () => {
+  const project = withSizes(design([box('post', 'Post', 0, 0), box('cap', 'Cap', 0, 20)], [{ params: {}, parts: ['post', 'cap'] }]), {
+    axis: 'build', families: { ALL: { tree: 'T', size: { height: 100 } } },
+    stretch: { box: { ALL: { min: [-10, -10, 0], max: [10, 10, 100] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { height: 1 } } },
+    parts: { ALL: { cap: { x: 'mid', y: 'mid', z: 'max' } } },
+  }, { height: [100, 200] });
+  const sample = must(project.samples[0], 'the only build');
+  sample.params = {};
+  assert.deepEqual(everyBuild(project).map(sample => sample.params), [{}, { height: 100 }, { height: 200 }]);
+  const sizes = must(Sizes.of(modelOf(project, [{ id: 'fit', base: { part: 'post' }, inputs: [{ part: 'cap', how: place('+z', 40) }] }])), 'sizes');
+  assert.deepEqual(sizes.grid, { height: [100, 200] });
+  assert.deepEqual(sizes.of(sample)?.at.map(model => model.samples[0]?.sample.seat('cap')?.center[2]), [20, 120]);
+});
+
+test('a build without its optional rest compiles at every offered size as it does at its own', () => {
+  const parts = [box('base', 'Base', 0, 0, [60, 60, 10]), box('lid', 'Lid', 0, 10, [60, 60, 10]), box('cap', 'Cap', 0, 20)], kinds = { adapter: ['base', 'lid', 'cap'], direct: ['lid', 'cap'] };
+  const each = <T>(of: (ids: string[]) => T): Record<string, T> => Object.fromEntries(Object.entries(kinds).map(([kind, ids]) => [kind, of(ids)]));
+  const project = withSizes(design(parts, Object.entries(kinds).map(([mount, ids]) => ({ params: { mount }, parts: ids }))), {
+    axis: 'mount', families: each(() => ({ tree: 'T', size: { height: 100 } })),
+    stretch: { box: each(() => ({ min: [-30, -30, -5], max: [30, 30, 95] })), hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { height: 1 } } },
+    parts: each(ids => Object.fromEntries(ids.map(id => [id, { x: 'mid', y: 'mid', z: 'min' }]))),
+  } as never, { height: [100, 200] });
+  const lid: Json = { id: 'lid', base: { part: 'lid' }, inputs: [{ part: 'cap', how: place('+z', 40) }] }, install = (input: Json): Json => ({ id: 'install', base: { result: 'rest' }, inputs: [{ ...input, how: place('+z', 100) }] });
+  const errors = (joins: Json[]): string[] => { const model = modelOf(project, joins); return compileGraph(model, Sizes.of(model)).errors.map(p => `${p.code} ${p.join}`); };
+  for (const rest of [[{ id: 'rest', verb: 'given' }], []]) assert.deepEqual(errors([...rest, lid, install({ result: 'lid' })]), []);
+  assert.ok(blocking(modelOf(project, [{ id: 'rest', verb: 'given' }, lid])).includes('REST_EMPTY rest'), 'a rest nothing is installed on anywhere is still named');
 });
 
 test('a build made again at its own size is that build, and at another size another', async () => {
@@ -174,6 +203,19 @@ test('each option is one build at the size its CAD is drawn at, without what the
     assert.deepEqual(await drawn(), [['len=100,mode=A', []], ['len=200,mode=B', ['belt|loop']]]);
     project();
     assert.deepEqual(await drawn(), [['len=100,mode=A', []], ['len=100,mode=B', ['belt|loop']]], 'a recipe the project does not name has no say');
+    project('size_recipe.json');
+    own('model/decision_matrix.json', { version: 1, axes: [], dimensions, sections: [], rows: [] });
+    own('model/size_recipe.json', { axis: 'build', families: { ALL: { size: { len: 200 } } } });
+    assert.deepEqual(await drawn(), [['len=200', []]], 'without a choice the sole ALL family still overrides the matrix default');
+    own('model/custom_recipe.json', { format: 'monolith-size-recipe-v1', axis: 'build', families: { ALL: { size: { len: 200 } } } });
+    project('custom_recipe.json');
+    assert.equal(sizeRecipeFile(registryRow(dataset), folder), path.join(folder, 'model/custom_recipe.json'), 'a project sizing file in the size-recipe format still feeds guide sizing');
+    own('model/custom_other.json', { schema: 1 });
+    project('custom_other.json');
+    assert.equal(sizeRecipeFile(registryRow(dataset), folder), null, 'a sizing file in another format is not read as a size recipe');
+    write(path.join(folder, 'model/custom_broken.json'), '{not json');
+    project('custom_broken.json');
+    assert.throws(() => sizeRecipeFile(registryRow(dataset), folder), SyntaxError, 'a custom sizing file with broken JSON fails loudly');
     project('size_recipe.json');
     fs.rmSync(path.join(folder, 'model/size_recipe.json'));
     await assert.rejects(drawn(), /size_recipe\.json is missing, and the project names it for its sizes/);

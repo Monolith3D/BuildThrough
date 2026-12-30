@@ -1,4 +1,9 @@
-import { isObject } from '../server/json_value.ts';
+import { createHash } from 'node:crypto';
+import { cyclicFaceHash } from './source_meshes.ts';
+import { mul } from '../server/joins/vec.ts';
+import { OperationError } from '../server/errors.ts';
+import { accessorData, accessorValues, EXTENSION, meshOwners, nodeMatrix, positionGrid, readGlb } from './quantize_glb.ts';
+import { isObject, numberValueOf } from '../server/json_value.ts';
 import { roundHalfEven } from '../server/rounding.ts';
 
 type Dict = Record<string, unknown>;
@@ -43,4 +48,50 @@ export function bundleProblems(doc: Dict): string[] {
   const unnamed = list(doc.materials).map(m => isObject(m) ? String(m.name ?? '') : '').filter(n => !isAppearanceName(n));
   if (unnamed.length) out.push(`materials without an appearance name: ${[...new Set(unnamed)].slice(0, 6).join(', ')}`);
   return out;
+}
+
+export function faceAppearanceProblems(source: Dict, bundled: Dict, raw?: Buffer, packed?: Buffer): string[] {
+  const groups = (doc: Dict, bin?: Buffer) => {
+    const meshes = list(doc.meshes).filter(isObject), accessors = list(doc.accessors);
+    const positionOf = (p: Dict) => isObject(p.attributes) && typeof p.attributes.POSITION === 'number' ? p.attributes.POSITION : null;
+    const ids = [...new Set(meshes.flatMap(m => list(m.primitives).filter(isObject).map(positionOf)))].filter(i => i !== null).sort((a, b) => a - b);
+    const quantize = !list(doc.extensionsRequired).includes(EXTENSION) && list(bundled.extensionsRequired).includes(EXTENSION);
+    const owners = meshOwners(doc);
+    return meshes.flatMap((mesh, index) => {
+      const nodes = owners.get(index) ?? [], primitives = list(mesh.primitives).filter(isObject);
+      const points = primitives.map(positionOf).map(i => bin && i !== null && accessors[i] ? accessorValues(accessorData(doc, bin, i)) : null);
+      const grid = quantize && nodes.length && points.some(Boolean) ? positionGrid(points.filter(p => p !== null)) : null;
+      const transforms = nodes.map(n => [n.name, grid ? mul(nodeMatrix(n), grid.dequantize) : nodeMatrix(n)]);
+      const part = String(extrasOf(mesh).part ?? mesh.name ?? index);
+      return primitives.map((row, group) => {
+        const material = row.material === undefined ? null : list(doc.materials)[numberValueOf(row.material)];
+        const position = positionOf(row), binding = row.indices ?? position, values = points[group];
+        const accessor = binding === null ? null : accessors[numberValueOf(binding)];
+        const count = isObject(accessor) ? numberValueOf(accessor.count) : 0;
+        const indices = bin && isObject(accessor) && accessor.bufferView !== undefined
+          ? cyclicFaceHash(row.indices === undefined ? Uint32Array.from({ length: count }, (_, i) => i) : accessorValues(accessorData(doc, bin, numberValueOf(row.indices)))) : '';
+        const key = values
+          ? createHash('sha256').update(JSON.stringify(transforms)).update(grid ? values.map(grid.encode) : values).digest('hex')
+          : position === null ? null : ids.indexOf(position);
+        return { part, index, group, indices, key, name: isObject(material) ? String(material.name ?? '') : '', faces: count / 3 };
+      });
+    });
+  };
+  const before = groups(source, raw), after = groups(bundled, packed), problems: string[] = [];
+  for (const [i, expected] of before.entries()) {
+    const actual = after[i];
+    if (expected.name !== actual?.name || expected.part !== actual.part || expected.index !== actual.index || expected.group !== actual.group || expected.faces !== actual.faces) {
+      problems.push(`${expected.part} mesh ${expected.index} group ${expected.group} faces 1-${expected.faces}: expected ${expected.name || 'no appearance'}, got ${actual?.name || 'no appearance'} on ${actual?.faces ?? 0} faces`);
+    } else if (expected.indices !== actual.indices || expected.key !== actual.key) {
+      problems.push(`${expected.part} mesh ${expected.index} group ${expected.group} faces 1-${expected.faces}: different faces carry ${expected.name}`);
+    }
+  }
+  if (after.length > before.length) problems.push('unexpected face groups in the bundle');
+  return problems;
+}
+
+export function requireSameAppearances(source: string, bundled: string): void {
+  const [before, raw] = readGlb(source), [after, packed] = readGlb(bundled);
+  const issues = faceAppearanceProblems(before, after, raw, packed);
+  if (issues.length) throw new OperationError(issues.join('\n'));
 }

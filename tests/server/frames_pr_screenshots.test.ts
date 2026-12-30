@@ -81,13 +81,13 @@ test('a join shows the same sample, build and step on both sides, in whatever or
   const [view] = HINGE as [Join], seen: unknown[] = [], shown = 'sample A, configuration CODE_A, step hinge';
   const answer = (dir: string, samples: string, red = 0, code = 'CODE_') => ({ ok: true, frames: [...samples].flatMap(sample => ['start', 'middle-1', 'end'].map(moment => ({ sample, code: code + sample, step: 'hinge', moment, png: save(dir, `${sample}-${moment}.png`, sample === 'A' ? [red, 0, 0] : [0, 0, red]) }))) });
   const capture = (order: Record<string, string>): pr.Capture => (side, _, dir, pins) => { seen.push([side.label, ...pins]); return Promise.resolve(new Map([[view.key, pr.joinFrame(view, answer(dir, order[side.label] ?? '', side.label === 'before' ? 250 : 240), pins.get(view.key))]])); };
-  assert.deepEqual(pr.joinRequest(view), { op: 'render', dataset: 'sample', id: 'door-hinge' });
+  assert.deepEqual(pr.joinRequest(view), { op: 'camera', mode: 'motion', dataset: 'sample', id: 'door-hinge' });
   const { views: [row] } = await compare(HINGE, capture({ before: 'AB', after: 'BA' }));
   assert.deepEqual([seen, row?.shows, halves(row?.file ?? '')], [[['before'], ['after', [view.key, shown]]], shown, [[250, 0, 0], [240, 0, 0]]]);
   await assert.rejects(compare(HINGE, capture({ before: 'AB', after: 'B' })), /has no end frame of sample A, configuration CODE_A, step hinge, which the before side shows/);
   assert.deepEqual([view, pr.parseView('join:sample/door-hinge') as Join].map(one => path.basename(pr.joinFrame(one, answer(out, 'AB')).png)), ['A-end.png', 'A-start.png']);
   assert.throws(() => pr.joinFrame(view, answer(out, 'A', 0, 'OTHER_'), shown), /no end frame of sample A, configuration CODE_A/);
-  assert.throws(() => pr.joinFrame(view, { ok: false, refusals: [{ code: 'NO_RENDER_STEP' }] }), /refused.*NO_RENDER_STEP/);
+  assert.throws(() => pr.joinFrame(view, { ok: false, problems: [{ code: 'NO_RENDER_STEP' }] }), /refused.*NO_RENDER_STEP/);
   assert.throws(() => pr.joinFrame(view, { ok: true, frames: [] }), /no end frame/);
 });
 test('each side is taken from its own commit, in a folder that is gone afterwards', async () => {

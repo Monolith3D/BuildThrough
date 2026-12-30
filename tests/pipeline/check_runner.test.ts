@@ -135,6 +135,7 @@ test('the JS runner compiles the browser modules first, stops on one that does n
   try {
     for (const directory of ['core', 'scripts', 'server']) fs.mkdirSync(path.join(root, directory));
     fs.copyFileSync(path.join(BUILDER, 'scripts/run_js_tests.ts'), path.join(root, 'scripts/run_js_tests.ts'));
+    fs.copyFileSync(path.join(BUILDER, 'scripts/site_profile_env.ts'), path.join(root, 'scripts/site_profile_env.ts'));
     fs.writeFileSync(path.join(root, 'server/browser_build.ts'),
       `export * from ${JSON.stringify(pathToFileURL(path.join(BUILDER, 'server/browser_build.ts')).href)};\n`);
     fs.writeFileSync(path.join(root, 'package.json'), '{"private": true, "type": "module"}\n');
@@ -202,6 +203,7 @@ test('the JS runner fails a file over its time limit when the processors were id
     // A partial checkout: no browser project, so the runner compiles nothing. One file that takes a second and a half.
     fs.mkdirSync(path.join(root, 'scripts'));
     fs.copyFileSync(path.join(BUILDER, 'scripts/run_js_tests.ts'), path.join(root, 'scripts/run_js_tests.ts'));
+    fs.copyFileSync(path.join(BUILDER, 'scripts/site_profile_env.ts'), path.join(root, 'scripts/site_profile_env.ts'));
     fs.writeFileSync(path.join(root, 'package.json'), '{"private": true, "type": "module"}\n');
     fs.mkdirSync(path.join(root, 'core'));
     fs.writeFileSync(path.join(root, 'core/slow.test.ts'), "import { test } from 'node:test';\ntest('slow', async () => { await new Promise(done => setTimeout(done, 1500)); });\n");
@@ -462,7 +464,8 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
       .verify(code, [{ files: ['**/*.ts'], plugins: { garden: garden ?? {} }, rules: { 'garden/boundaries': 'error', 'garden/no-project-names': 'error', 'garden/no-test-timers': 'error' } }], path.join(BUILDER, file))
       .map(message => `${String(message.line)} ${String(message.ruleId)}`);
     assert.deepEqual(lint('core/x.ts', `import a from '../server/a.ts';\nimport b from './b.js';\nexport { c } from '../builder/c.js';`), ['1 garden/boundaries', '3 garden/boundaries']);
-    assert.deepEqual(lint('server/x.ts', `import a from '../pipeline/a.ts';\nawait import('../core/a.support.ts');\nawait import('../serve.ts');`), ['2 garden/boundaries', '3 garden/boundaries']);
+    assert.deepEqual(lint('server/x.ts', `import a from '../pipeline/a.ts';\nawait import('../core/a.support.ts');\nawait import('../serve.ts');`), ['1 garden/boundaries', '2 garden/boundaries', '3 garden/boundaries']);
+    assert.deepEqual(lint('pipeline/x.ts', "import a from '../server/a.ts';"), []);
     assert.deepEqual(lint('serve.ts', `import a from './server/a.ts';`), []);
     assert.deepEqual(lint('core/x.test.ts', `import { setTimeout as sleep } from 'node:timers/promises';\nawait new Promise(done => setTimeout(done, 10));\nconst poll = setInterval(look, 5);\nawait page.waitForTimeout(100);\nconst real = globalThis.setTimeout;\nglobalThis['setInterval'](look, 5);\nawait import('node:timers/promises');\nconst { setTimeout: later } = globalThis;\nimport { setInterval as every } from 'node:timers';\nconst { 'setTimeout': quoted } = globalThis;\nimport { setTimeout as local } from 'fake/timers/promises';`),
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(line => `${String(line)} garden/no-test-timers`));

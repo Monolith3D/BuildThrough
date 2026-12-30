@@ -3,12 +3,11 @@ import { OperationError, errorText } from '../server/errors.ts';
 import { isInside, resolvePath, slashRelative } from '../server/files.ts';
 import { compareCodePoints, filledText, isFilled, isObject } from '../server/json_value.ts';
 import { objectKeys, type JsonObject } from '../server/storage_json.ts';
-import { DatasetPathError, resolveContainedDatasetPath } from '../server/dataset_documents.ts';
+import { DatasetPathError, registryConfig, resolveContainedDatasetPath } from '../server/dataset_documents.ts';
 import { projectsRegistry, spec, type ProjectFileKind } from '../server/project_files.ts';
 import { DATASET_ID_RE, DERIVED_FILES as SHARED_DERIVED_FILES, validateDatasetRegistry } from '../core/dataset-schema.ts';
 
-const DEFAULT_ROOT = resolvePath(path.join(import.meta.dirname, '..'));
-export const registryConfig = { BUILDER_ROOT: DEFAULT_ROOT };
+export { registryConfig };
 export const DERIVED_FILES: Readonly<Record<string, string>> = SHARED_DERIVED_FILES;
 
 export class DatasetRegistryError extends OperationError {}

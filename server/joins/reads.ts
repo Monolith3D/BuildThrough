@@ -15,11 +15,12 @@ import { errMsg, into, isRecord, occName as nameOf, pushTo, realOf, sha256 } fro
 import { type Box, type Vec3, add, asVec3, boxCorners, boxDistance, boxOf, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, mul, parseDirection, projectionsOverlap, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unit } from './vec.ts';
 import { checkFromSeat, declaredFlex } from './geometry.ts';
 import { type FrameRotation, sameTransform, standingBox } from './working.ts';
+import { READ_OPS } from './ops.ts';
 export { closeReads, killReads } from './engine.ts';
 export { ReadsWorker, ReadsWorkerGone, placementsFrame, seatOffset } from './solidcraft.ts';
 
 type Json = Record<string, unknown>;
-export const READ_OPS = new Set(['distance', 'neighbours', 'obstruction', 'features', 'section', 'free-directions', 'brep', 'rest-faces', 'faces']);
+export { READ_OPS };
 
 const TOUCH_MM = 0.02;
 const MAX_REACH_MM = 400;

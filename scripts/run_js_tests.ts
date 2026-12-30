@@ -5,6 +5,7 @@ import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { run } from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PLUGINS_ENV, profileProjectFolders, siteProfileEnv } from './site_profile_env.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const ALIAS = '@builder/';
@@ -36,20 +37,12 @@ registerHooks({
 const TEST_DIRS = ['core', 'builder', 'scripts', 'tests/server', 'tests/pipeline'];
 const TEST_SUFFIXES = ['.test.ts'];
 const RELEASED_ENV = 'BUILDER_RELEASED_PROJECTS';
-const PLUGINS_ENV = 'BUILDER_PLUGINS';
-const STANDARD_COMPONENTS_ENV = 'BUILDER_STANDARD_COMPONENTS';
 const PROJECT_DOCUMENT = 'project.json';
 const FLAGS = ['--require-step-kernel', '--full'];
 const FILE_LIMIT_SECONDS = 60;
 const IDLE_FLOOR = 0.4;
 const FULL_ONLY_REASON = 'full only';
 const KERNEL = 'core/step-assembly-kernel.test.ts';
-const LONGER: Record<string, { seconds: number; why: string }> = {
-  'tests/server/joins_lean_history.test.ts': { seconds: 120, why: 'one case writes 80 revisions of a 45 MB graph, each synced to disk' },
-  'tests/server/joins.test.ts': { seconds: 120, why: 'it compiles a design of 1,026 builds three times, and the gate plays every page of each' },
-  'tests/server/studio_import_promotion_geometry.test.ts': { seconds: 120, why: 'every case runs a real fixture import and promotion end to end' },
-  'tests/pipeline/builder_progress_switch.test.ts': { seconds: 120, why: 'three walks through the served Builder, each building guide progress first' },
-};
 const ALONE: Record<string, string> = {
   'tests/pipeline/builder_journey.test.ts': 'it holds a real browser to waits of a few seconds',
   'tests/pipeline/theme_parity.test.ts': 'it runs three Playwright theme walkthroughs in a real browser',
@@ -97,33 +90,8 @@ const uniqueResolved = (folders: Iterable<string>): string[] => [...new Set([...
 const expandProjectFolders = (roots: readonly string[]): string[] => uniqueResolved(roots.flatMap(root =>
   !isDir(root) ? [] : existsSync(join(root, PROJECT_DOCUMENT)) ? [root] : readdirSync(root).sort().map(n => join(root, n)).filter(c => existsSync(join(c, PROJECT_DOCUMENT)))));
 
-function siteProjectFolders(file: string): string[] {
-  const abs = resolve(file);
-  if (!existsSync(abs) || !statSync(abs).isFile()) return [];
-  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-  const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['projects']) ? (doc as Record<string, unknown>)['projects'] as unknown[] : [];
-  return listed.flatMap(e => typeof e === 'object' && e !== null && !Array.isArray(e) && typeof (e as Record<string, unknown>)['path'] === 'string'
-    ? [resolve(dirname(abs), (e as Record<string, unknown>)['path'] as string)] : []).filter(f => existsSync(join(f, PROJECT_DOCUMENT)));
-}
-
-function sitePluginFolders(file: string): string[] {
-  const abs = resolve(file);
-  if (!existsSync(abs) || !statSync(abs).isFile()) return [];
-  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-  const listed = typeof doc === 'object' && doc !== null && !Array.isArray(doc) && Array.isArray((doc as Record<string, unknown>)['plugins']) ? (doc as Record<string, unknown>)['plugins'] as unknown[] : [];
-  return listed.flatMap(e => typeof e === 'string' && e.trim() ? [resolve(dirname(abs), e)] : []);
-}
-
-function siteStandardComponentsDir(file: string): string | null {
-  const abs = resolve(file);
-  if (!existsSync(abs) || !statSync(abs).isFile()) return null;
-  const doc: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-  const raw = typeof doc === 'object' && doc !== null && !Array.isArray(doc) ? (doc as Record<string, unknown>)['standardComponents'] : null;
-  return typeof raw === 'string' && raw.trim() ? resolve(dirname(abs), raw) : null;
-}
-
 export function externalTestDirs(options: ExternalOptions = {}): { projects: string[]; dirs: string[] } {
-  const raw = options.projects?.length ? options.projects.map(e => resolve(e)) : options.site ? siteProjectFolders(options.site)
+  const raw = options.projects?.length ? options.projects.map(e => resolve(e)) : options.site ? profileProjectFolders(options.site)
     : (process.env[RELEASED_ENV] ?? '').split(delimiter).filter(Boolean).map(e => resolve(ROOT, e));
   const projects = expandProjectFolders(raw);
   const dirs = projects.map(f => join(f, 'checks', 'tests')).filter(isDir);
@@ -203,12 +171,10 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   if (parsed.projects.length || parsed.site) process.env[RELEASED_ENV] = external.projects.join(delimiter);
-  const resolvedPlugins = parsed.plugins.length ? parsed.plugins.map(e => resolve(e)) : parsed.site ? sitePluginFolders(parsed.site) : [];
-  if (resolvedPlugins.length && (parsed.plugins.length || !process.env[PLUGINS_ENV])) process.env[PLUGINS_ENV] = uniqueResolved(resolvedPlugins).join(delimiter);
-  const siteStandard = parsed.site ? siteStandardComponentsDir(parsed.site) : null;
-  if (siteStandard && !process.env[STANDARD_COMPONENTS_ENV]) process.env[STANDARD_COMPONENTS_ENV] = siteStandard;
+  if (parsed.plugins.length) process.env[PLUGINS_ENV] = uniqueResolved(parsed.plugins.map(e => resolve(e))).join(delimiter);
+  if (parsed.site) Object.assign(process.env, siteProfileEnv(parsed.site));
 
-  const longer: Record<string, { seconds: number; why: string }> = { ...LONGER };
+  const longer: Record<string, { seconds: number; why: string }> = {};
   const aloneMap: Record<string, string> = { ...ALONE };
   for (const dir of external.dirs) {
     const cfgPath = join(dir, 'runner.json');

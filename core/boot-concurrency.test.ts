@@ -61,7 +61,7 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async()=>{},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
     openModel:async(loader:{loadAsync:(path:string)=>unknown},_id:string,[index]:[string],parts:unknown)=>(await Promise.all([loader.loadAsync(index),parts]))[0],
     loadShapes:async(_files:unknown,_show:unknown,_others:unknown,beside:()=>Promise<unknown>)=>{events.push('shapes');await beside();},
-    recipeSizer:'recipe',sizeShapes:new Map(),recipeShapes:(doc:unknown)=>new Set(doc as string[]),SIZE_SHAPES_FILE:'size_shapes.glb',
+    sizeShapes:new Map(),SIZE_SHAPES_FILE:'size_shapes.glb',
     readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},
     buildMeshLib:()=>{events.push('mesh-library');return new Map();},
     MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
@@ -94,14 +94,17 @@ for(const first of ['documents','mesh']) test('independent project reads overlap
 });
 
 test('the shapes of a size are opened once the guide has told the sizes, and before the build asks for its files',async()=>{
-  const f=fixture(),told=(doc:string[])=>()=>{f.events.push('guide');f.ST.SIZES={sizer:'recipe',doc};};
+  const sizer={shapes:(doc:string[])=>new Set(doc)};
+  const f=fixture(),told=(doc:string[],own:object=sizer)=>()=>{f.events.push('guide');f.ST.SIZES={sizer:own,doc};};
   f.settle();
   await f.boot.loadDataset(f.loader,{...f.hooks,loadGuide:told(['long'])});
   assert.deepEqual(f.events.slice(f.events.indexOf('guide'),f.events.indexOf('shapes')+1),['guide','asset:p/size_shapes.glb','mesh-library','shapes']);
-  const plain=fixture();
-  plain.settle();
-  await plain.boot.loadDataset(plain.loader,{...plain.hooks,loadGuide:()=>{plain.ST.SIZES={sizer:'recipe',doc:[]};}});
-  assert.ok(!plain.events.includes('asset:p/size_shapes.glb'),'a recipe that names no shape has no such file');
+  for(const [label,own,doc] of [['an empty shape list',sizer,[]],['a sizer without stored shapes',{},['long']]] as const){
+    const plain=fixture();
+    plain.settle();
+    await plain.boot.loadDataset(plain.loader,{...plain.hooks,loadGuide:()=>{plain.ST.SIZES={sizer:own,doc};}});
+    assert.ok(!plain.events.includes('asset:p/size_shapes.glb'),label+' opens no shapes file');
+  }
 });
 
 test('generated assets overlap and come with the shapes of the build, and all settle before the picture is made',async()=>{

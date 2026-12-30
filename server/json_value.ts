@@ -209,6 +209,16 @@ export function numberFrom(value: unknown): number {
   throw new WrongTypeError(`expected a number, got ${kindOf(value)}`);
 }
 
+export const OBJECTS_FIELD = 'objects';
+export function componentObjects(manifest: unknown): Map<string, string> {
+  const objects = new Map<string, string>();
+  for (const entry of isObject(manifest) ? objectKeys(manifest).map(key => manifest[key]) : []) {
+    const listed = isObject(entry) ? entry[OBJECTS_FIELD] : null;
+    if (isObject(listed)) for (const comp of objectKeys(listed)) if (!objects.has(comp)) objects.set(comp, storedText(listed[comp]));
+  }
+  return objects;
+}
+
 export interface ManifestPartsOptions {
   onInvalidRoot?: (empty: boolean) => void;
   onInvalidEntry?: (entryId: string) => void;

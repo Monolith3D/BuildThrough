@@ -115,6 +115,23 @@ test('a build is checked once, at the size its shapes are drawn at, also when it
   assert.equal((await checkCameras('blocks', { config: { size: '300' } })).builds, 1);
 });
 
+test('a single headless build starts at the size drawn for ALL', () => {
+  project(own => {
+    own.matrix['axes'] = [{ id: 'size', fromDimensions: ['width'], values: [{ code: '100' }, { code: '200' }] }];
+    own.matrix['dimensions'] = [{ id: 'width', label: 'Width', unit: 'mm', min: 100, max: 200, step: 100, default: 100 }];
+    for (const row of own.matrix['rows'] as object[]) Object.assign(row, { cells: {} });
+  });
+  fs.writeFileSync(path.join(scratch, String(made), 'model/size_recipe.json'), JSON.stringify({ axis: 'build', families: { ALL: { size: { width: 200 } } } }));
+  assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '200' }]);
+  fs.rmSync(path.join(scratch, String(made), 'model/size_recipe.json'));
+  fs.writeFileSync(path.join(scratch, String(made), 'model/custom_recipe.json'), JSON.stringify({ format: 'monolith-size-recipe-v1', axis: 'build', families: { ALL: { size: { width: 200 } } } }));
+  fs.writeFileSync(path.join(scratch, String(made), 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: { label: 'Blocks', sizes: 'custom_recipe.json' }, settings: {} }));
+  assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '200' }], 'the headless builder finds a custom-named size recipe through sizeRecipeFile');
+  fs.writeFileSync(path.join(scratch, String(made), 'model/custom_other.json'), JSON.stringify({ schema: 1 }));
+  fs.writeFileSync(path.join(scratch, String(made), 'project.json'), JSON.stringify({ format: 'builder-project-v1', id: 'blocks', registry: { label: 'Blocks', sizes: 'custom_other.json' }, settings: {} }));
+  assert.deepEqual(bootHeadlessBuilder('blocks').configs, [{ size: '100' }], 'a custom sizing file in another format falls back to the matrix default');
+});
+
 test('a drawn thing is still in the picture when its build is opened again', async () => {
   registerSmartObjectDriver('test-flag', { create: () => ({ meshes: [new Mesh(new BoxGeometry(4, 4, 4))], apply() {} }) });
   const guide = project(own => {

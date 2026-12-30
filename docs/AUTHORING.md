@@ -1,12 +1,12 @@
 # Authoring a guide
 
-For the authoring agent (`joins_guide`). Disassemble CAD one removal per join from the rest. BuildThrough reverses removals into forward steps for live playback.
+For the authoring agent (`bt guide`). Disassemble CAD one removal per join from the rest. BuildThrough reverses removals into forward steps for live playback.
 
 Core rules:
 
 - **Name the pieces, never when they go.** The engine loads them as a magazine: on their axis, the one nearest its seat first, hole by hole, bolts across. A guide that plays otherwise is refused ([Magazines](#magazines)).
 - **Overlap where the CAD seats a part is the design.** Inserts, threads, press fits, and clamped seats are intended. Never list, accept, or ask about them. Only travel hits beyond the seat are collisions.
-- **Earlier decisions stand.** Read preferences (`joins_guide` with `dataset`), the knowledge folder, and join reasons first. Record join why on the join, project decisions in the knowledge folder.
+- **Earlier decisions stand.** Read what is settled (`bt guide <project>`), the knowledge folder, and join reasons first. Record join why on the join, project decisions in the knowledge folder.
 - **Findings inform, never refuse.** Decide like a builder at a desk, record why, and keep moving (`unchecked` is never a pass). Only a wrong magazine is refused.
 - **Authority runs one way:** CAD, motion, cameras, text. Never flip or move a part to show a face.
 
@@ -33,12 +33,19 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 1. **Discover CAD.** Inspect STEP assemblies/parts (or CAD MCP). Report what exists, what is missing, and variant separation before writing files.
 2. **Sources and assumptions.** Ask which local sources (docs, BOM, notes) you may read, log paths in the knowledge folder, and state assumptions. Never web-search without permission.
 3. **Configurations.** Confirm options (variants, sizes, kits, add-ons), valid combinations, and part mapping. An option added later goes last in the build code, and its default is what the builds were before: a saved link without it opens with that default.
-4. **Matrix and import.** Run `node scripts/import_project.ts` (then `--promote`), edit `<project-folder>/model/decision_matrix.json`, re-import, and verify Configure and BOM. Say which round parts are fasteners with `node scripts/part_facts.ts`. **Checkpoint:** Configure and BOM.
+4. **Matrix and import.** Run `bt import` (then `bt apply --promote`), edit `<project-folder>/model/decision_matrix.json`, re-import, and verify Configure and BOM. Say which round parts are fasteners with `bt apply --fastener <part>`. **Checkpoint:** Configure and BOM.
 5. **Stages.** Propose stages in build order: bench units, then main-assembly installs. **Checkpoint:** stage list and order.
 6. **Steps and motion.** Plan backwards ([Writing a stage](#writing-a-stage)), ground each unit (`rests`), and prove sweeps clear (`check`, `invariants`).
-7. **Camera style.** Confirm cover angles, bench framing, projection, and zoom on key steps, log in the knowledge folder, and apply via `joins_camera`. **Checkpoint:** camera style.
+7. **Camera style.** Confirm cover angles, bench framing, projection, and zoom on key steps, log in the knowledge folder, and apply via `set-camera`. **Checkpoint:** camera style.
 8. **Iterate.** Run `build` for live playback, log steers, fix findings in batches, and repeat until clean.
 9. **Walkthrough.** Verify desktop and phone: switch configs, check BOM counts/names, open a downloaded STEP file, and step every stage.
+
+## Files you write in a project
+
+- **`<project-folder>/project.json`**: `id`, name (`registry.label`) and `settings`. `import_project.ts --promote` makes it.
+- **`<project-folder>/model/decision_matrix.json`**: `axes` are the options, `dimensions` the free sizes, `rows` say which options need or leave out which parts.
+- **`<project-folder>/model/bom_rules.json`**: how the parts list names, groups and leaves out parts, and which are bought.
+- **`<project-folder>/guide/form.json`**: questions of the Guided setup, off unless the site turns it on.
 
 ## Two projects as one build
 
@@ -77,7 +84,7 @@ beside that build, which stays out of Configure, the parts list and the download
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
 - **Join:** removes `inputs` outward (`how.dir`) from `base` (`rest`, part, or unit) to form `result`.
 - **Unit:** removed whole, built on one bench face (`rests`, its camera floor), and installed whole.
-- **Chapter:** a stage of joins played in `walk` order.
+- **Stage:** joins played together in `walk` order. A join names its stage in the field `chapter`.
 
 Plan backwards: the first removal is the last step. Insert deeper removals earlier via `{ "result": "rest" }` and rebase the consumer, or `move` with `after: "rest"`:
 
@@ -103,9 +110,9 @@ Plan backwards: the first removal is the last step. Insert deeper removals earli
 
 ## Writing a stage
 
-Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts/joins.ts serve` stays warm).
+Backticked ops are commands: `bt check <project> <join>`. `bt ops` lists them, `bt schema <op>` shows fields and an example, `bt edit` writes, `bt look` takes pictures, and `bt verify` runs the release checks. `bt` is `node bin/bt.mjs`.
 
-- **Inspect:** read notes, `graph` (`last` marks the unfinished chapter closest to assembled), `report`, `compile` (`write: false`), `inventory`, and batched geometry reads.
+- **Inspect:** read notes, `graph` (`last` marks the last named stage), `report`, `compile` (`write: false`), `inventory`, and batched geometry reads.
 - **Plan and ground:** pick removal order, clear direction or pivot, and bench units. Check `rest-faces`: default to the largest stable footprint (or print-bed face for a lone printed part) with work reachable. Use `hand: true` only when no face is stable.
 - **Write in batches:** write a stage in one `batch`, share values (`set-var`), name a stack or a pattern in one input, and set titles/cameras. Review blast radius (`stale`, `staleCameras`, `stageContinuity`), `motions`, `camera`, and lint.
 - **Verify and build:** test fixes with `check` `propose`, then `check` until parts arrive `clear` or `accepted`. `check` measures what has no answer yet, with `propose` the joins it changes. A write lists the joins it `changes`. Run `build` early.
@@ -125,10 +132,11 @@ Backticked ops run via MCP or `node scripts/joins.ts '<request>'` (`node scripts
 
 ## Cameras
 
-A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg lens). Unset fields carry forward in the stage, or open from `home`.
+A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg lens). Unset fields carry forward in the stage, or open from `home`. A `view` or `zoom` needs a `reason`, and so does each entry of `heads`.
 
 - Set a camera only where direction, aim, or zoom changes. Show insertions from the entering side, never below the bench.
-- Link repeated work to its first occurrence (`orientationLink`, exact or mirrored).
+- `GROUND(LEFT):FRONT+RIGHT` is a view of a unit that rests on its `LEFT` face, with that face down in the picture.
+- Link repeated work to its first occurrence: `orientationLink: { "join", "transform" }`, `identity` or `mirror-yz`, in place of `view`, `zoom` and `projection`.
 - Use `projection: "orthographic"` for gaps, flush edges, or single-axis offsets, perspective when two faces matter.
 - A stage tile uses its cover step's end camera, else its last step.
 

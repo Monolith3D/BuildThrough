@@ -34,11 +34,13 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
     bounds.set(comp,[lo,hi]);
     if(said.has(comp)){
       const vertices=Float64Array.from(meshes.flatMap(([,mesh])=>Array.from(mesh.vertices,value=>value*10)));
-      const fact=fastenerFact(vertices);
+      let offset=0;
+      const faces=meshes.flatMap(([,mesh])=>{const base=offset;offset+=mesh.vertices.length/3;return Array.from(mesh.faces,i=>i+base);});
+      const fact=fastenerFact(vertices,Int32Array.from(faces));
       if(fact) fasteners.set(comp,fact);
     }
   }
-  buildGeometry(Object.fromEntries(Object.entries(map).map(([comp,obj])=>[present(names.get(comp),'required scene asset value'),obj])),null,{root:work,log:()=>{}});
+  buildGeometry(map,null,{root:work,names,log:()=>{}});
   if(hash(fs.readFileSync(input.step))!==before) throw new Error('STEP changed during library intake');
   const folder=`${BUILDER_FILES.library}${input.id}`;
   const geometry=fs.readFileSync(path.join(work,'shared.glb'));

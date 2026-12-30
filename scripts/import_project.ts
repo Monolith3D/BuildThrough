@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import * as builderImport from '../server/studio_import.ts';
+import * as builderImport from '../pipeline/studio_import.ts';
 import { affectedJoins, importChanges, reachingParts, type AffectedJoin, type ImportChanges } from '../server/import_report.ts';
 import { partFactsLines } from '../server/part_facts.ts';
 import { errorText } from '../server/errors.ts';
