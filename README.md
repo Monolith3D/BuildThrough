@@ -14,7 +14,7 @@
 BuildThrough is two things:
 
 - **A web guide for the people who build your project.** They open it in a browser, choose their configuration, step through the assembly in 3D and download the parts list and files. This is the only user interface.
-- **A headless authoring toolkit for an AI agent.** There is no editor to click in. A coding agent takes your CAD apart through BuildThrough's tools (an MCP server and a command line), and you steer it by watching the guide play.
+- **A headless authoring toolkit for an AI agent.** There is no editor to click in. A coding agent takes your CAD apart through BuildThrough's tools (the `bt` command line), and you steer it by watching the guide play.
 
 Monolith Builder runs on BuildThrough with its own theme. Yours can too.
 
@@ -44,10 +44,10 @@ The agent takes the assembled CAD apart one removal at a time, and BuildThrough 
 You need:
 
 - **CAD that exports STEP.** Nothing is installed in the CAD program. If it has an MCP server of its own, connect that too, and the agent reads layout and intent from it.
-- **An AI coding agent** that can use MCP tools.
-- **What you know about the project.** `joins_guide` tells the agent where the project's knowledge folder is. Put notes there as plain text or Markdown, or link the folder to the notes you already keep.
+- **An AI coding agent** that can run commands.
+- **What you know about the project.** `bt guide <project>` tells the agent where the project's knowledge folder is. Put notes there as plain text or Markdown, or link the folder to the notes you already keep.
 
-The agent measures the CAD with OpenCascade. Set it up once, and keep both settings in the shell that runs the import and the join tools:
+The agent measures the CAD with OpenCascade. Set it up once, and keep both settings in the shell that runs `bt`:
 
 ```sh
 python3 -m venv .venv-occt
@@ -57,8 +57,8 @@ export JOINS_CAD_SOURCE_ROOT=<folder-for-imported-step-files>
 ```
 
 1. Export the assembled project as STEP, one file or one per configuration.
-2. Run `node scripts/import_project.ts <project> --project-dir <project-folder>`. The first run names the folder to put the STEP export in. With the export there, it shows what the import would make, and `--promote` writes the project. It then lists round parts that may be fasteners.
-3. Connect your agent to the join tools, an MCP server started with `node scripts/joins_mcp.ts --projects <project-folder>`, and ask it to author the guide. It follows [docs/AUTHORING.md](docs/AUTHORING.md).
+2. Run `node bin/bt.mjs import <project> --project-dir <project-folder>`. The first run names the folder to put the STEP export in. With the export there, it shows what the import would make, and `node bin/bt.mjs apply <project> --promote --project-dir <project-folder>` writes the project. It then lists round parts that may be fasteners.
+3. Open your agent in the BuildThrough folder, tell it to run `node bin/bt.mjs --projects <project-folder>`, and ask it to author the guide. It follows [docs/AUTHORING.md](docs/AUTHORING.md).
 
 ## Contributing
 

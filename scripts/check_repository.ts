@@ -26,7 +26,7 @@ export const BOUNDARY_DATA_KEYS: readonly string[] = ['stepWhy', 'evidence', 'co
 
 const GITHUB_FILE_LIMIT = 100 * 1024 * 1024, ROOT_REVIEW_RULES_FILE = 'AGENTS.md';
 const TEXT_SUFFIXES = new Set(['.css', '.csv', '.html', '.js', '.json', '.md', '.mjs', '.mts', '.py', '.svg', '.txt', '.ts', '.yml', '.yaml']);
-const ALLOWED_ROOT_DIRS = new Set(['.github', '.githooks', '_design', 'assets', 'builder', 'core', 'docs', 'pipeline', 'scripts', 'server', 'sites', 'tests', 'themes', 'types', DATA_DIR.slice(0, -1)]);
+const ALLOWED_ROOT_DIRS = new Set(['.github', '.githooks', '_design', 'assets', 'bin', 'builder', 'core', 'docs', 'pipeline', 'scripts', 'server', 'sites', 'tests', 'themes', 'types', DATA_DIR.slice(0, -1)]);
 const ALLOWED_ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'license', 'notice', 'package-lock.json', 'eslint.config.js', 'package.json', 'pnpm-lock.yaml', 'pyproject.toml', 'readme.md', 'tsconfig.json', 'tsconfig.node.json', 'tsconfig.tests.json']);
 const FORBIDDEN_PARTS = new Set(['.transactions', '_backup', '_history', '_work', '__pycache__']);
 const LOCAL_DEPENDENCY_DIRS = new Set(['.venv', 'node_modules']);

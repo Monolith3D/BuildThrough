@@ -22,6 +22,7 @@ const BROWSER = [
   'types/**/*.d.ts',
 ];
 const NODE = [
+  'bin/**/*.mjs',
   'scripts/**/*.ts',
   'pipeline/**/*.ts',
   'server/**/*.ts',

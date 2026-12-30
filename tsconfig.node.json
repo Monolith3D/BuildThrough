@@ -23,6 +23,7 @@
     "types": ["node"]
   },
   "include": [
+    "bin/**/*.mjs",
     "scripts/**/*.ts",
     "pipeline/**/*.ts",
     "server/**/*.ts",
