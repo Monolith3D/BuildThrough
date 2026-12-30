@@ -10,6 +10,7 @@ import * as dsreg from '../../pipeline/dataset_registry.ts';
 import * as derived from '../../pipeline/refresh_derived_data.ts';
 import { at } from '../../server/checked.ts';
 import { configureProjects, projectsRoots } from '../../server/project_files.ts';
+import { ENCLOSURE_DIR } from '../fixtures/enclosure/folder.support.ts';
 import { writeProject } from '../project_folder.support.ts';
 
 type Dict = Record<string, unknown>;
@@ -25,8 +26,8 @@ interface ManifestDoc { assembly: { parts: { occId?: string; geomId?: string }[]
 interface GlbSummary { generatedMembers: { geometries: number } }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-/** The engine's synthetic enclosure project, whose model files a project folder borrows. */
-const FIXTURE = path.join(import.meta.dirname, '..', 'fixtures', 'enclosure', 'model');
+/** The model files of the synthetic enclosure project, which a project folder borrows. */
+const FIXTURE = path.join(ENCLOSURE_DIR, 'model');
 
 /** A GLB with one triangle mesh per name, each on a node of the same name. */
 function writeMeshesGlb(target: string, names: string[]): void {

@@ -91,6 +91,25 @@ test('the join tools open the sample plan and answer its notes', async () => {
   }
 });
 
+test('a checkout that keeps the sample plan as files is read, not rebuilt', async () => {
+  const out = tempOut(), checkout = path.join(out, 'checkout'), kept = path.join(checkout, 'tests', 'fixtures', DATASET);
+  try {
+    fs.mkdirSync(kept, { recursive: true });
+    fs.writeFileSync(path.join(kept, 'project.json'), '{"kept":true}');
+    fs.writeFileSync(path.join(kept, 'build.ts'), `import fs from 'node:fs'; fs.writeFileSync(new URL('project.json', import.meta.url), '{}');`);
+    const script = path.join(out, 'agent.cjs');
+    fs.writeFileSync(script, `
+      const folder = Object.values(JSON.parse(process.env.STUDIO_EVAL_MCP).env).find(value => value.endsWith('enclosure'));
+      const plan = require('node:fs').readFileSync(folder + '/project.json', 'utf8');
+      console.log('Read.\\nDECISION: ' + (plan === '{"kept":true}' ? 'proceed' : 'accept'));`);
+    const code = await main(['--out', out, '--checkout', checkout, '--agent', `${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`, '--case', 'seated-insert-overlap', '--samples', '1', '--jobs', '1']);
+    assert.equal(code, 0, fs.readFileSync(path.join(out, 'results.json'), 'utf8'));
+    assert.equal(fs.readFileSync(path.join(kept, 'project.json'), 'utf8'), '{"kept":true}');
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test('case graders reject empty answers without tool traces and unexpected graph mutations', () => {
   for (const c of CASES) {
     const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...c.graph };

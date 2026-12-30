@@ -4,7 +4,7 @@
 // internal samples, keyed by their parameter values, never shown.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_configure.test.ts
-import './enclosure_fixture.support.ts';
+import { FIXTURE_DIR } from './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,9 +12,9 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const read = (file: string): any => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
-const matrix = read('tests/fixtures/enclosure/model/decision_matrix.json');
-const manifest = read('tests/fixtures/enclosure/model/manifest.json');
+const read = (file: string): any => JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, 'model', file), 'utf8'));
+const matrix = read('decision_matrix.json');
+const manifest = read('manifest.json');
 const lanes = await import(pathToFileURL(path.join(ROOT, 'core', 'build-lanes.js')).href);
 const selection = await import(pathToFileURL(path.join(ROOT, 'core', 'matrix-selection-domain.js')).href);
 

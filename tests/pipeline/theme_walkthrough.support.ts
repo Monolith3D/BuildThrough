@@ -12,9 +12,10 @@ import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { PROJECT_DOCUMENT } from '../../server/project_files.ts';
 import { guideOf } from '../../core/guide.support.ts';
 import { guideText } from '../../server/guide_file.ts';
+import { ENCLOSURE_DIR } from '../fixtures/enclosure/folder.support.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
-const FIXTURE_ENCLOSURE = path.join(ROOT, 'tests', 'fixtures', 'enclosure', 'model');
+const FIXTURE_ENCLOSURE = path.join(ENCLOSURE_DIR, 'model');
 const MESA_VENDOR = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
 
 export interface WalkthroughSnapshot {

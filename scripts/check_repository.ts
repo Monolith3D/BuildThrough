@@ -166,7 +166,7 @@ const BUILTIN_NEUTRALITY_RE = new RegExp(`${NO_ALNUM_BEFORE}(?:${BUILTIN_NEUTRAL
 interface NeutralityAllowance { terms: ReadonlySet<string>; max: number }
 const allowEntry = (max: number, ...terms: string[]): NeutralityAllowance => ({ terms: new Set(terms.map(normTerm)), max });
 const BUILTIN_NEUTRALITY_ALLOW_GLOBS: ReadonlyArray<readonly [string, NeutralityAllowance]> = [
-  ['tests/fixtures/enclosure/*', allowEntry(352, T_EXT)],
+  ['tests/fixtures/enclosure/*', allowEntry(5, T_EXT)],
   ['tests/server/joins*.test.ts', allowEntry(9, T_EXT)],
 ];
 

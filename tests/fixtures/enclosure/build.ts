@@ -5,9 +5,8 @@
 // size, FL on the flying frame and FI on the fixed one. Every other part is a box placed from the frame's box, and the
 // size recipe stretches that box with the build size. Every fact is written here from the layout, nothing comes from a
 // project's CAD.
-// The files are committed: rerun after changing this script (after the browser build, which it reads).
-//
-// Run from the repository root: node tests/fixtures/enclosure/build.ts
+// Nothing it writes is committed: folder.support.ts calls it while the tests run.
+// It reads the browser build.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,9 +20,6 @@ type Rot = [Vec, Vec, Vec];
 type Family = 'FL' | 'FI';
 
 export const DATASET = 'enclosure';
-const HERE = import.meta.dirname;
-const PROJECT_DIR = path.join(HERE, 'model');
-const JOINS_DIR = path.join(HERE, 'guide', 'joins');
 
 /** The stored samples: family, build x, y, z and the CAD tree that holds each. The first of a family is its reference. */
 const SAMPLES: { family: Family; x: number; y: number; z: number; tree: string }[] = [
@@ -450,16 +446,19 @@ const write = (file: string, data: unknown, indent?: number): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, Buffer.isBuffer(data) ? data : JSON.stringify(data, null, indent) + '\n');
 };
-write(path.join(HERE, 'project.json'), project, 1);
-write(path.join(PROJECT_DIR, 'manifest.json'), manifest);
-write(path.join(PROJECT_DIR, 'decision_matrix.json'), decisionMatrix);
-write(path.join(PROJECT_DIR, 'appearances.json'), appearances, 1);
-write(path.join(PROJECT_DIR, 'size_recipe.json'), recipe);
-write(path.join(PROJECT_DIR, 'fusion_identity.json'), identity);
-write(path.join(PROJECT_DIR, 'shared.glb'), glb);
-write(path.join(PROJECT_DIR, 'face_groups.json'), { format: 'monolith-face-groups-v1', groups: faceGroups });
-write(path.join(PROJECT_DIR, 'derived', 'bbox_index.json'), bbox);
-write(path.join(JOINS_DIR, 'facts.json'), facts);
-write(path.join(JOINS_DIR, 'directional.json'), directionalFacts, 1);
-write(path.join(JOINS_DIR, 'deflections.json'), deflections, 1);
-console.log(`${DATASET}: ${parts.length} parts in ${SAMPLES.length} trees, ${components.size} geometries, ${connections.length} connections`);
+
+/** Writes the project into `dir`. */
+export function writeEnclosure(dir: string): void {
+  write(path.join(dir, 'project.json'), project, 1);
+  write(path.join(dir, 'model', 'manifest.json'), manifest);
+  write(path.join(dir, 'model', 'decision_matrix.json'), decisionMatrix);
+  write(path.join(dir, 'model', 'appearances.json'), appearances, 1);
+  write(path.join(dir, 'model', 'size_recipe.json'), recipe);
+  write(path.join(dir, 'model', 'fusion_identity.json'), identity);
+  write(path.join(dir, 'model', 'shared.glb'), glb);
+  write(path.join(dir, 'model', 'face_groups.json'), { format: 'monolith-face-groups-v1', groups: faceGroups });
+  write(path.join(dir, 'model', 'derived', 'bbox_index.json'), bbox);
+  write(path.join(dir, 'guide', 'joins', 'facts.json'), facts);
+  write(path.join(dir, 'guide', 'joins', 'directional.json'), directionalFacts, 1);
+  write(path.join(dir, 'guide', 'joins', 'deflections.json'), deflections, 1);
+}
