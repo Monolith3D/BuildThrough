@@ -96,6 +96,7 @@ function pictures(value: unknown, found: string[] = []): string[] {
   return found;
 }
 
+const besideMarker = (folder: string, marker: string): boolean => isInside(resolvePath(folder), path.dirname(fs.realpathSync(marker)));
 const strings = (words: readonly string[]): string[] => words.map(String);
 const FULL_OPS = new Set(['invariants', 'gate']);
 async function run(request: Request, project: string, hooks: Hooks): Promise<Body> {
@@ -104,7 +105,7 @@ async function run(request: Request, project: string, hooks: Hooks): Promise<Bod
   const ask = async (own: Json): Promise<Body> => single((await answerAll([own], hooks))[0] as Answer, full);
   switch (command) {
     case 'guide': return { ok: true, data: preferencesOf(project) };
-    case 'status': return { ok: true, data: { writable: request.marker === undefined || fs.existsSync(request.marker), ...statusOf(project) } };
+    case 'status': return { ok: true, data: { writable: request.marker === undefined || (fs.existsSync(request.marker) && besideMarker(folderOf(project), request.marker)), ...statusOf(project) } };
     case 'find': return { ok: true, data: await find(project, words) };
     case 'show': return { ok: true, data: await show(project, words[0], words.slice(1)) };
     case 'diff': return { ok: true, data: diff(project, words[0], words[1], cwd) };
@@ -176,8 +177,7 @@ async function guarded(request: Request, work: () => Promise<Body>): Promise<Bod
   try {
     const held = marker === undefined ? null : markerText(marker);
     if (marker !== undefined) {
-      const root = held === null ? null : path.dirname(fs.realpathSync(marker));
-      const outside = projects.filter(project => { const own = folders.filter(folder => folder.project === project); return !root || !own.length || own.some(({ folder }) => !isInside(resolvePath(folder), root)); });
+      const outside = projects.filter(project => { const own = folders.filter(folder => folder.project === project); return held === null || !own.length || own.some(({ folder }) => !besideMarker(folder, marker)); });
       if (outside.length) closed(outside);
     }
     return await receipted(folders, marker, held, work);

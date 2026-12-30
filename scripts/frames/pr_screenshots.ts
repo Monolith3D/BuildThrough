@@ -291,8 +291,8 @@ export function frameToolsCapture(size: { width: number; height: number }): Chec
         steps.forEach((v, i) => found.set(v.key, { png: stepShotFile(v, String(jobs[i]?.out)) }));
       } finally { await server.stop(); }
     }
-    for (const view of views) {
-      if (view.kind !== 'join') continue;
+    const joins = views.filter((v): v is Extract<View, { kind: 'join' }> => v.kind === 'join');
+    if (joins.length) try { for (const view of joins) {
       const run = await runNode(checkout, ['bin/bt.mjs', 'batch', '--full', JSON.stringify(joinRequest(view))], { ...env, STUDIO_RENDER_DIR: path.join(dir, 'joins') });
       let answer: Json;
       try {
@@ -302,8 +302,7 @@ export function frameToolsCapture(size: { width: number; height: number }): Chec
         throw new Error(`the join render of ${view.key} gave no answer (exit ${run.status}): ${run.stderr.slice(-1200)}`);
       }
       found.set(view.key, joinFrame(view, answer, pins.get(view.key)));
-    }
-    if (views.some(view => view.kind === 'join')) await runNode(checkout, ['bin/bt.mjs', 'daemon', 'stop'], { ...env, STUDIO_RENDER_DIR: path.join(dir, 'joins') });
+    } } finally { await runNode(checkout, ['bin/bt.mjs', 'daemon', 'stop'], { ...env, STUDIO_RENDER_DIR: path.join(dir, 'joins') }); }
     return found;
   };
 }

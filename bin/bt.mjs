@@ -9,7 +9,7 @@ import readline from 'node:readline';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const START_MS = 60_000, AGAIN_MS = 3000, PROGRESS_MS = 10_000, LONGEST_FOLDER = 70;
-const SWITCHES = new Set(['all', 'appearance', 'arrivals', 'bench', 'changed', 'cover', 'exact', 'force', 'geometry', 'image', 'joined', 'promote', 'replaceIntent', 'seatedFit', 'shots', 'sizes', 'svg', 'tint', 'write']);
+const SWITCHES = new Set(['all', 'appearance', 'arrivals', 'bench', 'broad', 'changed', 'cover', 'exact', 'force', 'geometry', 'image', 'joined', 'promote', 'replace', 'replaceIntent', 'seatedFit', 'shots', 'sizes', 'svg', 'tint', 'write']);
 
 /** @param {string} text @returns {unknown} */
 const value = text => { try { return JSON.parse(text); } catch { return text; } };

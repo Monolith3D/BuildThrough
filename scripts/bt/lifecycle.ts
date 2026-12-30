@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { withFileLock } from '../../server/files.ts';
 import { atomicWriteFile } from '../../server/joins/util.ts';
 import { matrixFileOf, registryRow } from '../../server/joins/project.ts';
 import { refuse } from '../../server/joins/model.ts';
@@ -18,16 +19,21 @@ const TAIL = 6000;
 interface Run extends Json { ok: boolean; seconds: number; output: string }
 const running = new Set<ChildProcess>();
 export const killScripts = (): void => { for (const child of running) child.kill('SIGKILL'); };
-export function runScript(args: readonly string[]): Promise<Run> {
+function execute(args: readonly string[]): Promise<{ run: Run; answer: string }> {
   const started = performance.now();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     running.add(child);
-    let output = '';
-    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text: string) => { output += text; });
+    let output = '', answer = '';
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text: string) => { output += text; if (stream === child.stdout) answer += text; });
     child.once('error', reject);
-    child.once('close', code => { running.delete(child); resolve({ ok: code === 0, seconds: Math.round((performance.now() - started) / 100) / 10, output: output.length > TAIL ? `… ${output.slice(-TAIL)}` : output }); });
+    child.once('close', code => { running.delete(child); resolve({ answer, run: { ok: code === 0, seconds: Math.round((performance.now() - started) / 100) / 10, output: output.length > TAIL ? `… ${output.slice(-TAIL)}` : output } }); });
   });
+}
+const runScript = async (args: readonly string[]): Promise<Run> => (await execute(args)).run;
+export async function askScript(args: readonly string[]): Promise<Json> {
+  const { run, answer } = await execute(args);
+  try { return { ...run, output: JSON.parse(answer) as unknown }; } catch { return run; }
 }
 
 const flags = (fields: Json, names: readonly string[]): string[] => names.flatMap(name => {
@@ -35,13 +41,12 @@ const flags = (fields: Json, names: readonly string[]): string[] => names.flatMa
   return value === undefined || value === false ? [] : value === true ? [`--${name}`] : (Array.isArray(value) ? value : [value]).flatMap(one => [`--${name}`, String(one)]);
 });
 
-const asRead = (run: Run): Json => { try { return { ...run, output: JSON.parse(run.output) as unknown }; } catch { return run; } };
-export const importProject = async (project: string, fields: Json): Promise<Json> => asRead(await runScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir']), '--json']));
+export const importProject = async (project: string, fields: Json): Promise<Json> => askScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir']), '--json']);
 export async function applyImport(project: string, fields: Json): Promise<Json> {
   const facts = flags(fields, ['fastener', 'press-in', 'neither']);
   if (!facts.length && fields['promote'] !== true) refuse('BAD_SHAPE', 'apply takes --promote, or --fastener, --press-in or --neither with a part name');
-  const promoted = fields['promote'] === true ? asRead(await runScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir', 'promote']), '--json'])) : null;
-  const named = facts.length && promoted?.['ok'] !== false ? asRead(await runScript(['scripts/part_facts.ts', project, ...facts])) : null;
+  const promoted = fields['promote'] === true ? await askScript(['scripts/import_project.ts', project, ...flags(fields, ['project-dir', 'promote']), '--json']) : null;
+  const named = facts.length && promoted?.['ok'] !== false ? await askScript(['scripts/part_facts.ts', project, ...facts, ...(fields['projectDir'] === undefined ? [] : ['--projects', String(fields['projectDir'])])]) : null;
   return { ok: promoted?.['ok'] !== false && named?.['ok'] !== false, ...(promoted ? { promoted } : {}), ...(named ? { facts: named } : {}) };
 }
 
@@ -63,7 +68,7 @@ const together = (runs: readonly Run[]): Run => ({ ok: runs.every(({ ok }) => ok
 export async function verify(project: string, fields: Json, onProgress: (text: string) => void): Promise<Json> {
   const folder = folderOf(project), roots = projectFolders().flatMap(({ folder: own }) => ['--projects', own]), bundle = fields['bundle'] as string | undefined, record = fields['against'] as string | undefined;
   const pinsFile = path.join(folder, 'checks', 'pinned-guides.json'), anchors = fs.existsSync(pinsFile) ? Object.keys((JSON.parse(fs.readFileSync(pinsFile, 'utf8')) as { anchors?: Json }).anchors ?? {}) : null;
-  const scratch = path.join(stateLayout(ROOT).root, 'verify', project);
+  const kept = path.join(stateLayout(ROOT).root, 'verify', project);
   const checks: Record<string, Check> = {
     sequence: { needs: fs.existsSync(guideFile(project)) ? null : 'no guide file', args: () => [['scripts/validate_sequence_doc.ts', guideFile(project)]], kept: true },
     dataset: { needs: null, args: () => [['pipeline/check_dataset_conformance.ts', project]], kept: true },
@@ -74,14 +79,16 @@ export async function verify(project: string, fields: Json, onProgress: (text: s
   };
   const asked = fields['only'] === undefined ? Object.keys(checks) : String(fields['only']).split(','), unknown = asked.filter(name => !(name in checks));
   if (unknown.length) refuse('BAD_SHAPE', `no check ${unknown.join(', ')}`, { alternatives: Object.keys(checks) });
-  const state = path.join(scratch, 'passed.json'), stamp = digest([['engine', engineStamp(pluginsRoots())], ...projectFolders().flatMap(({ folder: own }) => [...stampsOf(own)])]);
-  const passed = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) as Record<string, string> : {}, results: Record<string, Json> = {};
+  fs.mkdirSync(kept, { recursive: true });
+  for (const old of fs.globSync(path.join(kept, 'run-*'))) if (Date.now() - fs.statSync(old).mtimeMs > 86_400_000) fs.rmSync(old, { recursive: true, force: true });
+  const scratch = fs.mkdtempSync(path.join(kept, 'run-'));
+  const state = path.join(kept, 'passed.json'), stamp = digest([['engine', engineStamp(pluginsRoots())], ...projectFolders().flatMap(({ folder: own }) => [...stampsOf(own)])]);
+  const readPassed = (): Record<string, string> => fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) as Record<string, string> : {}, passed = readPassed(), ran: Record<string, string | undefined> = {}, results: Record<string, Json> = {};
   const run = async (name: string): Promise<void> => {
     const check = checks[name] as Check;
     if (check.needs) { results[name] = fields['only'] === undefined ? { skipped: check.needs } : { ok: false, output: check.needs }; return; }
     if (fields['changed'] === true && check.kept && passed[name] === stamp) { results[name] = { ok: true, unchanged: true }; return; }
     if (name === 'playback') {
-      fs.rmSync(path.join(scratch, 'playback'), { recursive: true, force: true });
       const recorded = await runScript(['scripts/compare-playback.ts', 'record', String(bundle), path.join(scratch, 'playback'), '--only', project]);
       if (!recorded.ok) { results[name] = recorded; return; }
     }
@@ -89,11 +96,13 @@ export async function verify(project: string, fields: Json, onProgress: (text: s
     for (const args of check.args()) runs.push(await runScript(args));
     const result = results[name] = together(runs);
     onProgress(`${name}: ${result.ok ? 'passed' : 'failed'}, ${result.seconds} s`);
-    if (result.ok) { passed[name] = stamp; result.output = result.output.slice(-400); } else delete passed[name];
+    ran[name] = result.ok ? stamp : undefined;
+    if (result.ok) result.output = result.output.slice(-400);
   };
   await Promise.all(asked.filter(name => name === 'sequence' || name === 'dataset').map(run));
   for (const name of asked) if (!results[name]) await run(name);
-  fs.mkdirSync(scratch, { recursive: true });
-  atomicWriteFile(state, JSON.stringify(passed));
-  return { ok: Object.values(results).every(result => result['ok'] !== false), checks: Object.fromEntries(asked.map(name => [name, results[name]])) };
+  withFileLock(`${state}.lock`, () => { atomicWriteFile(state, JSON.stringify({ ...readPassed(), ...ran })); });
+  const ok = Object.values(results).every(result => result['ok'] !== false);
+  if (ok) fs.rmSync(scratch, { recursive: true, force: true });
+  return { ok, ...(ok ? {} : { files: scratch }), checks: Object.fromEntries(asked.map(name => [name, results[name]])) };
 }

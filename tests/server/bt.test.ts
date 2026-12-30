@@ -18,6 +18,8 @@ delete process.env['JOINS_STORE_DIR'];
 const { perform } = await import('../../scripts/bt/commands.ts');
 const { CAP_BYTES, render } = await import('../../scripts/bt/reply.ts');
 const { COMMANDS, deadlineSeconds, writes } = await import('../../scripts/bt/surface.ts');
+const { askScript } = await import('../../scripts/bt/lifecycle.ts');
+const { engineStamp } = await import('../../scripts/bt/stamp.ts');
 const { schema, typeTexts } = await import('../../scripts/bt/docs.ts');
 const { OP_SPECS, OPS, READ_OPS, TYPE_NOTES, WRITE_OPS } = await import('../../server/joins/ops.ts');
 
@@ -76,6 +78,8 @@ test('an edit says where it landed, and a wrong one says what to send', async ()
   assert.match((await ask('camra')).problems[0]?.code ?? '', /UNKNOWN_COMMAND/);
   const compared = await ask('diff', [String(revision), String(revision + 1)]);
   assert.match(JSON.stringify(compared.data), /"rear":\{"from":null,"to":\{"title":"Fit the back panel"/);
+  fs.writeFileSync(path.join(root, 'plan.json'), '{"presentation": {"look": "plain", "steps": {"rear": {"title": "Old"}}}}');
+  assert.match(JSON.stringify((await ask('diff', ['plan.json'])).data), /"presentation":\{"look":\{"from":"plain"/);
   const shown = await ask('show', ['join', 'rear']);
   assert.match(JSON.stringify(shown.data), /Fit the back panel/);
   assert.deepEqual((await ask('find', ['back', 'panel'])).data?.['counts'], { join: 1 });
@@ -96,6 +100,7 @@ test('a write needs the checkout, and one that loses it says so', async () => {
   fs.mkdirSync(path.dirname(elsewhere));
   fs.writeFileSync(elsewhere, 'checkout 2');
   assert.deepEqual(codes(await edit(revision + 2, title('Not stored'), { marker: elsewhere })), ['READ_ONLY'], 'a checkout of one project does not open another');
+  assert.equal((await ask('status', [], { marker: elsewhere })).data?.['writable'], false);
   const report = path.join(folder, 'guide', 'joins', 'compile-report.json'), before = fs.readdirSync(path.dirname(report));
   for (const answer of [await ask('compile', [], { marker, fields: { arrivals: false } }), await ask('batch', [], { marker, body: [{ op: 'compile', dataset: 'enclosure', arrivals: false }] })]) assert.equal(answer.ok, true, JSON.stringify(answer));
   assert.deepEqual(fs.readdirSync(path.dirname(report)), before, 'a compile that was not asked to write leaves the project as it was');
@@ -145,6 +150,28 @@ test('an answer past the limit is shortened, and the whole of it is in a file', 
     assert.deepEqual((JSON.parse(fs.readFileSync(String(short.fullPath), 'utf8')) as Envelope).data, data);
     fs.rmSync(String(short.fullPath));
   }
+});
+
+test('the JSON of a script is read whole, beside whatever it says on the side', async () => {
+  const script = path.join(root, 'long.mjs');
+  fs.writeFileSync(script, "process.stderr.write('a warning\\n'); process.stdout.write(JSON.stringify({ parts: Array(5000).fill('part') }));");
+  assert.equal(((await askScript([script])) as { output: { parts: string[] } }).output.parts.length, 5000);
+});
+
+test('two checks of a project at once each have their own files, and what passed is known after', async () => {
+  const verify = async (changed: boolean): Promise<Json> => ((await ask('verify', [], { fields: { only: 'dataset', changed } })).data?.['checks'] as { dataset: Json }).dataset;
+  assert.deepEqual((await Promise.all([verify(false), verify(false)])).map(({ ok }) => ok), [true, true]);
+  assert.equal((await verify(true))['unchanged'], true);
+  assert.deepEqual(fs.globSync(path.join(root, 'state', '**', 'run-*')), []);
+});
+
+test('a script of a plugin is part of the engine', () => {
+  const plugin = path.join(root, 'scripted'), script = path.join(plugin, 'view.js');
+  fs.mkdirSync(plugin);
+  fs.writeFileSync(script, 'one');
+  const before = engineStamp([plugin]);
+  fs.writeFileSync(script, 'three');
+  assert.notEqual(engineStamp([plugin]), before);
 });
 
 const WORKER = path.join(root, 'worker.mjs');
@@ -249,8 +276,12 @@ test('a process whose engine files changed sends every client on, also while a r
 test('a switch takes no word after it', { timeout: 60000 }, async () => {
   const seen = path.join(root, 'echo.mjs');
   fs.writeFileSync(seen, "process.on('disconnect', () => process.exit(0)); process.on('message', m => { if ('close' in m) process.exit(0); const { words, fields, body } = m.request; process.send({ id: m.id, reply: { ok: true, text: JSON.stringify([words, fields, body ?? null]) } }); });");
-  const env = environment({ BT_WORKER: seen }), of = async (...args: string[]): Promise<unknown> => JSON.parse((await bt(env, ...args)).out);
-  assert.deepEqual(await of('sync', '--write', 'zero'), [['zero'], { write: true }, null]);
+  const named = path.join(root, 'cameras');
+  fs.cpSync(ENCLOSURE, named, { recursive: true });
+  fs.writeFileSync(path.join(named, 'project.json'), fs.readFileSync(path.join(named, 'project.json'), 'utf8').replace('"enclosure"', '"cameras"'));
+  const env = environment({ BT_WORKER: seen, BUILDER_PROJECTS: named }), of = async (...args: string[]): Promise<unknown> => JSON.parse((await bt(env, ...args)).out);
+  assert.deepEqual(await of('guide', 'cameras'), [['cameras'], {}, null], 'a project stands before a heading with its name');
+  assert.deepEqual(await of('sync', '--write', 'zero', '--broad'), [['zero'], { write: true, broad: true }, null]);
   assert.deepEqual(await of('edit', '--replaceIntent', 'zero', '--replace-intent'), [['zero'], { replaceIntent: [true, true] }, null]);
   assert.deepEqual(await of('catalog', 'zero', '--joined', '*_sheet'), [['zero', '*_sheet'], { joined: true }, null]);
   assert.deepEqual(await of('compile', 'zero', '--write', '{"arrivals":false}'), [['zero'], { write: true }, { arrivals: false }]);

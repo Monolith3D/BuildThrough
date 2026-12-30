@@ -134,7 +134,7 @@ export function diff(dataset: string, from: string | undefined, to: string | und
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     const a = before[key], b = after[key];
     if (same(a, b)) continue;
-    out[key] = Array.isArray(a) && Array.isArray(b) ? listsDiffer(a, b) : key === 'presentation' ? { ...changed({ ...(a as Json), steps: undefined }, { ...(b as Json), steps: undefined }), steps: changed((a as Json)['steps'], (b as Json)['steps']) } : { from: a ?? null, to: b ?? null };
+    out[key] = Array.isArray(a) && Array.isArray(b) ? listsDiffer(a, b) : key === 'presentation' ? { ...changed({ ...(a as Json | undefined), steps: undefined }, { ...(b as Json | undefined), steps: undefined }), steps: changed((a as Json | undefined)?.['steps'], (b as Json | undefined)?.['steps']) } : { from: a ?? null, to: b ?? null };
   }
   return { of: kinds[0], changes: out };
 }
