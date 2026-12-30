@@ -15,7 +15,7 @@ import * as sx from '../../pipeline/step_structure_extract.ts';
 import type { Body } from '../../pipeline/step_obj_import.ts';
 import { at, got, must, numAt } from '../../server/checked.ts';
 import { displayMaterialName } from '../../core/material-identity.ts';
-import { parse } from '../../server/storage_json.ts';
+import { parse, toFloat } from '../../server/storage_json.ts';
 import { numberValueOf } from '../../server/json_value.ts';
 import { kernelSkip, writeAssemblyStep, writeBoxStep } from './step_kernel.support.ts';
 import { CHORD_CAP_MM, DIAGONAL_DIVISOR, MESH_METHOD, chordToleranceMm } from '../../pipeline/mesh_rules.ts';
@@ -187,10 +187,18 @@ function body(faceMaterials: string[], transform: number[][] | null = null): Bod
   };
 }
 
+test('a part with an unbound face stops intake before the OBJ is written', () => withTemp('builder-step-materials-', root => {
+  const out = path.join(root, 'Hybrid.obj');
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Steel']), body(['_unmapped'])], out, new Map(), null, null), /Hybrid body 1 face 1: unbound appearance/);
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body([''])], out, new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Material_1'])], out, new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
+  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Steel', 'Copper'])], out, new Map(), null, null), /1 faces but 2 appearance assignments/);
+  assert.equal(fs.existsSync(out), false);
+}));
+
 test('a component without a colour in the STEP takes the material most of its bodies have', { skip }, () => withTemp('builder-step-materials-', root => {
   const out = path.join(root, 'Hybrid.obj');
   const [, record, , fallback] = stepImport.writeObjComponent('Hybrid', [
-    body(['_unmapped']),
     body(['Stainless_Steel_-_Satin']),
     body(['Stainless_Steel_-_Satin']),
     body(['Resin_86FR']),
@@ -200,7 +208,7 @@ test('a component without a colour in the STEP takes the material most of its bo
   assert.equal(fallback, 'Stainless Steel - Satin');
   assert.equal(record.fallback_appearance, 'Stainless Steel - Satin');
   assert.equal(record.fallback_source, 'obj_material');
-  assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin', '_unmapped']);
+  assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin']);
 }));
 
 // Component keys. The runtime library is keyed by source_fidelity.componentKey of each component name, so two
@@ -654,6 +662,8 @@ test('every body and face keeps its STEP colour, and the finish the file names',
     assert.deepEqual(((meta.product_materials as Dict)['Two tone'] as Dict).materials, [...counts.keys()].sort());
     return Object.fromEntries(counts);
   };
+  await worn('Dark_Grey', 'Steel_-_Satin');
+  await worn('Dark_Grey', 'Dark Grey');
   const colours = await worn('', '');
   assert.deepEqual(Object.entries(colours).map(([name, n]) => [name.slice(0, 12), n]).sort(), [['Source_Color', 10], ['Source_Color', 2]], 'one face of two triangles red, five grey');
   assert.deepEqual(await worn('alu-anodized-grey', 'Steel - Satin'), { 'alu-anodized-grey': 10, 'Steel - Satin': 2 }, 'a finish the file names is kept');
@@ -662,27 +672,38 @@ test('every body and face keeps its STEP colour, and the finish the file names',
   assert.deepEqual(['alu-anodized-grey', 'Steel_-_Satin', 'Steel  -Satin'].map(displayMaterialName), ['alu-anodized-grey', 'Steel - Satin', 'Steel - Satin'], 'a hyphen inside a name stays');
 }));
 
+async function linkedAssembly(step: string, data: Buffer, component: string, painted = false): Promise<void> {
+  const oc = await freshKernel();
+  oc.FS.writeFile('/part.step', data);
+  const reader = new oc.STEPControl_Reader();
+  reader.ReadFile('/part.step');
+  reader.TransferRoots(new oc.Message_ProgressRange());
+  const doc = new oc.TDocStd_Document(new oc.TCollection_ExtendedString('XmlXCAF', true)), shapes = oc.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
+  const name = (label: ReturnType<typeof shapes.NewShape>, text: string): unknown => oc.TDataStd_Name.Set(label, new oc.TCollection_ExtendedString(text, true));
+  const part = shapes.AddShape(reader.Shape(1), false, false), assembly = shapes.NewShape();
+  name(part, component);
+  name(assembly, 'Test');
+  if (painted) {
+    const cap = shapes.AddShape(new oc.BRepPrimAPI_MakeBox(10, 10, 10).Shape(), false, false);
+    name(cap, 'Cap');
+    oc.XCAFDoc_DocumentTool.ColorTool(doc.Main()).SetColor(cap, new oc.Quantity_ColorRGBA(0.2, 0.2, 0.2, 1), oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+    name(shapes.AddComponent(assembly, cap, new oc.TopLoc_Location()), 'Cap:1');
+  }
+  name(shapes.AddComponent(assembly, part, new oc.TopLoc_Location()), component + ':1');
+  shapes.UpdateAssemblies();
+  const writer = new oc.STEPCAFControl_Writer();
+  writer.SetNameMode(true);
+  writer.SetColorMode(true);
+  assert.ok(writer.Perform(doc, '/assembly.step', new oc.Message_ProgressRange()));
+  const written = Buffer.from(oc.FS.readFile('/assembly.step')).toString('latin1');
+  fs.writeFileSync(step, painted ? written.replaceAll("COLOUR_RGB('',", "COLOUR_RGB('Steel - Satin',") : written, 'latin1');
+}
+
 const tNut = catalogueFile('parts/m5-2020-drop-in-t-nut.step');
 test('a part its source names by library id or Fusion lineage is the library part, and a name alone stays embedded', { skip: skip || (tNut ? false : 'no standard-components T-nut STEP in this checkout') }, () => withTemp('builder-step-library-', async root => {
   const record = must(readCatalogue()['m5-2020-drop-in-t-nut'], 'the T-nut record');
   const step = path.join(root, 'nut.step'), sidecar = path.join(root, 'nut.occurrences.json');
-  // An assembly that places the library's own T-nut once, at its library frame, as a CAD tool exports a linked part.
-  const oc = await freshKernel();
-  oc.FS.writeFile('/nut.step', must(tNut, 'the T-nut STEP'));
-  const reader = new oc.STEPControl_Reader();
-  reader.ReadFile('/nut.step');
-  reader.TransferRoots(new oc.Message_ProgressRange());
-  const doc = new oc.TDocStd_Document(new oc.TCollection_ExtendedString('XmlXCAF', true)), shapes = oc.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
-  const name = (label: ReturnType<typeof shapes.NewShape>, text: string): unknown => oc.TDataStd_Name.Set(label, new oc.TCollection_ExtendedString(text, true));
-  const nut = shapes.AddShape(reader.Shape(1), false, false), assembly = shapes.NewShape();
-  name(nut, 'M5 2020 drop-in T-nut');
-  name(assembly, 'Nut test');
-  name(shapes.AddComponent(assembly, nut, new oc.TopLoc_Location()), 'M5 2020 drop-in T-nut:1');
-  shapes.UpdateAssemblies();
-  const writer = new oc.STEPCAFControl_Writer();
-  writer.SetNameMode(true);
-  assert.ok(writer.Perform(doc, '/assembly.step', new oc.Message_ProgressRange()));
-  fs.writeFileSync(step, oc.FS.readFile('/assembly.step'));
+  await linkedAssembly(step, must(tNut, 'the T-nut STEP'), 'M5 2020 drop-in T-nut');
   const meta = async (row: Dict | null): Promise<Dict> => {
     if (row) fs.writeFileSync(sidecar, JSON.stringify({ occurrences: [{ path: 'M5 2020 drop-in T-nut:1', component: 'M5 2020 drop-in T-nut', ...row }] }));
     const out = path.join(root, `out-${crypto.randomUUID()}`);
@@ -699,7 +720,86 @@ test('a part its source names by library id or Fusion lineage is the library par
   assert.equal(named.source, 'step', 'a name alone places no library part');
   assert.equal(named.library_kind, 'fastener', 'the library says what kind of part it is');
   assert.ok(((named.library_candidate as Dict).ids as string[]).includes('m5-2020-drop-in-t-nut'));
-  const uncleared = must((await meta({ library: 'm5x40-shcs' }))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
-  assert.equal(uncleared.source, 'step', 'an entry without cleared terms is never placed');
-  assert.match(String((uncleared.library_candidate as Dict).reason), /cleared terms/);
+  await assert.rejects(meta({ library: 'm5x40-shcs' }), /library appearances unavailable.*cleared terms/);
+}));
+
+for (const cleared of [false, true]) test(cleared ? 'a library GLB without materials names the unbound face' : 'uncleared lineage leaves the embedded part in place', { skip }, () => withTemp('builder-library-claim-', async root => {
+  const { smallModel } = await import('../small_model.ts');
+  const { readGlbBytes, writeGlb } = await import('../../pipeline/quantize_glb.ts');
+  const step = path.join(root, 'box.step'), occurrencesPath = path.join(root, 'links.json');
+  await writeAssemblyStep(step, 'Root', [{ key: 'a', id: 'embedded', name: 'Box', size: [10, 10, 10] }], [{ product: 'a', name: 'Box:1', at: [0, 0, 0] }]);
+  fs.writeFileSync(occurrencesPath, JSON.stringify({ occurrences: [{ path: 'Box:1', lineage: 'abc' }] }));
+  const part = { source: { lineage: 'abc' }, terms: cleared ? { licence: 'CC0' } : {}, glb: 'box.glb', boundsMm: [0, 0, 0, 10, 10, 10] };
+  fs.writeFileSync(path.join(root, 'catalogue.json'), JSON.stringify({ parts: { cube: part } }));
+  const [doc, bin] = readGlbBytes(smallModel(['Box']), 'Box');
+  delete doc.materials;
+  (doc.asset as Dict).extras = { meshMethod: MESH_METHOD, units: 'cm', frame: 'component', faces: [1] };
+  writeGlb(path.join(root, 'box.glb'), doc, bin);
+  const old = process.env.BUILDER_STANDARD_COMPONENTS;
+  process.env.BUILDER_STANDARD_COMPONENTS = root;
+  try {
+    const intake = stepImport.importStep(step, path.join(root, 'out'), { occurrencesPath });
+    if (cleared) await assert.rejects(intake, /cube: unbound library appearance at face 1/);
+    else assert.equal((((await intake).product_materials as Dict).Box as Dict).source, 'step');
+  } finally {
+    if (old === undefined) delete process.env.BUILDER_STANDARD_COMPONENTS;
+    else process.env.BUILDER_STANDARD_COMPONENTS = old;
+  }
+}));
+
+const screw = catalogueFile('parts/m3x8-shcs.step');
+const screwSkip = skip || (screw ? false : 'no standard-components M3x8 screw in this checkout');
+
+test('an earlier Steel - Satin STEP part leaves the linked M3x8 SHCS in steel-satin', { skip: screwSkip }, () => withTemp('builder-steel-', async root => {
+  const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
+  const { checkPartAppearances } = await import('../../pipeline/package_builder_deploy.ts');
+  const step = path.join(root, 'assembly.step'), occurrencesPath = path.join(root, 'links.json'), out = path.join(root, 'out');
+  await linkedAssembly(step, must(screw, 'screw'), 'M3x8 SHCS', true);
+  fs.writeFileSync(occurrencesPath, JSON.stringify({ occurrences: [{ path: 'M3x8 SHCS:1', library: 'm3x8-shcs' }] }));
+  const meta = await stepImport.importStep(step, out, { occurrencesPath });
+  const map = readJson(path.join(out, 'comp_obj_map.json')) as Record<string, string>;
+  const names = (part: string) => new Set(objRows(path.join(out, 'components', must(map[part], part))).materials);
+  assert.equal(((meta.product_materials as Dict)['M3x8 SHCS'] as Dict).library, 'm3x8-shcs');
+  assert.deepEqual(names('Cap'), new Set(['Steel - Satin']));
+  assert.deepEqual(names('M3x8 SHCS'), new Set(['steel-satin']));
+  const { output } = buildGeometry(map, null, { root: out });
+  fs.copyFileSync(path.join(out, 'export_meta.json'), path.join(out, 'import_meta.json'));
+  checkPartAppearances(out, output, output);
+}));
+
+test('a linked screw keeps decimal glTF colours in the MTL and the GLB', { skip: screwSkip }, () => withTemp('builder-colour-', async root => {
+  const { readGlbBytes, writeGlb } = await import('../../pipeline/quantize_glb.ts');
+  const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
+  const step = path.join(root, 'assembly.step'), out = path.join(root, 'out');
+  await linkedAssembly(step, must(screw, 'screw'), 'm3x8-shcs');
+  const [doc, bin] = readGlbBytes(must(catalogueFile('parts/m3x8-shcs.glb'), 'screw GLB'), 'screw');
+  const pbr = (model: Dict) => at(model.materials as Dict[], 0).pbrMetallicRoughness as Dict;
+  pbr(doc).baseColorFactor = [1, 0.2, 0, 1].map(v => toFloat(v));
+  writeGlb(path.join(root, 'part.glb'), doc, bin);
+  fs.writeFileSync(path.join(root, 'catalogue.json'), JSON.stringify({ parts: { 'm3x8-shcs': { ...readCatalogue()['m3x8-shcs'], glb: 'part.glb' } } }));
+  const old = process.env.BUILDER_STANDARD_COMPONENTS;
+  process.env.BUILDER_STANDARD_COMPONENTS = root;
+  try {
+    await stepImport.importStep(step, out);
+    assert.match(fs.readFileSync(path.join(out, 'components', 'm3x8_shcs.mtl'), 'utf8'), /Kd 1.000000 0.200000 0.000000/);
+    const { output } = buildGeometry(readJson(path.join(out, 'comp_obj_map.json')) as Record<string, string>, null, { root: out });
+    assert.deepEqual((pbr(fidelity.readGlb(output)[0]).baseColorFactor as unknown[]).map(numberValueOf), [1, 0.2, 0, 1]);
+  } finally {
+    if (old === undefined) delete process.env.BUILDER_STANDARD_COMPONENTS;
+    else process.env.BUILDER_STANDARD_COMPONENTS = old;
+  }
+}));
+
+test('a scene prefix keeps the linked screw finish', { skip: screwSkip }, () => withTemp('builder-prefix-', async root => {
+  const { execFileSync } = await import('node:child_process');
+  const step = path.join(root, 'assembly.step'), input = path.join(root, 'input.json');
+  await linkedAssembly(step, must(screw, 'screw'), 'm3x8-shcs');
+  const credit = { id: 'donor', name: 'Donor', source: 'https://example.org/donor', licence: 'CC0', licenseUrl: 'https://example.org/license' };
+  fs.writeFileSync(input, JSON.stringify({ id: 'fixture', label: 'Fixture', root, scratch: root, step, credit }));
+  execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../../pipeline/scene_asset_intake.ts'), input]);
+  const [doc] = fidelity.readGlb(path.join(root, 'fixture', 'shared.glb'));
+  assert.ok((doc.nodes as Dict[]).some(node => node.name === 'fixture_m3x8_shcs'));
+  const material = at(doc.materials as Dict[], 0);
+  assert.equal(material.name, 'steel-satin');
+  assert.equal(numberValueOf((material.pbrMetallicRoughness as Dict).roughnessFactor), 0.1);
 }));

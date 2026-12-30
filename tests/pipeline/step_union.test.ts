@@ -76,6 +76,18 @@ test('one component name meshed to different geometry is refused', () => withTem
   assert.throws(() => mergeIntakes([a, b], path.join(root, 'merged')), /one component name with different geometry/);
 }));
 
+test('a shared part cannot lose a finish when configurations are merged', () => withTemp(root => {
+  const sources = ['steel', 'brass'].map(name => {
+    const dir = intake(root, name, [['motor:1', 'Motor', IDENTITY]], { Motor: 'same' });
+    const target = path.join(dir, fidelity.CONTRACT_FILE);
+    const contract = parse(fs.readFileSync(target, 'utf8')) as { components: { Motor: Dict } };
+    contract.components.Motor.appearances = [{ name, faces: 6 }];
+    fs.writeFileSync(target, JSON.stringify(contract));
+    return dir;
+  });
+  assert.throws(() => mergeIntakes(sources, path.join(root, 'merged')), /Motor.*different face appearances.*steel.*brass/);
+}));
+
 test('a single intake is not a merge', () => withTemp(root => {
   const a = intake(root, 'mount_a', [['Doc:1+A:1', 'A', IDENTITY]], { A: 'a1' });
   assert.throws(() => mergeIntakes([a], path.join(root, 'merged')), /at least two/);

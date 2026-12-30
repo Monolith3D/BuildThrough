@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import * as packager from '../../pipeline/package_builder_deploy.ts';
@@ -21,7 +22,7 @@ import * as dataAssets from '../../pipeline/builder_data_assets.ts';
 import * as runtimeAssets from '../../pipeline/builder_runtime_assets.ts';
 import { computeRuntimeClosure } from '../../pipeline/builder_runtime_closure.ts';
 import { rglobSuffix } from '../../pipeline/builder_bundle_files.ts';
-import { readGlbBytes } from '../../pipeline/quantize_glb.ts';
+import { glbBytes, readGlbBytes } from '../../pipeline/quantize_glb.ts';
 import { THREE_SERVED } from '../../pipeline/three_package.ts';
 import { resolvePath, samePath } from '../../server/files.ts';
 import { BUILDER_FILES, PROJECTS_ENV, builderFile, configureProjects } from '../../server/project_files.ts';
@@ -572,6 +573,9 @@ test('a model ships as an index and a file for each group of choices, and reads 
   const [whole] = packager.withWholeLibrary(root, row, file => readGlbBytes(fs.readFileSync(file), file)), [source] = readGlbBytes(library, 'source');
   const triangles = (document: Record<string, unknown>) => (document.meshes as { name: string; primitives: { indices: number }[] }[]).map(mesh => [mesh.name, mesh.primitives.map(({ indices }) => (document.accessors as { count: number }[])[indices]?.count)]).sort();
   assert.deepEqual(triangles(whole), triangles(source), 'the package checks see every triangle');
+  const original = path.join(directory, 'original.glb');
+  fs.writeFileSync(original, library);
+  packager.withWholeLibrary(root, row, file => packager.checkPartAppearances(directory, original, file));
   let issues: string[] = [];
   assert.deepEqual(packager.verifyGeometryCache(root, issues).libraries, shipped);
   assert.deepEqual(issues, []);
@@ -1049,3 +1053,34 @@ test('a path-enabled site cannot hide a project or a former name behind a site f
   }
   packager.checkProjectPaths(['sample', 'home-frame', 'assets-stand']);
 });
+
+test('packaging refuses a part that lost a source finish even when its material is still listed', temporary(directory => {
+  const part = (material: number) => glbBytes({
+    asset: { version: '2.0' }, meshes: [{ name: 'Motor', primitives: [{ indices: 0, material: 0 }, { indices: 1, material }] }],
+    materials: [{ name: 'Steel' }, { name: 'Copper' }], accessors: [{ count: 15 }, { count: 3 }]
+  }, Buffer.alloc(0));
+  const source = path.join(directory, 'original.glb'), bundled = path.join(directory, 'shipped.glb');
+  fs.writeFileSync(source, part(1));
+  fs.writeFileSync(bundled, part(1));
+  packager.checkPartAppearances(directory, source, bundled);
+  fs.writeFileSync(bundled, part(0));
+  assert.throws(() => packager.checkPartAppearances(directory, source, bundled), /Motor.*faces 1-1.*Copper.*Steel/);
+}));
+
+test('packaging checks the shipped mesh chunks even without derived files', temporary(root => {
+  const lib = 'variants/projects/sample/shared.glb', file = path.join(root, lib), source = path.join(root, 'shared.glb');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const model = smallModel(['Nut', 'Cap']);
+  fs.writeFileSync(source, model);
+  fs.writeFileSync(file, model);
+  const registry = { datasets: { sample: { lib } } } as unknown as dsreg.Registry;
+  packager.packagerHooks.datasetPaths = () => new dsreg.DatasetPaths({ id: 'sample', root, glb: source, row: { derived: {} }, manifest: '', matrix: null, form: null, appearances: '', derivedDir: '' });
+  packager.addressGeometry(root, registry);
+  packager.rebuildDerivedProvenance(root, registry);
+  const chunk = path.join(root, at(packager.libraryFiles(datasetRow(registry, 'sample')), 1));
+  const [doc, bin] = readGlbBytes(gunzipSync(fs.readFileSync(chunk)), 'Nut');
+  const meshes = doc.meshes as { primitives: { material: number }[] }[];
+  at(at(meshes, 0).primitives, 0).material = 1;
+  fs.writeFileSync(chunk, gzipSync(glbBytes(doc, bin)));
+  assert.throws(() => packager.rebuildDerivedProvenance(root, registry), /Nut.*Steel.*Plastic/);
+}));
