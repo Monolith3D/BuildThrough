@@ -55,7 +55,6 @@ export const alive = (pid: number): boolean => {
 };
 const readProc = (file: string): string => { try { return fs.readFileSync(`/proc/${file}`, 'utf8').trim(); } catch { return ''; } };
 const BOOT = readProc('sys/kernel/random/boot_id');
-// The boot and the clock tick a process started at, so a lock never points at a later process with the same number. '' off Linux.
 export function bornAt(pid: number): string {
   const stat = readProc(`${String(pid)}/stat`);
   return BOOT && stat ? `${BOOT} ${stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? ''}` : '';
@@ -176,7 +175,6 @@ async function hold(guard: Guard & Required<Pick<Guard, 'graceMs' | 'pollMs'>>, 
   const run = await guard.start(holder.tree, group => {
     holder.group = group;
     holder.groupBorn = group > 0 ? bornAt(group) : '';
-    // A lock without the group still names this process, which passes a stop on to the group.
     recorded = rewrite(guard, lock, { ...holder }).catch(() => undefined);
   });
   await recorded;
