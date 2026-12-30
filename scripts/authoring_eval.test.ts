@@ -190,7 +190,7 @@ const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
   position: { asked: ['set-position', [], { name: 'back', selector: { name: '*_back_sheet' }, rev: 4, reason }] },
   acceptance: { asked: ['set-acceptance', [], { name: 'foam', acceptance: { components: ['*_seal_tape_*'], reason: 'Foam gives way.', by: 'The maintainer', on: '2026-12-30' }, rev: 4, reason }] },
   callout: { asked: ['set-label', [], { id: 'rear', input: 0, label: 'Back panel', rev: 4, reason }] },
-  'new-join': { asked: ['add', [], { rev: 4, reason }, { join: { id: 'lid', chapter: 'Panels', base: { result: 'rest' }, inputs: [{ part: { name: '*_seal_tape_front' }, how: { kind: 'place', dir: '-y', distance: 20 } }] } }] },
+  'new-join': { asked: ['add', [], { rev: 4, reason }, { join: { id: 'lid', chapter: 'Seals', base: { result: 'tape' }, inputs: [{ part: { name: '*_seal_tape_lid' }, how: { kind: 'place', dir: '+z', distance: 20 } }] } }] },
   'entry-note': { asked: ['set-text', [], { id: 'rear', rev: 4, reason, title: 'Close the cabinet from behind' }] },
   'guide-title': { asked: ['set-presentation', [], { rev: 4, reason, presentation: { title: 'Enclosure' } }] },
   revision: { asked: ['status', []], answer: /"plan":\{"revision":4/ },
