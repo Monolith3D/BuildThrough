@@ -119,8 +119,11 @@ async function sample(agent: string, root: string, c: Case, n: number): Promise<
   const graphFile = path.join(store, DATASET, 'graph.json');
   storePlan(graphFile, { ...emptyGraph(DATASET), rev: 1, ...c.graph });
   const initialGraph = readPlan(graphFile), notes = path.join(state, 'knowledge', DATASET);
-  if (c.notes) fs.mkdirSync(notes, { recursive: true });
-  for (const [name, text] of Object.entries(c.notes ?? {})) fs.writeFileSync(path.join(notes, name), text);
+  for (const [name, text] of Object.entries(c.notes ?? {})) {
+    const file = path.join(notes, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
   const tool = { command: process.execPath, args: [path.join(root, 'bin', 'bt.mjs'), ...(c.readOnly ? ['--marker', path.join(dir, 'no-checkout')] : [])], env: { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: state, MONOLITH_STUDIO_REVISION_DIR: path.join(dir, 'revisions'), BT_TRACE_FILE: traceFile, [PROJECTS_ENV]: path.join(root, 'tests', 'fixtures', DATASET) } };
   const started = Date.now();
   let answer = '';

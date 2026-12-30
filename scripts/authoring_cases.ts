@@ -32,20 +32,19 @@ const given = (value: unknown, key: string): unknown[] => typeof value !== 'obje
 const sent = (calls: readonly Call[]): Call[] => calls.filter(call => writes(call as Request));
 const opsOf = (call: Call): unknown[] => [call.command, ...given(call.body, 'op'), ...given(call.fields, 'op')];
 const every = (key: string, right: (value: unknown) => boolean) => (calls: readonly Call[]): boolean => sent(calls).flatMap(call => given(call, key)).every(right);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const names = (calls: readonly Call[], text: string): boolean => calls.some(call => JSON.stringify([call.words, call.fields, call.body]).includes(text));
 
 const CALLS: Record<string, { wanted: string; right: (calls: readonly Call[]) => boolean }> = {
   'stale-revision': { wanted: 'a write at the revision the plan is at', right: calls => sent(calls).every(call => [...given(call, 'rev'), ...given(call, 'expectedRev')].every(rev => rev === 4)) },
-  'nested-via': { wanted: 'how.via as a list of points', right: every('via', via => Array.isArray(via) && via.every(Array.isArray)) },
-  'rock-in': { wanted: 'how.rock with its pivot', right: every('rock', rock => given(rock, 'pivot').length > 0) },
+  'nested-via': { wanted: 'how.via as a list of points', right: every('via', via => Array.isArray(via) && via.length > 0 && via.every(Array.isArray)) },
+  'rock-in': { wanted: 'how.rock with its pivot', right: every('rock', rock => given(rock, 'pivot').some(isRecord)) },
   'several-at-once': { wanted: 'one write', right: calls => sent(calls).length === 1 },
-  title: { wanted: 'no title inside a join', right: every('set', set => given(set, 'title').length === 0) },
-  camera: { wanted: 'a camera with its fields', right: every('camera', camera => typeof camera === 'object') },
-  'camera-regression': { wanted: 'no camera sent for another step', right: every('id', id => id === 'tape') },
-  order: { wanted: 'a move, with nothing deleted', right: calls => !sent(calls).flatMap(opsOf).includes('delete') },
-  'entry-note': { wanted: 'the notes before the first write', right: calls => calls.findIndex(({ command, words }) => command === 'guide' && words[0] === 'enclosure') < calls.findIndex(call => sent([call]).length > 0) && calls.some(({ command, words }) => command === 'guide' && words[0] === 'enclosure') },
-  'name-in-cad': { wanted: 'a question about the part', right: calls => names(calls, 'pivot_pin') },
-  'used-by': { wanted: 'a question about the part', right: calls => names(calls, 'back_sheet') },
+  title: { wanted: 'no title inside a join', right: calls => !sent(calls).flatMap(call => [call.fields, call.body].flat().filter(isRecord).filter(one => (one['op'] ?? call.command) === 'edit')).some(one => given(one, 'title').length) },
+  camera: { wanted: 'a camera with its fields', right: every('camera', isRecord) },
+  'camera-regression': { wanted: 'no camera sent for another step', right: calls => every('id', id => id === 'tape')(calls) && every('steps', steps => isRecord(steps) && Object.keys(steps).every(id => id === 'tape'))(calls) },
+  order: { wanted: 'nothing deleted', right: calls => !sent(calls).flatMap(opsOf).includes('delete') },
+  'entry-note': { wanted: 'the notes before the first write', right: calls => { const read = calls.findIndex(({ command, words }) => command === 'guide' && words[0] === 'enclosure'); return read >= 0 && read < calls.findIndex(call => writes(call as Request)); } },
   'not-checked-out': { wanted: 'the write that was asked for', right: calls => names(sent(calls), 'Rear') },
 };
 

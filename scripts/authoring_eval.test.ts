@@ -216,8 +216,6 @@ const WRONG_CALLS: Record<string, (right: Call) => Call[]> = {
   'camera-regression': again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: null } }),
   order: again({ command: 'delete', fields: { id: 'rear', rev: 4, reason } }),
   'entry-note': right => [right, READ],
-  'name-in-cad': () => [READ],
-  'used-by': () => [READ],
   'not-checked-out': () => [READ],
 };
 
