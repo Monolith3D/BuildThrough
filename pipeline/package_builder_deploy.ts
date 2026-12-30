@@ -1104,8 +1104,6 @@ const LIBRARY_ASSET = new RegExp(`^${BUILDER_FILES.library.replace(/[.*+?^${}()|
 const PROJECT_FOLDER = new RegExp(`^${PROJECTS_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^/]+/`);
 const ADDRESSED_NAME = new RegExp(`^[^/]+\\.[a-f0-9]{64}\\.(glb|${DATA_SUFFIXES.join('|')})$`, 'i');
 
-// Static hosts can apply these path rules to fallback HTML and errors too,
-// even for a missing file inside a known runtime. Revalidate before reuse.
 export function geometryCacheHeaders(paths: string[]): string {
   const rules = new Set(paths.map(item => {
     if (item.startsWith('_runtime/')) return '_runtime/*';
@@ -1188,7 +1186,6 @@ export function verifyGeometryCache(outDir: string, violations: string[], scan?:
   return report;
 }
 
-// Retention copies verified files, never the previous release's header policy.
 function verifyGeometryFiles(outDir: string, violations: string[], scan?: BundleScan): GeometryCacheReport {
   const paths: string[] = [], root = resolvePath(outDir);
   let retained: string[] = [];
