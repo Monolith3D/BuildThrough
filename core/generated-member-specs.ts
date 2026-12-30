@@ -37,8 +37,6 @@ export function setGeneratedMembers(project: unknown, specs: readonly MemberSpec
 export const generatedMembersFor = (project: unknown): readonly MemberSpec[] => membersByProject.get(String(project || '')) || [];
 export const memberProfileIds = (specs: readonly MemberSpec[]): string[] => [...new Set(specs.map(spec => spec.profile))];
 
-// A failed drawing may leave the guide usable, but its hardware is needed for STEP.
-// Keep the original loader with its dataset, including for a partner in a combined build.
 const incomplete = new WeakMap<DatasetRow, () => Promise<void>>();
 
 export async function loadMemberDrawing(dataset: DatasetRow, draw: () => Promise<void>): Promise<void> {
