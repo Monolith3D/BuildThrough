@@ -27,7 +27,7 @@ function seed() {
 }
 /** A write's findings, by code and kind. */
 const findingsOf = (answer: Json): { code: string; kind: string }[] => answer['findings'] as { code: string; kind: string }[];
-const request = (extra: Json) => handle({ dataset: 'enclosure', expectedRev: 10, reason: 'Replace the bench setup after inspecting its supporting face.', ...extra } as never) as Promise<Answer & { rev: number }>;
+const request = (extra: Json) => handle({ dataset: 'enclosure', expectedRev: 10, reason: 'Replace the bench setup after inspecting its supporting face.', ...extra } as never) as Promise<Answer & { rev?: number }>;
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 test('S0: erasing or demoting established intent refuses without changing graph, history or output', async () => {
@@ -54,8 +54,9 @@ test('S0: deliberate scoped replacement keeps both intent revisions and exact af
   assert.equal(at(history.changes, 0).after.intent.notes, 'Use the inspected broad supporting face.');
   assert.equal(history.replaceIntent, true);
   // One revision per project: the seeded store sits below the served guide's revision, so its write goes above it.
-  assert.ok(result.rev > 10, `revision ${result.rev}`);
-  assert.equal(readGraph('enclosure').rev, result.rev);
+  const rev = must(result.rev, 'rev');
+  assert.ok(rev > 10, `revision ${rev}`);
+  assert.equal(readGraph('enclosure').rev, rev);
   const bytes = fs.readFileSync(paths.history);
   assert.equal((await request({ op: 'set-text', id: 'p1_corner_insert', title: 'Inspect the corner' })).ok, false);
   assert.deepEqual(fs.readFileSync(paths.history), bytes, 'stale preflight writes no history');

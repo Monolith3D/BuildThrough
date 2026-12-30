@@ -245,7 +245,7 @@ test('a path waypoint can be moves along relative directions, resolved for each 
     inputs: [{ part: { name: 'M3X16 SHCS', parent: 'FI_*' }, how: { kind: 'path', via: [[{ dir: 'head', distance: 13 }, { dir: 'base:+x', distance: 20 }], [{ dir: 'head', distance: 13 }]] } }],
   } }) as BriefAnswer;
   assert.equal(brief['ok'], true, JSON.stringify(brief).slice(0, 400));
-  const arrivals = at(brief.samples, 0).instances.flatMap(i => i.arrivals);
+  const arrivals = must(at(brief.samples, 0).instances, 'instances').flatMap(i => i.arrivals);
   assert.ok(arrivals.length >= 1);
   for (const a of arrivals) {
     assert.equal(a.kind, 'path');

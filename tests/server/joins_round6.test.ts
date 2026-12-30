@@ -139,7 +139,7 @@ test('practice 16: the brief gives a result its whole inherited membership by oc
   await add({ id: 'clips', chapter: 'Prepare', base: { result: 'prep' }, inputs: [{ part: { name: 'latch_pin_x60', in: '*_Back' }, how: { kind: 'place', dir: '+z', distance: 20 } }] });
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'clips', how: { kind: 'place', dir: '+y', distance: 20 } }] });
   await add({ id: 'fit', chapter: 'Fit', base: { result: 'frame' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 40 } }] });
-  const sample = 'FL 250x250x250', instance = (brief: BriefAnswer) => at(at(brief.samples, 0).instances, 0);
+  const sample = 'FL 250x250x250', instance = (brief: BriefAnswer) => at(must(at(brief.samples, 0).instances, 'instances'), 0);
   const clips = await handle({ op: 'brief', dataset: 'enclosure', join: 'clips', config: sample }) as BriefAnswer;
   assert.equal(clips['ok'], true, why(clips));
   const inst = instance(clips);
