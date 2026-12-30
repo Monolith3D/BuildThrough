@@ -31,25 +31,54 @@ const STYLE_CHAIN = ['PRESENTATION_STYLE_ASSIGNMENT', 'PRESENTATION_STYLE_BY_CON
   'COLOUR_RGB', 'DRAUGHTING_PRE_DEFINED_COLOUR'];
 const SOLIDS = ['MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'FACETED_BREP', 'SHELL_BASED_SURFACE_MODEL'];
 const SHELLS = ['CLOSED_SHELL', 'OPEN_SHELL'];
+const COORD = new Set(['CARTESIAN_POINT', 'DIRECTION']);
 const WANT = new Set(['PRODUCT_DEFINITION',
   'PRODUCT_DEFINITION_SHAPE', 'SHAPE_DEFINITION_REPRESENTATION', 'NEXT_ASSEMBLY_USAGE_OCCURRENCE', 'CONTEXT_DEPENDENT_SHAPE_REPRESENTATION',
-  'ITEM_DEFINED_TRANSFORMATION', 'AXIS2_PLACEMENT_3D', 'CARTESIAN_POINT', 'DIRECTION',
+  'ITEM_DEFINED_TRANSFORMATION', 'AXIS2_PLACEMENT_3D',
   'STYLED_ITEM', 'OVER_RIDING_STYLED_ITEM', ...STYLE_CHAIN, ...SOLIDS, ...SHELLS, 'SHAPE_REPRESENTATION_RELATIONSHIP']);
 const isShapeRepresentation = (type: string) => type.endsWith('SHAPE_REPRESENTATION') && type !== 'CONTEXT_DEPENDENT_SHAPE_REPRESENTATION';
 const wanted = (type: string) => WANT.has(type) || isShapeRepresentation(type);
 const COMPLEX = /REPRESENTATION_RELATIONSHIP|GLOBAL_UNIT_ASSIGNED_CONTEXT|LENGTH_UNIT/;
 
-function entityTable(text: string): Map<number, Entity> {
-  const table = new Map<number, Entity>();
+type Vec3 = [number, number, number];
+interface ScannedStep {
+  table: Map<number, Entity>;
+  faceRanks: Map<number, number>;
+  coordOf: (id: number | null) => Vec3 | null;
+  entities: number;
+}
+
+function scanStructure(text: string): ScannedStep {
+  const table = new Map<number, Entity>(), faceRanks = new Map<number, number>(), coordOffsets = new Map<number, number>(), coords = new Map<number, Vec3 | null>();
+  let entities = 0;
   scanStepEntities(text, ({ id, rank, type, start, end }) => {
     if (!type) {
       const body = text.slice(start, end);
-      if (COMPLEX.test(body)) table.set(id, { type: '', rank, parts: parseComplexParts(body, 0) });
+      if (COMPLEX.test(body)) {
+        entities += 1;
+        table.set(id, { type: '', rank, parts: parseComplexParts(body, 0) });
+      }
       return;
     }
-    table.set(id, wanted(type) ? { type, rank, args: parseStepParameters(text, start)[0] } : { type, rank });
+    entities += 1;
+    if (COORD.has(type)) {
+      coordOffsets.set(id, start);
+      return;
+    }
+    if (wanted(type)) table.set(id, { type, rank, args: parseStepParameters(text, start)[0] });
+    else if (type.includes('FACE')) faceRanks.set(id, rank);
   });
-  return table;
+  const coordOf = (id: number | null): Vec3 | null => {
+    if (id == null) return null;
+    if (coords.has(id)) return coords.get(id) ?? null;
+    const start = coordOffsets.get(id);
+    if (start === undefined) return null;
+    const list = parseStepParameters(text, start)[0][1];
+    const value: Vec3 | null = Array.isArray(list) ? [Number(list[0]), Number(list[1]), Number(list[2])] : null;
+    coords.set(id, value);
+    return value;
+  };
+  return { table, faceRanks, coordOf, entities };
 }
 
 export function rowMajor(m: ArrayLike<number> | { elements: ArrayLike<number> }): number[] {
@@ -87,22 +116,16 @@ function lengthUnitMm(table: Map<number, Entity>): number {
   return 1;
 }
 
-function placement(table: Map<number, Entity>, id: number | null, unitMm: number): number[] {
+function placement(table: Map<number, Entity>, coordOf: (id: number | null) => Vec3 | null, id: number | null, unitMm: number): number[] {
   const entity = id != null ? table.get(id) : undefined;
   if (!entity || entity.type !== 'AXIS2_PLACEMENT_3D' || !entity.args) throw new Error('a placement is not an AXIS2_PLACEMENT_3D (#' + id + ')');
-  type Vec3 = [number, number, number];
-  const numbers = (ref: StepArg | undefined): Vec3 | null => {
-    const target = table.get(refOf(ref) ?? -1);
-    const list = target?.args?.[1];
-    return Array.isArray(list) ? [Number(list[0]), Number(list[1]), Number(list[2])] : null;
-  };
-  const p = numbers(entity.args[1]) || [0, 0, 0];
+  const p = coordOf(refOf(entity.args[1])) || [0, 0, 0];
   const unit = (v: Vec3): Vec3 => {
     const l = Math.hypot(v[0], v[1], v[2]);
     return [v[0] / l, v[1] / l, v[2] / l];
   };
-  const z = unit(numbers(entity.args[2]) || [0, 0, 1]);
-  let x = numbers(entity.args[3]) || (Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+  const z = unit(coordOf(refOf(entity.args[2])) || [0, 0, 1]);
+  let x = coordOf(refOf(entity.args[3])) || (Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
   const dot = x[0] * z[0] + x[1] * z[1] + x[2] * z[2];
   x = unit([x[0] - dot * z[0], x[1] - dot * z[1], x[2] - dot * z[2]]);
   const y: Vec3 = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
@@ -110,7 +133,7 @@ function placement(table: Map<number, Entity>, id: number | null, unitMm: number
 }
 
 export function readStepStructure(text: string): StepStructure {
-  const table = entityTable(text);
+  const { table, faceRanks, coordOf, entities } = scanStructure(text);
   const unitMm = lengthUnitMm(table);
   const definitions = new Map<number, { rank: number }>();
   const definitionShape = new Map<number, number>();
@@ -143,7 +166,7 @@ export function readStepStructure(text: string): StepStructure {
     if (!transform || transform.type !== 'ITEM_DEFINED_TRANSFORMATION' || !transform.args) continue;
     let from = refOf(transform.args[2]), to = refOf(transform.args[3]);
     if (refOf(reps[2]) !== representation.get(usage.child)) [from, to] = [to, from];
-    usage.matrix = multiply(placement(table, to, unitMm), invertRigid(placement(table, from, unitMm)));
+    usage.matrix = multiply(placement(table, coordOf, to, unitMm), invertRigid(placement(table, coordOf, from, unitMm)));
   }
   const children = new Map<number, Usage[]>(), used = new Set<number>();
   for (const usage of usages.values()) {
@@ -168,10 +191,10 @@ export function readStepStructure(text: string): StepStructure {
     kids.forEach(kid => walk(kid.child, multiply(matrix, kid.matrix), [...names, kid.name], depth + 1));
   };
   [...definitions.keys()].filter(id => !used.has(id)).sort((a, b) => a - b).forEach(root => walk(root, [...IDENTITY16], [], 0));
-  return { leaves, unitMm, entities: table.size, colors: itemColors(table, representation) };
+  return { leaves, unitMm, entities, colors: itemColors(table, faceRanks, representation) };
 }
 
-function itemColors(table: Map<number, Entity>, representation: ReadonlyMap<number, number>): Map<number, StepItemColor[]> {
+function itemColors(table: Map<number, Entity>, faceRanks: ReadonlyMap<number, number>, representation: ReadonlyMap<number, number>): Map<number, StepItemColor[]> {
   const refs = (value: StepArg | undefined): number[] => listOf(value).flatMap(v => {
     const r = refOf(v);
     return r == null ? [] : [r];
@@ -256,7 +279,7 @@ function itemColors(table: Map<number, Entity>, representation: ReadonlyMap<numb
     if ((kind === 'solid') !== solidKind.has(item)) return;
     const solid = kind === 'solid' ? item : holder.get(holder.get(item) ?? -1);
     const definition = definitionOf.get(owner.get(solid ?? -1) ?? -1);
-    const rank = table.get(item)?.rank;
+    const rank = table.get(item)?.rank ?? faceRanks.get(item);
     if (definition == null || rank == null) return;
     const list = out.get(definition);
     const color: StepItemColor = { rank, kind, rgb };
