@@ -428,9 +428,10 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
         if (unchecked) break;
         for (const pr of departing) leaves(pr, uh, (out.get(pairKey(...pr)) as { d: number }).d);
         if (partners.length && probe.depth) {
-          const seatDepth = new Map<string, number>();
+          const seatDepth = new Map<string, number>(), depthAtSeat = await probe.depth(atU(0), partners);
+          let doubt = '';
           for (const u of [0, uh / 2, uh]) {
-            const d = await probe.depth(atU(u), partners);
+            const d = u ? await probe.depth(atU(u), partners) : depthAtSeat;
             boundCalls++;
             for (const pr of partners) {
               const k = pairKey(...pr);
@@ -458,11 +459,8 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
                 break;
               }
               const c0 = seatCommon?.get(k), cu = common?.get(k);
-              if (contradicted(c0, d0) || contradicted(cu, du)) {
-                unchecked = contradiction(phase.label, pr);
-                break;
-              }
-              if (c0 && cu && c0.volume >= 0 && cu.volume > c0.volume + ENTRY_FRACTION * cu.small) {
+              const doubted = contradicted(c0, depthAtSeat.get(k) ?? -1) || contradicted(cu, du);
+              if (!doubted && c0 && cu && c0.volume >= 0 && cu.volume > c0.volume + ENTRY_FRACTION * cu.small) {
                 found({ mover: pr[0], partner: pr[1], phase: pi, at: phaseUnit(phase, u), reason: `${round(cu.volume, 3)} mm3 of common material, ${round(c0.volume, 3)} at its seat` });
                 continue;
               }
@@ -488,12 +486,14 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
                 leaves(pr, u, r.d);
                 continue;
               }
+              if (doubted) doubt ||= contradiction(phase.label, pr);
               still.push(pr);
             }
             if (unchecked) return false;
             partners = still;
             return partners.length > 0 && u < span;
           });
+          if (doubt) unchecked ||= doubt;
           if (unchecked) break;
         }
         for (const pr of partners) seatPairs.set(pairKey(...pr), pr);

@@ -30,7 +30,8 @@ export interface StoredAnswer {
   thread: { m: number; p: number }[];
   contact?: { m: number; p: number }[]
   excusedNames: string[];
-  order?: string
+  order?: string;
+  others?: StoredAnswer[]
 }
 const MAX_ANSWERS = Number(process.env['JOINS_MAX_ANSWERS'] ?? 40000);
 const PRUNE_EVERY = 200;
@@ -56,17 +57,21 @@ function forgetAnswer(file: string): void {
   answers.delete(file);
   present.delete(file);
 }
-function collisionOfAnother(dataset: string, key: string, order: string | null): StoredAnswer | null {
-  forgetAnswer(answerFile(dataset, key));
-  const kept = readAnswer(dataset, key);
-  return kept?.status === 'collision' && kept.order !== order ? kept : null;
-}
-export function writeAnswer(dataset: string, key: string, answer: StoredAnswer): void {
+const ofOrder = (kept: StoredAnswer, order: string | undefined): StoredAnswer | undefined => [kept, ...(kept.others ?? [])].find(one => one.order === order);
+export function writeAnswer(dataset: string, key: string, answer: StoredAnswer, onlyNew = false): boolean {
   const file = answerFile(dataset, key);
-  atomicWriteFile(file, JSON.stringify(answer));
+  if (onlyNew) {
+    const whole = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    atomicWriteFile(whole, JSON.stringify(answer));
+    try { fs.linkSync(whole, file); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      atomicWriteFile(file, JSON.stringify(answer));
+    } finally { fs.rmSync(whole, { force: true }); }
+  } else atomicWriteFile(file, JSON.stringify(answer));
   forgetAnswer(file);
   scopeNow().answers.set(file, answer);
   if (++answerWrites % PRUNE_EVERY === 0) prune(dataset);
+  return true;
 }
 function eachAnswerFile(dataset: string, visit: (file: string) => void): void {
   const dir = answersDir(dataset);
@@ -374,23 +379,33 @@ function fromStored(project: Project, k: { movers: string[]; partners: string[] 
   return pieceResultFrom(project, phases, { status: a.status, proof: sweepProof(), probes: a.probes, findings: a.findings.map(f => ({ mover: m(f.m), partner: p(f.p), phase: f.phase, at: f.at, ...(f.reason ? { reason: f.reason } : {}) })), seat: pairs(a.seat), deflection: pairs(a.deflection), thread: pairs(a.thread) }, true);
 }
 
-function keptAnswer(dataset: string, k: Pick<SweepKey, 'key' | 'order' | 'ordered' | 'bare'>, read: Kept['read'] = key => readAnswer(dataset, key)): StoredAnswer | null {
-  const usable = (a: StoredAnswer | null): a is StoredAnswer => !!a && !a.findings.some(f => f.reason?.includes('intended fit refused'));
+function keptAnswer(dataset: string, k: Pick<SweepKey, 'key' | 'order' | 'bare'>, read: Kept['read'] = key => readAnswer(dataset, key)): StoredAnswer | null {
   const own = read(k.key);
-  if (usable(own) && (own.status === 'clear' || own.order === k.order)) return own;
-  const ordered = read(k.ordered);
-  if (usable(ordered) && ordered.order === k.order) return ordered;
+  if (own) return own.status === 'clear' ? own : ofOrder(own, k.order) ?? null;
   const bare = k.bare !== k.key ? read(k.bare) : null;
   return bare && bare.status === 'clear' && !bare.deflection.length ? bare : null;
 }
 
-interface Kept { read: (key: string) => StoredAnswer | null; write: (key: string, answer: StoredAnswer) => void }
+interface Kept { read: (key: string) => StoredAnswer | null; keep: (key: string, answer: StoredAnswer) => StoredAnswer }
 function keptOf(dataset: string, force = false): Kept {
   const own = force ? new Map<string, StoredAnswer>() : null;
+  const read = (key: string): StoredAnswer | null => own ? own.get(key) ?? null : readAnswer(dataset, key);
   return {
-    read: key => own ? own.get(key) ?? null : readAnswer(dataset, key), write: (key, answer) => {
-      writeAnswer(dataset, key, answer);
-      own?.set(key, answer);
+    read, keep: (key, answer) => {
+      const clear = answer.status === 'clear';
+      if (!own) forgetAnswer(answerFile(dataset, key));
+      if (!own && clear && !read(key)) {
+        if (writeAnswer(dataset, key, answer, true)) return answer;
+        forgetAnswer(answerFile(dataset, key));
+      }
+      const write = (whole: StoredAnswer): void => { writeAnswer(dataset, key, whole); own?.set(key, whole); }, kept = read(key);
+      if (kept?.status !== 'collision') {
+        if (!kept || !clear) write(answer);
+        return answer;
+      }
+      const { others = [], ...first } = kept, stands = clear ? ofOrder(kept, answer.order) ?? { ...first, order: answer.order as string } : answer;
+      write(first.order === answer.order ? { ...stands, others } : { ...first, others: [...others.filter(one => one.order !== answer.order), stands] });
+      return stands;
     }
   };
 }
@@ -459,8 +474,9 @@ async function startCheck(project: Project, sm: SampleModel, catalog: Catalog, p
     const { bound, common } = meshProbe(project, sm, g, poses => mover.sourcePoses(poses), requestDeadline);
     return startInside(spec, plan.start, plan.pairs, { measure: () => Promise.reject(new GeometryUnavailable('a start is judged by bounds and common solids, never an exact distance')), bound, common });
   }, reason => ({ status: 'unchecked', inside: [], looks: 0, reason }));
-  if (measured.status !== 'unchecked') answers.write(plan.key, { status: measured.status === 'collision' ? 'collision' : 'clear', probes: measured.looks, findings: [], seat: [], deflection: [], thread: [], excusedNames: [], inside: measured.inside.map(r => ({ m: k.movers.indexOf(r.mover), p: k.partners.indexOf(r.partner), mm: r.mm })) } as StartStored);
-  return { start: plan.start, answer: measured, fresh: true };
+  if (measured.status === 'unchecked') return { start: plan.start, answer: measured, fresh: true };
+  const stands = answers.keep(plan.key, { status: measured.status === 'collision' ? 'collision' : 'clear', probes: measured.looks, findings: [], seat: [], deflection: [], thread: [], excusedNames: [], inside: measured.inside.map(r => ({ m: k.movers.indexOf(r.mover), p: k.partners.indexOf(r.partner), mm: r.mm })) } as StartStored);
+  return { start: plan.start, answer: startKept(k, stands as StartStored), fresh: true };
 }
 
 async function withStart(project: Project, sm: SampleModel, catalog: Catalog, piece: Piece, spec: SweepSpec, k: SweepKey, result: PieceResult, answer: StoredAnswer, requestDeadline: number, answers: Kept): Promise<PieceResult> {
@@ -500,7 +516,7 @@ async function runPiece(project: Project, sm: SampleModel, catalog: Catalog, ask
       }
     }
     else await running;
-    for (const key of [k.key, k.ordered, k.bare]) forgetAnswer(answerFile(project.dataset, key));
+    for (const key of [k.key, k.bare]) forgetAnswer(answerFile(project.dataset, key));
     const kept = keptNow();
     if (kept) return started(fromStored(project, k, kept, piece.phases), kept);
   }
@@ -597,14 +613,8 @@ async function sweepPiece(project: Project, sm: SampleModel, catalog: Catalog, p
         seat: toIdx(answer.seat), deflection: toIdx(answer.deflection), thread: toIdx(answer.thread),
         excusedNames: answer.deflection.map(([m, c]) => `${nameOf(project, m)} x ${nameOf(project, c)}`),
       };
-      const met = stored.status === 'clear' ? collisionOfAnother(project.dataset, k.key, k.order) : null;
-      if (met) {
-        answers.write(k.ordered, { ...met, order: k.order });
-        return { ...fromStored(project, k, met, piece.phases), reused: false };
-      }
-      answers.write(k.key, stored.status === 'clear' ? stored : { ...stored, order: k.order });
-      if (stored.status !== 'clear') answers.write(k.ordered, { ...stored, order: k.order });
-      if (stored.status === 'clear' && !stored.deflection.length && k.bare !== k.key && !collisionOfAnother(project.dataset, k.bare, null)) answers.write(k.bare, stored);
+      const own = { ...stored, order: k.order }, same = stored.status === 'clear' && !stored.deflection.length && k.bare !== k.key ? answers.keep(k.bare, own) : own, stands = answers.keep(k.key, same);
+      if (stands !== own) return { ...fromStored(project, k, stands, piece.phases), reused: false };
     }
     return pieceResultFrom(project, piece.phases, answer, false);
   } finally { if (here !== undefined) sweepingLanes.delete(here); }
@@ -679,7 +689,7 @@ function joinAnswered(project: Project, sm: SampleModel, catalog: Catalog, joinI
     const { piece, spec, key: k } = situationOf(project, sm, catalog, asked);
     if (!k) return false;
     if (!sweepsAny(k)) continue;
-    const a = keptAnswer(project.dataset, k) ?? readAnswer(project.dataset, k.ordered);
+    const a = keptAnswer(project.dataset, k);
     if (!a) return false;
     const plan = startPlan(sm, piece, spec, k, a);
     if (plan && !hasAnswer(project.dataset, plan.key)) return false;
@@ -1133,7 +1143,7 @@ export function proofOf(project: Project, model: GraphModel, unchecked: Readonly
 }
 
 export const testing = {
-  absentParts, phasePairs, readWorkingBoxes, sweepWith, startInside, startPairs, startReason, poseBox, sweptBoxOver, turnReach, distances, piecesOf, keptAnswer, guidedPieces,
+  absentParts, phasePairs, readWorkingBoxes, sweepWith, startInside, startPairs, startReason, poseBox, sweptBoxOver, turnReach, distances, piecesOf, keptAnswer, keptOf, answerFile, guidedPieces,
   specOf: (project: Project, catalog: Catalog, op: Operation) => specOf(project, catalog, { op, movers: op.movers, phases: checkPhases(op) }),
   mover: (g: BuildGeometry, hinge: HingeFrame | null, rotations?: Map<string, FrameRotation>) => createMover(g, hinge, rotations),
   keyOf: (project: Project, sm: SampleModel, catalog: Catalog, op: Operation, movers: string[]) => situationOf(project, sm, catalog, { op, movers, phases: checkPhases(op) }).key,

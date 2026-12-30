@@ -99,11 +99,24 @@ test('a clear answer is read whatever order a sweep takes its pairs in, a collis
     const piece = testing.guidedPieces(sm, 'bench').find(x => x.movers.includes('insert')) as NonNullable<ReturnType<typeof testing.guidedPieces>[number]>;
     const k = testing.pieceKey(one, sm, catalogOf(one), piece) as NonNullable<ReturnType<typeof testing.pieceKey>>;
     writeAnswer(one.dataset, k.key, { status: 'collision', order: 'another', probes: 0, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] });
-    for (const reused of [false, true]) {
-      const again = await withGeometryEngine(onLanes(memoryEngine(catalogOf(one)), 1), () => checkJoins(one, model, ['bench'], ['ab'], { timeoutMs: 60000 }));
-      const seen = insert((again['results'] as Result[]).find(x => x.join === 'bench') as Result);
-      assert.deepEqual([seen.status, seen.reused ?? false, seen.findings.length], ['collision', reused, 1]);
-    }
+    const again = async (force = false): Promise<unknown[]> => {
+      const seen = insert(((await withGeometryEngine(onLanes(memoryEngine(catalogOf(one)), 1), () => checkJoins(one, model, ['bench'], ['ab'], { timeoutMs: 60000, force })))['results'] as Result[]).find(x => x.join === 'bench') as Result);
+      return [seen.status, seen.reused ?? false, seen.findings.length];
+    };
+    const met = { status: 'collision' as const, order: 'another', probes: 0, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] };
+    assert.deepEqual([await again(), await again()], [['collision', false, 1], ['collision', true, 1]]);
+    assert.deepEqual([await again(true), await again()], [['clear', false, 0], ['clear', true, 0]], 'a forced check puts its own answer in the place of every kept one');
+    // Two processes at once: the clear comes after a collision this one has not seen yet, and never takes its place.
+    const here = testing.keptOf(one.dataset), clear = { ...met, status: 'clear' as const, findings: [], order: 'mine' };
+    assert.equal(here.read('ab-two-processes'), null);
+    fs.mkdirSync(path.dirname(testing.answerFile(one.dataset, 'ab-two-processes')), { recursive: true });
+    fs.writeFileSync(testing.answerFile(one.dataset, 'ab-two-processes'), JSON.stringify(met));
+    assert.deepEqual([here.keep('ab-two-processes', clear).status, here.keep('ab-two-processes', { ...met, order: 'third' }).order], ['collision', 'third']);
+    const all = here.read('ab-two-processes');
+    assert.deepEqual([all?.order, all?.others?.map(({ order }) => order)], ['another', ['mine', 'third']]);
+    // What another order met is no reason to take the clear of the same motion without its declared deflections.
+    writeAnswer(one.dataset, 'ab-bare', { ...clear });
+    assert.equal(testing.keptAnswer(one.dataset, { key: 'ab-two-processes', order: 'fourth', bare: 'ab-bare' }), null);
   } finally { Object.assign(boxes, aside); }
   // A collision kept by the content key alone, as answers were kept before: it is not read, the sweep is made again.
   const p = project('order-legacy', { ab: ['plate', 'insert', 'stopA', 'stopB'] });

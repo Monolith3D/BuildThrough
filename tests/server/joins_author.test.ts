@@ -203,5 +203,5 @@ test('author gaps 7 and 14: answers are kept per sweep, and a declaration that o
   const removed = await keyNow();
   assert.equal(removed.key, plain.key);
   writeAnswer('enclosure', removed.bare, { status: 'collision', probes: 1, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] });
-  assert.equal(testing.keptAnswer('enclosure', { key: 'nothing-kept-here', order: '', ordered: 'nothing-kept-here', bare: removed.bare }), null, 'a collision under no declarations is never borrowed');
+  assert.equal(testing.keptAnswer('enclosure', { key: 'nothing-kept-here', order: '', bare: removed.bare }), null, 'a collision under no declarations is never borrowed');
 });
