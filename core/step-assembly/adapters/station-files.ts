@@ -14,12 +14,9 @@ export interface StationFilesOptions extends StepAdapterOptionsBase {
 
 const sameMatrix = (a: Matrix16, b: Matrix16): boolean => a.every((v, i) => Math.abs(v - (b[i] as number)) < (i % 4 === 3 ? 0.01 : 1e-4));
 
-/** The larger this is, the less the move turns. It is 3 for a move that only shifts. */
 const trace = (m: Matrix16): number => (m[0] as number) + (m[5] as number) + (m[10] as number);
 
-/** The rigid move that puts every part of one row on a part of the other, or null when the rows are not copies.
-    Parts placed symmetrically allow several moves. A seat the file already has goes first, then the move that turns the least. */
-function moveBetween(from: readonly ManifestPart[], to: readonly ManifestPart[], known: readonly Matrix16[]): Matrix16 | null {
+function rigidCopyMove(from: readonly ManifestPart[], to: readonly ManifestPart[], known: readonly Matrix16[]): Matrix16 | null {
   const seats = (parts: readonly ManifestPart[]) => parts.flatMap(part => part.m?.length === 16 ? [{ comp: part.comp, at: part.m.map((v, i) => i % 4 === 3 && i < 12 ? v * 10 : v) }] : []);
   const own = seats(from), other = seats(to), first = own[0];
   if (!first || own.length !== from.length || other.length !== to.length || own.length !== other.length) return null;
@@ -77,8 +74,7 @@ export function stationFilesStepManifest(o: StationFilesOptions): StepManifest {
     const known = urlSources.get(url);
     if (known) {
       const { seats, seatIds } = known.entry;
-      // A row that repeats another row of this file in a second place is a second copy of the file. Any other row is more of the same file.
-      const move = known.rows.map(row => moveBetween(row, rowParts, seats)).find(m => m && !sameMatrix(m, IDENTITY));
+      const move = known.rows.map(row => rigidCopyMove(row, rowParts, seats)).find(m => m && !sameMatrix(m, IDENTITY));
       if (!move) known.rows.push(rowParts);
       let seat = move ? seats.findIndex(at => sameMatrix(at, move)) : 0;
       if (move && seat < 0) seat = seats.push(move) - 1;

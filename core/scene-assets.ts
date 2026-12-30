@@ -1,4 +1,3 @@
-import { determinant } from './matrix.js';
 import type { ScenePlacement } from './project-plugins.js';
 
 interface SceneAssetPart {
@@ -50,7 +49,8 @@ export function rigidMatrix(value: unknown): number[] {
     for (let k = 0; k < 3; k++) dot += value[i * 4 + k] * value[j * 4 + k];
     if (Math.abs(dot - (i === j ? 1 : 0)) > EPS) throw new Error('occurrence matrix is not a proper rigid transform');
   }
-  if (Math.abs(determinant(value) - 1) > EPS) throw new Error('occurrence matrix is not a proper rigid transform');
+  const det = value[0] * (value[5] * value[10] - value[6] * value[9]) - value[1] * (value[4] * value[10] - value[6] * value[8]) + value[2] * (value[4] * value[9] - value[5] * value[8]);
+  if (Math.abs(det - 1) > EPS) throw new Error('occurrence matrix is not a proper rigid transform');
   return (value as number[]).slice();
 }
 
