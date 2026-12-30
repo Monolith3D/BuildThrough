@@ -23,6 +23,8 @@ export interface Sized {
 export interface Sizer<Doc = unknown> {
   readonly file: string;
   readonly onPages: boolean;
+  readonly calculatesShapes?: boolean;
+  shapes?(doc: Doc): Iterable<string>;
   problems(doc: unknown): string[];
   at(doc: Doc, of: PluginContext): Sized | null;
 }
@@ -31,10 +33,11 @@ export type View = 'configure' | 'pages' | 'picture';
 
 const sizers = new Map<string, Sizer>([[recipeSizer.file, recipeSizer]]);
 export const registerSizer = (sizer: Sizer): void => { sizers.set(sizer.file, sizer); };
+export const sizerFor = (file: string | undefined): Sizer | null => (file ? sizers.get(file) ?? null : null);
 
 export async function readSizes({ base, sizes = '' }: Pick<DatasetRow, 'base' | 'sizes'>): Promise<ProjectSizes | null> {
   if (sizes) await loadSitePlugins();
-  const sizer = sizers.get(sizes);
+  const sizer = sizerFor(sizes);
   if (!sizer) return null;
   const path = base.replace(/\/?$/, '/') + sizes;
   try {

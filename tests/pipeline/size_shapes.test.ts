@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { registerSizer, sizerFor } from '../../core/sizing.js';
 import { main, sizeShapeProblems } from '../../pipeline/size_shapes.ts';
+import { smallModel } from '../small_model.ts';
 import { kernelSkip, writeAssemblyStep } from './step_kernel.support.ts';
 
 test('every size of a part gets its shape from a STEP file, and a missing or wrong one is named', { skip: kernelSkip() }, async t => {
@@ -38,4 +40,48 @@ test('every size of a part gets its shape from a STEP file, and a missing or wro
   await step(steps, 'pair', [150, 150]);
   await assert.rejects(main([steps, model]), /pair\.step holds .* parts, and a shape is one part/);
   await assert.rejects(main([]), /usage/);
+});
+
+test('a sizer that calculates shapes checks only its base shapes, while the standard recipe still checks every size', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'calc-shapes-test-')), model = path.join(root, 'model');
+  t.after(() => { fs.rmSync(root, { recursive: true, force: true }); });
+  const write = (name: string, value: unknown) => { fs.mkdirSync(path.dirname(path.join(model, name)), { recursive: true }); fs.writeFileSync(path.join(model, name), JSON.stringify(value)); };
+  const recipeDoc = {
+    format: 'monolith-size-recipe-v1', axis: 'kind', families: { A: { tree: 'T', size: { length: 100 } } },
+    stretch: { box: { A: { min: [0, 0, 0], max: [100, 20, 10] } }, hold: { x: 'min', y: 'min', z: 'min' }, grow: { x: { length: 1 } } },
+    parts: { A: { bar: { x: ['min', 'max'], y: 'min', z: 'min', shape: { dim: 'length', at: [100, 110], of: ['bar_100', 'bar_110'] } } } },
+  };
+  write('manifest.json', { all: { parts: [{ occId: 'bar', comp: 'bar', m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }] } });
+  write('decision_matrix.json', { axes: [], rows: [], dimensions: [{ id: 'length', min: 100, max: 110, step: 5, default: 100 }] });
+  fs.writeFileSync(path.join(model, 'shared.glb'), smallModel(['bar']));
+  fs.writeFileSync(path.join(model, 'size_shapes.glb'), smallModel(['bar_110']));
+  write('size_recipe.json', recipeDoc);
+  const standard = sizeShapeProblems(model);
+  assert.ok(standard.includes('bar at length 101 has no shape') && standard.includes('bar at length 109 has no shape'), 'a standard recipe still fails for every missing millimetre');
+
+  registerSizer({
+    file: 'calculated.json', onPages: true, calculatesShapes: true,
+    shapes: doc => (doc as { baseShapes?: string[] }).baseShapes ?? [],
+    problems: doc => Array.isArray((doc as { baseShapes?: unknown }).baseShapes) ? [] : ['baseShapes must be a list'],
+    at: () => null,
+  });
+  registerSizer({ file: 'procedural.json', onPages: false, problems: () => [], at: () => null });
+  registerSizer({ file: 'fixed_custom.json', onPages: true, shapes: () => ['bar_110'], problems: () => [], at: () => null });
+
+  assert.deepEqual(sizeShapeProblems(model, 'calculated.json', sizerFor('calculated.json')), ['calculated.json is missing']);
+  write('calculated.json', { baseShapes: 'bad' });
+  assert.deepEqual(sizeShapeProblems(model, 'calculated.json', sizerFor('calculated.json')), ['calculated.json: baseShapes must be a list']);
+  write('calculated.json', { baseShapes: ['bar_110'] });
+  assert.deepEqual(sizeShapeProblems(model, 'calculated.json', sizerFor('calculated.json')), [], 'calculated shapes pass with only the stored base shape');
+  write('calculated.json', { baseShapes: ['bar_110', 'missing_base'] });
+  assert.deepEqual(sizeShapeProblems(model, 'calculated.json', sizerFor('calculated.json')), ['size_shapes.glb has no shape missing_base']);
+  write('calculated.json', { baseShapes: [] });
+  assert.deepEqual(sizeShapeProblems(model, 'calculated.json', sizerFor('calculated.json')), []);
+  write('fixed_custom.json', recipeDoc);
+  assert.ok(sizeShapeProblems(model, 'fixed_custom.json', sizerFor('fixed_custom.json')).includes('bar at length 101 has no shape'), 'a custom sizer without calculated shapes still checks every size of a size recipe');
+  assert.deepEqual(sizeShapeProblems(model, 'procedural.json', sizerFor('procedural.json')), []);
+  fs.rmSync(path.join(model, 'size_shapes.glb'));
+  write('calculated.json', { baseShapes: ['bar_110'] });
+  assert.deepEqual(sizeShapeProblems(model, 'calculated.json', sizerFor('calculated.json')), ['size_shapes.glb is missing']);
+  assert.deepEqual(sizeShapeProblems(model, 'procedural.json', sizerFor('procedural.json')), []);
 });

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BuildMatrix, MatrixDimension } from '../core/build-lanes.ts';
 import type { Matrix16 } from '../core/matrix.ts';
-import { recipeShapes, SIZE_SHAPES_FILE, sizedBox, sizedScene, type SizeRecipe } from '../core/size-recipe.ts';
+import { recipeShapes, SIZE_SHAPES_FILE, sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe } from '../core/size-recipe.ts';
+import type { Sizer } from '../core/sizing.ts';
 import { must } from '../server/checked.ts';
 import { runCli } from '../server/cli_args.ts';
 import { InputError } from '../server/errors.ts';
@@ -22,12 +23,8 @@ function bodiesOf(file: string): (name: string) => Box[] {
 }
 const everyValue = ({ min, max, step, snap }: MatrixDimension): number[] => Array.from({ length: Math.floor((max - min) / (snap ? step : 1)) + 1 }, (_, n) => min + n * (snap ? step : 1));
 
-export function sizeShapeProblems(folder: string): string[] {
-  const file = (kind: ProjectFileKind): string => path.join(folder, folderName(kind)), read = (kind: ProjectFileKind): unknown => JSON.parse(fs.readFileSync(file(kind), 'utf8'));
-  const recipe = fs.existsSync(file('sizeRecipe')) ? read('sizeRecipe') as SizeRecipe : null;
-  if (!recipe || !recipeShapes(recipe).size) return [];
-  if (!fs.existsSync(file('sizeShapes'))) return [`${SIZE_SHAPES_FILE} is missing`];
-  const library = bodiesOf(file('meshLibrary')), shapes = bodiesOf(file('sizeShapes')), parts = new Map(manifestParts(read('manifest')).map(part => [part.occId, part])), { dimensions = [] } = read('decisionTree') as BuildMatrix;
+function recipeShapeProblems(recipe: SizeRecipe, shapes: (name: string) => Box[], file: (kind: ProjectFileKind) => string, read: (kind: ProjectFileKind) => unknown): string[] {
+  const library = bodiesOf(file('meshLibrary')), parts = new Map(manifestParts(read('manifest')).map(part => [part.occId, part])), { dimensions = [] } = read('decisionTree') as BuildMatrix;
   return Object.entries(recipe.parts).flatMap(([family, rules]) => Object.entries(rules).flatMap(([id, { shape }]) => {
     if (!shape) return [];
     const { size } = must(recipe.families[family], family), part = must(parts.get(id), id), comp = String(part.comp), at = rowsOf(part.m as Matrix16), own = library(sani(comp));
@@ -41,6 +38,31 @@ export function sizeShapeProblems(folder: string): string[] {
       return made.length !== own.length || wanted.some((mm, i) => Math.abs(mm - (drawn[i] as number)) > 0.05) ? [`${where} is ${wanted.join(' x ')} mm in ${own.length}, ${String(sized.shape)} is ${drawn.join(' x ')} mm in ${made.length}`] : [];
     });
   }));
+}
+
+export type ShapeSizer = Pick<Sizer, 'calculatesShapes' | 'shapes' | 'problems'>;
+
+export function sizeShapeProblems(folder: string, sizesFile = folderName('sizeRecipe'), sizer: ShapeSizer | null = null): string[] {
+  const file = (kind: ProjectFileKind): string => path.join(folder, folderName(kind)), read = (kind: ProjectFileKind): unknown => JSON.parse(fs.readFileSync(file(kind), 'utf8'));
+  if (sizesFile !== folderName('sizeRecipe')) {
+    if (!sizer?.shapes) return [];
+    const target = path.join(folder, sizesFile);
+    if (!fs.existsSync(target)) return [`${sizesFile} is missing`];
+    const doc: unknown = JSON.parse(fs.readFileSync(target, 'utf8')), issues = sizer.problems(doc);
+    if (issues.length) return issues.map(issue => `${sizesFile}: ${issue}`);
+    const wanted = new Set(sizer.shapes(doc));
+    if (!wanted.size) return [];
+    if (!fs.existsSync(file('sizeShapes'))) return [`${SIZE_SHAPES_FILE} is missing`];
+    const shapes = bodiesOf(file('sizeShapes'));
+    if (sizer.calculatesShapes || sizeRecipeProblems(doc).length) {
+      return [...wanted].filter(name => !shapes(name).length).map(name => `${SIZE_SHAPES_FILE} has no shape ${name}`);
+    }
+    return recipeShapeProblems(doc as SizeRecipe, shapes, file, read);
+  }
+  const recipe = fs.existsSync(file('sizeRecipe')) ? read('sizeRecipe') as SizeRecipe : null;
+  if (!recipe || !recipeShapes(recipe).size) return [];
+  if (!fs.existsSync(file('sizeShapes'))) return [`${SIZE_SHAPES_FILE} is missing`];
+  return recipeShapeProblems(recipe, bodiesOf(file('sizeShapes')), file, read);
 }
 
 export async function main([steps, folder]: string[]): Promise<number> {
