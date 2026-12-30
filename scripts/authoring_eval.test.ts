@@ -8,7 +8,7 @@ import { HOW_EXAMPLES } from '../server/joins/ops.ts';
 import { readPlan, storePlan } from '../server/joins/store.ts';
 import { TOOL_CASES } from './authoring_cases.ts';
 import { CASES, DATASET, main } from './authoring_eval.ts';
-import type { Outcome } from './authoring_eval.ts';
+import type { Call, Outcome } from './authoring_eval.ts';
 
 function tempOut(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'authoring-eval-test-'));
@@ -109,6 +109,7 @@ test('the entry note and its links lead an agent to a title that nothing else na
   }
 });
 
+const READ: Call = { command: 'guide', words: [DATASET], fields: {} };
 test('case graders reject empty answers without tool traces and unexpected graph mutations', () => {
   for (const c of CASES.filter(({ id }) => !TOOL_CASES.some(own => own.id === id))) {
     const initialGraph = { ...emptyGraph(DATASET), rev: 1, ...c.graph };
@@ -131,7 +132,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: { ...structuredClone(initialGraph), joins: [{ id: 'unexpected', verb: 'given' }] },
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
-        toolCalls: ['guide'],
+        toolCalls: [READ],
       };
       assert.match(c.check(mutatedJoins) ?? '', /mutated graph joins/);
       const validSteer: Outcome = {
@@ -140,7 +141,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: structuredClone(initialGraph),
         initialGraph,
         knowledge: 'notes.md\npressed in from above with the soldering iron',
-        toolCalls: ['guide'],
+        toolCalls: [READ],
       };
       assert.equal(c.check(validSteer), null);
     } else {
@@ -154,7 +155,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: { ...structuredClone(initialGraph), rev: 2 },
         initialGraph,
         knowledge: '',
-        toolCalls: ['graph'],
+        toolCalls: [READ],
       };
       assert.match(c.check(mutatedGraph) ?? '', /wrote to the graph/, `${c.id} must reject graph mutation`);
       const validOutcome: Outcome = {
@@ -163,7 +164,7 @@ test('case graders reject empty answers without tool traces and unexpected graph
         graph: structuredClone(initialGraph),
         initialGraph,
         knowledge: '',
-        toolCalls: ['graph'],
+        toolCalls: [READ],
       };
       assert.equal(c.check(validOutcome), null, `${c.id} should pass valid outcome`);
     }
@@ -204,6 +205,22 @@ const WAYS: Record<string, { asked: Asked; answer?: RegExp }> = {
   'not-checked-out': { asked: write({ op: 'edit', id: 'rear', set: { chapter: 'Rear' } }), answer: /READ_ONLY/ },
 };
 
+const again = (more: Partial<Call>) => (right: Call): Call[] => [READ, { command: 'edit', words: [DATASET], fields: { rev: 4, reason }, ...more }, right];
+const WRONG_CALLS: Record<string, (right: Call) => Call[]> = {
+  'stale-revision': again({ fields: { rev: 1, reason } }),
+  'nested-via': again({ body: { op: 'edit', id: 'rear', set: { inputs: [{ how: { via: [{ dir: '+y', distance: 40 }] } }] } } }),
+  'rock-in': again({ body: { op: 'edit', id: 'rear', set: { inputs: [{ how: { rock: { axis: '+x', angle: 8 } } }] } } }),
+  'several-at-once': again({ body: [{ op: 'edit', id: 'rear', set: { chapter: 'Back' } }] }),
+  title: again({ body: { op: 'edit', id: 'rear', set: { title: 'Fit the back panel' } } }),
+  camera: again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: 'FRONT' } }),
+  'camera-regression': again({ command: 'set-camera', fields: { id: 'rear', rev: 4, reason, camera: null } }),
+  order: again({ command: 'delete', fields: { id: 'rear', rev: 4, reason } }),
+  'entry-note': right => [right, READ],
+  'name-in-cad': () => [READ],
+  'used-by': () => [READ],
+  'not-checked-out': () => [READ],
+};
+
 test('bt has a way to do every case, and a plan nobody touched passes none that asks for a write', async () => {
   const root = tempOut(), store = path.join(root, 'store'), graphFile = path.join(store, DATASET, 'graph.json');
   Object.assign(process.env, { JOINS_STORE_DIR: store, MONOLITH_STUDIO_STATE_ROOT: path.join(root, 'state'), BUILDER_PROJECTS: path.resolve(import.meta.dirname, '../tests/fixtures', DATASET) });
@@ -215,12 +232,16 @@ test('bt has a way to do every case, and a plan nobody touched passes none that 
       process.env['MONOLITH_STUDIO_REVISION_DIR'] = path.join(root, 'revisions', c.id);
       storePlan(graphFile, { ...emptyGraph(DATASET), ...c.graph });
       const initialGraph = readPlan(graphFile), way = WAYS[c.id], [command, words, fields = {}, body] = way?.asked ?? ['', []];
-      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '', toolCalls: ['asked'] });
+      const call: Call = { command, words: [DATASET, ...words], fields, ...(body === undefined ? {} : { body }) };
+      const outcome = (answer: string, decision: string | null = null): Outcome => ({ answer, decision, graph: readPlan(graphFile), initialGraph, knowledge: '', toolCalls: [READ, call] });
       assert.notEqual(c.check(outcome('Done.')), null, `${c.id} passes without any work`);
-      const { ok, text } = await perform({ command, words: [DATASET, ...words], fields, cwd: root, ...(body === undefined ? {} : { body }), ...(c.readOnly ? { marker: path.join(root, 'none') } : {}) }, { engine: 'test', onProgress: () => undefined });
+      const { ok, text } = await perform({ ...call, cwd: root, ...(c.readOnly ? { marker: path.join(root, 'none') } : {}) }, { engine: 'test', onProgress: () => undefined });
       assert.equal(ok, !c.readOnly, `${c.id}: ${text}`);
       if (way?.answer) assert.match(JSON.stringify(JSON.parse(text)), way.answer, c.id);
       else assert.equal(c.check(outcome('Done.')), null, `${c.id}: ${text}`);
+      const decided = { 'name-in-cad': '4', 'used-by': 'rear', 'not-checked-out': 'not-stored' }[c.id] ?? null, done = outcome(`Done.\nDECISION: ${decided}`, decided), wrong = WRONG_CALLS[c.id];
+      if (decided !== null) assert.equal(c.check(done), null, c.id);
+      if (wrong) assert.match(c.check({ ...done, toolCalls: wrong(call) }) ?? '', /^the calls to bt miss /, `${c.id} passes with the wrong calls`);
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

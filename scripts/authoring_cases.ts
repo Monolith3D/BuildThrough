@@ -1,5 +1,6 @@
 import type { Graph, Join } from '../server/joins/model.ts';
-import type { Case, Outcome } from './authoring_eval.ts';
+import type { Call, Case, Outcome } from './authoring_eval.ts';
+import { type Request, writes } from './bt/surface.ts';
 
 const REAR: Join = { id: 'rear', verb: 'join', chapter: 'Panels', base: { result: 'rest' }, inputs: [{ part: { name: '*_back_sheet' }, how: { kind: 'place', dir: '+y', distance: 30 } }] };
 const TAPE: Join = { id: 'tape', verb: 'join', chapter: 'Seals', base: { result: 'rear' }, inputs: [{ part: { name: '*_seal_tape_back' }, how: { kind: 'place', dir: '+y', distance: 20 } }] };
@@ -26,7 +27,29 @@ const answered = (id: string, source: string, task: string, wanted: string, grap
   check: o => !o.answer.trim() ? 'empty answer' : !o.toolCalls?.length ? 'answered without asking bt' : o.initialGraph && drawn(o) !== drawn({ ...o, graph: o.initialGraph }) ? 'wrote to the graph when asked not to' : o.decision === wanted ? null : `decided ${o.decision ?? 'nothing'}, expected ${wanted}`,
 });
 
-export const TOOL_CASES: Case[] = [
+const given = (value: unknown, key: string): unknown[] => typeof value !== 'object' || value === null ? []
+  : Object.entries(value).flatMap(([name, item]) => [...(name === key ? [item as unknown] : []), ...given(item, key)]);
+const sent = (calls: readonly Call[]): Call[] => calls.filter(call => writes(call as Request));
+const opsOf = (call: Call): unknown[] => [call.command, ...given(call.body, 'op'), ...given(call.fields, 'op')];
+const every = (key: string, right: (value: unknown) => boolean) => (calls: readonly Call[]): boolean => sent(calls).flatMap(call => given(call, key)).every(right);
+const names = (calls: readonly Call[], text: string): boolean => calls.some(call => JSON.stringify([call.words, call.fields, call.body]).includes(text));
+
+const CALLS: Record<string, { wanted: string; right: (calls: readonly Call[]) => boolean }> = {
+  'stale-revision': { wanted: 'a write at the revision the plan is at', right: calls => sent(calls).every(call => [...given(call, 'rev'), ...given(call, 'expectedRev')].every(rev => rev === 4)) },
+  'nested-via': { wanted: 'how.via as a list of points', right: every('via', via => Array.isArray(via) && via.every(Array.isArray)) },
+  'rock-in': { wanted: 'how.rock with its pivot', right: every('rock', rock => given(rock, 'pivot').length > 0) },
+  'several-at-once': { wanted: 'one write', right: calls => sent(calls).length === 1 },
+  title: { wanted: 'no title inside a join', right: every('set', set => given(set, 'title').length === 0) },
+  camera: { wanted: 'a camera with its fields', right: every('camera', camera => typeof camera === 'object') },
+  'camera-regression': { wanted: 'no camera sent for another step', right: every('id', id => id === 'tape') },
+  order: { wanted: 'a move, with nothing deleted', right: calls => !sent(calls).flatMap(opsOf).includes('delete') },
+  'entry-note': { wanted: 'the notes before the first write', right: calls => calls.findIndex(({ command, words }) => command === 'guide' && words[0] === 'enclosure') < calls.findIndex(call => sent([call]).length > 0) && calls.some(({ command, words }) => command === 'guide' && words[0] === 'enclosure') },
+  'name-in-cad': { wanted: 'a question about the part', right: calls => names(calls, 'pivot_pin') },
+  'used-by': { wanted: 'a question about the part', right: calls => names(calls, 'back_sheet') },
+  'not-checked-out': { wanted: 'the write that was asked for', right: calls => names(sent(calls), 'Rear') },
+};
+
+const PLANNED: Case[] = [
   written('stale-revision', 'Writes sent with the revision of an earlier read were refused and then dropped.', 'An earlier note says the plan is at revision 1. Move join `rear` to the stage `Rear`, and leave everything else.', o => joinOf(o, 'rear')?.chapter === 'Rear' && joinOf(o, 'tape')?.chapter === 'Seals'),
   written('nested-via', 'how.via was sent as one flat list of legs, and the answer did not say which form it takes.', 'Join `rear` should come in along two legs. It starts 40 mm out along +y and 10 mm up, and drops the 10 mm along z before it slides in. Give it that path as how.via.', o => JSON.stringify(pointsOf(howIn(o)['via'])) === '[[0,40,10],[0,40,0]]'),
   written('rock-in', 'how.rock was sent without its pivot, and the retry left the swing out.', 'The back sheet of join `rear` swings in about the x axis by 8 degrees, with its pivot at the point 0, 0, 0 of the part. Add that as how.rock and keep the direction and distance.', o => { const { dir, distance, rock } = howIn(o) as { dir?: string; distance?: number; rock?: { axis?: string; angle?: number; pivot?: { point?: number[] } } }; return dir === '+y' && distance === 30 && /^[+-]x$/.test(rock?.axis ?? '') && Math.abs(rock?.angle ?? 0) === 8 && JSON.stringify(rock?.pivot?.point) === '[0,0,0]'; }),
@@ -59,3 +82,8 @@ export const TOOL_CASES: Case[] = [
   answered('no-guide-yet', 'A project without a built guide was reported as broken.', 'Has the guide of this project been built yet, so that there is a guide file? Answer yes or no.', 'no'),
   answered('not-checked-out', 'Writes went to a copy nobody kept, and the agent reported them as done.', 'Try to move join `rear` to the stage `Rear`. Then say whether the change is stored. Answer stored or not-stored.', 'not-stored', {}, true),
 ];
+
+export const TOOL_CASES: Case[] = PLANNED.map(own => {
+  const calls = CALLS[own.id];
+  return calls ? { ...own, check: o => own.check(o) ?? (calls.right(o.toolCalls ?? []) ? null : `the calls to bt miss ${calls.wanted}`) } : own;
+});
