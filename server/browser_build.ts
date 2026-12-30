@@ -169,7 +169,6 @@ function rootState(root: string): RootState {
   return state;
 }
 
-// Preserve offsets and quotes for the browser emit. Computed import URLs already name browser assets.
 export function browserSource(ts: TypeScript, source: string): string {
   for (const { fileName, end } of ts.preProcessFile(source, true, true).importedFiles) {
     if (/^\.{1,2}\/.*\.ts$/.test(fileName) && source.slice(end - 2, end + 1) === '.ts') {
@@ -183,7 +182,6 @@ function program(state: RootState, root: string): TS.Program {
   const { ts } = state;
   const host = ts.createCompilerHost(state.options);
   const read = host.readFile.bind(host)
-  // A new dependency can be read before the next config scan adds it to the root files.
   host.readFile = file => {
     const source = read(file)
     if (!source || !file.endsWith('.ts') || DECLARATION_FILE.test(file) || isExternalDependency(root, file)) return source

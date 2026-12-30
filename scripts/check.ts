@@ -213,7 +213,6 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
         return false;
       }
       for (const target of ['/builder.html', '/assets/monolith-ui-contracts.css', '/assets/monolith-ui-primitives.css', '/assets/monolith-ui-primitives.js']) {
-        // The first JavaScript request starts the browser compiler on a fresh server.
         const timeout = target.endsWith('.js') ? bootTimeoutMs : 5000
         if (!(await urlRead(base + target, timeout)).length) throw new Error(`empty HTTP response: ${target}`)
       }
