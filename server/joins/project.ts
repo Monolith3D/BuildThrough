@@ -1,3 +1,4 @@
+import { partKeys, type PartKeys } from '../../core/library-parts.ts'
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -157,6 +158,7 @@ export interface Connection {
   pattern: string
 }
 export interface Project {
+  libraryKeys?: PartKeys
   dataset: string;
   root: string;
   occ: Map<string, Occurrence>;
@@ -440,6 +442,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(id, root));
   const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, inputs, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  project.libraryKeys = partKeys(parts)
   projects.set(cacheKey, { stamp, project });
   return project;
 }

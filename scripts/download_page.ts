@@ -1,3 +1,5 @@
+import { byCadName, partKeys } from '../core/library-parts.ts'
+import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,7 +24,8 @@ export interface PageSource {
   intro?: string;
   matrix: unknown;
   bom: unknown;
-  partNames?: unknown;
+  partNames?: unknown
+  manifest?: unknown
   copy?: unknown;
   withholding?: Withholding;
   partNameKey?: (name: string) => string;
@@ -148,21 +151,23 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
   const [parts, asked] = [data, supplies ?? []].map(list => new Set(list.map(row => String(row['name'] ?? '').trim()).filter(Boolean))) as [Set<string>, Set<string>];
   const raw = new Set([...parts, ...asked]);
-  const named = new Set([...raw].map(key));
+  const named = new Set([...raw].map(key))
+  for (const id of items) if (id.startsWith('part:')) named.add(id)
   const sized = isRecord(rules['sized']) ? sizedOnPage(rules['sized'], parts, asked) : null;
   const bought = Object.values(sized?.bought ?? {}).flatMap(rule => {
     if (!isRecord(rule) || typeof rule['name'] !== 'string' || !rule['name'].includes('{mm}')) return [];
     const pieces = rule['name'].split('{mm}').map(piece => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return [new RegExp('^' + pieces.join('\\d+(?:\\.\\d+)?') + '$')];
   });
-  const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) =>
+  const keys = partKeys(manifestParts(source.manifest))
+  const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(byCadName(value, keys)).filter(([name]) =>
     named.has(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value;
   const unlinked = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => {
     if (!isRecord(entry)) return [name, entry];
     const { file: _file, fileLabel: _label, ...rest } = entry;
     return [name, rest];
   })) : value;
-  const partNames = table ? { ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined;
+  const partNames = table ? { ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ...(isRecord(table['texts']) ? { texts: keep(table['texts']) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined
   const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
     (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));
   const records = isRecord(source.copy) && isRecord(source.copy['records']) ? Object.entries(source.copy['records']).filter(([id]) => offered.has(id)) : [];
@@ -188,7 +193,7 @@ export async function writeProjectPage(folder: string, out: string, options: Pag
   const withholding = withheld && Object.keys(withheld).length && isRecord(matrix) && Array.isArray(matrix['rows']) ? await withholdOptions(project, matrix, withheld) : null;
   const { page, report } = configuredPage({
     project, label: String(registry['label'] ?? project), ...(intro ? { intro } : {}),
-    matrix, bom: readJson(at('bom')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
+    matrix, bom: readJson(at('bom')), manifest: optional(at('manifest')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
     ...(withholding ? { withholding } : {}), partNameKey: (await coreSelection()).partNameKey,
   });
   fs.mkdirSync(out, { recursive: true });

@@ -15,7 +15,7 @@ import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import type { PartDetails } from './part-details.js';
-import { bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js';
+import { namesForItem, bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js'
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
@@ -61,6 +61,8 @@ export interface BomItem {
   sources?: BomItem[];
 }
 export interface ManifestPart extends BomItem {
+  libraryId?: string
+  previousNames?: string[]
   occId?: string;
   rel?: string[];
   comp?: string;
@@ -181,7 +183,10 @@ export function bomCategoryOrder(source: BomDocument | null | undefined = bomSou
   const order = bomRulesOf(source)?.categories?.order;
   return Array.isArray(order) && order.length ? order.map(String) : BOM_CAT_ORDER;
 }
-export const bomIdentity = (item: BomItem | null | undefined) => String(item?.componentId || item?.geomId || item?.name || '').trim().toLowerCase();
+export const bomIdentity = (item: BomItem | null | undefined) => {
+  const key = String(item?.componentId || item?.geomId || item?.name || '').trim()
+  return key.startsWith('part:') ? key : key.toLowerCase()
+}
 
 const bomTemplateCache = new WeakMap<BomItem[], Map<string, BomItem>>();
 function bomTemplates(rows: BomItem[]): Map<string, BomItem> {
@@ -228,6 +233,10 @@ function orderingFileLinks(item: BomItem | null | undefined, source: PartNamesDo
     const o = partOrdering(n, source);
     return o?.file ? [{ title: o.fileLabel || 'File', url: o.file }] : [];
   });
+  if (item.componentId?.startsWith('part:')) {
+    const order = partOrdering(item.name || '', namesForItem(source, item))
+    if (order) return order.file ? [{ title: order.fileLabel || 'File', url: order.file }] : []
+  }
   const selected = linksOf(item.cadNames || []);
   return selected.length ? selected : linksOf([String(item.name || '')]);
 }
@@ -588,7 +597,10 @@ export function memberBomRows(member: BomMember, links?: SizedLinks): BomItem[] 
   const rows = [...counted, ...supplyRows(member.source, member.leftOut, lengths, sets, member.supply)];
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
-export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
+export function bomRowNames(row: BomItem | null | undefined): PartNamesDocument | null {
+  const doc = row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument()
+  return row ? namesForItem(doc, row) : doc
+}
 export const bomOrdering = (row: BomItem): PartOrdering | null => row.kit || row.donor ? null : partOrdering(String(row.name || ''), bomRowNames(row));
 export const hasShopLinks = (categories: ReadonlyArray<readonly [string, readonly BomItem[]]>): boolean => categories.some(([, rows]) => rows.some(row => !!bomOrdering(row)?.url || !!row.kit?.items.some(item => !!bomOrdering(item)?.url)));
 
@@ -1053,7 +1065,8 @@ export function validateManifestDocument(doc: unknown): string[] {
   return entries.flatMap(([vkey, entry]) => checkRecord(entry, childPath('', vkey), (rec, path) => [
     ...checkOptionalStrings(rec, path, ['variant', 'doc']), ...checkOpt(rec, path, 'objects', requireStringMap),
     ...checkOpt(rec, path, 'parts', (parts, p) => checkArrayRecords(parts, p, (r, pp) => [
-      ...checkOptionalStrings(r, pp, ['occId', 'comp', 'componentId', 'geomId', 'name', 'path', 'sec', 'fgroup']),
+      ...checkOptionalStrings(r, pp, ['occId', 'comp', 'componentId', 'geomId', 'name', 'path', 'sec', 'fgroup', 'libraryId']),
+      ...checkOpt(r, pp, 'previousNames', requireStringArray),
       ...checkOpt(r, pp, 'rel', requireStringArray), ...checkOpt(r, pp, 'ungrouped', requireBoolean), ...checkOpt(r, pp, 'cfg', requireStringMap),
       ...checkOpt(r, pp, 'm', (v, mp) => requireNumberTuple(v, mp, 16)), ...checkOpt(r, pp, 'c', (v, cp) => requireNumberTuple(v, cp, 3)),
       ...checkOpt(r, pp, 'meshFrame', (mf, fp) => checkRecord(mf, fp, (frame, fPath) => [

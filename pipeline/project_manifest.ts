@@ -31,6 +31,7 @@ export interface BrepSignature {
   chirality: number
 }
 export interface BuildOptions {
+  libraryIds?: ReadonlyMap<string, string>
   oldManifest?: unknown;
   remapDistanceMm?: number;
   fusionPaths?: Map<string, FusionOccurrence>;
@@ -421,7 +422,9 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   const oldIdSet = new Set(oldById.keys());
   oldIdSet.delete('');
   const conflict: Conflict = (occ, part) => {
-    const [n, o] = fusionPair(options, occ, part);
+    const id = options.libraryIds?.get(rowText(occ, 'comp'))
+    if (id && part.libraryId) return id !== part.libraryId
+    const [n, o] = fusionPair(options, occ, part)
     return Boolean(n && o && n !== o);
   };
   const released: string[] = [], unappliedReleases: { occId: string; reason: string }[] = [];
@@ -547,7 +550,19 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
       m: roundedMatrix(isObject(occ) && Object.hasOwn(occ, 'm') ? occ.m : null),
       c: roundedCentroid(isObject(occ) && Object.hasOwn(occ, 'c') ? occ.c : null),
     };
-    parts.push(part);
+    const inherited = old?.libraryId && old.geomId === geomId && (byGeom.get(geomId) ?? []).every(p => p.libraryId === old.libraryId)
+    const libraryId = options.libraryIds?.get(comp) ?? (inherited ? filledText(old?.libraryId) : '')
+    if (libraryId) {
+      part.libraryId = libraryId
+      if (old && (old.libraryId === libraryId || (!old.libraryId && old.geomId === geomId))) {
+        const earlier = Array.isArray(old.previousNames) ? old.previousNames.filter(n => typeof n === 'string') : []
+        const names = new Set([filledText(old.comp), ...earlier])
+        names.delete(comp)
+        names.delete('')
+        if (names.size) part.previousNames = [...names]
+      }
+    }
+    parts.push(part)
     objects.set(comp, 'components/' + filledText(isObject(compObjMap) && Object.hasOwn(compObjMap, comp) ? compObjMap[comp] : null));
     if (isObject(occ) && Object.hasOwn(occ, 'meshFrame')) {
       part.meshFrame = deepCopy(occ.meshFrame);
@@ -600,7 +615,15 @@ export function writeProjectManifest(outputDir: string, datasetId: string, optio
   const brep = brepSignatures(readJsonIf(path.join(outputDir, 'source_contract.json')));
   const oldBrep = oldPath ? brepSignatures(readJsonIf(path.join(path.dirname(oldPath), 'source_contract.json'))) : new Map<string, BrepSignature>();
   const decisions = confirmationsFrom(readJsonIf(path.join(outputDir, CONFIRMATIONS_FILE)));
+  const meta = readJsonIf(path.join(outputDir, 'export_meta.json'))
+  const libraryIds = new Map<string, string>()
+  if (isObject(meta) && isObject(meta.product_materials)) {
+    for (const [comp, record] of Object.entries(meta.product_materials)) {
+      if (isObject(record) && record.source === 'library' && typeof record.library === 'string' && record.library) libraryIds.set(comp, record.library)
+    }
+  }
   const [manifest, report] = buildManifest(datasetId, occurrences, identities, compObjMap, {
+    libraryIds,
     oldManifest, fusionPaths, oldFusionPaths: oldPaths, brep, oldBrep, confirmedRenames: decisions.carry, releasedOccurrences: decisions.release,
   });
   const faceGroups = writeFaceGroups(outputDir, identities);

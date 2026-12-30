@@ -1,8 +1,9 @@
+import { partNameKey, partKeys, partValue, type LibraryOccurrence, type PartKeys } from './library-parts.js'
 import { isRecord } from './doc-check.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { LIBRARY_PART_NAMES } from './dataset-schema.js';
 
-export { LIBRARY_PART_NAMES };
+export { LIBRARY_PART_NAMES, partNameKey }
 
 interface PartKitDocument {
   id: string;
@@ -30,7 +31,9 @@ interface PartDonor {
   when?: Record<string, string[]>;
   parts: Array<{ name: string; quantity: number; when?: Record<string, string[]> }>
 }
+const bindings = Symbol('library part keys')
 export interface PartNamesDocument {
+  [bindings]?: PartKeys
   version: number;
   names: Record<string, string>;
   callouts?: Record<string, string>;
@@ -72,7 +75,6 @@ const validOfferUrl = (u: unknown): boolean => {
   }
 };
 
-export const partNameKey = (comp: string): string => String(comp || '').replace(/:\d+$/, '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '').replace(/\s+\(\d+\)$/, '').trim();
 
 function validShops(shops: unknown): shops is PartShop[] {
   if (!Array.isArray(shops)) return false;
@@ -128,19 +130,31 @@ export const setLibraryPartNames = (doc: unknown): void => { library = validPart
 export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(partNameKey(comp), source)?.name || bundledPartName(comp, source);
 export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = partNameKey(comp);
-  return (library && Object.hasOwn(library, key) ? library[key] : null) || (source && Object.hasOwn(source.names, key) ? source.names[key] : null) || null;
+  return partValue(library ?? undefined, key, source?.[bindings]) || partValue(source?.names, key, source?.[bindings]) || null
 }
-const partText = (key: string, source: PartNamesDocument | null): PartText | null => source?.texts && Object.hasOwn(source.texts, key) ? source.texts[key] ?? null : null;
-export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source)?.description || '';
+const partText = (key: string, source: PartNamesDocument | null): PartText | null => partValue(source?.texts, key, source?.[bindings]) ?? null
+export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source)?.description || ''
 export function calloutPartName(comp: string): string | null {
-  if (!table?.callouts) return null;
-  const key = String(comp || '').trim();
-  return table.callouts[key] || table.callouts[partNameKey(key)] || null;
+  const key = String(comp || '').trim()
+  return partValue(table?.callouts, key, table?.[bindings]) || partValue(table?.callouts, partNameKey(key), table?.[bindings]) || null
 }
 export function partOrdering(comp: string, source: PartNamesDocument | null = table): PartOrdering | null {
-  const key = partNameKey(comp);
-  return source?.ordering && Object.hasOwn(source.ordering, key) ? source.ordering[key] || null : null;
+  return partValue(source?.ordering, partNameKey(comp), source?.[bindings]) || null
 }
+
+export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly LibraryOccurrence[]): PartNamesDocument | null {
+  const keys = partKeys(parts)
+  return keys.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
+}
+
+export function namesForItem(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): PartNamesDocument | null {
+  const id = item.componentId?.split('@')[0], name = partNameKey(item.name || '')
+  if (!id?.startsWith('part:') || !name) return doc
+  const keys = doc?.[bindings]?.get(name)
+  if (keys?.[0] === id) return doc
+  return { ...(doc ?? { version: 1, names: {} }), [bindings]: new Map([[name, [id, name]]]) }
+}
+
 export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];
 export const shopDisplayName = (id: string, source: PartNamesDocument | null = table): string => partShops(source).find(s => s.id === id)?.name || String(id || '');
 export const categoryDisplayName = (category: string, source: PartNamesDocument | null = table): string => source?.categories?.[String(category || '')] || String(category || '');
@@ -183,10 +197,10 @@ async function readNames(path: string): Promise<PartNamesDocument | null> {
   return null;
 }
 
-export async function loadPartNames(base: string, present = true): Promise<void> {
+export async function loadPartNames(base: string, present = true, parts: readonly LibraryOccurrence[] = []): Promise<void> {
   table = null;
   const [own, shared] = await Promise.all([readPartNames(base, present), readNames(LIBRARY_PART_NAMES)]);
-  table = own;
+  table = withLibraryParts(own, parts)
   setLibraryPartNames(shared);
 }
 
