@@ -1,9 +1,10 @@
 import fs from 'node:fs';
-import { chromium, type Browser, type CDPSession, type Page } from 'playwright';
+import { chromium, type Browser, type CDPSession, type LaunchOptions, type Page } from 'playwright';
 import type { DevToolsSocket } from './builder_step_shots.ts';
 
 const NVIDIA_DEVICE = '/dev/nvidia0', NVIDIA_VENDOR = '/usr/share/glvnd/egl_vendor.d/10_nvidia.json', MESA_VENDOR = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
-const GPU_ARGS = ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'];
+const LINUX_GPU_ARGS = ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'];
+const OTHER_GPU_ARGS = ['--use-gl=angle', '--use-angle=gl', '--ignore-gpu-blocklist', '--enable-gpu'];
 const MESA_ARGS = ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-gpu-compositing'];
 const SWIFTSHADER_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
@@ -17,12 +18,12 @@ function hasNvidiaEgl(): boolean {
 
 export interface FrameLaunchProbe { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; hasGpu?: boolean; hasMesa?: boolean }
 
-export function frameLaunchOptions(probe: FrameLaunchProbe = {}): Parameters<typeof chromium.launch>[0] {
+export function frameLaunchOptions(probe: FrameLaunchProbe = {}): LaunchOptions {
   const platform = probe.platform ?? process.platform, env = probe.env ?? process.env;
   if (platform === 'win32') return { headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] };
-  const forceGpu = env['MONOLITH_FRAMES_GPU'] === '1', forceSoftware = env['MONOLITH_FRAMES_SOFTWARE'] === '1' || env['MONOLITH_FRAMES_GPU'] === '0';
-  if (platform !== 'linux') return { headless: true, args: forceGpu ? GPU_ARGS : SWIFTSHADER_ARGS };
-  if (forceGpu || (!forceSoftware && (probe.hasGpu ?? hasNvidiaEgl()))) return { headless: true, args: GPU_ARGS };
+  const gpu = env['MONOLITH_FRAMES_GPU'];
+  if (platform !== 'linux') return { headless: true, args: gpu === '1' ? OTHER_GPU_ARGS : SWIFTSHADER_ARGS };
+  if (gpu === '1' || (gpu !== '0' && (probe.hasGpu ?? hasNvidiaEgl()))) return { headless: true, args: LINUX_GPU_ARGS };
   if (probe.hasMesa ?? fs.existsSync(MESA_VENDOR)) {
     const cleanEnv = Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined));
     return {
