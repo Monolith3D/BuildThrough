@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { bomItemsDocument } from '../../pipeline/bom_items.ts'
+import type { ManifestDocument } from '../../core/bom.js'
+import { effectiveCopyContext } from '../../server/joins/copy.ts'
+import { BomRules, bomItemsDocument } from '../../pipeline/bom_items.ts'
 import { buildManifest, writeProjectManifest } from '../../pipeline/project_manifest.ts'
 import { hardwarePackSteps, hardwarePackStepFile, libraryPartNames, LIBRARY_PART_NAMES_ENV, STANDARD_COMPONENTS_ENV } from '../../pipeline/standard_components.ts'
 import { configuredPage } from '../../scripts/download_page.ts'
@@ -14,7 +16,7 @@ import { byCadName, partKeys } from '../../core/library-parts.ts'
 Object.defineProperty(globalThis, 'location', { value: new URL('https://example.org/') })
 const { calloutPartName, partDescription, partOrdering, setLibraryPartNames, setPartNames, tablePartName, withLibraryParts } = await import('../../core/part-names.js')
 const { manualNameForComp } = await import('../../core/callout-name.js')
-const { bomItemLinks, bomOrdering, bomRowsForOccurrences } = await import('../../core/bom.js')
+const { bomItemLinks, bomOrdering, bomRowsForOccurrences, bomRowNames, bomWithKits, sizedBomRows } = await import('../../core/bom.js')
 const { partStepLink } = await import('../../core/step-assembly/adapters/part-library.js')
 
 test('a shared part keeps its guide, order, BOM reference and STEP across two CAD reimports', t => {
@@ -54,7 +56,7 @@ test('a shared part keeps its guide, order, BOM reference and STEP across two CA
       write('fusion_identity.json', { occurrences: { [String(original)]: { path: 'Dowel:1', name: 'Dowel' } } })
     }
     writeProjectManifest(root, 'demo', { oldManifestPath })
-    const manifest: import('../../core/bom.js').ManifestDocument = JSON.parse(fs.readFileSync(oldManifestPath, 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(oldManifestPath, 'utf8')) as ManifestDocument
     const parts = manifestParts(manifest), part = at(parts, 0)
     assert.equal(part.libraryId, id)
     assert.equal(part.comp, comp)
@@ -82,6 +84,10 @@ test('a shared part keeps its guide, order, BOM reference and STEP across two CA
     assert.deepEqual(page.configure?.partNames, { version: 1, names: { ...doc.names, [comp]: 'Locator' }, callouts: { ...doc.callouts, [comp]: 'Pin' },
       texts: { ...doc.texts, [comp]: doc.texts[key] }, ordering: { [key]: { spec: 'M6', seller: 'Shop', url: order.url }, [comp]: { spec: 'M6', seller: 'Shop', url: order.url } } })
   }
+  write('packs/hardware.json', { toleranceMm: 0.1, parts: { Locator: { catalogue: '../unsafe',
+    rotationRows: [[1,0,0],[0,1,0],[0,0,1]], translationMm: [0,0,0], placementBoxMm: [[0,0,0],[1,1,1]] } } })
+  write('catalogue.json', { parts: { '../unsafe': { step: 'pin.step', boundsMm: [0,0,0,1,1,1], terms: { licence: 'MIT' } } } })
+  assert.match(hardwarePackSteps('hardware').refused[0]?.reason ?? '', /not safe/)
 })
 
 test('same shape and short name do not merge two catalogue orders or capture a reused name', () => {
@@ -95,6 +101,8 @@ test('same shape and short name do not merge two catalogue orders or capture a r
   assert.deepEqual(byCadName(names, partKeys(parts)), { ...names, Pin__left: 'Long', Pin__right: 'Short' })
   const project = withLibraryParts({ version: 1, names: {}, ordering: { Peg: { spec: 'Wood' } } }, parts)
   setPartNames(withLibraryParts({ version: 1, names, ordering: { 'part:a': { file: 'a.step' }, 'part:b': { file: 'b.step' } } }, parts))
+  assert.equal(manualNameForComp('Pin__left'), 'Long')
+  assert.equal(manualNameForComp('Pin__right'), 'Short')
   for (const id of ['a', 'b']) {
     const row = { name: 'Pin', componentId: 'part:' + id }
     assert.deepEqual(bomOrdering(row), { file: id + '.step' })
@@ -114,4 +122,71 @@ test('a different library part at the same path and shape cannot inherit an occu
   assert.notEqual(part.occId, 'original')
   assert.equal(part.libraryId, 'b')
   assert.equal(part.previousNames, undefined)
+})
+
+test('a different length or a separate part never inherits the base purchase', t => {
+  t.after(() => setPartNames(null))
+  const parts = [{ comp: 'Nut', libraryId: 'n', rel: ['Rear:1', 'Nut:1'], occId: 'r' }]
+  setPartNames(withLibraryParts({ version: 1, names: { 'part:m': 'Short motor', 'part:n': 'Front nut', 'Motor 350': 'Long motor' },
+    ordering: { 'part:m': { file: 'short.step' }, 'part:n': { file: 'front.step' }, 'Motor 350': { file: 'long.step' } } }, parts))
+  const sized = { at: { length: 300 }, bought: { Motor: { mm: 'length', name: 'Motor {mm}' } } }
+  const motor = at(sizedBomRows([{ componentId: 'part:m', name: 'Motor' }], sized, { length: 350 }).rows, 0)
+  assert.equal(tablePartName('Motor 350', bomRowNames(motor)), 'Long motor')
+  assert.deepEqual(bomOrdering(motor), { file: 'long.step' })
+  assert.deepEqual(bomItemLinks(motor), [{ title: 'File', url: 'long.step' }])
+  const rules = new BomRules({ separateParts: [{ component: 'Nut', container: 'Rear', name: 'Rear nut' }] })
+  const nut = at(bomRowsForOccurrences(bomItemsDocument(parts, rules), { jig: { parts } }, ['r']).rows, 0)
+  assert.equal(nut.componentId, 'part:n@rear')
+  assert.equal(manualNameForComp('Rear nut', bomRowNames(nut)), 'Rear nut')
+  assert.equal(bomOrdering(nut), null)
+  assert.deepEqual(bomItemLinks(nut), [])
+  setPartNames({ version: 1, names: {}, ordering: { 'part:n@rear': { file: 'rear.step' } } })
+  assert.deepEqual(bomOrdering(nut), { file: 'rear.step' })
+})
+
+test('earlier full and short CAD names only work for an unambiguous owner', t => {
+  t.after(() => setPartNames(null))
+  const parts = [
+    { libraryId: 'a', comp: 'Socket__Panel', previousNames: ['M3__Panel', 'Shared__A', ''] },
+    { libraryId: 'b', comp: 'Washer', previousNames: ['Shared__B', '  '] },
+  ]
+  const names = { M3: 'Button head', Shared: 'Wrong', '': 'Invalid' }
+  const doc = withLibraryParts({ version: 1, names, ordering: { M3: { spec: 'M3' } } }, parts)
+  setPartNames(doc)
+  assert.equal(tablePartName('Socket'), 'Button head')
+  assert.deepEqual(partOrdering('Socket__Panel'), { spec: 'M3' })
+  assert.deepEqual(bomOrdering({ componentId: 'part:a', name: 'An alias' }), { spec: 'M3' })
+  assert.equal(tablePartName('Washer'), null)
+  const copy = effectiveCopyContext('demo', { 'part:a': 'Screw' }, { libraryKeys: partKeys(parts) })
+  assert.equal(copy.partNames?.['Socket'], 'Screw')
+})
+
+test('a remeshed catalogue entry keeps its occurrence and a copied instance shares the inherited ID', () => {
+  const part = { comp: 'Pin', path: 'Jig:1+Seat:1', c: [0,0,0] }
+  const old = { ...part, comp: 'Dowel', libraryId: 'p', geomId: 'geo_old', occId: 'first' }
+  const [changed] = buildManifest('jig', [part], { Pin: { geomHash: 'new' } }, { Pin: 'p.obj' },
+    { oldManifest: { jig: { parts: [old] } }, libraryIds: new Map([['Pin', 'p']]) })
+  assert.equal(at(manifestParts(changed), 0).occId, 'first')
+  const [added] = buildManifest('jig', [part, { ...part, path: 'Jig:1+Before:1' }],
+    { Pin: { geomHash: 'new' } }, { Pin: 'p.obj' }, { oldManifest: changed })
+  assert.deepEqual(manifestParts(added).map(row => row.libraryId), ['p', 'p'])
+  const [migrated] = buildManifest('jig', [part], { Pin: { geomHash: 'new' } }, { Pin: 'p.obj' },
+    { oldManifest: { jig: { parts: [{ ...old, libraryId: undefined }] } }, libraryIds: new Map([['Pin', 'p']]), confirmedRenames: new Map([[part.path, 'first']]) })
+  assert.deepEqual(at(manifestParts(migrated), 0).previousNames, ['Dowel'])
+})
+
+test('kit and donor counts follow the stable reference or the earlier name without sharing stock', () => {
+  const part = { componentId: 'part:a', name: 'New', quantity: 5 }
+  for (const key of ['part:a', 'Old']) {
+    const table = withLibraryParts({
+      version: 1, names: {},
+      kits: [{ id: 'k', name: { '*': 'Pack' }, contents: { '*': { [key]: 2 } } }],
+      donors: [{ id: 'donor', label: 'Old set', parts: [{ name: key, quantity: 1 }] }],
+    }, [{ comp: 'New', libraryId: 'a', previousNames: ['Old'] }])
+    const rows = bomWithKits([['Parts', [part, { ...part, componentId: 'part:b' }]]], {}, { table, cfg: {}, project: '', source: null }, 'donor').flatMap(([, items]) => items)
+    assert.equal(rows.find(row => row.kit)?.kit?.items[0]?.quantity, 2)
+    assert.equal(rows.find(row => row.donor)?.quantity, 1)
+    assert.equal(rows.find(row => !row.donor && row.componentId === 'part:a')?.quantity, 2)
+    assert.equal(rows.find(row => row.componentId === 'part:b')?.quantity, 5)
+  }
 })

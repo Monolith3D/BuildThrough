@@ -468,7 +468,8 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   }
   const candidates = new Map<string, Map<string, RenameEvidence>>();
   const pathGuard = (tier: string): Conflict => (occ, part) => {
-    if (conflict(occ, part)) return true;
+    if (conflict(occ, part)) return true
+    if (part.libraryId && options.libraryIds?.get(rowText(occ, 'comp')) === part.libraryId) return false
     const [fn, fo] = fusionPair(options, occ, part);
     const wn = plainComponent(rowText(occ, 'comp')), wo = plainComponent(part.comp);
     if ((fn && fo && fn === fo) || !(wn && wo && wn !== wo)) return false;
@@ -499,8 +500,9 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   const containers = containerAssignments(ordered, oldManifest, reservedOld, reservedNew, pathGuard('renamed container'));
   const byContainer = claim(containers.assignments);
   const usedOld = new Set<string>();
-  const usedNew = new Set<string>();
-  const parts: Dict[] = [];
+  const usedNew = new Set<string>()
+  const libraryIds = new Map(options.libraryIds)
+  const parts: Dict[] = []
   const objects = new Map<string, string>();
   const matches = { confirmed: 0, exact: 0, fusion: 0, path: 0, container: 0, geometry: 0, new: 0 };
   const tiers: [keyof typeof matches, Map<string, Dict>][] = [['confirmed', confirmed], ['exact', exactAssignments], ['fusion', byFusion], ['path', byPath], ['container', byContainer]];
@@ -550,17 +552,8 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
       m: roundedMatrix(isObject(occ) && Object.hasOwn(occ, 'm') ? occ.m : null),
       c: roundedCentroid(isObject(occ) && Object.hasOwn(occ, 'c') ? occ.c : null),
     };
-    const inherited = old?.libraryId && old.geomId === geomId && (byGeom.get(geomId) ?? []).every(p => p.libraryId === old.libraryId)
-    const libraryId = options.libraryIds?.get(comp) ?? (inherited ? filledText(old?.libraryId) : '')
-    if (libraryId) {
-      part.libraryId = libraryId
-      if (old && (old.libraryId === libraryId || (!old.libraryId && old.geomId === geomId))) {
-        const earlier = Array.isArray(old.previousNames) ? old.previousNames.filter(n => typeof n === 'string') : []
-        const names = new Set([filledText(old.comp), ...earlier])
-        names.delete(comp)
-        names.delete('')
-        if (names.size) part.previousNames = [...names]
-      }
+    if (!libraryIds.has(comp) && old?.libraryId && old.geomId === geomId && (byGeom.get(geomId) ?? []).every(p => p.libraryId === old.libraryId)) {
+      libraryIds.set(comp, filledText(old.libraryId))
     }
     parts.push(part)
     objects.set(comp, 'components/' + filledText(isObject(compObjMap) && Object.hasOwn(compObjMap, comp) ? compObjMap[comp] : null));
@@ -568,6 +561,18 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
       part.meshFrame = deepCopy(occ.meshFrame);
       meshFrameMatrix(part);
     }
+  }
+  for (const part of parts) {
+    const comp = filledText(part.comp), libraryId = libraryIds.get(comp)?.trim()
+    if (!libraryId) continue
+    part.libraryId = libraryId
+    const old = oldById.get(filledText(part.occId))
+    if (!old || (old.libraryId && old.libraryId !== libraryId)) continue
+    const earlier = Array.isArray(old.previousNames) ? old.previousNames.filter((n): n is string => typeof n === 'string') : []
+    const names = new Set([filledText(old.comp), ...earlier])
+    names.delete(comp)
+    names.delete('')
+    if (names.size) part.previousNames = [...names]
   }
   const keptNew = new Map(parts.map(p => [filledText(p.path), filledText(p.occId)]));
   const renameCandidates = [...candidates.keys()].sort(compareCodePoints).flatMap(newPath => {

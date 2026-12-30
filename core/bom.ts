@@ -15,7 +15,7 @@ import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import type { PartDetails } from './part-details.js';
-import { namesForItem, bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js'
+import { itemKeys, namesForItem, bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js'
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
@@ -235,7 +235,7 @@ function orderingFileLinks(item: BomItem | null | undefined, source: PartNamesDo
   });
   if (item.componentId?.startsWith('part:')) {
     const order = partOrdering(item.name || '', namesForItem(source, item))
-    if (order) return order.file ? [{ title: order.fileLabel || 'File', url: order.file }] : []
+    if (order || item.componentId.includes('@')) return order?.file ? [{ title: order.fileLabel || 'File', url: order.file }] : []
   }
   const selected = linksOf(item.cadNames || []);
   return selected.length ? selected : linksOf([String(item.name || '')]);
@@ -709,6 +709,8 @@ export function setBomDonor(id: string) {
   if (group) selectedDonors.set(group, id);
 }
 
+const stockKey = (item: BomItem) => item.componentId?.startsWith('part:') ? item.componentId : String(item.name || '')
+
 export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, naming: BomNaming = guideNaming(cfg), donorId = donorChoice(naming.table)): Array<[string, BomItem[]]> {
   const { table, source, project } = naming;
   const kits = table?.kits || [];
@@ -719,27 +721,37 @@ export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<
   const donor = donorOptions({ ...naming, cfg: config }).find(o => o.id === donorId);
   if (!applies.length && !donor) return categories;
   const stock = new Map(donor?.parts.filter(p => matchesBomConfig(p.when, config)).map(p => [p.name, p.quantity]));
-  const countable = (item: BomItem) => !item.unit, need = new Map<string, number>();
-  for (const [, items] of categories) for (const item of items) if (countable(item)) addCount(need, String(item.name || ''), Number(item.quantity) || 0);
+  const countable = (item: BomItem) => !item.unit
+  const required = categories.flatMap(([, items]) => items.filter(countable))
   const byPlatform = <T>(map: Record<string, T> | undefined) => (platform ? map?.[platform] : undefined) || map?.['*'];
   const counted = applies.map(kit => {
     const contents = byPlatform(kit.contents) || {}, driver = kit.countBy ? new RegExp(kit.countBy) : null;
-    let count = 1;
-    for (const [name, perKit] of Object.entries(contents)) if (driver?.test(name) && need.get(name)) count = Math.max(count, Math.ceil((need.get(name) || 0) / perKit));
-    return { kit, contents, count, members: [] as BomItem[] };
+    const keyOf = (item: BomItem) => itemKeys(table, item).find(key => Object.hasOwn(contents, key))
+    let count = 1
+    if (driver) {
+      const need = new Map<string, number>()
+      for (const item of required) {
+        const key = keyOf(item)
+        if (key) addCount(need, key, Number(item.quantity) || 0)
+      }
+      for (const [key, perKit] of Object.entries(contents)) if (driver.test(key)) count = Math.max(count, Math.ceil((need.get(key) || 0) / perKit))
+    }
+    return { kit, contents, keyOf, count, used: new Map<string, number>(), members: [] as BomItem[] }
   });
   const drawOrder = [...counted.filter(e => e.kit.when), ...counted.filter(e => !e.kit.when)];
   const rows: BomItem[] = [];
   for (const [category, items] of categories) for (const item of items) {
     if (item.kit) continue;
-    const name = String(item.name || '');
     let remaining = countable(item) ? Number(item.quantity) || 0 : 0;
     if (countable(item)) for (const entry of drawOrder) {
-      const perKit = entry.contents[name];
-      if (!perKit || remaining <= 0) continue;
-      const held = entry.members.find(m => m.name === name);
-      const take = Math.min(remaining, perKit * entry.count - (held ? Number(held.quantity) || 0 : 0));
-      if (take <= 0) continue;
+      const key = entry.keyOf(item)
+      if (!key || remaining <= 0) continue
+      const perKit = entry.contents[key]
+      if (!perKit) continue
+      const take = Math.min(remaining, perKit * entry.count - (entry.used.get(key) || 0))
+      if (take <= 0) continue
+      addCount(entry.used, key, take)
+      const held = entry.members.find(m => stockKey(m) === stockKey(item))
       if (held) held.quantity = (Number(held.quantity) || 0) + take;
       else entry.members.push({ ...item, category: 'kit', quantity: take, perKit });
       remaining -= take;
@@ -748,10 +760,11 @@ export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<
       rows.push({ ...item, category });
       continue;
     }
-    const available = stock.get(name) || 0, reused = Math.min(remaining, available);
+    const name = itemKeys(table, item).find(key => stock.has(key)) ?? ''
+    const available = stock.get(name) || 0, reused = Math.min(remaining, available)
     if (reused > 0 && donor && (item.project || '') === project && category !== REUSED_CATEGORY) {
       rows.push({ ...item, category: REUSED_CATEGORY, quantity: reused, donor: donor.label });
-      stock.set(name, available - reused);
+      stock.set(name, available - reused)
       remaining -= reused;
     }
     if (remaining > 0) rows.push({ ...item, quantity: remaining, category: category === 'kit' || bomCategoryFor(item, supply) === 'kit' ? categoryBesideKits(item, supply, source) : category });
@@ -803,9 +816,9 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
     const reused = new Map<string, number>();
     const remainder = new Map<string, string>();
     for (const [category, items] of split) for (const item of items) {
-      if (item.kit) item.kit.items.forEach(part => addCount(supplied, String(part.name), Number(part.quantity) || 0));
-      else if (item.donor) addCount(reused, String(item.name), Number(item.quantity) || 0);
-      else remainder.set(String(item.name), category);
+      if (item.kit) item.kit.items.forEach(part => addCount(supplied, stockKey(part), Number(part.quantity) || 0))
+      else if (item.donor) addCount(reused, stockKey(item), Number(item.quantity) || 0)
+      else remainder.set(stockKey(item), category)
     }
     const templates = bomTemplates(bomSourceRows(source));
     const used = new Map<string, number>();
@@ -820,7 +833,7 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
       const unit = String(ref.unit || id);
       const row = details.get(unit) ?? templates.get(bomIdentity({ componentId: ref.item }));
       if (!row || map.has(unit)) continue;
-      const name = String(row.name || '');
+      const name = stockKey(row)
       const nth = (used.get(name) || 0) + 1;
       const fromKit = supplied.get(name) || 0;
       used.set(name, nth);

@@ -7,41 +7,43 @@ export interface LibraryOccurrence {
   previousNames?: string[]
 }
 
-export type PartKeys = Map<string, string[]>
+export interface PartKeys {
+  byName: Map<string, string[]>
+  previous: Map<string, string[]>
+}
+
+function cadNames(comp: string): string[] {
+  const name = partNameKey(comp), base = name.split('__')[0]?.trim()
+  return base && base !== name ? [name, base] : name ? [name] : []
+}
 
 export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
-  const owners = new Map<string, string | null>()
-  const keys: PartKeys = new Map()
-  const previous = new Map<string, Set<string>>()
+  const current = new Map<string, string | null>(), past = new Map<string, string | null>()
+  function claim(owners: Map<string, string | null>, name: string, key: string | null) {
+    owners.set(name, owners.has(name) && owners.get(name) !== key ? null : key)
+  }
   for (const part of parts) {
-    const id = part.libraryId || null
-    const name = partNameKey(part.comp || '')
-    if (!name) continue
-    if (id && part.previousNames) {
-      const earlier = previous.get(id) ?? new Set<string>()
-      for (const old of part.previousNames) earlier.add(partNameKey(old))
-      previous.set(id, earlier)
-    }
-    for (const key of [name, name.split('__')[0]?.trim()]) {
-      if (!key) continue
-      if (owners.has(key) && owners.get(key) !== id) {
-        owners.set(key, null)
-        keys.delete(key)
-        continue
-      }
-      owners.set(key, id)
-      if (id) keys.set(key, [libraryKey(id), key])
+    const id = part.libraryId?.trim(), key = id ? libraryKey(id) : null
+    for (const name of cadNames(part.comp || '')) claim(current, name, key)
+    if (key) for (const old of part.previousNames ?? []) {
+      for (const name of cadNames(old)) claim(past, name, key)
     }
   }
-  for (const [name, values] of keys) {
-    const id = owners.get(name)
-    if (id) for (const old of previous.get(id) ?? []) if (!owners.has(old)) values.push(old)
+  const byName = new Map<string, string[]>(), previous = new Map<string, string[]>()
+  for (const [name, key] of past) {
+    if (!key || current.has(name)) continue
+    const names = previous.get(key) ?? []
+    names.push(name)
+    previous.set(key, names)
   }
-  return keys
+  for (const [name, key] of current) {
+    if (key) byName.set(name, [key, name, ...previous.get(key) ?? []])
+  }
+  return { byName, previous }
 }
 
 export function partValue<T>(values: Record<string, T> | undefined, name: string, keys?: PartKeys): T | undefined {
-  if (values) for (const key of keys?.get(name) ?? [name]) {
+  if (values) for (const key of keys?.byName.get(name) ?? [name]) {
     if (Object.hasOwn(values, key)) return values[key]
   }
   return undefined
@@ -49,7 +51,7 @@ export function partValue<T>(values: Record<string, T> | undefined, name: string
 
 export function byCadName<T>(values: Record<string, T>, keys: PartKeys): Record<string, T> {
   const result = new Map(Object.entries(values))
-  for (const name of keys.keys()) {
+  for (const name of keys.byName.keys()) {
     const value = partValue(values, name, keys)
     if (value !== undefined) result.set(name, value)
   }

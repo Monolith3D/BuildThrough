@@ -195,3 +195,25 @@ test('the light of a look is used as it was written, without rounding', () => {
   const stored = { ambientR: 0.41254261348390375, ambientG: 0.18782077230067787, ambientB: 0.9734452903984125, ambientTint: 0.18, cameraStrength: 2.48, cameraTemperature: 3450, az: 325, el: 40, shadow: 0.3, blur: 4, bounce: 0.25 };
   assert.deepEqual(normalizeLightSettings({ ...stored }), stored);
 });
+
+test('library texts keep the project description when the site overrides only the name', async t => {
+  const { partDescription, validPartNamesDocument, withLibraryParts } = await import('./part-names.js')
+  const had = globalThis.document
+  t.after(() => {
+    globalThis.document = had
+    setPartNames(null)
+    setLibraryPartNames(null)
+  })
+  absent()
+  globalThis.document.documentElement.dataset.builderTexts = 'texts.json'
+  serve({
+    [NAMES('a')]: table({}, { texts: { 'part:one': { name: 'Stored', description: 'Guide pin' } } }),
+    'texts.json': { body: { version: 1, projects: { a: { 'part:one': { name: 'Edited' } } } } },
+  })
+  await loadPartNames('variants/projects/a/', true, [{ comp: 'Pin', libraryId: 'one' }])
+  assert.equal(tablePartName('Pin'), 'Edited')
+  assert.equal(partDescription('Pin'), 'Guide pin')
+  const partner = withLibraryParts({ version: 1, names: { 'part:two': 'Second' } }, [{ comp: 'Pin', libraryId: 'two' }])
+  assert.equal(tablePartName('Pin', partner), 'Second')
+  assert.equal(validPartNamesDocument({ version: 1, names: {}, texts: { 'part:one': { name: 7 } } }), false)
+})

@@ -114,6 +114,7 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
   if (!isRecord(doc)) return false;
   const v = doc as Partial<PartNamesDocument>;
   if (typeof v.version !== 'number' || !filledMap(v.names)) return false;
+  if (v.texts !== undefined && (!isRecord(v.texts) || !Object.values(v.texts).every(validPartText))) return false
   if (v.callouts !== undefined && !filledMap(v.callouts)) return false;
   if (v.kitSubassembly !== undefined && !validPattern(v.kitSubassembly)) return false;
   if ((v.supplyAxis !== undefined && !filled(v.supplyAxis)) || (v.platformAxis !== undefined && !filled(v.platformAxis))) return false;
@@ -134,9 +135,9 @@ export function bundledPartName(comp: string, source: PartNamesDocument | null =
 }
 const partText = (key: string, source: PartNamesDocument | null): PartText | null => partValue(source?.texts, key, source?.[bindings]) ?? null
 export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source)?.description || ''
-export function calloutPartName(comp: string): string | null {
+export function calloutPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = String(comp || '').trim()
-  return partValue(table?.callouts, key, table?.[bindings]) || partValue(table?.callouts, partNameKey(key), table?.[bindings]) || null
+  return partValue(source?.callouts, key, source?.[bindings]) || partValue(source?.callouts, partNameKey(key), source?.[bindings]) || null
 }
 export function partOrdering(comp: string, source: PartNamesDocument | null = table): PartOrdering | null {
   return partValue(source?.ordering, partNameKey(comp), source?.[bindings]) || null
@@ -144,15 +145,22 @@ export function partOrdering(comp: string, source: PartNamesDocument | null = ta
 
 export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly LibraryOccurrence[]): PartNamesDocument | null {
   const keys = partKeys(parts)
-  return keys.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
+  return keys.byName.size || keys.previous.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
+}
+
+export function itemKeys(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): string[] {
+  const name = item.name || '', id = item.componentId
+  return id?.startsWith('part:') ? [id, name, ...doc?.[bindings]?.previous.get(id) ?? []] : [name]
 }
 
 export function namesForItem(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): PartNamesDocument | null {
-  const id = item.componentId?.split('@')[0], name = partNameKey(item.name || '')
+  const id = item.componentId, name = partNameKey(item.name || '')
   if (!id?.startsWith('part:') || !name) return doc
-  const keys = doc?.[bindings]?.get(name)
-  if (keys?.[0] === id) return doc
-  return { ...(doc ?? { version: 1, names: {} }), [bindings]: new Map([[name, [id, name]]]) }
+  const keys = doc?.[bindings]
+  if (keys?.byName.get(name)?.[0] === id) return doc
+  const previous = keys?.previous ?? new Map<string, string[]>()
+  const byName = new Map([[name, itemKeys(doc, { name, componentId: id })]])
+  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { byName, previous } }
 }
 
 export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];
@@ -207,7 +215,9 @@ export async function loadPartNames(base: string, present = true, parts: readonl
 export async function readPartNames(base: string, present = true): Promise<PartNamesDocument | null> {
   if (!base || !present) return null;
   const folder = String(base).replace(/\/?$/, '/'), [doc, texts] = await Promise.all([readNames(folder + 'part_names.json'), readPartTexts(folder.split('/').at(-2) || '')]);
-  return doc && texts ? { ...doc, texts } : doc;
+  if (!doc || !texts) return doc
+  const overrides = Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { ...doc.texts?.[key], ...text }]))
+  return { ...doc, texts: { ...doc.texts, ...overrides } }
 }
 
 const validPartText = (v: unknown): v is PartText => isRecord(v) && [v.name, v.description].every(words => words === undefined || filled(words));

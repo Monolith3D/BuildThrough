@@ -1,3 +1,4 @@
+import { namesForItem } from '../part-names.js'
 import { bundleLacksData, fetchData, staticBundleId } from '../data-transport.js';
 import type { MATRIX_STATE } from '../state-matrix.js';
 import type { Guide } from '../guide.js';
@@ -293,7 +294,11 @@ export function captureStepAssemblyContext(options: { fileName?: string | undefi
     if (!ds?.base || !matrix || !adapter) return null;
     const config = resolveBuildConfig(matrix, project.config), parts = manifestParts(project.manifest) as unknown as ManifestPart[], hidden = hiddenParts(build, { ...project, config }, parts);
     const rows = selectedMatrixRows(matrix, config).filter(({ occurrences }) => !occurrences?.length || !occurrences.every(part => hidden.outOfBuild.has(part))).map(row => row.id || row.name).filter((v): v is string => typeof v === 'string' && !!v);
-    const names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => itemDisplayName('', String((occId && bomItemInSource(occId, bom)?.row.name) || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')), partNames);
+    const names = new Map<string, string>(), nameOf = (comp: string, occId?: string) => {
+      const row = occId ? bomItemInSource(occId, bom)?.row : undefined
+      const name = row?.name || String(comp || '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '')
+      return itemDisplayName('', name, row ? namesForItem(partNames, row) : partNames)
+    }
     for (const { occId, comp } of parts) if (occId && !names.has(occId)) names.set(occId, nameOf(comp, occId));
     return Object.freeze({
       project: id, dataset: ds, base: String(ds.base), label: stepProjectLabel(id), fileName, matrix, adapter, config: Object.freeze({ ...project.config }), cfgSize, of: Object.freeze({ build, project }),

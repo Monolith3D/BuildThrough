@@ -77,7 +77,7 @@ export function effectivePartNames(dataset: string, generated: Record<string, st
 
 export function effectiveCopyContext(dataset: string, generated: Record<string, string>, context: CopyContext): CopyContext {
   const partNames = effectivePartNames(dataset, generated);
-  const effective = { ...context, partNames: context.libraryKeys?.size ? byCadName(partNames, context.libraryKeys) : partNames }
+  const effective = { ...context, partNames: context.libraryKeys?.byName.size ? byCadName(partNames, context.libraryKeys) : partNames }
   if (partNames === generated) delete effective.partNameScope;
   return effective;
 }
@@ -88,7 +88,7 @@ export function copyContext(project: Project, model?: GraphModel): CopyContext {
     for (const token of (kv.split('=')[1] ?? '').split(/[_-]/)) if (token && !/^\d+$/.test(token)) words.add(token);
   }
   return {
-    ...(project.libraryKeys?.size ? { libraryKeys: project.libraryKeys } : {}),
+    ...(project.libraryKeys?.byName.size ? { libraryKeys: project.libraryKeys } : {}),
     datasetNames: [project.dataset], configurationWords: [...words], dimensionValues: dimensionValues(project.space),
     occurrenceNames: Object.fromEntries([...project.occ].map(([id, o]) => [id, o.name])),
     ...(model ? { partNameScope: [...new Set(model.samples.flatMap(sm => [...sm.owner.keys()]).map(id => project.occ.get(id)?.name).filter((name): name is string => name !== undefined))] } : {})

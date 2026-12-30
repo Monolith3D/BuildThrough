@@ -131,7 +131,8 @@ function classifyParts(input: Iterable<unknown>, rules: BomRules = new BomRules(
     } else {
       geomId = filledText(part.geomId);
       const comp = filledText(part.comp);
-      identity = part.libraryId ? libraryKey(filledText(part.libraryId))
+      const libraryId = trimText(filledText(part.libraryId))
+      identity = libraryId ? libraryKey(libraryId)
         : isFilled(part.componentId) ? storedText(part.componentId) : (geomId || baseComponentName(comp) || instanceBaseName(part.name))
       unit = rel.length ? rel.join('+') : (occId || `part:${index}`);
       kind = KIND_PART;
