@@ -13,6 +13,15 @@ Avoid internal jargon in the title and opening sentences.
 
 <!-- 1 to 2 plain-English sentences explaining how this solves the problem before listing code details or file paths. -->
 
+<!--
+Walk docs/capabilities.tsv on a deployed guide for reader changes. Add new capabilities
+with a test file and case name, or mark Unproven and explain the gap. A fixture alone
+leaves shipped use Unknown. Keep Unused rows until explicitly retired.
+Run node --test scripts/ci/capabilities.test.ts. To retire a row or its proof, remove
+it visibly, explain the impact and ask a maintainer to approve the loss by applying
+capability-removal-approved. Verify identical outputs before deleting unlisted code.
+-->
+
 ## How it was found
 
 <!-- Where it showed up: the project, configuration and step, or the command and what it printed. For a feature, what you were trying to do. -->
