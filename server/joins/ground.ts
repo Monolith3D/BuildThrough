@@ -1,14 +1,9 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { GIZMO_FACES, groundUp, type GizmoFace } from '../../core/gizmo-views.ts';
-import { BomRules } from '../bom_rules.ts';
 import type { Mat } from '../numeric.ts';
-import { projectFolder } from '../dataset_documents.ts';
-import { folderName } from '../project_files.ts';
 import type { GraphModel, Instance, SampleModel } from './resolve.ts';
 import { dot, extentAlong, invertRigid, len, transformDir, unit, type Box, type Vec3, boxCorners, cross, round, shiftBox, sub, boxOf } from './vec.ts';
 import { continues, heldInHand, literalOf, type Graph, type Join } from './model.ts';
-import type { Project } from './project.ts';
+import { rulesForProject, type Project } from './project.ts'
 import { type FrameRotation } from './working.ts';
 import { type HingeFrame, SUPPORT_MM } from './sweep.ts';
 import { type Operation, type Phase, type Pose, checkPhases } from './operations.ts';
@@ -197,25 +192,11 @@ export const benchUndecided = (project: Project, open: { unread: string[]; turni
   ...(turning.length ? [`The bench plane check cannot prove ${partsText(project, turning).slice(0, 200)} clear of the bench plane while turned`] : [])].join('; ');
 };
 
-const PRINT_ALIGN_MIN = 0.99, PRINT_NAME_RE = /(?:^|[\s_-])(?:printed|fdm)(?:$|[\s_-])/i;
-const bomRulesCache = new Map<string, { mtimeMs: number; rules: BomRules }>();
-
-function rulesForProject(project: Pick<Project, 'dataset' | 'root'>): BomRules | null {
-  try {
-    const file = path.join(projectFolder(project.root, project.dataset), folderName('bomRules'));
-    const stat = fs.existsSync(file) ? fs.statSync(file) : null;
-    if (!stat?.isFile()) return null;
-    const cached = bomRulesCache.get(file);
-    if (cached?.mtimeMs === stat.mtimeMs) return cached.rules;
-    const rules = BomRules.fromDocument(JSON.parse(fs.readFileSync(file, 'utf8')));
-    bomRulesCache.set(file, { mtimeMs: stat.mtimeMs, rules });
-    return rules;
-  } catch { return null; }
-}
+const PRINT_ALIGN_MIN = 0.99
 
 export function isPrintedPart(project: Pick<Project, 'dataset' | 'root'>, name: string): boolean {
   const rules = rulesForProject(project);
-  return rules && !rules.categories.isEmpty() ? /\bprinted\b/i.test(rules.categories.categoryFor(name)) : PRINT_NAME_RE.test(name);
+  return rules && !rules.categories.isEmpty() ? /\bprinted\b/i.test(rules.categories.categoryFor(name)) : false
 }
 
 export function printPlateFaceOf(world: Mat): GizmoFace | null {

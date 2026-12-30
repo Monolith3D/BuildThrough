@@ -133,7 +133,14 @@ test('a unit is refused where the thread it names is not there or it would do so
   ] as const) { const { refused, warned } = unit(changes, how); assert.ok([...refused, ...warned].includes(code), code); }
 });
 
-type Body = { name: string; at?: number; wall: [radius: number, low: number, high: number]; bore?: [radius: number, low: number, high: number]; head?: Vec3 };
+type Body = {
+  name: string
+  at?: number
+  wall: [radius: number, low: number, high: number]
+  bore?: [radius: number, low: number, high: number]
+  head?: Vec3
+  threaded?: boolean
+}
 
 function tube({ wall, bore }: Body, N = 48): { mesh: PartMesh; groups: [string, FaceGroup][] } {
   const vertices: number[] = [], faces: number[] = [], groups: [string, FaceGroup][] = [];
@@ -154,9 +161,9 @@ function tube({ wall, bore }: Body, N = 48): { mesh: PartMesh; groups: [string, 
 function meeting(bodies: Record<string, Body>, mover: string, out: Vec3, declared = false) {
   const made = new Map(Object.entries(bodies).map(([id, body]) => [id, tube(body)]));
   const library: Library = { groups: new Map([...made].map(([id, m]) => [id, m.groups])), meshes: id => { const m = made.get(id); return m ? [m.mesh] : []; }, holes: new Map(), revolved: new Map(), groupCount: 0 };
-  const seats = new Map(Object.entries(bodies).map(([id, { at = 0, wall: [r, low, high], head }]): [string, Seat] => [id, {
+  const seats = new Map(Object.entries(bodies).map(([id, { at = 0, wall: [r, low, high], head, threaded }]): [string, Seat] => [id, {
     world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, at], [0, 0, 0, 1]], box: { min: [-r, -r, low + at], max: [r, r, high + at] }, local: { min: [-r, -r, low], max: [r, r, high] },
-    center: [0, 0, (low + high) / 2 + at], fastener: { axis: [0, 0, 1], head: head ?? null },
+    center: [0, 0, (low + high) / 2 + at], fastener: head || threaded ? { axis: [0, 0, 1], head: head ?? null } : null,
   } as unknown as Seat]));
   const project = { occ: new Map(Object.entries(bodies).map(([id, b]) => [id, { occId: id, geomId: id, name: b.name }])), connectionsOf: new Map(), connections: [] } as unknown as Project;
   const met = threadMeeting(library, project, id => seats.get(id), mover, Object.keys(bodies), out, declared);
@@ -178,13 +185,16 @@ test('a screw turns from where its tip reaches the thread until it is seated', (
 
 test('a hole as wide as the screw is a thread only in a nut or a part named as the mate', () => {
   assert.equal(meeting({ screw, block: block(2.5) }, 'screw', [0, 0, 1]), null);
-  assert.deepEqual(meeting({ screw, block: block(2.5, 'M5 T-Nut') }, 'screw', [0, 0, 1]), { mate: 'block', pitchMm: 0.8, travelMm: 12 });
+  assert.equal(meeting({ screw, block: block(2.5, 'Nut support') }, 'screw', [0, 0, 1]), null)
+  for (const name of ['M5 T-Nut', 'Part 42']) {
+    assert.deepEqual(meeting({ screw, block: { ...block(2.5, name), threaded: true } }, 'screw', [0, 0, 1]), { mate: 'block', pitchMm: 0.8, travelMm: 12 })
+  }
   assert.deepEqual(meeting({ screw, block: block(2.5) }, 'screw', [0, 0, 1], true), { mate: 'block', pitchMm: 0.8, travelMm: 12 });
   assert.equal(meeting({ screw, block: block(2.75) }, 'screw', [0, 0, 1], true), null, 'a clearance hole is none either way');
 });
 
 test('a nut turns from the end of the rod to its seat', () => {
-  const nut: Body = { name: 'M5 Thin Hex Nut', wall: [4, -2.7, 0], bore: [2.5, -2.7, 0], at: -10 };
+  const nut: Body = { name: 'M5 Thin Hex Nut', threaded: true, wall: [4, -2.7, 0], bore: [2.5, -2.7, 0], at: -10 }
   assert.deepEqual(meeting({ rod: { name: 'M5x50 Threaded Rod', wall: [2.5, -50, 0] }, nut }, 'nut', [0, 0, 1]), { mate: 'rod', pitchMm: 0.8, travelMm: 12.7 });
 });
 

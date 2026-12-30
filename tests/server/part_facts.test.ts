@@ -184,6 +184,17 @@ test('a project says which of its parts are fasteners, and the join engine can s
     fs.unlinkSync(sizing)
     fs.unlinkSync(seats)
     fs.writeFileSync(matrix, tree)
+    const recipe = path.join(modelDir, 'size_recipe.json')
+    for (const id of ['occ_bracket', 'missing']) {
+      fs.writeFileSync(recipe, JSON.stringify({
+        format: 'monolith-size-recipe-v1', axis: 'size', families: { small: { tree: 'base', size: { x: 1 } } },
+        stretch: { box: { small: { min: [0, 0, 0], max: [1, 1, 1] } }, hold: { x: 'min', y: 'mid', z: 'max' }, grow: { x: { x: 1 } } },
+        parts: { small: { [id]: { x: 'min', y: 'mid', z: 'max' } } }
+      }))
+      if (id === 'missing') assert.match(check(1), /parts\.small\.missing names no CAD occurrence/)
+      else check(0)
+    }
+    fs.unlinkSync(recipe)
 
     // Existing connections, their float formatting and what was said survive the next run.
     const priorRaw = JSON.stringify({

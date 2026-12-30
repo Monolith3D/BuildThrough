@@ -403,7 +403,13 @@ function assemblyAt(project: Project, unit: UnitPast | undefined): AssemblyState
   const prior = assemblyAt(project, unit.prev), { join, inst } = unit
   const positions = new Map(prior.positions), turned = new Set(prior.turned)
   const fasteners = new Map(prior.fasteners), staged = new Set(prior.staged)
-  for (const child of unit.units) for (const [p, f] of assemblyAt(project, child).fasteners) fasteners.set(p, f)
+  for (const child of unit.units) {
+    const carried = assemblyAt(project, child)
+    for (const [p, f] of carried.fasteners) fasteners.set(p, f)
+    for (const [p, position] of carried.positions) positions.set(p, position)
+    for (const p of carried.staged) staged.add(p)
+    for (const p of carried.turned) turned.add(p)
+  }
   for (const move of inOrder(inst.arrivals)) {
     const delta = move.moved?.dir && scale(move.moved.dir, move.moved.distance)
     if (move.kind === 'actuate') for (const [p, f] of fasteners) {
@@ -417,8 +423,13 @@ function assemblyAt(project: Project, unit: UnitPast | undefined): AssemblyState
         staged.add(p)
         positions.set(p, offset)
       } else if (move.kind === 'push' && staged.delete(p)) positions.delete(p)
-      else if (move.kind === 'unscrew' && delta) offset = delta
-      else if (move.kind === 'retighten' && before?.short) {
+      else if (move.kind === 'unscrew' && delta) {
+        offset = delta
+        if (before?.short) {
+          staged.delete(p)
+          positions.delete(p)
+        }
+      } else if (move.kind === 'retighten' && before?.short) {
         const [thread, ...more] = threadPartners(project, p)
         const receiver = !more.length && thread && positions.get(thread)
         positions.set(p, receiver || offset)

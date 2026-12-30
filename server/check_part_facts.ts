@@ -109,7 +109,13 @@ export function partFactProblems(root: string, dataset: string): string[] {
       sizingRule(value, key).concat(occurrence.has(id) ? [] : [key + ' names no CAD occurrence'])))
   }
   if (declared === folderName('sizeRecipe') || fs.existsSync(file('sizeRecipe'))) {
-    issues.push(...sizeRecipeProblems(read(file('sizeRecipe'))).map(issue => folderName('sizeRecipe') + ': ' + issue))
+    const recipe = read(file('sizeRecipe')), name = folderName('sizeRecipe')
+    issues.push(...sizeRecipeProblems(recipe).map(issue => name + ': ' + issue))
+    for (const [family, rules] of Object.entries(asRecord(asRecord(recipe)?.parts) ?? {})) {
+      for (const id of Object.keys(asRecord(rules) ?? {})) {
+        if (!occurrence.has(id)) issues.push(name + '.parts.' + family + '.' + id + ' names no CAD occurrence')
+      }
+    }
   }
   return issues
 }

@@ -9,7 +9,11 @@ import { globMatch } from '../server/joins/model.ts';
 import { folderName, takeProjectsOption } from '../server/project_files.ts';
 import { withProjectsEnv } from './script_utils.ts';
 
-const USAGE = 'usage: node scripts/part_facts.ts [--projects <folder>] <project> [--check] [--fastener <part>] [--press-in <part>] [--neither <part>]\nEach option takes a part name, * stands for any text, and it can be given more than once. A full name goes before a short one, a name before a *.\n'
+const USAGE = `usage: node scripts/part_facts.ts [--projects <folder>] <project> --check
+       node scripts/part_facts.ts [--projects <folder>] <project> [--fastener <part>] [--press-in <part>] [--neither <part>]
+       node scripts/part_facts.ts --help
+Each declaration takes a part name and can be repeated. A * stands for any text. A full name goes before a short one, a name before a *.
+`
 const SCHEMA = `Check the project against its CAD
 
 After importing STEP or editing project data, run
@@ -22,7 +26,7 @@ Run it separately from any part declarations.
 - parts.fasteners has format monolith-fastener-facts-v1. Its geometries keys are manifest geometry IDs. A measured entry needs a three-number unit axis, a parallel or opposite unit head direction (null for headless parts) and an optional finite score. An old null entry declares nothing. A declared part whose axis could not be measured needs attention.
 - connections has format monolith-connections-v1 and the same dataset. Each entry in its connections array needs an ID, kind, status and at least two members with a role and manifest occurrence ID. A fastener member must have a measured axis. An occurrence may have the occ| prefix.
 - The project owns model/step_seats.json and any embedded parts.seats. Both use schema 1 with positive toleranceMm and a seats map keyed by decision row ID. Each entry gives the file, a proper rigid 4 by 4 row-major matrix in mm and positive integer matched, fileParts and rowParts counts. This checks the placement format and row identity. It cannot prove a physical fit.
-- The project owns model/sizing.json (schema 1). Give a positive baselineMm and two rule maps, containers by name and parts by manifest occurrence ID. Each rule names a station or supplies a member with family, role and positive lengthMm. Optional corner, position (pos) and variant are strings and hole is an integer. The project plugin checks its own extensions. Projects using model/size_recipe.json use the engine's size recipe validator.
+- The project owns model/sizing.json (schema 1). Give a positive baselineMm and two rule maps, containers by name and parts by manifest occurrence ID. Each rule names a station or supplies a member with family, role and positive lengthMm. Optional corner, position (pos) and variant are strings and hole is an integer. The project plugin checks its own extensions. Projects using model/size_recipe.json key each family's parts by manifest occurrence ID.
 `
 const KINDS: SaidKind[] = ['fastener', 'press-in', 'neither'];
 interface Statement { name: string; kind: SaidKind }

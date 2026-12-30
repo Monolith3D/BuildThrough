@@ -114,3 +114,14 @@ test('renaming hardware in CAD leaves the compiled guide and findings alone', ()
   }
   assert.deepEqual(compile('M3 SHCS'), compile('Plain'))
 })
+
+test('a hinge keeps its label with a pin cut from stock and a second occurrence of measured hardware', async () => {
+  const { design, box, projectFile } = await import('./joins_boxes.support.ts')
+  const project = design([box('hinge', 'Hinge'), box('pin', 'Sleeve'), box('other', 'Item'), { ...box('measured', 'Item'), axis: [0, 0, 1] }])
+  const guide = guideOf([{ id: 'one', title: 'Hang the door', stage: 'Door', shows: ['occ|hinge', 'occ|pin', 'occ|other'],
+    moves: [{ of: 1, start: 0, ms: 500, name: 'Hinge', cart: 'unit' }] }])
+  const mismatches = () => validateCopy(guide, copyContext(project)).filter(p => p.rule === 'UNIT_LABEL')
+  assert.equal(mismatches().length, 1)
+  projectFile('bom_rules.json', { sized: { lengths: { Sleeve: { mm: 24, supply: 'Tube' } } } })
+  assert.deepEqual(mismatches(), [])
+})

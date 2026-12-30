@@ -178,3 +178,19 @@ test('earlier fastener states survive a push, a withdrawal and a move that leave
   assert.deepEqual(stayed, { ...loose, leftBehind: true })
   assert.deepEqual(home, { state: 'driven', leftBehind: true })
 })
+
+test('after carrying a short screw the resolver and playback agree on the remaining push', () => {
+  const p = design('carried-short', { ...threaded, frame: box([-10, -10, -12], [10, 10, -8]) })
+  for (const advance of [4, 10]) {
+    const sm = sampleOf(modelOf(p, [
+      put('receiver', 'screw', { kind: 'place', dir: '+z', distance: 30 }, { short: 10 }),
+      carry('install', 'put', '+x', 30),
+      slide('advance', 'install', 'screw', '-z', advance, { returns: false }),
+      on('home', 'push', 'advance', 'screw')
+    ]))
+    assert.deepEqual(codes(sm.problems.filter(x => !x.warning)), advance === 10 ? ['NOT_SHORT home'] : [])
+    assert.equal(sm.nodes.get('home')?.instances[0]?.arrivals[0]?.distance, 10 - advance)
+    assert.deepEqual(went(own(sm, 'advance', 'screw')), [[0, 0, 10], [0, 0, 10 - advance]])
+    if (advance < 10) assert.deepEqual(went(own(sm, 'home', 'screw')), [[0, 0, 6], HOME])
+  }
+})

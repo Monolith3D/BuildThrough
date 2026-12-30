@@ -4,7 +4,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { effectiveMatrixMm } from '../placement.ts';
 import { numAt, present } from '../checked.ts';
-import { requireDatasetRow } from '../dataset_documents.ts';
+import { projectFolder, requireDatasetRow } from '../dataset_documents.ts'
+import { BomRules } from '../bom_rules.ts'
 import type { Mat } from '../numeric.ts';
 import { type DeflectionFact, deflectionFact, directionalFileOf, factsFileOf } from '../part_facts.ts';
 import { folderName, projectFile, sourceFile } from '../project_files.ts';
@@ -117,6 +118,21 @@ export const modelsAt = <T extends { sample: Sample }>(models: readonly T[], sam
   for (const sample of asked) pushTo(byKey, sample.key, sample);
   return models.filter(({ sample }) => asked.has(sample) || byKey.get(sample.key)?.some(s => sameSample(s, sample)));
 };
+
+const bomRulesCache = new Map<string, { mtimeMs: number, rules: BomRules }>()
+
+export function rulesForProject(project: Pick<Project, 'dataset' | 'root'>): BomRules | null {
+  try {
+    const file = path.join(projectFolder(project.root, project.dataset), folderName('bomRules'))
+    const stat = fs.existsSync(file) ? fs.statSync(file) : null
+    if (!stat?.isFile()) return null
+    const cached = bomRulesCache.get(file)
+    if (cached?.mtimeMs === stat.mtimeMs) return cached.rules
+    const rules = BomRules.fromDocument(JSON.parse(fs.readFileSync(file, 'utf8')))
+    bomRulesCache.set(file, { mtimeMs: stat.mtimeMs, rules })
+    return rules
+  } catch { return null }
+}
 
 const hardwareByProject = new WeakMap<Project, ReadonlySet<string>>();
 export const hardwareOf = (project: Project): ReadonlySet<string> => memoWeak(hardwareByProject, project, () => {

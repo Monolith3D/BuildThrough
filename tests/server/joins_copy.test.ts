@@ -309,3 +309,16 @@ test('a unit can include unlabelled hardware and a structural part with a hardwa
   assert.deepEqual(check('Round item', ['b']), [])
   assert.deepEqual(check('Bolt housing', []), ['UNIT_LABEL'])
 })
+
+test('explicit callouts distinguish hardware moves and stay together on a mixed unit', () => {
+  const repeats = (name: string, extra: string[]) => {
+    const pages = guideOf([
+      { id: 'one', title: 'Fit the supports', stage: 'Frame', shows: ['occ|a'], moves: [{ of: 1, start: 0, ms: 500, how: { screw: true }, name: 'Upper' }] },
+      { id: 'two', title: 'Fit the supports', stage: 'Frame', shows: ['occ|b', ...extra], moves: [{ of: 4, start: 0, ms: 500, how: { screw: true }, ...(name ? { name } : {}) }] }
+    ])
+    return rules(validateCopy(pages, { hardware: new Set(['a', 'b']) })).includes('REPEATED_TITLE')
+  }
+  assert.equal(repeats('Lower', []), true)
+  assert.equal(repeats('', []), false)
+  assert.equal(repeats('Upper', ['occ|frame']), false)
+})
