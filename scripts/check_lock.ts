@@ -78,6 +78,14 @@ export function createOnce(file: string, text: string): boolean {
   } finally { fs.rmSync(part, { force: true }); }
 }
 
+export function writeWhole(file: string, text: string): void {
+  const part = `${file}.${String(process.pid)}`;
+  try {
+    fs.writeFileSync(part, text);
+    fs.renameSync(part, file);
+  } finally { fs.rmSync(part, { force: true }); }
+}
+
 async function underReap<T>(dir: string, graceMs: number, pollMs: number, work: () => T): Promise<T> {
   const reap = path.join(dir, 'reap');
   for (;;) {
@@ -93,11 +101,7 @@ const freeIf = (guard: Required<Pick<Guard, 'dir' | 'graceMs' | 'pollMs'>>, lock
 const rewrite = (guard: Required<Pick<Guard, 'dir' | 'graceMs' | 'pollMs'>>, lock: string, holder: Holder): Promise<void> =>
   underReap(guard.dir, guard.graceMs, guard.pollMs, () => {
     if (!sameHolder(lock, holder)) return;
-    const part = `${lock}.${String(process.pid)}.${crypto.randomUUID()}`;
-    try {
-      fs.writeFileSync(part, JSON.stringify(holder));
-      fs.renameSync(part, lock);
-    } finally { fs.rmSync(part, { force: true }); }
+    writeWhole(lock, JSON.stringify(holder));
   });
 
 function signal(holder: Holder, name: NodeJS.Signals): void {
@@ -110,20 +114,18 @@ async function stopStale(guard: Required<Pick<Guard, 'dir' | 'graceMs' | 'pollMs
   let holder = seen;
   const latest = (): Holder => {
     const now = readHolder(lock);
-    if (now?.token === seen.token) {
-      if (now.group > 0 && now.group !== holder.group) signal(now, 'SIGTERM');
-      holder = now;
-    }
+    if (now?.token === seen.token) holder = now;
     return holder;
   };
-  const until = async (ms: number): Promise<void> => {
-    for (const deadline = Date.now() + ms; Date.now() < deadline && running(latest());) await sleep(guard.pollMs);
-  };
-  signal(latest(), 'SIGTERM');
-  await until(guard.stopMs);
-  if (running(holder)) {
-    signal(holder, 'SIGKILL');
-    await until(guard.stopMs);
+  for (const name of ['SIGTERM', 'SIGKILL'] as const) {
+    let { group } = latest();
+    if (!running(holder)) break;
+    signal(holder, name);
+    for (const deadline = Date.now() + guard.stopMs; Date.now() < deadline && running(latest());) {
+      if (holder.group !== group) signal(holder, name);
+      ({ group } = holder);
+      await sleep(guard.pollMs);
+    }
   }
   await freeIf(guard, lock, held => held?.token === seen.token);
 }
@@ -164,9 +166,7 @@ async function hold(guard: Guard & Required<Pick<Guard, 'graceMs' | 'pollMs'>>, 
     prune(guard.dir, null, holder.tree);
     if (!guard.writes) guard.print('\nThe files changed while this check ran, so no other run reuses its result.');
   } else if (run.cacheable && (run.code === 0 || run.code === 1) && sameHolder(lock, holder)) {
-    const file = resultFile(guard.dir, guard.kind, holder.tree), part = `${file}.${String(process.pid)}`;
-    fs.writeFileSync(part, JSON.stringify({ code: run.code, output: run.output, finished } satisfies Outcome));
-    fs.renameSync(part, file);
+    writeWhole(resultFile(guard.dir, guard.kind, holder.tree), JSON.stringify({ code: run.code, output: run.output, finished } satisfies Outcome));
   }
   return run.code;
 }

@@ -22,7 +22,7 @@ import { liveProjectFolders } from './site.ts';
 import { withSiteProfileEnv } from './site_profile_env.ts';
 import { externalTestDirs } from './run_js_tests.ts';
 import { withProjects } from './script_utils.ts';
-import { checkoutFolder, guarded, lintReportFile, treeOf } from './check_lock.ts';
+import { checkoutFolder, guarded, lintReportFile, treeOf, writeWhole } from './check_lock.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export interface CheckRow {
@@ -190,8 +190,9 @@ async function urlRead(url: string, timeoutMs: number): Promise<Buffer> {
 
 export async function httpSmoke(node: string, site?: string | null): Promise<boolean> {
   print('\n[HTTP boot smoke]');
+  const port = await freePort();
   if (stopping) return false;
-  const port = await freePort(), beside = liveProjectFolders(site);
+  const beside = liveProjectFolders(site);
   return withTempDir('builder-check-smoke-', async holder => {
     const logFile = path.join(holder, 'server.log');
     const logFd = fs.openSync(logFile, 'w+');
@@ -447,10 +448,7 @@ async function collectLintCounts(node: string, reportFile: string, extraDirs: re
   let extraOutput = '';
   try {
     const baseReport = readLintReport(reportFile);
-    if (cache !== null && !reused) {
-      fs.copyFileSync(reportFile, `${cache}.${String(process.pid)}`);
-      fs.renameSync(`${cache}.${String(process.pid)}`, cache);
-    }
+    if (cache !== null && !reused) writeWhole(cache, readText(reportFile));
     const extra = await runExternalLint(node, extraDirs);
     extraOutput = extra.output;
     if (!extra.ok) return { ok: false, row, extraOutput, reason: 'external' };
@@ -591,7 +589,6 @@ function checkArguments(argv: string[]) {
 const STOPPED = 'not run: the check was stopped';
 
 export async function main(argv: string[], checkout: Checkout | null = null): Promise<number> {
-  stopping = false;
   const { parser, args, lowerLint, full, affected, report, problem } = checkArguments(argv);
   const usageError = (msg: string): number => {
     process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
@@ -792,7 +789,7 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
     const passed = results.filter(r => r.ok).length;
     print(`\nBuilder checks: ${passed}/${results.length} passed`);
     return passed === results.length && !evidenceErrors.length ? 0 : 1;
-  }));
+  })).finally(() => { stopping = false; });
 }
 
 const CHECKOUT_DIR_ENV = 'BUILDTHROUGH_CHECK_DIR', CHECKOUT_TREE_ENV = 'BUILDTHROUGH_CHECK_TREE', WORDING_ONLY = new Set(['GARDEN_PR_TITLE', 'GARDEN_GROWTH_APPROVED']);
@@ -802,7 +799,7 @@ function lintInputs(): string | null {
   const names = process.env['BUILDER_PROJECT_NAMES']?.trim();
   try {
     const tsconfig = process.env['BUILDER_TEST_TSCONFIG']?.trim(), contents = (file: string | undefined): string => file ? sha256(readBytes(path.resolve(ROOT, file))) : '';
-    return JSON.stringify({ node: process.version, tsconfig: contents(tsconfig), names: contents(names) });
+    return JSON.stringify({ node: process.version, tsconfig: contents(tsconfig), tsconfigDir: tsconfig ? path.dirname(path.resolve(ROOT, tsconfig)) : '', names: contents(names) });
   } catch { return null; }
 }
 

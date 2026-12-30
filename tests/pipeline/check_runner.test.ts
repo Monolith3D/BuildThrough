@@ -532,6 +532,13 @@ test('--fail-fast stops at the first failing row and runs none of the rest', asy
   assert.ok(printed.some(line => line.includes('not run: an earlier row failed (--fail-fast)')));
 });
 
+async function endingSleeper<T>(marker: string, action: () => Promise<T>): Promise<T> {
+  try { return await action(); } finally {
+    const pid = fs.existsSync(marker) ? Number(fs.readFileSync(marker, 'utf8')) : 0;
+    if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ }
+  }
+}
+
 test('--fail-fast also stops a row that is still running when another fails', { timeout: 60_000 }, () => withTemp('builder-check-fail-fast-', async root => {
   const marker = path.join(root, 'pid');
   const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
@@ -544,10 +551,12 @@ test('--fail-fast also stops a row that is still running when another fails', { 
     if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
     return { label, command, ok: true, returnCode: 0, output: '' };
   };
-  const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, () => check.main(['--quick', '--node', 'fixture-node', '--fail-fast'])));
-  assert.equal(status, 1);
-  const pid = Number(fs.readFileSync(marker, 'utf8'));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row was stopped, not waited for');
+  await endingSleeper(marker, async () => {
+    const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, () => check.main(['--quick', '--node', 'fixture-node', '--fail-fast'])));
+    assert.equal(status, 1);
+    const pid = Number(fs.readFileSync(marker, 'utf8'));
+    assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row was stopped, not waited for');
+  });
 }));
 
 test('a check that is told to stop ends the row it runs and starts none of the rest', { timeout: 60_000 }, () => withTemp('builder-check-stop-', async root => {
@@ -558,17 +567,21 @@ test('a check that is told to stop ends the row it runs and starts none of the r
     if (label === 'Current dataset integrity') return original.run(label, sleeper);
     return { label, command, ok: true, returnCode: 0, output: '' };
   };
-  const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, async () => {
-    const whole = check.main(['--quick', '--node', 'fixture-node', '--report', report]);
-    while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
-    check.stopChecks('SIGTERM');
-    const late = await original.run('Late row', sleeper);
-    assert.equal(late.ok, false, 'a row that starts after the stop does not run');
-    return whole;
-  }));
-  assert.equal(status, 1);
-  const pid = Number(fs.readFileSync(marker, 'utf8'));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row is gone and the late one never took its place');
-  assert.ok(!started.includes('Strict TypeScript'), 'the build that follows never starts');
-  assert.ok(!fs.existsSync(report), 'and a stopped check writes no receipt');
+  await endingSleeper(marker, async () => {
+    const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, async () => {
+      const whole = check.main(['--quick', '--node', 'fixture-node', '--report', report]);
+      while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
+      check.stopChecks('SIGTERM');
+      assert.equal(await original.httpSmoke(process.execPath), false, 'the boot smoke starts no server');
+      const late = await original.run('Late row', sleeper);
+      assert.equal(late.ok, false, 'a row that starts after the stop does not run');
+      return whole;
+    }));
+    assert.equal(status, 1);
+    const pid = Number(fs.readFileSync(marker, 'utf8'));
+    assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row is gone and the late one never took its place');
+    assert.ok(!started.includes('Strict TypeScript'), 'the build that follows never starts');
+    assert.ok(!fs.existsSync(report), 'and a stopped check writes no receipt');
+    assert.equal((await original.run('Next row', [process.execPath, '-e', ''])).ok, true, 'the stop ends with that check');
+  });
 }));

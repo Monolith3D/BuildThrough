@@ -45,8 +45,9 @@ function guardOn(dir: string, tree: { now: string }, more: Partial<Guard> & { ru
 const sleepers = new Set<number>();
 test.after(() => { for (const pid of sleepers) try { process.kill(pid, 'SIGKILL'); } catch { continue; } });
 /** A process group: a leader that starts a child and both wait, with the pids of both. */
-function group(): { leader: number; child: Promise<number>; ended: Promise<void> } {
-  const leader = spawn(process.execPath, ['-e', "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+function group(stubborn = false): { leader: number; child: Promise<number>; ended: Promise<void> } {
+  const deaf = stubborn ? "process.on('SIGTERM', () => {}); " : '';
+  const leader = spawn(process.execPath, ['-e', deaf + "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   const child = new Promise<number>(resolve => leader.stdout.once('data', (chunk: Buffer) => resolve(Number(String(chunk).trim()))));
   if (leader.pid) {
     const pid = leader.pid;
@@ -170,6 +171,18 @@ test('a stale run that leaves its lock behind is stopped as soon as its processe
   await Promise.all([stale.ended, worker.ended]);
   assert.ok(performance.now() - took < 15_000, 'it does not wait out the stop time for a lock nobody is left to free');
   assert.deepEqual(runs, [NEW]);
+}));
+
+test('a worker that ignores the first signal is ended before the lock is free', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
+  const lock = path.join(dir, 'lock'), stale = group(), worker = group(true), held = { pid: stale.leader, tree: OLD, token: 'late' };
+  await Promise.all([stale.child, worker.child]);
+  fs.writeFileSync(lock, holderOf(held));
+  const print = (text: string): void => { if (text.startsWith('Stopping')) fs.writeFileSync(lock, holderOf({ ...held, group: worker.leader })); };
+  let left = true;
+  const start: Guard['start'] = () => { left = alive(-worker.leader); return Promise.resolve({ code: 0, output: '', cacheable: true }); };
+  assert.equal(await guarded(guardOn(dir, { now: NEW }, { print, start, stopMs: 300 })), 0);
+  await worker.ended;
+  assert.equal(left, false, 'nothing of the old run is left when the next one starts');
 }));
 
 test('a check that waited never names the earlier files in the lock it takes', { timeout: 20_000 }, () => withTemp(async dir => {
