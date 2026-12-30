@@ -23,6 +23,7 @@ import { lacksParts, sourceId, type AssemblyInput, type AssemblyProgress, type A
 import { IDENTITY16, multiply, type Matrix16 } from '../matrix.js';
 import { toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
+import { ensureMemberDrawing } from '../generated-member-specs.js';
 import { answered, isAbsent, patientReader, type PatientReader } from '../patient-read.js';
 
 export const STEP_DOWNLOAD_SURFACE = 'builder.step-download';
@@ -154,11 +155,6 @@ async function fetchSmartObjects(base: string, signal: AbortSignal): Promise<unk
 }
 
 const DEVELOPER_DETAIL = /https?:\/\/|[\\/]|\b[\w.-]+\.(?:json|step|stp|glb|gltf|wasm|m?js|ts|hdr)\b/i;
-
-export function stepDownloadBytes(made: AssembledStep): ArrayBuffer {
-  if (made.missing.length) throw new Error('Some parts are missing.', { cause: made.missing });
-  return made.step.slice().buffer;
-}
 
 export function stepFailureReason(error: unknown): string {
   const raw = String(error instanceof Error ? error.message : error ?? '').replace(/\s+/g, ' ').trim();
@@ -334,7 +330,11 @@ export async function assembleBuildStep(onProgress: (progress: StepDownloadProgr
   if (!context) throw new Error('Open a build first.');
   if (context.misplaced) throw context.misplaced;
   const fileName = options.fileName || context.fileName;
-  const unread = new Set<string>(), read = patientReader(), manifest = context.members?.length
+  const unread = new Set<string>(), read = patientReader();
+  const projects = context.members?.length ? context.members.map(entry => entry.context) : [context];
+  await Promise.all(projects.map(project => ensureMemberDrawing(project.dataset, read)));
+  if (options.signal?.aborted) throw new Error('The STEP download was cancelled.');
+  const manifest = context.members?.length
     ? mergeMemberManifests(await Promise.all(context.members.map(async entry => ({ ...entry, manifest: await runAdapterManifest(entry.context, unread, read) }))))
     : await runAdapterManifest(context, unread, read);
   const { sources, parts, extrusions, rails, belts } = manifest.input;

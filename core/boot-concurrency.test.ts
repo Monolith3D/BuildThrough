@@ -4,6 +4,9 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { must } from './checked.js';
+import { ensureMemberDrawing, loadMemberDrawing } from './generated-member-specs.js';
+import { datasetRow } from './state-doubles.support.ts';
+import { patientReader } from './patient-read.js';
 
 // The entry point the evaluated boot script hands back (core/boot.ts), typed by what this test
 // passes it: a stand-in loader and stand-in hooks.
@@ -58,18 +61,16 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={},member
     MANIFEST_DOCUMENT_LABEL:'manifest',
     manifestParts:(value:Record<string,{parts:unknown[]}>)=>Object.values(value).flatMap(model=>model.parts),validateManifestDocument:()=>[],partDetailsProblems:()=>[],
     documentRefusal:(_label:string,_path:string,problems:string[])=>new Error(problems.join(',')),
-    fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async(_id:string,names:string[])=>{events.push('meshes:'+names.join(','));},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
+    fetchProjectPayload:async()=>null,knowSizes(){},loadMeshes:async()=>{},meshOfPart:()=>'',missingShapes:()=>[],takeArrivals:()=>true,
     openModel:async(loader:{loadAsync:(path:string)=>unknown},_id:string,[index]:[string],parts:unknown)=>(await Promise.all([loader.loadAsync(index),parts]))[0],
     loadShapes:async(_files:unknown,_show:unknown,_others:unknown,beside:()=>Promise<unknown>)=>{events.push('shapes');await beside();},
     sizeShapes:new Map(),SIZE_SHAPES_FILE:'size_shapes.glb',
     readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},
-    buildMeshLib:()=>{events.push('mesh-library');return new Map(members ? [['screw', 'mesh']] : []);},
-    MEMBERS_FILE:'members.json',generatedMembersFor:()=>members?[{fasteners:[{library:'screw'}]}]:[],
-    clearMemberDrawingSources:note('clear-sources'),
-    loadMemberSections:()=>Promise.reject(new Error('section failed')),
-    overlayGeneratedMembers:(library:Map<string, string>,_specs:unknown,profiles:object)=>{
-      ST.sources={screw:library.get('screw'),profiles};return {missing:['rail'],replaced:[],fastenersMissing:[]};
-    },parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
+    buildMeshLib:()=>{events.push('mesh-library');return new Map();},
+    loadMemberDrawing, generatedMembersFor:()=>members?[{fasteners:[{library:'screw'}]}]:[],
+    loadMemberSections:async()=>{if(!events.includes('retry')) throw new Error('section unavailable');return {rail:{}};},
+    overlayGeneratedMembers:()=>{events.push('drawn');return {missing:[],fastenersMissing:[],replaced:[]};},
+    MEMBERS_FILE:'members.json',parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
     loadPartNames:note('names'),loadBuilderCopy:note('copy'),centerCells:note('center'),
     openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),loadLook:note('look'),
@@ -148,6 +149,16 @@ for(const failed of ['documents','mesh','narration','sections','gantry'] as cons
   if(failed!=='sections'&&failed!=='gantry') for(const event of ['build','names','guide']) assert.ok(!f.events.includes(event));
 });
 
+test('a section failure at boot leaves the drawing available to retry for STEP', async () => {
+  const f = fixture({ members: true });
+  f.settle();
+  await f.boot.loadDataset(f.loader, f.hooks);
+  assert.ok(!f.events.includes('drawn'));
+  f.events.push('retry');
+  await ensureMemberDrawing(datasetRow(f.ds), patientReader());
+  assert.ok(f.events.includes('drawn'));
+});
+
 test('empty projects request no resources',async()=>{
   const f=fixture();f.ST.DS={empty:true};
   await f.boot.loadDataset(f.loader,f.hooks);
@@ -187,13 +198,4 @@ for(const stage of ['documents','assets','narration'] as const) test('a project 
   if(stage==='narration') assert.ok(!after.includes('build'),'no shared scene of the stale load is built');
   if(stage!=='assets') assert.ok(!after.includes('names')&&!after.includes('guide'),'no consumer runs for the stale load');
   assert.ok(!after.includes('faces'),'no picture is made for the stale load');
-});
-
-test('a failed section still leaves the fastener library for the STEP retry', async () => {
-  const f = fixture({ members: true });
-  f.settle();
-  await f.boot.loadDataset(f.loader, f.hooks);
-  assert.ok(f.events.includes('clear-sources'));
-  assert.ok(f.events.includes('meshes:screw'));
-  assert.deepEqual(JSON.parse(JSON.stringify(f.ST.sources)), { screw: 'mesh', profiles: {} });
 });

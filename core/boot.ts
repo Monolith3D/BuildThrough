@@ -27,7 +27,8 @@ import { loadBuilderCopy } from './builder-copy.js';
 import { openGuideOfBuild } from './open-guide.js';
 import { showNotice } from './status-chrome.js';
 import { buildShared } from './loader.js';
-import { MEMBERS_FILE, clearMemberDrawingSources, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
+import { loadMemberDrawing } from './generated-member-specs.js';
+import { MEMBERS_FILE, generatedMembersFor, loadMemberSections, overlayGeneratedMembers, parseMemberSpecs, setGeneratedMembers } from './generated-members.js';
 import type { SectionProfile } from './profile-sweep.js';
 import { DATASETS, type DatasetRow } from './datasets.js';
 import { buildMeshLib, centerCells, type MeshLibrary } from './meshlib.js';
@@ -162,20 +163,18 @@ async function overlayProjectMembers(library: MeshLibrary, ds: DatasetRow): Prom
     }
   }
   if (!specs.length) return;
-  clearMemberDrawingSources();
-  try {
+  const draw = async () => {
     const [sections] = await Promise.all([
-      // STEP retries absent sections. Keep the separately loaded fastener meshes available for it.
-      loadMemberSections(specs, path => fetchRequiredJson<SectionProfile>(path, 'Traced section')).catch((error: unknown) => {
-        console.error('[members] section unavailable', error);
-        return {};
-      }),
+      loadMemberSections(specs, path => fetchRequiredJson<SectionProfile>(path, 'Traced section')),
       loadMeshes(key, specs.flatMap(spec => (spec.fasteners ?? []).map(fastener => fastener.library))),
     ]);
     const report = overlayGeneratedMembers(library, specs, sections);
-    if (report.missing.length) console.error('[members] not drawn, their section did not load:', report.missing.join(', '));
     if (report.replaced.length) console.warn('[members] the library still stores exported meshes for:', report.replaced.join(', '));
-    if (report.fastenersMissing.length) console.warn('[members] drawn without their fasteners:', report.fastenersMissing.join(', '));
+    const missing = [...report.missing, ...report.fastenersMissing];
+    if (missing.length) throw new Error('Missing member geometry: ' + missing.join(', '));
+  };
+  try {
+    await loadMemberDrawing(ds, draw);
   } catch (error) { console.error('[members] generated members could not be drawn', error); }
 }
 
