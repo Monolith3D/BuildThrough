@@ -9,6 +9,7 @@ import { errorText } from '../server/errors.ts';
 import { resolvePath } from '../server/files.ts';
 import { PROJECTS_ENV, PROJECT_DOCUMENT, folderFile, projectFolders, takeProjectsOption } from '../server/project_files.ts';
 import { stateLayout } from '../server/studio_local_state.ts';
+import { engineStamp } from './bt/stamp.ts';
 import { withProjectsEnv } from './script_utils.ts';
 
 type Dict = Record<string, unknown>;
@@ -86,18 +87,20 @@ export async function main(argv: string[], write: (text: string) => void = text 
   return withProjectsEnv(async () => {
     let dataset: string;
     let projectDirArg: string | null;
+    let step: string | undefined;
     let promote: boolean;
     let json: boolean;
     try {
-      const { values, positionals } = parseArgs({ args: takeProjectsOption(argv), options: { 'project-dir': { type: 'string' }, promote: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } }, allowPositionals: true });
+      const { values, positionals } = parseArgs({ args: takeProjectsOption(argv), options: { 'project-dir': { type: 'string' }, step: { type: 'string', multiple: true }, promote: { type: 'boolean', default: false }, json: { type: 'boolean', default: false } }, allowPositionals: true });
       const dir = values['project-dir'];
-      if (positionals.length !== 1 || (dir !== undefined && (!dir || dir.startsWith('--')))) throw new Error();
+      if (positionals.length !== 1 || (dir !== undefined && (!dir || dir.startsWith('--'))) || (values.step ?? []).length > 1 || values.step?.some(file => !file || file.startsWith('--'))) throw new Error();
       [dataset] = positionals as [string];
       projectDirArg = dir ?? null;
+      step = values.step?.[0];
       promote = values.promote;
       json = values.json;
     } catch {
-      process.stderr.write('usage: node scripts/import_project.ts <project> [--project-dir <folder>] [--projects <folder>] [--promote] [--json]\n');
+      process.stderr.write('usage: node scripts/import_project.ts <project> [--project-dir <folder>] [--step <file>] [--projects <folder>] [--promote] [--json]\n');
       return 2;
     }
     const projectDir = projectDirArg !== null ? resolvePath(projectDirArg) : projectFolders().find(({ id }) => id === dataset)?.folder;
@@ -108,12 +111,20 @@ export async function main(argv: string[], write: (text: string) => void = text 
     const layout = stateLayout(ROOT);
     const intake = path.join(layout.intake, dataset);
     Object.assign(builderImport.importConfig, { INTAKE_ROOT: layout.intake, TRANSACTION_ROOT: layout.transactions, TRANSACTION_INDEX: path.join(layout.transactions, 'index.json') });
-    if (!fs.existsSync(intake) || !fs.readdirSync(intake).some(n => /\.(step|stp)$/i.test(n))) {
-      process.stderr.write(`no STEP export for ${dataset}: put it in ${intake}\n`);
+    if (step !== undefined) {
+      if (!/[^.].*\.(step|stp)$/i.test(path.basename(resolvePath(step))) || !fs.statSync(step, { throwIfNoEntry: false })?.isFile()) {
+        process.stderr.write(`no STEP file at ${step}\n`);
+        return 2;
+      }
+    } else if (!fs.existsSync(intake) || !fs.readdirSync(intake).some(n => /\.(step|stp)$/i.test(n))) {
+      process.stderr.write(`no STEP export for ${dataset}: put it in ${intake} or name it with --step <file>\n`);
       return 2;
     }
-    if (!json) write(`intake: ${intake}\n`);
-    const jobId = String(builderImport.runImport(dataset, { projectDir }).job_id);
+    if (!json) write(`intake: ${step ?? intake}\n`);
+    const options = { projectDir, engine: engineStamp(), ...(step === undefined ? {} : { step }) };
+    const reused = promote ? builderImport.currentImport(dataset, options) : null;
+    if (reused !== null && !json) write(`nothing changed since import ${reused}: its result is used\n`);
+    const jobId = reused ?? String(builderImport.runImport(dataset, options).job_id);
     await builderImport.runningJobs.get(jobId);
     const job = builderImport.importStatus(jobId);
     const candidate = candidateManifest(job);
@@ -128,9 +139,9 @@ export async function main(argv: string[], write: (text: string) => void = text 
       renames = renamesOf(candidate);
       meshSourceChanged = fs.existsSync(livePath) && !fs.existsSync(path.join(projectDir, folderFile('cadSources') as string));
       joins = await joinsForProject(dataset, reachingParts(changes, meshSourceChanged), projectDir);
-      if (promote && job.state === 'done' && job.gates_green) promoted = builderImport.promote(dataset, jobId);
+      if (promote && job.state === 'done' && job.gates_green) promoted = builderImport.promote(dataset, jobId, { unchanged: true });
     }
-    write((json ? JSON.stringify({ job, changes, renames, joins, promoted }, null, 2) : lines(dataset, job, changes, joins, promoted, meshSourceChanged, renames).join('\n')) + '\n');
+    write((json ? JSON.stringify({ job, reused: reused !== null, changes, renames, joins, promoted }, null, 2) : lines(dataset, job, changes, joins, promoted, meshSourceChanged, renames).join('\n')) + '\n');
     return job.state === 'done' && job.gates_green && (!promote || promoted) ? 0 : 1;
   });
 }

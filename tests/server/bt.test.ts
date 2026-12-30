@@ -125,6 +125,7 @@ test('a write waits for a save of its checkout, and lands in it alone', async ()
   fs.rmSync(path.join(folder, 'out'));
   fs.symlinkSync(folder, path.join(root, 'same'));
   assert.deepEqual(codes(await ask('apply', [], { fields: { projectDir: path.join(root, 'same') } })), ['BAD_SHAPE'], 'one folder by two names is locked once');
+  assert.deepEqual(codes(await ask('import', [], { fields: { step: ['a.step', 'b.step'] } })), ['BAD_SHAPE'], 'an import reads one file');
   const mixed = await ask('batch', [], { marker, body: [{ op: 'facts', dataset: 'elsewhere' }, { ...title, dataset: 'enclosure', expectedRev: revision + 1, reason: 'Read the one, write the other.', title: 'Mixed' }] });
   assert.deepEqual((mixed.data?.['written'] as Json[]).map(({ project }) => project), ['enclosure'], JSON.stringify(mixed));
   for (const command of ['apply', 'edit']) assert.deepEqual(codes(await ask(command, [], { marker, fields: { projectDir: ENCLOSURE, promote: true }, body: title })), ['READ_ONLY'], `${command} into a folder outside the checkout`);

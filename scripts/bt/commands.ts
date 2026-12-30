@@ -110,7 +110,8 @@ async function run(request: Request, project: string, hooks: Hooks): Promise<Bod
     case 'show': return { ok: true, data: await show(project, words[0], words.slice(1)) };
     case 'diff': return { ok: true, data: diff(project, words[0], words[1], cwd) };
     case 'import': case 'apply': case 'sync': case 'verify': {
-      const local = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, ['projectDir', 'bundle', 'against'].includes(key) ? path.resolve(cwd, String(value)) : value]));
+      if (fields['step'] !== undefined && (typeof fields['step'] !== 'string' || !fields['step'])) refuse('BAD_SHAPE', '--step is one STEP file');
+      const local = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, ['projectDir', 'step', 'bundle', 'against'].includes(key) ? path.resolve(cwd, String(value)) : value]));
       const { ok, ...data } = await (command === 'import' ? importProject(project, local) : command === 'apply' ? applyImport(project, local) : command === 'sync' ? sync(project, fields['write'] === true) : verify(project, local, hooks.onProgress));
       return { ok: ok === true, data, ...(ok === true ? {} : { problems: [{ code: 'CHECK_FAILED', message: `${command} failed, its output is in data` }] }) };
     }
