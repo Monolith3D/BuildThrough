@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -22,6 +22,7 @@ import { liveProjectFolders } from './site.ts';
 import { withSiteProfileEnv } from './site_profile_env.ts';
 import { externalTestDirs } from './run_js_tests.ts';
 import { withProjects } from './script_utils.ts';
+import { checkoutFolder, guarded, lintReportFile, treeOf } from './check_lock.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export interface CheckRow {
@@ -60,6 +61,17 @@ async function withTempDir<T>(prefix: string, body: (dir: string) => Promise<T>)
   try { return await body(dir); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
+const running = new Map<ChildProcess, boolean>();
+export function stopRunning(signal: NodeJS.Signals = 'SIGTERM'): void {
+  for (const [child, group] of running) {
+    try { if (child.pid) process.kill(group ? -child.pid : child.pid, signal); } catch { continue; }
+  }
+}
+function track(child: ChildProcess, group: boolean): void {
+  running.set(child, group);
+  child.once('close', () => running.delete(child));
+}
+
 const block = new AsyncLocalStorage<string[]>();
 const print = (text: string): void => {
   const lines = block.getStore();
@@ -75,7 +87,8 @@ export async function run(label: string, command: string[], options: { cwd?: str
     let code: number, output: string;
     try {
       const [executable, ...args] = command as [string, ...string[]];
-      const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['inherit', fd, fd], windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
+      const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['ignore', fd, fd], detached: !WINDOWS, windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
+      track(child, !WINDOWS);
       const ended = await new Promise<Error | [number | null, NodeJS.Signals | null]>(resolve => {
         child.on('error', resolve);
         child.on('close', (s, g) => resolve([s, g]));
@@ -167,6 +180,7 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
     const child = spawn(node, ['scripts/serve.ts', '--host', '127.0.0.1', '--port', String(port), '--readonly', '--lan-readonly-port', '0', ...beside.flatMap(f => ['--projects', f])], {
       cwd: ROOT, stdio: ['inherit', logFd, logFd], windowsHide: true, env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: path.join(holder, 'project-revisions') },
     });
+    track(child, false);
     const exited = new Promise<void>(resolve => {
       child.on('exit', (s, g) => {
         returncode = returnCodeOf(s, g);
@@ -400,13 +414,24 @@ type LintCollection =
   | { ok: true; row: CheckRow; counts: LintCounts; extraOutput: string }
   | { ok: false; row: CheckRow; extraOutput: string; reason: 'base' | 'external' | 'report'; message?: string };
 
-async function collectLintCounts(node: string, reportFile: string, extraDirs: readonly string[]): Promise<LintCollection> {
+const REUSED_LINT = 'reused the ESLint report of these exact files';
+
+async function collectLintCounts(node: string, reportFile: string, extraDirs: readonly string[], cache: string | null = null): Promise<LintCollection> {
   fs.rmSync(reportFile, { force: true });
-  const row = await hooks.run('ESLint', eslintCommand(node, reportFile), { verdict: false });
+  const reused = cache !== null && fs.existsSync(cache);
+  if (reused) {
+    fs.copyFileSync(cache, reportFile);
+    print(`\n[ESLint]\n${REUSED_LINT}`);
+  }
+  const row = reused ? { label: 'ESLint', ok: true, returnCode: 0, durationMs: 0, output: REUSED_LINT } : await hooks.run('ESLint', eslintCommand(node, reportFile), { verdict: false });
   if (row.returnCode !== 0 && row.returnCode !== 1) return { ok: false, row, extraOutput: '', reason: 'base' };
   let extraOutput = '';
   try {
     const baseReport = readLintReport(reportFile);
+    if (cache !== null && !reused) {
+      fs.copyFileSync(reportFile, `${cache}.${String(process.pid)}`);
+      fs.renameSync(`${cache}.${String(process.pid)}`, cache);
+    }
     const extra = await runExternalLint(node, extraDirs);
     extraOutput = extra.output;
     if (!extra.ok) return { ok: false, row, extraOutput, reason: 'external' };
@@ -417,8 +442,8 @@ async function collectLintCounts(node: string, reportFile: string, extraDirs: re
   }
 }
 
-export async function lintCheck(node: string, reportFile: string, baselineFile: string = LINT_BASELINE, extraDirs: readonly string[] = []): Promise<CheckRow> {
-  const collected = await collectLintCounts(node, reportFile, extraDirs);
+export async function lintCheck(node: string, reportFile: string, baselineFile: string = LINT_BASELINE, extraDirs: readonly string[] = [], cache: string | null = null): Promise<CheckRow> {
+  const collected = await collectLintCounts(node, reportFile, extraDirs, cache);
   if (!collected.ok && collected.reason !== 'report') {
     print(collected.reason === 'base' ? `FAIL (${String(collected.row.returnCode)}): ESLint did not run to the end` : 'FAIL: ESLint did not run to the end on external tests');
     return { ...collected.row, ok: false, ...(collected.extraOutput ? { output: [collected.row.output ?? '', collected.extraOutput].filter(Boolean).join('\n') } : {}) };
@@ -447,9 +472,9 @@ export async function lintCheck(node: string, reportFile: string, baselineFile: 
   return { ...collected.row, ok, output: [collected.row.output ?? '', collected.extraOutput, ...verdict].filter(Boolean).join('\n') };
 }
 
-export async function lowerLintBaseline(node: string, baselineFile: string = LINT_BASELINE, extraDirs: readonly string[] = []): Promise<number> {
+export async function lowerLintBaseline(node: string, baselineFile: string = LINT_BASELINE, extraDirs: readonly string[] = [], cache: string | null = null): Promise<number> {
   return withTempDir('builder-lint-', async holder => {
-    const collected = await collectLintCounts(node, path.join(holder, 'eslint.json'), extraDirs);
+    const collected = await collectLintCounts(node, path.join(holder, 'eslint.json'), extraDirs, cache);
     if (!collected.ok) {
       print(collected.reason === 'base' ? `ESLint did not run to the end (exit ${String(collected.row.returnCode)}).`
         : collected.reason === 'external' ? 'ESLint did not run to the end on external tests.' : `${collected.message ?? 'ESLint report unavailable'}.`);
@@ -515,7 +540,9 @@ export const hooks = {
   print(text: string): void { process.stdout.write(text + '\n'); },
 };
 
-export async function main(argv: string[]): Promise<number> {
+export interface Checkout { dir: string; tree: string }
+
+export async function main(argv: string[], checkout: Checkout | null = null): Promise<number> {
   const parser = new CliParser('check.ts', 'Run portable Builder repository checks.')
     .option('--quick', { action: 'store_true', help: 'run the portable core checks' })
     .option('--full', { action: 'store_true', help: 'run everything: every test, the enabled release package and its browser journey' })
@@ -526,13 +553,16 @@ export async function main(argv: string[]): Promise<number> {
     .option('--site', { help: 'site profile naming local project folders' })
     .option('--node', { help: 'path to the Node.js executable' })
     .option('--report', { help: 'write a check receipt outside the source checkout' })
-    .option('--lower-lint-baseline', { action: 'store_true', help: 'lower scripts/eslint-baseline.json to a fresh ESLint run, and nothing else' });
+    .option('--lower-lint-baseline', { action: 'store_true', help: 'lower scripts/eslint-baseline.json to a fresh ESLint run, and nothing else' })
+    .option('--fail-fast', { action: 'store_true', help: 'stop at the first failing row' });
   const args = parser.parse(argv);
   const usageError = (msg: string): number => {
     process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
     return 2;
   };
   const lowerLint = Boolean(args['lower_lint_baseline']);
+  const failFast = Boolean(args['fail_fast']);
+  const lintCache = checkout ? lintReportFile(checkout.dir, lintInputs(), checkout.tree) : null;
   const full = Boolean(args['full']);
   const affected = typeof args['affected'] === 'string' ? args['affected'] : null;
   const report = typeof args['report'] === 'string' ? args['report'] : null;
@@ -586,7 +616,7 @@ export async function main(argv: string[]): Promise<number> {
       print('Node.js was not found. Supply --node PATH.');
       return 2;
     }
-    if (lowerLint) return lowerLintBaseline(node, LINT_BASELINE, externalTests.dirs);
+    if (lowerLint) return lowerLintBaseline(node, LINT_BASELINE, externalTests.dirs, lintCache);
 
     const results: CheckRow[] = [], evidenceErrors: string[] = [];
     let artifact: JsonValue | null = null, browserJourney: JsonValue | null = null;
@@ -606,7 +636,7 @@ export async function main(argv: string[]): Promise<number> {
         ['Strict TypeScript', [node, 'scripts/typecheck.ts']],
         ['Node-side TypeScript', [node, 'scripts/typecheck-node.ts']],
         ['Test fixture TypeScript', [node, 'scripts/typecheck-tests.ts', ...externalTestArgs]],
-        ['ESLint', dir => lintCheck(node, path.join(dir, 'eslint.json'), LINT_BASELINE, externalTests.dirs)],
+        ['ESLint', dir => lintCheck(node, path.join(dir, 'eslint.json'), LINT_BASELINE, externalTests.dirs, lintCache)],
       ];
       const BUILD_ROW = 3, runtimeChecks: Row[] = [];
       if (selected?.length !== 0) {
@@ -621,10 +651,21 @@ export async function main(argv: string[]): Promise<number> {
 
       type Lane = Promise<[CheckRow, string[]]>;
       const lanes: Lane[] = [];
-      const lane = (after: Promise<unknown> | undefined, step: () => CheckRow | Promise<CheckRow>): Lane => {
+      let stopped = false;
+      const lane = (label: string, after: Promise<unknown> | undefined, step: () => CheckRow | Promise<CheckRow>): Lane => {
         const pending = block.run([], async (): Promise<[CheckRow, string[]]> => {
           await after;
-          return [await step(), block.getStore() ?? []];
+          if (stopped) {
+            const scope = 'not run: an earlier row failed (--fail-fast)';
+            print(`\n[${label}]\n${scope}`);
+            return [{ label, ok: false, scope }, block.getStore() ?? []];
+          }
+          const row = await step();
+          if (failFast && !row.ok && !stopped) {
+            stopped = true;
+            stopRunning();
+          }
+          return [row, block.getStore() ?? []];
         });
         pending.catch(() => undefined);
         return pending;
@@ -637,9 +678,9 @@ export async function main(argv: string[]): Promise<number> {
       };
       try {
         const listedRow = ([label, listed]: Row): CheckRow | Promise<CheckRow> => typeof listed === 'function' ? listed(temporary) : hooks.run(label, listed);
-        for (const [index, row] of checks.entries()) lanes.push(lane(index === BUILD_ROW ? Promise.all(lanes.slice(0, BUILD_ROW)) : undefined, () => listedRow(row)));
+        for (const [index, row] of checks.entries()) lanes.push(lane(row[0], index === BUILD_ROW ? Promise.all(lanes.slice(0, BUILD_ROW)) : undefined, () => listedRow(row)));
         const built = lanes[BUILD_ROW];
-        for (const row of runtimeChecks) lanes.push(lane(built, () => listedRow(row)));
+        for (const row of runtimeChecks) lanes.push(lane(row[0], built, () => listedRow(row)));
         const listedRows = lanes.length;
 
         const out = path.join(temporary, 'builder');
@@ -655,16 +696,16 @@ export async function main(argv: string[]): Promise<number> {
           return chosen;
         });
         const packageLabel = full ? 'Enabled release package' : 'Static Builder package (small fixture)';
-        const packaging = lane(built, () => quick === null ? { label: packageLabel, ok: true, scope: NO_PROJECT } : hooks.run(packageLabel, [
+        const packaging = lane(packageLabel, built, () => quick === null ? { label: packageLabel, ok: true, scope: NO_PROJECT } : hooks.run(packageLabel, [
           node, 'pipeline/package_builder_deploy.ts', '--out', out, ...projectArgs,
           ...(full ? [] : ['--dataset', quick, '--settings', quickSettings]), ...(report !== null || full ? ['--report', packageReport] : []),
         ]));
         const journeyReport = path.join(temporary, 'browser.json');
         const browserArtifacts = report !== null ? path.join(path.dirname(report), pathStem(path.basename(report)) + '.browser') : path.join(temporary, 'browser');
-        const journey = full && quick !== null ? lane(packaging, async () => (await packaging)[0].ok
+        const journey = full && quick !== null ? lane('Generated Builder browser journey', packaging, async () => (await packaging)[0].ok
           ? hooks.run('Generated Builder browser journey', [node, 'scripts/check-builder-journey.ts', ...journeyRendererArgs(), '--bundle', out, '--report', journeyReport, '--artifacts', browserArtifacts])
           : { label: 'Generated Builder browser journey', ok: false, scope: 'not run because package generation failed' }) : null;
-        const smoke = lane(built, async () => {
+        const smoke = lane('Source HTTP smoke', built, async () => {
           const t0 = performance.now();
           return { label: 'Source HTTP smoke', ok: await hooks.httpSmoke(node, site), durationMs: durationSince(t0), scope: 'nonempty source resources and registry, no browser execution' };
         });
@@ -728,4 +769,66 @@ export async function main(argv: string[]): Promise<number> {
   }));
 }
 
-runCli(import.meta.url, main);
+const CHECKOUT_DIR_ENV = 'BUILDTHROUGH_CHECK_DIR', CHECKOUT_TREE_ENV = 'BUILDTHROUGH_CHECK_TREE';
+const settingsEnv = (): Array<[string, string]> =>
+  Object.entries(process.env).flatMap(([name, value]): Array<[string, string]> => /^(?:BUILDER|MONOLITH)_/.test(name) && value ? [[name, value]] : []).sort(([a], [b]) => compareCodePoints(a, b));
+const lintInputs = (): string => JSON.stringify({ node: process.version, env: settingsEnv() });
+const flagValue = (argv: readonly string[], flag: string): string | null => {
+  const at = argv.findIndex(arg => arg === flag || arg.startsWith(`${flag}=`));
+  return at < 0 ? null : (argv[at] as string).includes('=') ? (argv[at] as string).slice(flag.length + 1) : argv[at + 1] ?? null;
+};
+
+function checkGroup(argv: string[], checkout: Checkout, started: (group: number) => void): Promise<{ code: number; output: string }> {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [...process.execArgv, import.meta.filename, ...argv], {
+      stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true, env: { ...process.env, [CHECKOUT_DIR_ENV]: checkout.dir, [CHECKOUT_TREE_ENV]: checkout.tree },
+    });
+    const output: Buffer[] = [], signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+    const forward = (signal: NodeJS.Signals): void => {
+      try { if (child.pid) process.kill(WINDOWS ? child.pid : -child.pid, signal); } catch { return; }
+    };
+    for (const signal of signals) process.on(signal, forward);
+    child.stdout.on('data', (chunk: Buffer) => { output.push(chunk); process.stdout.write(chunk); });
+    child.stderr.on('data', (chunk: Buffer) => process.stderr.write(chunk));
+    if (child.pid) started(child.pid);
+    const done = (code: number): void => {
+      for (const signal of signals) process.off(signal, forward);
+      resolve({ code, output: normalizeNewlines(Buffer.concat(output).toString('utf8')) });
+    };
+    child.on('error', error => { output.push(Buffer.from(launchErrorText(error, process.execPath) + '\n')); done(1); });
+    child.on('close', (status, signal) => {
+      const code = returnCodeOf(status, signal);
+      done(code < 0 ? 128 - code : code);
+    });
+  });
+}
+
+export async function guardedMain(argv: string[]): Promise<number> {
+  const dir = process.env[CHECKOUT_DIR_ENV], tree = process.env[CHECKOUT_TREE_ENV];
+  const rowsEndWithMe = (): void => {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => { stopRunning(signal); process.exit(128 + (os.constants.signals[signal] ?? 0)); });
+  };
+  if (dir && tree) {
+    delete process.env[CHECKOUT_DIR_ENV];
+    delete process.env[CHECKOUT_TREE_ENV];
+    rowsEndWithMe();
+    return main(argv, { dir, tree });
+  }
+  const lockDir = argv.some(arg => ['--json', '-h', '--help'].includes(arg)) ? null : await checkoutFolder(ROOT);
+  if (lockDir === null) {
+    rowsEndWithMe();
+    return main(argv);
+  }
+  const base = flagValue(argv, '--affected'), env = settingsEnv();
+  let baseCommit = '';
+  if (base !== null) try { baseCommit = trimText((await gitBuffer(ROOT, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])).toString('utf8')); } catch { baseCommit = ''; }
+  return guarded({
+    dir: lockDir, kind: JSON.stringify({ argv, cwd: process.cwd(), baseCommit, node: process.version, env }),
+    external: env.length > 0 || ['--projects', '--tests', '--site'].some(flag => flagValue(argv, flag) !== null),
+    writes: argv.includes('--lower-lint-baseline'),
+    tree: () => treeOf(ROOT, lockDir), print: text => hooks.print(text),
+    start: (now, started) => checkGroup(argv, { dir: lockDir, tree: now }, started),
+  });
+}
+
+runCli(import.meta.url, guardedMain);

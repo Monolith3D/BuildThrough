@@ -498,3 +498,36 @@ test('the lint ratchet flags an import across scripts/boundaries.json and a stri
     fs.rmSync(holder, { recursive: true, force: true });
   }
 });
+
+test('a lint report of the same files is reused by a check of another kind, so the baseline comes down without linting again', () => withTemp('builder-check-lint-cache-', async root => {
+  const file = path.join(root, 'baseline.json'), cache = path.join(root, 'eslint-cache.json'), linted: string[] = [];
+  fs.writeFileSync(file, check.lintBaselineText({ 'core/a.ts': { r1: 3 } }));
+  const eslint = (label: string, command: string[]): check.CheckRow => {
+    linted.push(label);
+    fs.writeFileSync(argument(command, '--output-file'), JSON.stringify(eslintReport({ 'core/a.ts': ['r1'] })));
+    return { label, command, ok: false, returnCode: 1, output: '' };
+  };
+  await withHooks({ run: eslint }, async () => {
+    assert.equal((await check.lintCheck('fixture-node', path.join(root, 'eslint.json'), file, [], cache)).ok, true);
+    assert.deepEqual(linted, ['ESLint'], 'the affected check lints once');
+    assert.ok(fs.existsSync(cache), 'and keeps the report of these files');
+    assert.equal(await check.lowerLintBaseline('fixture-node', file, [], cache), 0);
+  });
+  assert.deepEqual(linted, ['ESLint'], 'lowering the baseline reads that report');
+  assert.deepEqual(check.readLintBaseline(file)?.files, { 'core/a.ts': { r1: 1 } });
+}));
+
+test('--fail-fast stops at the first failing row and runs none of the rest', async () => {
+  const commands: string[][] = [];
+  const failing = (label: string, command: string[]): check.CheckRow => {
+    commands.push(command);
+    return { label, command, ok: label !== 'Repository packaging and privacy', returnCode: label === 'Repository packaging and privacy' ? 1 : 0, output: '' };
+  };
+  const printed: string[] = [];
+  const status = await withFixtureProject(() => withHooks({ run: failing, httpSmoke: async () => true, print: (text: string) => { printed.push(text); } },
+    () => check.main(['--quick', '--node', 'fixture-node', '--fail-fast'])));
+  assert.equal(status, 1);
+  assert.ok(!commands.some(command => command.includes('scripts/typecheck.ts')), 'the build after the failure never starts');
+  assert.ok(!commands.some(command => command.includes('scripts/run_js_tests.ts')), 'nor the tests that need it');
+  assert.ok(printed.some(line => line.includes('not run: an earlier row failed (--fail-fast)')));
+});
