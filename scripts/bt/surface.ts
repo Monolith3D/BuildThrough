@@ -44,10 +44,9 @@ export function writes({ command, fields, body }: Request): boolean {
   return COMMANDS[command]?.writes ?? opWrites(command, { ...(Array.isArray(body) ? {} : listed(body)[0]), ...fields });
 }
 
-export function projectsOf({ command, words, fields, body }: Request): string[] {
+export function projectsOf({ command, words, body }: Request): string[] {
   if (command === 'batch') return [...new Set(listed(body).map(item => String(item['dataset'] ?? '')).filter(Boolean))].sort();
-  const named = words[0] ?? fields['dataset'];
-  return named === undefined ? [] : [String(named)];
+  return words.slice(0, 1).map(String);
 }
 
 export const writtenProjects = (request: Request): string[] => request.command !== 'batch' ? projectsOf(request)
