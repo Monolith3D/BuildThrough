@@ -85,13 +85,13 @@ export function effectiveCopyContext(dataset: string, generated: Record<string, 
 }
 
 export function copyContext(project: Project, model?: GraphModel): CopyContext {
-  // The same hardware can occur in several builds with only one measured seat.
-  const hardware = hardwareOf(project)
-  const geometries = new Set([...project.occ.values()].filter(o => o.fastener).map(o => o.geomId))
-  const lengths = object(rulesForProject(project)?.sized?.['lengths'])
+  const hardware = hardwareOf(project), rules = rulesForProject(project)
+  const hardwareGeometry = new Set([...project.occ.values()].filter(o => hardware.has(o.occId)).map(o => o.geomId))
+  const lengths = object(rules?.sized?.['lengths'])
   const supplies = new Set<string>()
   for (const [id, part] of project.occ) {
-    if (geometries.has(part.geomId) || object(lengths[part.name])['supply']) supplies.add(id)
+    const name = rules?.alias(part.name) ?? part.name
+    if (hardwareGeometry.has(part.geomId) || object(lengths[name])['supply']) supplies.add(id)
   }
   const words = new Set(project.space.axes.flatMap(a => a.values));
   for (const sample of project.samples) for (const kv of sample.evaluation.split(',')) {
@@ -197,12 +197,11 @@ export function validateCopy(guide: Guide, context: CopyContext = {}, builds: re
     }
   });
   const movesOf = (page: GuidePage, other: GuidePage) => {
-    const named = other.moves?.some(m => m.name)
+    const otherHasCallout = other.moves?.some(m => m.name)
     const parts = (page.moves ?? []).flatMap(move => keysOf(move.of));
     const labels = (page.moves ?? []).flatMap(move => {
       const keys = keysOf(move.of)
-      // A drive can have a callout in just one build. Compare explicit names when both steps have them.
-      if (move.name && (named || !move.how?.screw || !keys.length || !keys.every(hardware))) return ['name:' + move.name]
+      if (move.name && (otherHasCallout || !move.how?.screw || !keys.length || !keys.every(hardware))) return ['name:' + move.name]
       return keys.flatMap(key => {
         const name = names.get(key)
         return hardware(key) ? ['hardware'] : name ? ['name:' + name] : []

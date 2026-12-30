@@ -122,6 +122,6 @@ test('a hinge keeps its label with a pin cut from stock and a second occurrence 
     moves: [{ of: 1, start: 0, ms: 500, name: 'Hinge', cart: 'unit' }] }])
   const mismatches = () => validateCopy(guide, copyContext(project)).filter(p => p.rule === 'UNIT_LABEL')
   assert.equal(mismatches().length, 1)
-  projectFile('bom_rules.json', { sized: { lengths: { Sleeve: { mm: 24, supply: 'Tube' } } } })
+  projectFile('bom_rules.json', { aliases: { Sleeve: 'Cut' }, sized: { lengths: { Cut: { mm: 24, supply: 'Tube' } } } })
   assert.deepEqual(mismatches(), [])
 })

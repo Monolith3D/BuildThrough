@@ -13,7 +13,7 @@ import type { Occurrence, Project, Seat } from '../../server/joins/project.ts';
 import { buildModel, type GraphModel } from '../../server/joins/resolve.ts';
 import { metricThread, threadMeeting } from '../../server/joins/threads.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { box, design, graphOf, type Json, pageOf, place, played, sampleOf } from './joins_boxes.support.ts';
+import { box, connect, design, graphOf, type Json, pageOf, place, played, sampleOf } from './joins_boxes.support.ts'
 
 const screwIn = { kind: 'screw', dir: '+z', distance: 120 };
 /** A nut threaded onto a shaft, with a second shaft beside it, and what is refused or warned about it. */
@@ -139,7 +139,8 @@ type Body = {
   wall: [radius: number, low: number, high: number]
   bore?: [radius: number, low: number, high: number]
   head?: Vec3
-  threaded?: boolean
+  headless?: boolean
+  role?: 'threaded-into' | 'clamped'
 }
 
 function tube({ wall, bore }: Body, N = 48): { mesh: PartMesh; groups: [string, FaceGroup][] } {
@@ -161,12 +162,14 @@ function tube({ wall, bore }: Body, N = 48): { mesh: PartMesh; groups: [string, 
 function meeting(bodies: Record<string, Body>, mover: string, out: Vec3, declared = false) {
   const made = new Map(Object.entries(bodies).map(([id, body]) => [id, tube(body)]));
   const library: Library = { groups: new Map([...made].map(([id, m]) => [id, m.groups])), meshes: id => { const m = made.get(id); return m ? [m.mesh] : []; }, holes: new Map(), revolved: new Map(), groupCount: 0 };
-  const seats = new Map(Object.entries(bodies).map(([id, { at = 0, wall: [r, low, high], head, threaded }]): [string, Seat] => [id, {
+  const seats = new Map(Object.entries(bodies).map(([id, { at = 0, wall: [r, low, high], head, headless }]): [string, Seat] => [id, {
     world: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, at], [0, 0, 0, 1]], box: { min: [-r, -r, low + at], max: [r, r, high + at] }, local: { min: [-r, -r, low], max: [r, r, high] },
-    center: [0, 0, (low + high) / 2 + at], fastener: head || threaded ? { axis: [0, 0, 1], head: head ?? null } : null,
+    center: [0, 0, (low + high) / 2 + at], fastener: head || headless ? { axis: [0, 0, 1], head: head ?? null } : null,
   } as unknown as Seat]));
   const project = { occ: new Map(Object.entries(bodies).map(([id, b]) => [id, { occId: id, geomId: id, name: b.name }])), connectionsOf: new Map(), connections: [] } as unknown as Project;
-  const met = threadMeeting(library, project, id => seats.get(id), mover, Object.keys(bodies), out, declared);
+  const roles = Object.fromEntries(Object.entries(bodies).flatMap(([id, b]) => b.role ? [[id, b.role]] : []))
+  if (Object.keys(roles).length) connect(project, { kind: 'fastens', roles: { ...roles, [mover]: 'fastener' } })
+  const met = threadMeeting(library, project, id => seats.get(id), mover, Object.keys(bodies), out, declared)
   return met && { mate: met.mate, ...met.thread };
 }
 
@@ -183,18 +186,26 @@ test('a screw turns from where its tip reaches the thread until it is seated', (
   assert.deepEqual(meeting({ screw, plate: { name: 'Plate', wall: [8, -8, 0], bore: [2.75, -8, 0] }, block: block(2.1) }, 'screw', [0, 0, 1]), { mate: 'block', pitchMm: 0.8, travelMm: 12 }, 'a clearance hole on the way is no thread');
 });
 
-test('a hole as wide as the screw is a thread only in a nut or a part named as the mate', () => {
+test('a bore as wide as the screw needs a declared or connected receiver', () => {
   assert.equal(meeting({ screw, block: block(2.5) }, 'screw', [0, 0, 1]), null);
   assert.equal(meeting({ screw, block: block(2.5, 'Nut support') }, 'screw', [0, 0, 1]), null)
   for (const name of ['M5 T-Nut', 'Part 42']) {
-    assert.deepEqual(meeting({ screw, block: { ...block(2.5, name), threaded: true } }, 'screw', [0, 0, 1]), { mate: 'block', pitchMm: 0.8, travelMm: 12 })
+    assert.deepEqual(meeting({ screw, block: { ...block(2.5, name), role: 'threaded-into' } }, 'screw', [0, 0, 1]), { mate: 'block', pitchMm: 0.8, travelMm: 12 })
   }
   assert.deepEqual(meeting({ screw, block: block(2.5) }, 'screw', [0, 0, 1], true), { mate: 'block', pitchMm: 0.8, travelMm: 12 });
   assert.equal(meeting({ screw, block: block(2.75) }, 'screw', [0, 0, 1], true), null, 'a clearance hole is none either way');
 });
 
+test('a headless clamped spacer adds no thread travel through a tapped block or a clearance plate', () => {
+  const spacer: Body = { name: 'Spacer', headless: true, role: 'clamped', wall: [4, -8, 0], bore: [2.5, -8, 0] }
+  const driver: Body = { ...screw, head: [0, 0, 1] }
+  assert.deepEqual(meeting({ screw: driver, spacer, block: { ...block(2.1), role: 'threaded-into' } }, 'screw', [0, 0, 1]),
+    { mate: 'block', pitchMm: 0.8, travelMm: 12 })
+  assert.equal(meeting({ screw: driver, spacer, plate: block(2.75) }, 'screw', [0, 0, 1]), null)
+})
+
 test('a nut turns from the end of the rod to its seat', () => {
-  const nut: Body = { name: 'M5 Thin Hex Nut', threaded: true, wall: [4, -2.7, 0], bore: [2.5, -2.7, 0], at: -10 }
+  const nut: Body = { name: 'M5 Thin Hex Nut', headless: true, wall: [4, -2.7, 0], bore: [2.5, -2.7, 0], at: -10 }
   assert.deepEqual(meeting({ rod: { name: 'M5x50 Threaded Rod', wall: [2.5, -50, 0] }, nut }, 'nut', [0, 0, 1]), { mate: 'rod', pitchMm: 0.8, travelMm: 12.7 });
 });
 

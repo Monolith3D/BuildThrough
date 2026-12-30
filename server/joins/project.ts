@@ -119,17 +119,17 @@ export const modelsAt = <T extends { sample: Sample }>(models: readonly T[], sam
   return models.filter(({ sample }) => asked.has(sample) || byKey.get(sample.key)?.some(s => sameSample(s, sample)));
 };
 
-const bomRulesCache = new Map<string, { mtimeMs: number, rules: BomRules }>()
+const bomRulesCache = new Map<string, { stamp: string, rules: BomRules }>()
 
 export function rulesForProject(project: Pick<Project, 'dataset' | 'root'>): BomRules | null {
   try {
     const file = path.join(projectFolder(project.root, project.dataset), folderName('bomRules'))
-    const stat = fs.existsSync(file) ? fs.statSync(file) : null
-    if (!stat?.isFile()) return null
+    const stamp = fileStamp(file)
+    if (stamp === 'missing') return null
     const cached = bomRulesCache.get(file)
-    if (cached?.mtimeMs === stat.mtimeMs) return cached.rules
+    if (cached?.stamp === stamp) return cached.rules
     const rules = BomRules.fromDocument(JSON.parse(fs.readFileSync(file, 'utf8')))
-    bomRulesCache.set(file, { mtimeMs: stat.mtimeMs, rules })
+    bomRulesCache.set(file, { stamp, rules })
     return rules
   } catch { return null }
 }
