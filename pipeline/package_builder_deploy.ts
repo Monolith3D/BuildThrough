@@ -2067,7 +2067,9 @@ async function verifyImpl(outDirInput: string): Promise<Dict> {
       const retainedTrees = builderRuntimeAssets.retained(outDir).map(row => row.identity);
       const trees = [runtime, ...retainedTrees];
       const logicalPaths = new Map<string, string>();
-      const wrapperOnly = new Set<string>([...HTML_PAGES, MANIFEST_NAME, builderRuntimeAssets.HISTORY]);
+      const sealedVersion = builderRuntimeAssets.prefix(runtime) + builderVersion.FILE_NAME;
+      const wrapperOnly = new Set<string>([...HTML_PAGES, MANIFEST_NAME, builderVersion.FILE_NAME, sealedVersion, builderRuntimeAssets.HISTORY]);
+      logicalPaths.set(sealedVersion, builderVersion.FILE_NAME);
       for (const tree of retainedTrees) for (const item of objectKeys(tree.files)) {
         const physical = builderRuntimeAssets.prefix(tree) + item;
         logicalPaths.set(physical, item);
@@ -2086,7 +2088,7 @@ async function verifyImpl(outDirInput: string): Promise<Dict> {
     verifyGeometryCache(outDir, violations, scan);
     return await builderDataAssets.withLogicalView(outDir, async view => {
       const logicalPaths = new Map<string, string>();
-      const wrapperOnly = new Set<string>([...HTML_PAGES, MANIFEST_NAME, builderDataAssets.HISTORY]);
+      const wrapperOnly = new Set<string>([...HTML_PAGES, MANIFEST_NAME, builderVersion.FILE_NAME, builderDataAssets.HISTORY]);
       for (const row of builderDataAssets.retained(outDir, data.files)) {
         logicalPaths.set(row.path, row.logical);
         wrapperOnly.add(row.path);

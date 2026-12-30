@@ -116,7 +116,7 @@ function linkOrCopy(source: string, target: string): void {
     fs.linkSync(source, target);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EXDEV' || code === 'EPERM' || code === 'EACCES' || code === 'EMLINK' || code === 'ENOTSUP') {
+    if (code === 'EXDEV' || code === 'EPERM' || code === 'EACCES' || code === 'EMLINK' || code === 'ENOTSUP' || code === 'ENOSYS') {
       fs.copyFileSync(source, target);
     } else throw error;
   }
