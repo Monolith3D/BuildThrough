@@ -18,7 +18,7 @@ function runAt(factor: number) {
 test('two scheduling spikes cannot fail a run and a sustained slowdown fails each operation', () => {
   for (const op of operations) {
     const samples = runAt(1)
-    samples[op].splice(0, 2, 100000, 100000)
+    samples[op].fill(reference[op] * 5, 0, 2)
     assert.ok(compare(samples, reference).passed)
     samples[op][2] = reference[op] * 2
     const result = compare(samples, reference)
@@ -59,14 +59,30 @@ test('a failed run changes nothing and lowering never follows a slower or margin
   }
 })
 
-test('a pull request cannot raise a committed runtime baseline', () => {
+function checkIncreases(previous: typeof reference, current: typeof reference, labels: string[]) {
+  const raised = operations.filter(key => current[key] > previous[key])
+  if (raised.length) {
+    console.log('Higher runtime baselines', raised)
+    assert.ok(labels.includes('runtime-baseline-approved'), 'Unapproved runtime increases for ' + raised.join(', '))
+  }
+}
+
+test('recalibration needs specific approval and lowering needs none', () => {
+  const higher = { ...reference, load: reference.load + 1 }
+  assert.throws(() => checkIncreases(reference, higher, ['growth-approved']), /increases for load/)
+  checkIncreases(reference, higher, ['runtime-baseline-approved'])
+  checkIncreases(higher, reference, [])
+})
+
+test('a pull request must explain and get approval for raising runtime baselines', () => {
   if (process.env['GITHUB_EVENT_NAME'] !== 'pull_request') return
   const event = JSON.parse(fs.readFileSync(process.env['GITHUB_EVENT_PATH'] ?? '', 'utf8')) as {
-    pull_request: { base: { sha: string } }
+    pull_request: { base: { sha: string }, labels: { name: string }[] }
   }
-  const base = event.pull_request.base.sha
+  const { base, labels } = event.pull_request
   const file = 'scripts/runtime-baseline.json'
-  if (!gitText(['ls-tree', '--name-only', base, '--', file]).trim()) return
-  const previous = readBaseline(gitText(['show', base + ':' + file]))
-  for (const key of operations) assert.ok(reference[key] <= previous[key], key + ' baseline increased')
+  const git = (...args: string[]) => gitText(args, { cwd: path.resolve(import.meta.dirname, '../..') })
+  if (!git('ls-tree', '--name-only', base.sha, '--', file).trim()) return
+  const previous = readBaseline(git('show', base.sha + ':' + file))
+  checkIncreases(previous, reference, labels.map(label => label.name))
 })

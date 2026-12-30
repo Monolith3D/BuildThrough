@@ -3,11 +3,16 @@
 # The enclosure has two families. Each distance edit commits a new validated revision
 # so the full compile cannot reuse its last result. Each graph read uses a fresh Node
 # process. Packaging verifies a new release directory with browser code already built.
-# The reader opens the first stage, advances one page and changes family in Configure.
+# The reader opens a project from its card through the first Configure render,
+# changes family and advances one page with animation off for a repeatable jump.
+# One warmup precedes the samples. Every browser round has a fresh context.
 # Compare five CPU samples per operation, using renderer thread time for browser tasks.
 # Two spikes cannot move the median past the other three. Allow 50% for Node and
 # 75% for browser rendering. Confirm a repeatable improvement of at least 10% with
 # --lower and commit the suggested diff. This workflow never pushes changes.
+# Initial medians are local. For a runner change, compare repeated runs of the
+# same revision on the target image. Record the samples and cause in the PR.
+# A maintainer can approve increases with the runtime-baseline-approved label.
 name: Runtime
 
 on:
@@ -31,7 +36,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm build
-      - run: node node_modules/playwright/cli.js install chromium
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.chromium.outputs.cache-hit != 'true'
+        run: node node_modules/playwright/cli.js install chromium
       - name: Time the enclosure guide and show tighter baselines
         run: |
           node tests/pipeline/runtime.support.ts --lower

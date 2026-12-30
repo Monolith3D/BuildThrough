@@ -49,20 +49,28 @@ async function author() {
     console.log(elapsed)
     return
   }
-  const cover = (distance: number) => [{ part: { name: '*_lid_sheet' }, how: { kind: 'place', dir: '+z', distance } }]
-  const added = await ask({ op: 'add', expectedRev: 0, reason: 'Fit the cover', join: {
-    id: 'cover', chapter: 'Cover', base: { result: 'rest' }, inputs: cover(20),
-  } })
+  const panel = (distance: number) => [{ result: 'panel', how: { kind: 'place', dir: '+y', distance } }]
+  const joins = [
+    { id: 'corners', walk: 'early', chapter: 'Prepare', base: { name: '[a]_gusset_x12', in: '*_Back' },
+      inputs: [{ part: { name: 'M3_Threaded_Insert', in: ['*Gusset_Unit*', '*_Back'] }, how: { kind: 'place', dir: 'axis', distance: 20 }, together: true }] },
+    { id: 'panel', chapter: 'Bench', base: { name: '*_back_sheet' }, inputs: [
+      { result: 'corners', in: '*_Back', how: { kind: 'place', dir: '+y', distance: 100 } },
+      { stack: [{ name: 'gusset_cap_BHCS_x20', in: '*_Back' }, { name: 'M3X6 BHCS', in: '*_Back' }], how: { kind: 'stack', distance: 20 } },
+    ] },
+    { id: 'install', chapter: 'Frame', base: { result: 'rest' }, inputs: panel(100) },
+  ]
+  const added = await ask({ op: 'batch', expectedRev: 0, reason: 'Prepare and install the rear panel',
+    ops: joins.map(join => ({ op: 'add', join })) })
   let rev = Number(added['rev'])
   for (const index of [0, ...rounds]) {
     const load = index && Number(execFileSync(process.execPath, [import.meta.filename, '--cold'], { encoding: 'utf8' }))
     const write = await cpu(async () => {
-      const reply = await ask({ op: 'edit', id: 'cover', set: { inputs: cover(21 + index) }, expectedRev: rev, reason: 'Change the approach distance' })
+      const reply = await ask({ op: 'edit', id: 'install', set: { inputs: panel(101 + index) }, expectedRev: rev, reason: 'Change the approach distance' })
       assert.equal(reply['rev'], ++rev)
     })
     const compile = await cpu(async () => {
       const reply = await ask({ op: 'compile', write: false })
-      assert.ok(Number(reply['steps']) > 0)
+      assert.ok(Number(reply['steps']) >= joins.length)
       assert.ok(Object.hasOwn(reply.ms, 'compile'))
     })
     if (index) {
@@ -99,7 +107,7 @@ async function reader() {
   }
   const browser = await launchHeadlessBrowser()
   try {
-    for (const round of rounds) {
+    for (const round of [0, ...rounds]) {
       let session: CDPSession | undefined
       let start = 0
       const result = await runThemeWalkthrough(browser, project, null, async (page, point) => {
@@ -107,11 +115,14 @@ async function reader() {
           session = await page.context().newCDPSession(page)
           await session.send('Performance.enable', { timeDomain: 'threadTicks' })
         }
+        if (point !== 'start') await page.evaluate(() => new Promise<void>(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        }))
         const { metrics } = await session.send('Performance.getMetrics')
         const now = metrics.find(metric => metric.name === 'TaskDuration')?.value
         assert.ok(now !== undefined)
         if (point === 'start') start = now
-        else {
+        else if (round) {
           samples[point].push((now - start) * 1000)
           console.log(round, point, samples[point].at(-1))
         }

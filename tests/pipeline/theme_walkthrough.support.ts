@@ -223,6 +223,7 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     const topLeftTitle = (await page.locator('#buildTop .lockup').innerText()).trim();
     const pickerTiles = await page.locator('#buildTiles .projtile .gname').allInnerTexts();
 
+    await mark?.(page, 'start')
     await page.locator('#buildTiles .projtile').first().click();
     await page.locator('body.booted').waitFor({ state: 'attached' });
     await page.locator('#loadOverlay').waitFor({ state: 'hidden' });
@@ -243,6 +244,7 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
       return { ...dom, visibleParts: await visiblePartCount(page) };
     };
     const configureBefore = await readConfig();
+    await mark?.(page, 'open')
 
     await mark?.(page, 'start')
     await page.locator('#cfgSel [data-detail-key="family"] button[data-val="FI"]').click();
@@ -258,7 +260,6 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
 
     const firstStage = page.locator('#buildTiles .stagetile').first();
     const locked = await firstStage.evaluate(el => el.classList.contains('seqlocked'));
-    await mark?.(page, 'start')
     await firstStage.click();
     if (locked) {
       await page.locator('.dok').waitFor({ state: 'visible' });
@@ -271,9 +272,12 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
       return Boolean(title) && (label === 'Play' || label === 'Replay');
     });
     addresses.push(relativeUrl());
-    await mark?.(page, 'open')
     const step1 = await readStepState(page);
 
+    if (mark && step1.toggles['animTgl'] === 'true') {
+      await page.keyboard.press('m')
+      await page.locator('#animTgl[aria-pressed="false"]').waitFor({ state: 'attached' })
+    }
     await mark?.(page, 'start')
     await advanceAssemblyStep(page, step1.title);
     await page.waitForFunction(() => {
