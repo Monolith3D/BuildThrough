@@ -206,13 +206,15 @@ test('library texts keep the project description when the site overrides only th
   })
   absent()
   globalThis.document.documentElement.dataset.builderTexts = 'texts.json'
-  serve({
-    [NAMES('a')]: table({}, { texts: { 'part:one': { name: 'Stored', description: 'Guide pin' } } }),
-    'texts.json': { body: { version: 1, projects: { a: { 'part:one': { name: 'Edited' } } } } },
-  })
-  await loadPartNames('variants/projects/a/', true, [{ comp: 'Pin', libraryId: 'one' }])
-  assert.equal(tablePartName('Pin'), 'Edited')
-  assert.equal(partDescription('Pin'), 'Guide pin')
+  for (const [stored, edited] of [['part:one', 'part:one'], ['part:one', 'Pin'], ['Pin', 'part:one'], ['Dowel', 'Pin']] as const) {
+    serve({
+      [NAMES('a')]: table({}, { texts: { [stored]: { name: 'Stored', description: 'Guide pin' } } }),
+      'texts.json': { body: { version: 1, projects: { a: { [edited]: { name: 'Edited' } } } } },
+    })
+    await loadPartNames('variants/projects/a/', true, [{ comp: 'Pin', libraryId: 'one', previousNames: ['Dowel'] }])
+    assert.equal(tablePartName('Pin'), 'Edited')
+    assert.equal(partDescription('Pin'), 'Guide pin')
+  }
   const partner = withLibraryParts({ version: 1, names: { 'part:two': 'Second' } }, [{ comp: 'Pin', libraryId: 'two' }])
   assert.equal(tablePartName('Pin', partner), 'Second')
   assert.equal(validPartNamesDocument({ version: 1, names: {}, texts: { 'part:one': { name: 7 } } }), false)

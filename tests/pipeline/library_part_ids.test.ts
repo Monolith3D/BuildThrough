@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import type { PartNamesDocument } from '../../core/part-names.js'
 import type { ManifestDocument } from '../../core/bom.js'
 import { effectiveCopyContext } from '../../server/joins/copy.ts'
 import { BomRules, bomItemsDocument } from '../../pipeline/bom_items.ts'
@@ -81,8 +82,8 @@ test('a shared part keeps its guide, order, BOM reference and STEP across two CA
     const legacy = withLibraryParts({ version: 1, names: {}, ordering: { Dowel: order } }, parts)
     assert.deepEqual(partOrdering(comp, legacy), order)
     const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix: { axes: [], rows: [] }, manifest, bom, partNames: doc })
-    assert.deepEqual(page.configure?.partNames, { version: 1, names: { ...doc.names, [comp]: 'Locator' }, callouts: { ...doc.callouts, [comp]: 'Pin' },
-      texts: { ...doc.texts, [comp]: doc.texts[key] }, ordering: { [key]: { spec: 'M6', seller: 'Shop', url: order.url }, [comp]: { spec: 'M6', seller: 'Shop', url: order.url } } })
+    assert.deepEqual(page.configure?.partNames, { ...doc, libraryAliases: { [key]: [comp, ...part.previousNames as string[] ?? []] },
+      ordering: { [key]: { spec: 'M6', seller: 'Shop', url: order.url } } })
   }
   write('packs/hardware.json', { toleranceMm: 0.1, parts: { Locator: { catalogue: '../unsafe',
     rotationRows: [[1,0,0],[0,1,0],[0,0,1]], translationMm: [0,0,0], placementBoxMm: [[0,0,0],[1,1,1]] } } })
@@ -157,6 +158,11 @@ test('earlier full and short CAD names only work for an unambiguous owner', t =>
   assert.deepEqual(partOrdering('Socket__Panel'), { spec: 'M3' })
   assert.deepEqual(bomOrdering({ componentId: 'part:a', name: 'An alias' }), { spec: 'M3' })
   assert.equal(tablePartName('Washer'), null)
+  setPartNames(withLibraryParts({ version: 1, names: { ...names, Socket: 'Current socket' },
+    ordering: { Socket: { spec: 'Current spec' }, M3: { spec: 'Old spec' } } }, parts))
+  assert.equal(manualNameForComp('Socket__Panel'), 'Current socket')
+  assert.deepEqual(partOrdering('Socket__Panel'), { spec: 'Current spec' })
+  assert.deepEqual(bomOrdering({ componentId: 'part:a', name: 'An alias' }), { spec: 'Current spec' })
   const copy = effectiveCopyContext('demo', { 'part:a': 'Screw' }, { libraryKeys: partKeys(parts) })
   assert.equal(copy.partNames?.['Socket'], 'Screw')
 })
@@ -165,7 +171,7 @@ test('a remeshed catalogue entry keeps its occurrence and a copied instance shar
   const part = { comp: 'Pin', path: 'Jig:1+Seat:1', c: [0,0,0] }
   const old = { ...part, comp: 'Dowel', libraryId: 'p', geomId: 'geo_old', occId: 'first' }
   const [changed] = buildManifest('jig', [part], { Pin: { geomHash: 'new' } }, { Pin: 'p.obj' },
-    { oldManifest: { jig: { parts: [old] } }, libraryIds: new Map([['Pin', 'p']]) })
+    { oldManifest: { jig: { parts: [old] } }, libraryIds: new Map([['Pin', ' p ']]) })
   assert.equal(at(manifestParts(changed), 0).occId, 'first')
   const [added] = buildManifest('jig', [part, { ...part, path: 'Jig:1+Before:1' }],
     { Pin: { geomHash: 'new' } }, { Pin: 'p.obj' }, { oldManifest: changed })
@@ -189,4 +195,37 @@ test('kit and donor counts follow the stable reference or the earlier name witho
     assert.equal(rows.find(row => !row.donor && row.componentId === 'part:a')?.quantity, 2)
     assert.equal(rows.find(row => row.componentId === 'part:b')?.quantity, 5)
   }
+})
+
+
+test('a standalone download keeps legacy kit, donor and order references for distinct IDs and aliases', t => {
+  t.after(() => setPartNames(null))
+  const parts = [
+    { occId: 'one', comp: 'Pin__left', libraryId: 'a', previousNames: ['Left'] },
+    { occId: 'two', comp: 'Pin__right', libraryId: 'b', previousNames: ['Right'] },
+    { occId: 'three', comp: 'Rod', libraryId: 'c', previousNames: ['Bar'] },
+    { occId: 'four', comp: 'Other', libraryId: 'd', previousNames: ['Hidden'] },
+  ]
+  const data = parts.map(({ libraryId }, index) => ({ componentId: 'part:' + libraryId, category: 'Parts', quantity: 5, name: index < 2 ? 'Pin' : 'Alias' }))
+  const occurrences = Object.fromEntries(parts.map(({ occId, libraryId }) => [occId, { item: 'part:' + libraryId }]))
+  const matrix = { axes: [], rows: [] }
+  const { page } = configuredPage({ project: 'demo', label: 'Demo', matrix, manifest: { demo: { parts } },
+    bom: { data, occurrences }, withholding: { matrix, scene: {}, occurrences: new Set(['four']) },
+    partNames: { version: 1, names: { Left: 'Left pin', Right: 'Right pin', Bar: 'Locator', Hidden: 'Withheld' },
+      ordering: { Left: { spec: 'L' }, Right: { spec: 'R' }, Bar: { spec: 'M6' } },
+      texts: { Bar: { description: 'Round' }, 'part:c': { name: 'Round bar' } },
+      kits: [{ id: 'k', name: { '*': 'Pack' }, contents: { '*': { Left: 2 } } }],
+      donors: [{ id: 'd', label: 'Old set', parts: [{ name: 'Left', quantity: 1 }] }] } })
+  const table = JSON.parse(JSON.stringify(page.configure?.partNames)) as PartNamesDocument
+  assert.ok(!JSON.stringify(table).includes('Hidden'))
+  setPartNames(table)
+  const items = data.slice(0, 3)
+  assert.deepEqual(items.map(row => tablePartName(row.name, bomRowNames(row))), ['Left pin', 'Right pin', 'Round bar'])
+  assert.deepEqual(items.map(row => bomOrdering(row)?.spec), ['L', 'R', 'M6'])
+  assert.equal(partDescription('Alias', bomRowNames(at(items, 2))), 'Round')
+  const rows = bomWithKits([['Parts', items]], {}, { table, cfg: {}, project: '', source: null }, 'd').flatMap(([, group]) => group)
+  assert.equal(rows.find(row => row.kit)?.kit?.items[0]?.quantity, 2)
+  assert.equal(rows.find(row => row.donor)?.quantity, 1)
+  assert.equal(rows.find(row => !row.donor && row.componentId === 'part:a')?.quantity, 2)
+  assert.equal(rows.find(row => row.componentId === 'part:b')?.quantity, 5)
 })

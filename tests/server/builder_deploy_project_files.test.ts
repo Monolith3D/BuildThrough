@@ -291,7 +291,7 @@ test('the bundle carries the shared component library names only when the site t
     assert.ok(!fs.existsSync(names), 'a library alone adds nothing while the site leaves the switch off');
     process.env[LIBRARY_PART_NAMES_ENV] = '1';
     assert.ok((await run(root)).includes(LIBRARY_PART_NAMES));
-    assert.deepEqual(JSON.parse(fs.readFileSync(names, 'utf8')), { version: 1, names: { 'PA-1': 'Part A', 'Part A': 'Part A' } });
+    assert.deepEqual(JSON.parse(fs.readFileSync(names, 'utf8')), { version: 1, names: { 'part:part-a': 'Part A', 'PA-1': 'Part A', 'Part A': 'Part A' } })
     fs.rmSync(out, { recursive: true, force: true });
     fs.rmSync(path.join(library, 'catalogue.json'));
     assert.ok(!(await run(root)).includes(LIBRARY_PART_NAMES), 'switched on without a library catalogue nothing is added');

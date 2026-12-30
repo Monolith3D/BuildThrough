@@ -32,8 +32,11 @@ interface PartDonor {
   parts: Array<{ name: string; quantity: number; when?: Record<string, string[]> }>
 }
 const bindings = Symbol('library part keys')
+const siteTexts = Symbol('site part texts')
 export interface PartNamesDocument {
   [bindings]?: PartKeys
+  [siteTexts]?: PartTexts
+  libraryAliases?: Record<string, string[]>
   version: number;
   names: Record<string, string>;
   callouts?: Record<string, string>;
@@ -114,6 +117,7 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
   if (!isRecord(doc)) return false;
   const v = doc as Partial<PartNamesDocument>;
   if (typeof v.version !== 'number' || !filledMap(v.names)) return false;
+  if (v.libraryAliases !== undefined && (!isRecord(v.libraryAliases) || !Object.values(v.libraryAliases).every(names => Array.isArray(names) && names.every(filled)))) return false
   if (v.texts !== undefined && (!isRecord(v.texts) || !Object.values(v.texts).every(validPartText))) return false
   if (v.callouts !== undefined && !filledMap(v.callouts)) return false;
   if (v.kitSubassembly !== undefined && !validPattern(v.kitSubassembly)) return false;
@@ -128,13 +132,22 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
 export const setPartNames = (doc: unknown): void => { table = validPartNamesDocument(doc) ? doc : null; };
 export const partNamesDocument = (): PartNamesDocument | null => table;
 export const setLibraryPartNames = (doc: unknown): void => { library = validPartNamesDocument(doc) ? doc.names : null; };
-export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(partNameKey(comp), source)?.name || bundledPartName(comp, source);
+export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(partNameKey(comp), source, 'name') || bundledPartName(comp, source)
 export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = partNameKey(comp);
   return partValue(library ?? undefined, key, source?.[bindings]) || partValue(source?.names, key, source?.[bindings]) || null
 }
-const partText = (key: string, source: PartNamesDocument | null): PartText | null => partValue(source?.texts, key, source?.[bindings]) ?? null
-export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source)?.description || ''
+function partText(key: string, source: PartNamesDocument | null, field: keyof PartText): string {
+  const keys = source?.[bindings]?.byName.get(key) ?? [key]
+  for (const texts of [source?.[siteTexts], source?.texts]) {
+    if (texts) for (const name of keys) {
+      const value = Object.hasOwn(texts, name) && texts[name]?.[field]
+      if (value) return value
+    }
+  }
+  return ''
+}
+export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source, 'description')
 export function calloutPartName(comp: string, source: PartNamesDocument | null = table): string | null {
   const key = String(comp || '').trim()
   return partValue(source?.callouts, key, source?.[bindings]) || partValue(source?.callouts, partNameKey(key), source?.[bindings]) || null
@@ -145,12 +158,14 @@ export function partOrdering(comp: string, source: PartNamesDocument | null = ta
 
 export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly LibraryOccurrence[]): PartNamesDocument | null {
   const keys = partKeys(parts)
-  return keys.byName.size || keys.previous.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
+  return keys.byName.size || keys.byId.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
 }
 
 export function itemKeys(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): string[] {
   const name = item.name || '', id = item.componentId
-  return id?.startsWith('part:') ? [id, name, ...doc?.[bindings]?.previous.get(id) ?? []] : [name]
+  if (!id?.startsWith('part:')) return [name]
+  const aliases = doc?.[bindings]?.byId.get(id) ?? doc?.libraryAliases?.[id] ?? []
+  return [...new Set([id, name, ...aliases])]
 }
 
 export function namesForItem(doc: PartNamesDocument | null, item: { name?: string, componentId?: string }): PartNamesDocument | null {
@@ -158,9 +173,9 @@ export function namesForItem(doc: PartNamesDocument | null, item: { name?: strin
   if (!id?.startsWith('part:') || !name) return doc
   const keys = doc?.[bindings]
   if (keys?.byName.get(name)?.[0] === id) return doc
-  const previous = keys?.previous ?? new Map<string, string[]>()
+  const byId = keys?.byId ?? new Map<string, string[]>()
   const byName = new Map([[name, itemKeys(doc, { name, componentId: id })]])
-  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { byName, previous } }
+  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { byName, byId } }
 }
 
 export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];
@@ -216,8 +231,7 @@ export async function readPartNames(base: string, present = true): Promise<PartN
   if (!base || !present) return null;
   const folder = String(base).replace(/\/?$/, '/'), [doc, texts] = await Promise.all([readNames(folder + 'part_names.json'), readPartTexts(folder.split('/').at(-2) || '')]);
   if (!doc || !texts) return doc
-  const overrides = Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, { ...doc.texts?.[key], ...text }]))
-  return { ...doc, texts: { ...doc.texts, ...overrides } }
+  return { ...doc, [siteTexts]: texts }
 }
 
 const validPartText = (v: unknown): v is PartText => isRecord(v) && [v.name, v.description].every(words => words === undefined || filled(words));

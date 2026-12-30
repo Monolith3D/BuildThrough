@@ -9,7 +9,7 @@ export interface LibraryOccurrence {
 
 export interface PartKeys {
   byName: Map<string, string[]>
-  previous: Map<string, string[]>
+  byId: Map<string, string[]>
 }
 
 function cadNames(comp: string): string[] {
@@ -29,17 +29,20 @@ export function partKeys(parts: readonly LibraryOccurrence[]): PartKeys {
       for (const name of cadNames(old)) claim(past, name, key)
     }
   }
-  const byName = new Map<string, string[]>(), previous = new Map<string, string[]>()
-  for (const [name, key] of past) {
-    if (!key || current.has(name)) continue
-    const names = previous.get(key) ?? []
+  const byName = new Map<string, string[]>(), byId = new Map<string, string[]>()
+  function append(key: string, name: string) {
+    const names = byId.get(key) ?? []
     names.push(name)
-    previous.set(key, names)
+    byId.set(key, names)
   }
+  for (const [name, key] of current) if (key) append(key, name)
+  for (const [name, key] of past) if (key && !current.has(name)) append(key, name)
   for (const [name, key] of current) {
-    if (key) byName.set(name, [key, name, ...previous.get(key) ?? []])
+    if (!key) continue
+    const own = cadNames(name).filter(alias => current.get(alias) === key)
+    byName.set(name, [...new Set([key, ...own, ...byId.get(key) ?? []])])
   }
-  return { byName, previous }
+  return { byName, byId }
 }
 
 export function partValue<T>(values: Record<string, T> | undefined, name: string, keys?: PartKeys): T | undefined {

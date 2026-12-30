@@ -90,7 +90,7 @@ export function libraryPartNames(builderRoot = BUILDER_ROOT): { version: 1; name
   for (const [id, part] of Object.entries(catalogueOf(builderRoot) ?? {})) {
     const shown = part.name?.trim() ? part.name : '';
     if (!shown) continue;
-    for (const key of [libraryKey(id), shown, part.source?.name, part.partNumber]) {
+    for (const key of [id.trim() ? libraryKey(id.trim()) : undefined, shown, part.source?.name, part.partNumber]) {
       if (!key?.trim()) continue;
       const prior = named.get(key);
       named.set(key, prior === undefined || prior === shown ? shown : null);

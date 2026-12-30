@@ -1,4 +1,4 @@
-import { byCadName, partKeys } from '../core/library-parts.ts'
+import { partKeys } from '../core/library-parts.ts'
 import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -160,14 +160,17 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
     return [new RegExp('^' + pieces.join('\\d+(?:\\.\\d+)?') + '$')];
   });
   const keys = partKeys(manifestParts(source.manifest))
-  const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(byCadName(value, keys)).filter(([name]) =>
+  const aliases = [...keys.byId].filter(([id]) => items.has(id))
+  for (const [, names] of aliases) for (const name of names) named.add(name)
+  const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) =>
     named.has(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value;
   const unlinked = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => {
     if (!isRecord(entry)) return [name, entry];
     const { file: _file, fileLabel: _label, ...rest } = entry;
     return [name, rest];
   })) : value;
-  const partNames = table ? { ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ...(isRecord(table['texts']) ? { texts: keep(table['texts']) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined
+  const partNames = table ? { ...table, ...(aliases.length ? { libraryAliases: Object.fromEntries(aliases) } : {}),
+    ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ...(isRecord(table['texts']) ? { texts: keep(table['texts']) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined
   const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
     (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));
   const records = isRecord(source.copy) && isRecord(source.copy['records']) ? Object.entries(source.copy['records']).filter(([id]) => offered.has(id)) : [];
