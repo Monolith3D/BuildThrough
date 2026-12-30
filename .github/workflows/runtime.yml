@@ -5,6 +5,7 @@
 # process. Packaging verifies a new release directory with browser code already built.
 # The reader opens a project from its card through the first Configure render,
 # changes family and advances one page with animation off for a repeatable jump.
+# Reduced motion stops Configure rotating while the page settles.
 # One warmup precedes the samples. Every browser round has a fresh context.
 # Compare five CPU samples per operation, using renderer thread time for browser tasks.
 # Two spikes cannot move the median past the other three. Allow 50% for Node and

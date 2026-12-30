@@ -200,6 +200,8 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
   try {
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    // Keep Configure still while timing the renderer in the benchmark.
+    if (mark) await page.emulateMedia({ reducedMotion: 'reduce' })
     page.setDefaultTimeout(30_000);
     const pageErrors: string[] = [];
     const httpErrors: string[] = [];
@@ -226,11 +228,13 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     await mark?.(page, 'start')
     await page.locator('#buildTiles .projtile').first().click();
     await page.locator('body.booted').waitFor({ state: 'attached' });
-    await page.locator('#loadOverlay').waitFor({ state: 'hidden' });
     // The project page of this project offers one single way on, so its card opens Configure.
     await page.locator('#cfgDone').waitFor({ state: 'visible' });
     await page.locator('#cfgSel [data-detail-key="family"] button.on').waitFor({ state: 'visible' });
     addresses.push(relativeUrl());
+    // Only the new document shows Configure. Wait for its own overlay to clear.
+    await page.locator('#loadOverlay').waitFor({ state: 'hidden' })
+    await mark?.(page, 'open')
     const readConfig = async (): Promise<WalkthroughSnapshot['configureBefore']> => {
       const dom = await page.evaluate(() => {
         const selected: Record<string, string> = {};
@@ -244,7 +248,6 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
       return { ...dom, visibleParts: await visiblePartCount(page) };
     };
     const configureBefore = await readConfig();
-    await mark?.(page, 'open')
 
     await mark?.(page, 'start')
     await page.locator('#cfgSel [data-detail-key="family"] button[data-val="FI"]').click();
