@@ -71,7 +71,7 @@ export function computeRuntimeClosure(input: ClosureInput): ClosureResult {
   const localFile = (value: string): string => {
     const relVal = path.posix.normalize(value.replaceAll('\\', '/'));
     if (input.modules?.has(relVal)) return relVal
-    if (input.modules && /^(?:builder|core)\/.*\.js$/.test(relVal)) throw new Error(`missing compiled module: ${value}`)
+    if (input.modules && /^(?:(?:builder|core)\/.*|assets\/monolith-ui-primitives)\.js$/.test(relVal)) throw new Error(`missing compiled module: ${value}`)
     const mounted = mountedFile(relVal);
     if (mounted !== null) {
       if (!fs.statSync(mounted).isFile()) throw new Error(`invalid dependency: ${value}`);

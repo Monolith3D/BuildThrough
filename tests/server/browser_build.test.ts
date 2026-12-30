@@ -99,6 +99,24 @@ test('a source with an error keeps its last output and reports the diagnostics',
   assert.match(read('src/a.js'), /twice\(2\) \+ 0/);
 });
 
+test('a warm server discovers an imported source before its first direct request', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-new-import-'))
+  try {
+    writeProject(root)
+    assert.equal(browserBuild.ensureOutput(root, 'src/a.js')?.error, null)
+    fs.writeFileSync(path.join(root, 'src/c.ts'), "export { twice } from './b.ts'\n")
+    fs.writeFileSync(path.join(root, 'src/a.ts'), "export { twice } from './c.ts'\n")
+    assert.equal(browserBuild.ensureOutput(root, 'src/a.js')?.error, null)
+    assert.equal(browserBuild.ensureOutput(root, 'src/c.js')?.error, null)
+    assert.match(browserBuild.browserOutput(root, 'src/c.js') ?? '', /from '.\/b.js'/)
+    assert.deepEqual(browserBuild.refresh(root).failed, {})
+    assert.equal(browserBuild.emitProgram(root).get(path.join(root, 'src/c.js')), browserBuild.browserOutput(root, 'src/c.js'))
+  } finally {
+    browserBuild.forget(root)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('a source added later joins the program, and refresh builds what is out of date', () => {
   fs.writeFileSync(path.join(project, 'src', 'c.ts'), 'export const c = 3;\n');
   const report = browserBuild.refresh(project);

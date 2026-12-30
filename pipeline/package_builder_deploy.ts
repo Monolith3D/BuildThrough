@@ -376,11 +376,19 @@ function sharedScript(): Buffer {
 
 export function copyRuntimeTree(source: string, outDir: string, destination: string, removedFields: string[] | null = null, withheldFiles: Set<string> | null = null, runtimeFiles: Set<string> | null = null): void {
   if (!fs.existsSync(source)) return;
+  const typed = fs.existsSync(path.join(source, '..', 'tsconfig.json'))
+  if (typed && (destination === 'core' || destination === 'builder')) {
+    for (const [relative, text] of buildBrowserRuntime(path.dirname(source))) {
+      if (!relative.startsWith(destination + '/') || (runtimeFiles && !runtimeFiles.has(relative)) || withheldFiles?.has(relative)) continue
+      if (deployPolicy.forbiddenBundlePathReason(relative)) throw new OperationError(`forbidden browser module: ${relative}`)
+      writeBytesTo(path.join(outDir, relative), withoutSourceMapLink(Buffer.from(text)))
+    }
+  }
   for (const item of rglob(source)) {
     if (!isRegularFile(item) || isLink(item)) continue;
     const relative = destination + '/' + posixRelative(item, source);
     const suffix = suffixOf(item);
-    if (runtimeFiles && suffix === '.js' && (destination === 'core' || destination === 'builder' || relative === UI_SCRIPT)) continue
+    if (typed && suffix === '.js' && (destination === 'core' || destination === 'builder' || relative === UI_SCRIPT)) continue
     if (relative === 'builder/builder.html' || relative === 'builder/favicon.svg') continue;
     if ((suffix === '.js' || suffix === '.mjs') && runtimeFiles !== null && !runtimeFiles.has(relative)) continue;
     if (withheldFiles?.has(relative)) {
@@ -1947,7 +1955,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
   const includeDisabled = options.includeDisabled ?? false;
   fs.mkdirSync(outDir);
   compiled.delete(resolvePath(packagerConfig.ROOT))
-  const modules = buildBrowserRuntime()
+  buildBrowserRuntime()
   const plugins = loadPlugins(options.plugins ?? pluginsRoots());
   if (plugins.length) await ensureNodePluginsLoaded({ plugins });
   const { sizerFor } = await import('../core/sizing.ts');
@@ -2003,11 +2011,6 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
     }
     const removedFields: string[] = [];
     for (const directory of ['builder', 'core', 'assets']) copyRuntimeTree(path.join(packagerConfig.ROOT, directory), outDir, directory, removedFields, withheldFiles, runtimeFiles);
-    for (const [relative, text] of modules) {
-      if (!runtimeFiles.has(relative) || withheldFiles.has(relative) || relative === UI_SCRIPT) continue
-      if (deployPolicy.forbiddenBundlePathReason(relative)) throw new OperationError(`forbidden browser module: ${relative}`)
-      writeBytesTo(path.join(outDir, relative), withoutSourceMapLink(Buffer.from(text)))
-    }
     copyThreeRuntime(outDir, runtimeFiles);
     if (browserPlugins.length) copyPluginRuntime(outDir, pluginMounts, runtimeFiles);
     copySharedUiAssets(outDir);

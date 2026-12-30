@@ -54,10 +54,15 @@ function scanTree(root: string): string[] {
 let temporary = '';
 let staged = '';
 before(() => {
-  packager.buildBrowserRuntime();
+  const modules = packager.buildBrowserRuntime()
   temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'monolith-bundle-text-'));
   staged = path.join(temporary, 'runtime');
   for (const name of ['builder', 'core', 'assets']) packager.copyRuntimeTree(path.join(ROOT, name), staged, name);
+  packager.copySharedUiAssets(staged)
+  assert.ok(modules.size > 0)
+  for (const [name, text] of modules) {
+    assert.deepEqual(fs.readFileSync(path.join(staged, name)), packager.withoutSourceMapLink(Buffer.from(text)), name)
+  }
 });
 after(() => {
   if (temporary) fs.rmSync(temporary, { recursive: true, force: true });

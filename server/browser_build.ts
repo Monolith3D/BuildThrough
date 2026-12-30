@@ -179,13 +179,14 @@ export function browserSource(ts: TypeScript, source: string): string {
   return source
 }
 
-function program(state: RootState): TS.Program {
+function program(state: RootState, root: string): TS.Program {
   const { ts } = state;
   const host = ts.createCompilerHost(state.options);
   const read = host.readFile
+  // A new dependency can be read before the next config scan adds it to the root files.
   host.readFile = file => {
     const source = read(file)
-    if (!source || !state.fileNames.has(path.resolve(file)) || DECLARATION_FILE.test(file)) return source
+    if (!source || !file.endsWith('.ts') || DECLARATION_FILE.test(file) || isExternalDependency(root, file)) return source
     return browserSource(ts, source)
   }
   const original = host.getSourceFile.bind(host);
@@ -215,7 +216,7 @@ function validate(state: RootState, root: string, forceCheck = false): TS.Progra
       return cachedProgram;
     }
   }
-  const current = program(state), grouped = new Map<string, TS.Diagnostic[]>();
+  const current = program(state, root), grouped = new Map<string, TS.Diagnostic[]>();
   for (const diagnostic of state.ts.getPreEmitDiagnostics(current)) {
     const key = diagnostic.file ? relative(root, path.resolve(diagnostic.file.fileName)) : 'tsconfig.json';
     const list = grouped.get(key);
@@ -308,7 +309,7 @@ export function refresh(root: string): BuildReport {
 export function emitProgram(root: string): Map<string, string> {
   const key = path.resolve(root), state = rootState(key);
   readConfig(state, key);
-  const current = program(state), outputs = new Map<string, string>();
+  const current = program(state, key), outputs = new Map<string, string>();
   const result = current.emit(undefined, (name, text) => outputs.set(path.resolve(name), text));
   const diagnostics = state.ts.getPreEmitDiagnostics(current).concat(result.diagnostics);
   if (diagnostics.length || result.emitSkipped) throw new Error(formatDiagnostics(state.ts, key, diagnostics) || 'the browser program was not emitted');

@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { emittedScript } from '../tests/browser_emit.support.ts'
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
 import { builderShellHTML } from './shell.ts';
 import { NEUTRAL_THEME } from '../core/theme.ts';
@@ -979,7 +980,7 @@ async function devicePage(page: Page): Promise<void> {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: documentHTML(BUILDER_SHEETS) });
     if (!/^\/core\/[a-z-]+\.js$/.test(pathname)) return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ contentType: 'text/javascript', body: readFileSync(new URL('.' + pathname, ROOT), 'utf8') });
+    return route.fulfill({ contentType: 'text/javascript', body: emittedScript(pathname.slice(1)) });
   });
   await page.goto(DEVICE_ORIGIN + '/');
   await page.evaluate(async (urls: readonly string[]) => {
