@@ -31,6 +31,7 @@ export interface BrepSignature {
   chirality: number
 }
 export interface BuildOptions {
+  libraryIds?: ReadonlyMap<string, string>
   oldManifest?: unknown;
   remapDistanceMm?: number;
   fusionPaths?: Map<string, FusionOccurrence>;
@@ -420,8 +421,13 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   const newByPath = new Map(ordered.map(r => [rowText(r, 'path'), r]));
   const oldIdSet = new Set(oldById.keys());
   oldIdSet.delete('');
+  const libraryIds = new Map<string, string>()
+  for (const [comp, id] of options.libraryIds ?? []) if (id.trim()) libraryIds.set(comp, id.trim())
+  const priorId = (part: Dict) => filledText(part.libraryId).trim()
   const conflict: Conflict = (occ, part) => {
-    const [n, o] = fusionPair(options, occ, part);
+    const id = libraryIds.get(rowText(occ, 'comp'))
+    if (id && priorId(part)) return id !== priorId(part)
+    const [n, o] = fusionPair(options, occ, part)
     return Boolean(n && o && n !== o);
   };
   const released: string[] = [], unappliedReleases: { occId: string; reason: string }[] = [];
@@ -465,7 +471,8 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   }
   const candidates = new Map<string, Map<string, RenameEvidence>>();
   const pathGuard = (tier: string): Conflict => (occ, part) => {
-    if (conflict(occ, part)) return true;
+    if (conflict(occ, part)) return true
+    if (priorId(part) && libraryIds.get(rowText(occ, 'comp')) === priorId(part)) return false
     const [fn, fo] = fusionPair(options, occ, part);
     const wn = plainComponent(rowText(occ, 'comp')), wo = plainComponent(part.comp);
     if ((fn && fo && fn === fo) || !(wn && wo && wn !== wo)) return false;
@@ -496,8 +503,8 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
   const containers = containerAssignments(ordered, oldManifest, reservedOld, reservedNew, pathGuard('renamed container'));
   const byContainer = claim(containers.assignments);
   const usedOld = new Set<string>();
-  const usedNew = new Set<string>();
-  const parts: Dict[] = [];
+  const usedNew = new Set<string>()
+  const parts: Dict[] = []
   const objects = new Map<string, string>();
   const matches = { confirmed: 0, exact: 0, fusion: 0, path: 0, container: 0, geometry: 0, new: 0 };
   const tiers: [keyof typeof matches, Map<string, Dict>][] = [['confirmed', confirmed], ['exact', exactAssignments], ['fusion', byFusion], ['path', byPath], ['container', byContainer]];
@@ -547,12 +554,28 @@ export function buildManifest(datasetId: string, occurrences: Dict[], identities
       m: roundedMatrix(isObject(occ) && Object.hasOwn(occ, 'm') ? occ.m : null),
       c: roundedCentroid(isObject(occ) && Object.hasOwn(occ, 'c') ? occ.c : null),
     };
-    parts.push(part);
+    const oldId = old && priorId(old)
+    if (!libraryIds.has(comp) && oldId && old?.geomId === geomId && (byGeom.get(geomId) ?? []).every(p => priorId(p) === oldId)) {
+      libraryIds.set(comp, oldId)
+    }
+    parts.push(part)
     objects.set(comp, 'components/' + filledText(isObject(compObjMap) && Object.hasOwn(compObjMap, comp) ? compObjMap[comp] : null));
     if (isObject(occ) && Object.hasOwn(occ, 'meshFrame')) {
       part.meshFrame = deepCopy(occ.meshFrame);
       meshFrameMatrix(part);
     }
+  }
+  for (const part of parts) {
+    const comp = filledText(part.comp), libraryId = libraryIds.get(comp)
+    if (!libraryId) continue
+    part.libraryId = libraryId
+    const old = oldById.get(filledText(part.occId))
+    if (!old || (priorId(old) && priorId(old) !== libraryId)) continue
+    const earlier = Array.isArray(old.previousNames) ? old.previousNames.filter((n): n is string => typeof n === 'string') : []
+    const names = new Set([filledText(old.comp), ...earlier])
+    names.delete(comp)
+    names.delete('')
+    if (names.size) part.previousNames = [...names]
   }
   const keptNew = new Map(parts.map(p => [filledText(p.path), filledText(p.occId)]));
   const renameCandidates = [...candidates.keys()].sort(compareCodePoints).flatMap(newPath => {
@@ -600,7 +623,15 @@ export function writeProjectManifest(outputDir: string, datasetId: string, optio
   const brep = brepSignatures(readJsonIf(path.join(outputDir, 'source_contract.json')));
   const oldBrep = oldPath ? brepSignatures(readJsonIf(path.join(path.dirname(oldPath), 'source_contract.json'))) : new Map<string, BrepSignature>();
   const decisions = confirmationsFrom(readJsonIf(path.join(outputDir, CONFIRMATIONS_FILE)));
+  const meta = readJsonIf(path.join(outputDir, 'export_meta.json'))
+  const libraryIds = new Map<string, string>()
+  if (isObject(meta) && isObject(meta.product_materials)) {
+    for (const [comp, record] of Object.entries(meta.product_materials)) {
+      if (isObject(record) && record.source === 'library' && typeof record.library === 'string' && record.library) libraryIds.set(comp, record.library)
+    }
+  }
   const [manifest, report] = buildManifest(datasetId, occurrences, identities, compObjMap, {
+    libraryIds,
     oldManifest, fusionPaths, oldFusionPaths: oldPaths, brep, oldBrep, confirmedRenames: decisions.carry, releasedOccurrences: decisions.release,
   });
   const faceGroups = writeFaceGroups(outputDir, identities);

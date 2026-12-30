@@ -1,3 +1,4 @@
+import { libraryKey } from '../core/library-parts.ts'
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -86,10 +87,10 @@ export const readCatalogue = (builderRoot = BUILDER_ROOT): Record<string, Catalo
 export function libraryPartNames(builderRoot = BUILDER_ROOT): { version: 1; names: Record<string, string> } | null {
   if (process.env[LIBRARY_PART_NAMES_ENV] !== '1') return null;
   const named = new Map<string, string | null>();
-  for (const part of Object.values(catalogueOf(builderRoot) ?? {})) {
+  for (const [id, part] of Object.entries(catalogueOf(builderRoot) ?? {})) {
     const shown = part.name?.trim() ? part.name : '';
     if (!shown) continue;
-    for (const key of [shown, part.source?.name, part.partNumber]) {
+    for (const key of [id.trim() ? libraryKey(id.trim()) : undefined, shown, part.source?.name, part.partNumber]) {
       if (!key?.trim()) continue;
       const prior = named.get(key);
       named.set(key, prior === undefined || prior === shown ? shown : null);
@@ -239,7 +240,11 @@ export function hardwarePackSteps(packName: string, builderRoot = BUILDER_ROOT, 
       refuse(`${row.catalogue} lands ${error.toFixed(3)} mm off the pack's placement box`);
       continue;
     }
-    out.parts.push({ part, id: row.catalogue, file: path.basename(record.step), source: record.step, matrix, ...(record.terms.credit ? { credit: record.terms.credit } : {}) });
+    if (!/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(row.catalogue)) {
+      refuse('the catalogue id is not safe for a STEP file')
+      continue
+    }
+    out.parts.push({ part, id: row.catalogue, file: row.catalogue + '.step', source: record.step, matrix, ...(record.terms.credit ? { credit: record.terms.credit } : {}) })
   }
   return out;
 }

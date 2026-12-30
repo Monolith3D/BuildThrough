@@ -3,7 +3,7 @@ import { knowSizes, loadMeshes, loadShapes, meshOfPart, missingShapes, openModel
 import type { ModelLoader } from './model-files.js';
 import { fetchProjectPayload } from './project-payload.js';
 import { MATRIX_STATE } from './state-matrix.js';
-import { loadPartNames, readPartNames } from './part-names.js';
+import { loadPartNames, readPartNames, withLibraryParts } from './part-names.js'
 import { ST } from './state.js';
 import { MODEL_STATE, setModel } from './state-model.js';
 import { currentProjectKey, PROJECT_STATE, projectLease } from './state-project.js';
@@ -225,7 +225,7 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
   buildShared([...manifestParts(manifest), ...narration], library);
   const ds = PROJECT_STATE.DS;
   for (const generator of sceneGenerators()) if (!generator.applies(ds)) generator.dispose();
-  await loadPartNames(String(PROJECT_STATE.DS.base || ''), PROJECT_STATE.DS.partNames !== false);
+  await loadPartNames(String(PROJECT_STATE.DS.base || ''), PROJECT_STATE.DS.partNames !== false, manifestParts(manifest))
   owned();
   await hooks.loadProjectData();
   owned();
@@ -255,7 +255,7 @@ export async function loadDataset(loader: ModelLoader, hooks: BootHooks): Promis
 async function loadPartner(loader: ModelLoader, id: string, code?: string): Promise<Omit<LoadedProject, 'role'>> {
   const ds = DATASETS[id], registry: LoadedProject['registry'] = new Map();
   if (!ds?.matrix) throw new Error('Missing decision tree for ' + id);
-  const [model, tree, bom, partNames, { guide }, partDetails] = await Promise.all([
+  const [model, tree, bom, names, { guide }, partDetails] = await Promise.all([
     ds.empty ? sized(ds) : Promise.all([projectModel(loader, ds), projectBindings(ds), projectSmartObjects(ds)]),
     fetchRequiredJson<MatrixDocument>(ds.matrix, MATRIX_DOCUMENT_LABEL, validateMatrixDocument), ds.derivedPaths.bom ? fetchRequiredJson<BomDocument>(ds.derivedPaths.bom, BOM_DOCUMENT_LABEL) : null,
     readPartNames(ds.base, ds.partNames !== false), fetchGuide(id), projectPartDetails(ds),
@@ -270,6 +270,7 @@ async function loadPartner(loader: ModelLoader, id: string, code?: string): Prom
   if (alone) applySizeKeys(matrix, alone.config, alone.size, matrix.dimensions);
   const cell = scene || ds.generated ? buildShared(manifestParts(manifest), library, registry) : undefined;
   if (cell) cell.visible = false;
+  const partNames = withLibraryParts(names, manifestParts(manifest))
   let lent: Promise<void> | undefined;
   const borrow = async (): Promise<void> => {
     const own = new Map(library), parts = await borrowed(loader, ds, smartObjects, own);

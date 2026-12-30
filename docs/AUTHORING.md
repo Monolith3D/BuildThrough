@@ -40,12 +40,13 @@ Only checkpoints 4, 5, and 7 block for confirmation. For other choices, pick the
 8. **Iterate.** Run `build` for live playback, log steers, fix findings in batches, and repeat until clean.
 9. **Walkthrough.** Verify desktop and phone: switch configs, check BOM counts/names, open a downloaded STEP file, and step every stage.
 
-## Files you write in a project
+## Project files
 
-- **`<project-folder>/project.json`**: `id`, name (`registry.label`) and `settings`. `import_project.ts --promote` makes it.
-- **`<project-folder>/model/decision_matrix.json`**: `axes` are the options, `dimensions` the free sizes, `rows` say which options need or leave out which parts.
-- **`<project-folder>/model/bom_rules.json`**: how the parts list names, groups and leaves out parts, and which are bought.
-- **`<project-folder>/guide/form.json`**: questions of the Guided setup, off unless the site turns it on.
+- `<project-folder>/project.json` holds `id`, `registry.label`, `settings`. Import with `--promote` creates it.
+- `<project-folder>/model/decision_matrix.json` defines options, sizes and parts per choice.
+- `<project-folder>/model/bom_rules.json` groups, names and filters parts.
+- `<project-folder>/model/part_names.json` takes `part:<catalogue ID>` for names, callouts, texts, orders, kits and donors. Keep existing IDs on rename. Give new parts a UUID once.
+- `<project-folder>/guide/form.json` holds optional Guided setup questions.
 
 ## Two projects as one build
 

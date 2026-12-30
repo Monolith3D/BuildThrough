@@ -1,3 +1,4 @@
+import { libraryKey } from '../core/library-parts.ts'
 import fs from 'node:fs';
 import path from 'node:path';
 import { NotAnObjectError, WrongTypeError } from '../server/errors.ts';
@@ -130,7 +131,9 @@ function classifyParts(input: Iterable<unknown>, rules: BomRules = new BomRules(
     } else {
       geomId = filledText(part.geomId);
       const comp = filledText(part.comp);
-      identity = isFilled(part.componentId) ? storedText(part.componentId) : (geomId || baseComponentName(comp) || instanceBaseName(part.name));
+      const libraryId = trimText(filledText(part.libraryId))
+      identity = libraryId ? libraryKey(libraryId)
+        : isFilled(part.componentId) ? storedText(part.componentId) : (geomId || baseComponentName(comp) || instanceBaseName(part.name))
       unit = rel.length ? rel.join('+') : (occId || `part:${index}`);
       kind = KIND_PART;
       label = displayName(comp || instanceBaseName(part.name), rules);
@@ -155,6 +158,7 @@ function classifyParts(input: Iterable<unknown>, rules: BomRules = new BomRules(
   }
   const byName = new Map<string, BomRow[]>();
   for (const row of rows.values()) {
+    if (row.identity.startsWith('part:')) continue
     const key = row.kind + '\0' + foldCase(row.name), g = byName.get(key);
     if (g) g.push(row); else byName.set(key, [row]);
   }

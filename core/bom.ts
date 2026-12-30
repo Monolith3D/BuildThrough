@@ -15,7 +15,7 @@ import { matches } from './pairs.js';
 import { generatorBomLines, generatorCutFiles, supplyQuantity, type SupplyAnswer } from './project-plugins.js';
 import { plateDxf, type PlateOutline } from './profile-sweep.js';
 import type { PartDetails } from './part-details.js';
-import { bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js';
+import { itemKeys, namesForItem, bundledPartName, categoryDisplayName, orderHint, partDescription, partNameKey, partNamesDocument, partOrdering, partShops, shopDisplayName, tablePartName, type PartNamesDocument, type PartOrdering } from './part-names.js'
 
 const BOM_CAT_ORDER = ['Parts', 'Hardware', 'Motion', 'Files'];
 const ANY_BUILD = '*';
@@ -53,6 +53,7 @@ export interface BomItem {
   perKit?: number;
   donor?: string;
   cadNames?: string[];
+  sizedPurchase?: boolean
   orderingFiles?: ExternalLinkInput[];
   fileFolder?: string;
   cutOutline?: PlateOutline;
@@ -61,6 +62,8 @@ export interface BomItem {
   sources?: BomItem[];
 }
 export interface ManifestPart extends BomItem {
+  libraryId?: string
+  previousNames?: string[]
   occId?: string;
   rel?: string[];
   comp?: string;
@@ -181,7 +184,10 @@ export function bomCategoryOrder(source: BomDocument | null | undefined = bomSou
   const order = bomRulesOf(source)?.categories?.order;
   return Array.isArray(order) && order.length ? order.map(String) : BOM_CAT_ORDER;
 }
-export const bomIdentity = (item: BomItem | null | undefined) => String(item?.componentId || item?.geomId || item?.name || '').trim().toLowerCase();
+export const bomIdentity = (item: BomItem | null | undefined) => {
+  const key = String(item?.componentId || item?.geomId || item?.name || '').trim()
+  return key.startsWith('part:') ? key : key.toLowerCase()
+}
 
 const bomTemplateCache = new WeakMap<BomItem[], Map<string, BomItem>>();
 function bomTemplates(rows: BomItem[]): Map<string, BomItem> {
@@ -224,11 +230,12 @@ function normalizeExternalLinks(links: ExternalLinkInput[] | null | undefined): 
 function orderingFileLinks(item: BomItem | null | undefined, source: PartNamesDocument | null = partNamesDocument()): ExternalLinkInput[] {
   if (!item || item.kit) return [];
   if (item.orderingFiles) return item.orderingFiles;
+  const scoped = namesForItem(source, item)
   const linksOf = (names: readonly string[]) => names.flatMap(n => {
-    const o = partOrdering(n, source);
+    const o = partOrdering(n, scoped)
     return o?.file ? [{ title: o.fileLabel || 'File', url: o.file }] : [];
   });
-  const selected = linksOf(item.cadNames || []);
+  const selected = item.componentId?.startsWith('part:') ? [] : linksOf(item.cadNames || [])
   return selected.length ? selected : linksOf([String(item.name || '')]);
 }
 export const bomItemLinks = (item: BomItem | null | undefined) => normalizeExternalLinks([
@@ -494,6 +501,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       const { cadNames: _c, ...rest } = item;
       const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
       rest.name = bought.name.replace(/\{mm\}/g, length);
+      if (!changed && item.componentId?.startsWith('part:')) rest.sizedPurchase = true
       if (changed) {
         delete rest.mergedFrom;
         if (item.componentId) rest.componentId = rest.geomId = `${item.componentId}@${length}`;
@@ -588,7 +596,10 @@ export function memberBomRows(member: BomMember, links?: SizedLinks): BomItem[] 
   const rows = [...counted, ...supplyRows(member.source, member.leftOut, lengths, sets, member.supply)];
   return member.project ? rows.map(row => ({ ...row, project: member.project, orderingFiles: orderingFileLinks(row, member.partNames ?? null) })) : rows;
 }
-export const bomRowNames = (row: BomItem | null | undefined): PartNamesDocument | null => row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument();
+export function bomRowNames(row: BomItem | null | undefined): PartNamesDocument | null {
+  const doc = row?.project ? partnerOf(row.project)?.partNames ?? null : partNamesDocument()
+  return row ? namesForItem(doc, row) : doc
+}
 export const bomOrdering = (row: BomItem): PartOrdering | null => row.kit || row.donor ? null : partOrdering(String(row.name || ''), bomRowNames(row));
 export const hasShopLinks = (categories: ReadonlyArray<readonly [string, readonly BomItem[]]>): boolean => categories.some(([, rows]) => rows.some(row => !!bomOrdering(row)?.url || !!row.kit?.items.some(item => !!bomOrdering(item)?.url)));
 
@@ -697,6 +708,8 @@ export function setBomDonor(id: string) {
   if (group) selectedDonors.set(group, id);
 }
 
+const stockKey = (item: BomItem) => item.componentId?.startsWith('part:') ? item.componentId : String(item.name || '')
+
 export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, naming: BomNaming = guideNaming(cfg), donorId = donorChoice(naming.table)): Array<[string, BomItem[]]> {
   const { table, source, project } = naming;
   const kits = table?.kits || [];
@@ -707,27 +720,37 @@ export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<
   const donor = donorOptions({ ...naming, cfg: config }).find(o => o.id === donorId);
   if (!applies.length && !donor) return categories;
   const stock = new Map(donor?.parts.filter(p => matchesBomConfig(p.when, config)).map(p => [p.name, p.quantity]));
-  const countable = (item: BomItem) => !item.unit, need = new Map<string, number>();
-  for (const [, items] of categories) for (const item of items) if (countable(item)) addCount(need, String(item.name || ''), Number(item.quantity) || 0);
+  const countable = (item: BomItem) => !item.unit
+  const required = categories.flatMap(([, items]) => items.filter(countable))
   const byPlatform = <T>(map: Record<string, T> | undefined) => (platform ? map?.[platform] : undefined) || map?.['*'];
   const counted = applies.map(kit => {
     const contents = byPlatform(kit.contents) || {}, driver = kit.countBy ? new RegExp(kit.countBy) : null;
-    let count = 1;
-    for (const [name, perKit] of Object.entries(contents)) if (driver?.test(name) && need.get(name)) count = Math.max(count, Math.ceil((need.get(name) || 0) / perKit));
-    return { kit, contents, count, members: [] as BomItem[] };
+    const keyOf = (item: BomItem) => itemKeys(table, item).find(key => Object.hasOwn(contents, key))
+    let count = 1
+    if (driver) {
+      const need = new Map<string, number>()
+      for (const item of required) {
+        const key = keyOf(item)
+        if (key) addCount(need, key, Number(item.quantity) || 0)
+      }
+      for (const [key, perKit] of Object.entries(contents)) if (driver.test(key)) count = Math.max(count, Math.ceil((need.get(key) || 0) / perKit))
+    }
+    return { kit, contents, keyOf, count, used: new Map<string, number>(), members: [] as BomItem[] }
   });
   const drawOrder = [...counted.filter(e => e.kit.when), ...counted.filter(e => !e.kit.when)];
   const rows: BomItem[] = [];
   for (const [category, items] of categories) for (const item of items) {
     if (item.kit) continue;
-    const name = String(item.name || '');
     let remaining = countable(item) ? Number(item.quantity) || 0 : 0;
     if (countable(item)) for (const entry of drawOrder) {
-      const perKit = entry.contents[name];
-      if (!perKit || remaining <= 0) continue;
-      const held = entry.members.find(m => m.name === name);
-      const take = Math.min(remaining, perKit * entry.count - (held ? Number(held.quantity) || 0 : 0));
-      if (take <= 0) continue;
+      const key = entry.keyOf(item)
+      if (!key || remaining <= 0) continue
+      const perKit = entry.contents[key]
+      if (!perKit) continue
+      const take = Math.min(remaining, perKit * entry.count - (entry.used.get(key) || 0))
+      if (take <= 0) continue
+      addCount(entry.used, key, take)
+      const held = entry.members.find(m => stockKey(m) === stockKey(item))
       if (held) held.quantity = (Number(held.quantity) || 0) + take;
       else entry.members.push({ ...item, category: 'kit', quantity: take, perKit });
       remaining -= take;
@@ -736,10 +759,11 @@ export function bomWithKits(categories: Array<[string, BomItem[]]>, cfg: Record<
       rows.push({ ...item, category });
       continue;
     }
-    const available = stock.get(name) || 0, reused = Math.min(remaining, available);
+    const name = itemKeys(table, item).find(key => stock.has(key)) ?? ''
+    const available = stock.get(name) || 0, reused = Math.min(remaining, available)
     if (reused > 0 && donor && (item.project || '') === project && category !== REUSED_CATEGORY) {
       rows.push({ ...item, category: REUSED_CATEGORY, quantity: reused, donor: donor.label });
-      stock.set(name, available - reused);
+      stock.set(name, available - reused)
       remaining -= reused;
     }
     if (remaining > 0) rows.push({ ...item, quantity: remaining, category: category === 'kit' || bomCategoryFor(item, supply) === 'kit' ? categoryBesideKits(item, supply, source) : category });
@@ -791,9 +815,9 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
     const reused = new Map<string, number>();
     const remainder = new Map<string, string>();
     for (const [category, items] of split) for (const item of items) {
-      if (item.kit) item.kit.items.forEach(part => addCount(supplied, String(part.name), Number(part.quantity) || 0));
-      else if (item.donor) addCount(reused, String(item.name), Number(item.quantity) || 0);
-      else remainder.set(String(item.name), category);
+      if (item.kit) item.kit.items.forEach(part => addCount(supplied, stockKey(part), Number(part.quantity) || 0))
+      else if (item.donor) addCount(reused, stockKey(item), Number(item.quantity) || 0)
+      else remainder.set(stockKey(item), category)
     }
     const templates = bomTemplates(bomSourceRows(source));
     const used = new Map<string, number>();
@@ -808,7 +832,7 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
       const unit = String(ref.unit || id);
       const row = details.get(unit) ?? templates.get(bomIdentity({ componentId: ref.item }));
       if (!row || map.has(unit)) continue;
-      const name = String(row.name || '');
+      const name = stockKey(row)
       const nth = (used.get(name) || 0) + 1;
       const fromKit = supplied.get(name) || 0;
       used.set(name, nth);
@@ -1053,7 +1077,8 @@ export function validateManifestDocument(doc: unknown): string[] {
   return entries.flatMap(([vkey, entry]) => checkRecord(entry, childPath('', vkey), (rec, path) => [
     ...checkOptionalStrings(rec, path, ['variant', 'doc']), ...checkOpt(rec, path, 'objects', requireStringMap),
     ...checkOpt(rec, path, 'parts', (parts, p) => checkArrayRecords(parts, p, (r, pp) => [
-      ...checkOptionalStrings(r, pp, ['occId', 'comp', 'componentId', 'geomId', 'name', 'path', 'sec', 'fgroup']),
+      ...checkOptionalStrings(r, pp, ['occId', 'comp', 'componentId', 'geomId', 'name', 'path', 'sec', 'fgroup', 'libraryId']),
+      ...checkOpt(r, pp, 'previousNames', requireStringArray),
       ...checkOpt(r, pp, 'rel', requireStringArray), ...checkOpt(r, pp, 'ungrouped', requireBoolean), ...checkOpt(r, pp, 'cfg', requireStringMap),
       ...checkOpt(r, pp, 'm', (v, mp) => requireNumberTuple(v, mp, 16)), ...checkOpt(r, pp, 'c', (v, cp) => requireNumberTuple(v, cp, 3)),
       ...checkOpt(r, pp, 'meshFrame', (mf, fp) => checkRecord(mf, fp, (frame, fPath) => [

@@ -33,7 +33,7 @@ test('each library part is named by its library name under every name a project 
   }, () => libraryPartNames());
   assert.deepEqual(names, {
     version: 1,
-    names: { 'PA-1': 'Part A', 'Part A': 'Part A', 'Part B': 'Part B', 'Part C': 'Part C', 'Part D': 'Part D', 'Source part A': 'Part A' },
+    names: { 'part:part-a': 'Part A', 'part:part-b': 'Part B', 'part:part-c': 'Part C', 'part:part-d': 'Part D', 'PA-1': 'Part A', 'Part A': 'Part A', 'Part B': 'Part B', 'Part C': 'Part C', 'Part D': 'Part D', 'Source part A': 'Part A' },
   }, 'a name two library parts share names neither, and a part without a library name is left out');
 });
 

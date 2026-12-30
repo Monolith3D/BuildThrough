@@ -1,3 +1,4 @@
+import { exactPartKey, partKeys, type PartKeys } from '../../core/library-parts.ts'
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +49,7 @@ interface FastenerFact {
 }
 interface DirectionalFact { axis: Vec3; trailing: Vec3; leadingRadius?: number }
 export interface Occurrence {
+  copyName?: string
   key: string;
   occId: string;
   geomId: string;
@@ -157,6 +159,7 @@ export interface Connection {
   pattern: string
 }
 export interface Project {
+  libraryKeys?: PartKeys
   dataset: string;
   root: string;
   occ: Map<string, Occurrence>;
@@ -381,6 +384,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const names = componentNames(parts.map(part => componentBaseName(str(part['comp']) || str(part['name'])) || str(part['name'])));
   const declared = expandDeclarations(readDeclarations(declarationsFile).declarations, names).facts;
 
+  const libraryKeys = partKeys(parts)
   const occ = new Map<string, Occurrence>();
   for (const part of parts) {
     const occId = str(part['occId']);
@@ -392,11 +396,13 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
     const box = transformBox(world, lo && hi ? { min: lo, max: hi } : { min: [0, 0, 0], max: [0, 0, 0] });
     const segments = str(part['path']).split('+').filter(Boolean);
     const name = componentBaseName(str(part['comp']) || str(part['name'])) || str(part['name']);
+    const comp = exactPartKey(str(part['comp']))
     const turned = rec(directionalGeoms[geomId]);
     const localAxis = asVec3(turned['axis']);
     const localTrailing = asVec3(turned['trailing']);
     const directional = localAxis && localTrailing ? { axis: unit(transformDir(world, localAxis)), trailing: unit(transformDir(world, localTrailing)), ...(typeof turned['leadingRadius'] === 'number' ? { leadingRadius: turned['leadingRadius'] } : {}) } : null;
     occ.set(occId, {
+      ...(libraryKeys.byName.has(comp) ? { copyName: comp } : {}),
       key: 'occ|' + occId, occId, geomId, name, path: segments, ...(directional ? { directional } : {}), scope: scopeOf(segments),
       world, box, ...(lo && hi ? { local: { min: lo, max: hi } } : {}), center: boxCenter(box), fastener: fastenerAt(fastenerGeoms[geomId], world),
       deflection: deflectionFact([str(part['comp']), str(part['name'])].filter(Boolean), declared),
@@ -440,6 +446,7 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const partners = new Map<string, Project>();
   for (const id of new Set(sceneAssets.references.flatMap(ref => ref.asset.project ?? []))) partners.set(id, await loadProject(id, root));
   const project: Project = { dataset, root, occ, space, samples, checkSamples: new Map(samples.map(sample => [sample.family, sample])), factsHash: hashFiles([factsFile, declarationsFile]), connections, connectionsOf, contentHash, inputs, background: lib.backgroundParts(matrix), sceneAssets: sceneAssets.references, partners, directionalHash: fs.existsSync(directionalFile) ? sha(fs.readFileSync(directionalFile)) : 'missing' };
+  project.libraryKeys = libraryKeys
   projects.set(cacheKey, { stamp, project });
   return project;
 }

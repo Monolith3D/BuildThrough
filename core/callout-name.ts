@@ -2,12 +2,14 @@ import { MODEL_STATE } from './state-model.js';
 import { GUIDE_STATE } from './state-guide.js';
 import type { BuildMove, BuildPage } from './guide.js';
 import { COPY_PREFIX, isCopy } from './copies.js';
-import { calloutPartName, tablePartName } from './part-names.js';
+import { calloutPartName, hasLibraryBinding, tablePartName, type PartNamesDocument } from './part-names.js'
 import { partTypeName } from './util.js';
 
-export function manualNameForComp(comp: string): string {
+export function manualNameForComp(comp: string, source?: PartNamesDocument | null): string {
   const base = String(comp || '').replace(/__.*$/, '').trim();
-  return tablePartName(base) || calloutPartName(base) || base.replace(/\s*\([^)]*\)/g, '').replace(/^_+/, '').replace(/_/g, ' ').replace(/\b(M\d+x\d+(?:\.\d+)?)mm\b/g, '$1').replace(/\s+/g, ' ').trim();
+  const fallback = comp !== base && !hasLibraryBinding(comp, source)
+  return tablePartName(comp, source) || (fallback && tablePartName(base, source))
+    || calloutPartName(comp, source) || (fallback && calloutPartName(base, source)) || base.replace(/\s*\([^)]*\)/g, '').replace(/^_+/, '').replace(/_/g, ' ').replace(/\b(M\d+x\d+(?:\.\d+)?)mm\b/g, '$1').replace(/\s+/g, ' ').trim()
 }
 
 export function manualPartName(key: string): string {

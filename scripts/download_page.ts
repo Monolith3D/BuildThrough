@@ -1,3 +1,6 @@
+import { libraryKey, partAliases, partKeys, partNameKey } from '../core/library-parts.ts'
+import { BomRules, displayName, instanceBaseName } from '../pipeline/bom_items.ts'
+import { manifestParts } from '../server/json_value.ts'
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,7 +25,8 @@ export interface PageSource {
   intro?: string;
   matrix: unknown;
   bom: unknown;
-  partNames?: unknown;
+  partNames?: unknown
+  manifest?: unknown
   copy?: unknown;
   withholding?: Withholding;
   partNameKey?: (name: string) => string;
@@ -133,6 +137,32 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   const categories = isRecord(rules['categories']) ? rules['categories'] : {};
   const data = (bom['data'] as Row[]).filter(row => !lost.has(String(row['componentId'])) && !lost.has(String(row['geomId'])))
     .map(({ mergedFrom: _merged, url: _url, external_links: _links, fileLabel: _file, ...row }) => row);
+  const manifest = manifestParts(source.manifest)
+  const keys = partKeys(manifest)
+  const references = new Map(sourceOccurrences.map(([occ, ref]) => [bare(occ), isRecord(ref) ? String(ref['item']) : '']))
+  const listed = manifest.filter(part => {
+    const id = String(part.libraryId ?? '').trim()
+    return id && references.get(bare(part.occId)) === libraryKey(id)
+  })
+  const kept = listed.filter(part => !gone.has(bare(part.occId)))
+  const visible = partKeys(kept)
+  if (gone.size && kept.length) {
+    const naming = new BomRules({ aliases: isRecord(rules['aliases']) ? rules['aliases'] as Record<string, string> : {} })
+    const labels = new Map<string, Set<string>>(), hidden = new Map<string, Set<string>>()
+    for (const part of listed) {
+      const label = displayName(String(part.comp || '') || instanceBaseName(part.name), naming)
+      if (!label) continue
+      const group = gone.has(bare(part.occId)) ? hidden : labels
+      const id = libraryKey(String(part.libraryId).trim()), names = group.get(id) ?? new Set<string>()
+      names.add(label)
+      group.set(id, names)
+    }
+    for (const row of data) {
+      const id = String(row['componentId'] ?? ''), name = String(row['name'] ?? '')
+      const choices = labels.get(id)
+      if (choices?.size && !choices.has(name) && hidden.get(id)?.has(name)) row['name'] = choices.values().next().value
+    }
+  }
   const items = new Set(data.flatMap(row => [row['componentId'], row['geomId']]).filter(Boolean).map(String));
   const twice = duplicateParts(matrix);
   const occurrences = Object.fromEntries(sourceOccurrences.filter(([id, ref]) => isRecord(ref) && items.has(String(ref['item'])) && !twice.has(bare(id)) && !gone.has(bare(id))));
@@ -144,25 +174,48 @@ export function configuredPage(source: PageSource): { page: DownloadPage; report
   }));
   const sections = Array.isArray(matrix['sections']) ? (matrix['sections'] as Row[]).map(section => ({ id: section['id'], label: section['id'] })) : undefined;
   const table = isRecord(source.partNames) ? source.partNames : null;
-  const key = source.partNameKey ?? ((name: string) => name);
+  const key = source.partNameKey ?? partNameKey
   const supplies = (rules['supplies'] as Row[] | undefined)?.filter(supply => !gone.has('supply|' + String(supply['name'])));
   const [parts, asked] = [data, supplies ?? []].map(list => new Set(list.map(row => String(row['name'] ?? '').trim()).filter(Boolean))) as [Set<string>, Set<string>];
-  const raw = new Set([...parts, ...asked]);
-  const named = new Set([...raw].map(key));
+  const raw = new Set(asked)
+  for (const row of data) {
+    const id = String(row['componentId'] ?? '')
+    if (!id.startsWith('part:') || id.includes('@')) raw.add(String(row['name'] ?? '').trim())
+  }
+  const named = new Set([...raw].map(key))
+  for (const id of items) if (id.startsWith('part:')) named.add(id)
   const sized = isRecord(rules['sized']) ? sizedOnPage(rules['sized'], parts, asked) : null;
   const bought = Object.values(sized?.bought ?? {}).flatMap(rule => {
     if (!isRecord(rule) || typeof rule['name'] !== 'string' || !rule['name'].includes('{mm}')) return [];
     const pieces = rule['name'].split('{mm}').map(piece => piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return [new RegExp('^' + pieces.join('\\d+(?:\\.\\d+)?') + '$')];
   });
+  const lengths = new Set<string>()
+  const aliases = new Map<string, string[]>()
+  for (const row of data) {
+    const id = String(row['componentId'] ?? '')
+    if (!id.startsWith('part:')) continue
+    const label = String(row['name'] ?? '')
+    if (sized && Object.hasOwn(sized.bought, label)) lengths.add(id)
+    if (id.includes('@')) continue
+    const names = partAliases(keys, id, key(label)).filter(name =>
+      !keys.owners.has(name) || visible.owners.get(name) === id)
+    aliases.set(id, names)
+    for (const name of names) named.add(name)
+  }
+  const sizedId = (name: string): boolean => {
+    const split = name.lastIndexOf('@')
+    return split > 0 && lengths.has(name.slice(0, split)) && /^\d+(?:\.\d+)?$/.test(name.slice(split + 1))
+  }
   const keep = (value: unknown, exact = false): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([name]) =>
-    named.has(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value;
+    named.has(name) || sizedId(name) || (exact && raw.has(name)) || bought.some(pattern => pattern.test(name)))) : value
   const unlinked = (value: unknown): unknown => isRecord(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => {
     if (!isRecord(entry)) return [name, entry];
     const { file: _file, fileLabel: _label, ...rest } = entry;
     return [name, rest];
   })) : value;
-  const partNames = table ? { ...table, ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined;
+  const partNames = table ? { ...table, ...(aliases.size ? { libraryAliases: Object.fromEntries(aliases) } : {}),
+    ...(isRecord(table['names']) ? { names: keep(table['names']) } : {}), ...(isRecord(table['callouts']) ? { callouts: keep(table['callouts'], true) } : {}), ...(isRecord(table['texts']) ? { texts: keep(table['texts']) } : {}), ordering: unlinked(keep(table['ordering'])) } : undefined
   const offered = new Set((Array.isArray(matrix['axes']) ? matrix['axes'] as Row[] : []).flatMap(axis =>
     (Array.isArray(axis['values']) ? axis['values'] as Row[] : []).map(value => `config.option.${String(axis['id'])}.${String(value['code'])}`)));
   const records = isRecord(source.copy) && isRecord(source.copy['records']) ? Object.entries(source.copy['records']).filter(([id]) => offered.has(id)) : [];
@@ -188,7 +241,7 @@ export async function writeProjectPage(folder: string, out: string, options: Pag
   const withholding = withheld && Object.keys(withheld).length && isRecord(matrix) && Array.isArray(matrix['rows']) ? await withholdOptions(project, matrix, withheld) : null;
   const { page, report } = configuredPage({
     project, label: String(registry['label'] ?? project), ...(intro ? { intro } : {}),
-    matrix, bom: readJson(at('bom')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
+    matrix, bom: readJson(at('bom')), manifest: optional(at('manifest')), partNames: optional(at('partNames')), copy: optional(at('builderCopy')),
     ...(withholding ? { withholding } : {}), partNameKey: (await coreSelection()).partNameKey,
   });
   fs.mkdirSync(out, { recursive: true });

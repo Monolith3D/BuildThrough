@@ -1,8 +1,9 @@
+import { exactPartKey, partNameKey, partAliases, partKeys, partValue, type LibraryOccurrence, type PartKeys } from './library-parts.js'
 import { isRecord } from './doc-check.js';
 import { bundleLacksData, fetchData } from './data-transport.js';
 import { LIBRARY_PART_NAMES } from './dataset-schema.js';
 
-export { LIBRARY_PART_NAMES };
+export { LIBRARY_PART_NAMES, partNameKey }
 
 interface PartKitDocument {
   id: string;
@@ -30,7 +31,14 @@ interface PartDonor {
   when?: Record<string, string[]>;
   parts: Array<{ name: string; quantity: number; when?: Record<string, string[]> }>
 }
+const bindings = Symbol('library part keys')
+const siteTexts = Symbol('site part texts')
+const purchaseName = Symbol('formatted purchase name')
 export interface PartNamesDocument {
+  [bindings]?: PartKeys
+  [siteTexts]?: PartTexts
+  [purchaseName]?: string
+  libraryAliases?: Record<string, string[]>
   version: number;
   names: Record<string, string>;
   callouts?: Record<string, string>;
@@ -72,7 +80,6 @@ const validOfferUrl = (u: unknown): boolean => {
   }
 };
 
-export const partNameKey = (comp: string): string => String(comp || '').replace(/:\d+$/, '').replace(/__(?:geo|variant)_[A-Za-z0-9_]*$/, '').replace(/\s+\(\d+\)$/, '').trim();
 
 function validShops(shops: unknown): shops is PartShop[] {
   if (!Array.isArray(shops)) return false;
@@ -112,6 +119,8 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
   if (!isRecord(doc)) return false;
   const v = doc as Partial<PartNamesDocument>;
   if (typeof v.version !== 'number' || !filledMap(v.names)) return false;
+  if (v.libraryAliases !== undefined && (!isRecord(v.libraryAliases) || !Object.values(v.libraryAliases).every(names => Array.isArray(names) && names.every(filled)))) return false
+  if (v.texts !== undefined && (!isRecord(v.texts) || !Object.values(v.texts).every(validPartText))) return false
   if (v.callouts !== undefined && !filledMap(v.callouts)) return false;
   if (v.kitSubassembly !== undefined && !validPattern(v.kitSubassembly)) return false;
   if ((v.supplyAxis !== undefined && !filled(v.supplyAxis)) || (v.platformAxis !== undefined && !filled(v.platformAxis))) return false;
@@ -125,22 +134,76 @@ export function validPartNamesDocument(doc: unknown): doc is PartNamesDocument {
 export const setPartNames = (doc: unknown): void => { table = validPartNamesDocument(doc) ? doc : null; };
 export const partNamesDocument = (): PartNamesDocument | null => table;
 export const setLibraryPartNames = (doc: unknown): void => { library = validPartNamesDocument(doc) ? doc.names : null; };
-export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(partNameKey(comp), source)?.name || bundledPartName(comp, source);
-export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
-  const key = partNameKey(comp);
-  return (library && Object.hasOwn(library, key) ? library[key] : null) || (source && Object.hasOwn(source.names, key) ? source.names[key] : null) || null;
+function lookupKey(comp: string, source: PartNamesDocument | null): string {
+  const exact = exactPartKey(comp)
+  return source?.[bindings]?.byName.has(exact) ? exact : partNameKey(comp)
 }
-const partText = (key: string, source: PartNamesDocument | null): PartText | null => source?.texts && Object.hasOwn(source.texts, key) ? source.texts[key] ?? null : null;
-export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(partNameKey(comp), source)?.description || '';
-export function calloutPartName(comp: string): string | null {
-  if (!table?.callouts) return null;
-  const key = String(comp || '').trim();
-  return table.callouts[key] || table.callouts[partNameKey(key)] || null;
+export const tablePartName = (comp: string, source: PartNamesDocument | null = table): string | null => partText(lookupKey(comp, source), source, 'name') || bundledPartName(comp, source)
+export function bundledPartName(comp: string, source: PartNamesDocument | null = table): string | null {
+  const key = lookupKey(comp, source)
+  if (source?.[purchaseName] === key) return partValue(library ?? undefined, key) || partValue(source.names, key) || null
+  return partValue(library ?? undefined, key, source?.[bindings]) || partValue(source?.names, key, source?.[bindings]) || null
+}
+function partText(key: string, source: PartNamesDocument | null, field: keyof PartText): string {
+  const keys = field === 'name' && source?.[purchaseName] === key ? [key] : source?.[bindings]?.byName.get(key) ?? [key]
+  for (const texts of [source?.[siteTexts], source?.texts]) {
+    if (texts) for (const name of keys) {
+      const value = Object.hasOwn(texts, name) && texts[name]?.[field]
+      if (value) return value
+    }
+  }
+  return ''
+}
+export const partDescription = (comp: string, source: PartNamesDocument | null = table): string => partText(lookupKey(comp, source), source, 'description')
+export const hasLibraryBinding = (comp: string, source: PartNamesDocument | null = table): boolean =>
+  !!source?.[bindings]?.byName.has(lookupKey(comp, source))
+
+export function calloutPartName(comp: string, source: PartNamesDocument | null = table): string | null {
+  const key = String(comp || '').trim()
+  const bound = lookupKey(comp, source)
+  if (source?.[bindings]?.byName.has(bound)) return partValue(source.callouts, bound, source[bindings]) || null
+  return partValue(source?.callouts, key) || partValue(source?.callouts, bound) || null
 }
 export function partOrdering(comp: string, source: PartNamesDocument | null = table): PartOrdering | null {
-  const key = partNameKey(comp);
-  return source?.ordering && Object.hasOwn(source.ordering, key) ? source.ordering[key] || null : null;
+  return partValue(source?.ordering, lookupKey(comp, source), source?.[bindings]) || null
 }
+
+export function withLibraryParts(doc: PartNamesDocument | null, parts: readonly LibraryOccurrence[]): PartNamesDocument | null {
+  const keys = partKeys(parts)
+  return keys.byName.size || keys.byId.size ? { ...(doc ?? { version: 1, names: {} }), [bindings]: keys } : doc
+}
+
+interface NamedItem {
+  name?: string
+  componentId?: string
+  sizedPurchase?: boolean
+}
+
+export function itemKeys(doc: PartNamesDocument | null, item: NamedItem): string[] {
+  const name = item.name || '', id = item.componentId
+  if (!id?.startsWith('part:')) return [name]
+  if (id.includes('@')) return item.sizedPurchase ? [name, id] : [id, name]
+  const keys = doc?.[bindings]
+  const saved = doc?.libraryAliases
+  const aliases = (saved && Object.hasOwn(saved, id) ? saved[id] : undefined) ?? (keys ? partAliases(keys, id, name) : [name])
+  return item.sizedPurchase ? [...new Set([name, id, ...aliases])] : [id, ...aliases]
+}
+
+export function namesForItem(doc: PartNamesDocument | null, item: NamedItem): PartNamesDocument | null {
+  const id = item.componentId, name = partNameKey(item.name || '')
+  const keys = doc?.[bindings]
+  if (!id?.startsWith('part:')) {
+    if (!doc || !keys) return doc
+    const { [bindings]: _bindings, ...plain } = doc
+    return plain
+  }
+  if (!name) return doc
+  if (!item.sizedPurchase && keys?.byName.get(name)?.[0] === id) return doc
+  const scope = keys ?? partKeys([])
+  const byName = new Map([[name, itemKeys(doc, { ...item, name })]])
+  return { ...(doc ?? { version: 1, names: {} }), [bindings]: { ...scope, byName }, ...(item.sizedPurchase ? { [purchaseName]: name } : {}) }
+}
+
 export const partShops = (source: PartNamesDocument | null = table): PartShop[] => source?.shops || [];
 export const shopDisplayName = (id: string, source: PartNamesDocument | null = table): string => partShops(source).find(s => s.id === id)?.name || String(id || '');
 export const categoryDisplayName = (category: string, source: PartNamesDocument | null = table): string => source?.categories?.[String(category || '')] || String(category || '');
@@ -183,17 +246,18 @@ async function readNames(path: string): Promise<PartNamesDocument | null> {
   return null;
 }
 
-export async function loadPartNames(base: string, present = true): Promise<void> {
+export async function loadPartNames(base: string, present = true, parts: readonly LibraryOccurrence[] = []): Promise<void> {
   table = null;
   const [own, shared] = await Promise.all([readPartNames(base, present), readNames(LIBRARY_PART_NAMES)]);
-  table = own;
+  table = withLibraryParts(own, parts)
   setLibraryPartNames(shared);
 }
 
 export async function readPartNames(base: string, present = true): Promise<PartNamesDocument | null> {
   if (!base || !present) return null;
   const folder = String(base).replace(/\/?$/, '/'), [doc, texts] = await Promise.all([readNames(folder + 'part_names.json'), readPartTexts(folder.split('/').at(-2) || '')]);
-  return doc && texts ? { ...doc, texts } : doc;
+  if (!doc || !texts) return doc
+  return { ...doc, [siteTexts]: texts }
 }
 
 const validPartText = (v: unknown): v is PartText => isRecord(v) && [v.name, v.description].every(words => words === undefined || filled(words));

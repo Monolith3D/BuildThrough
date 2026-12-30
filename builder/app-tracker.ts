@@ -12,7 +12,7 @@ import { unitsOf } from '../core/page-player.js';
 import { COPY_PREFIX, copiedParts, copiesStandFor, isCopy } from '../core/copies.js';
 import { manualNameForComp } from '../core/callout-name.js';
 import { isTrackerCartKey, landingParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFittedOwners, trackerFold, trackerIntroductions, trackerParts, trackerRowsSame, trackerTintAfter, type TrackerAssembly, type TrackerRow, type TrackerTint } from '../core/stage-tracker.js';
-import { bomCategoryFor, bomCategoryOrder, bomDonorId, bomIdentity, bomItemForOccurrence, bomUnitSources, linkedBomIdentities, REUSED_CATEGORY } from '../core/bom.js';
+import { bomRowNames, bomCategoryFor, bomCategoryOrder, bomDonorId, bomIdentity, bomItemForOccurrence, bomUnitSources, linkedBomIdentities, REUSED_CATEGORY } from '../core/bom.js'
 import { categoryDisplayName } from '../core/part-names.js';
 import { $, readerSurfaces } from './app.js';
 import { openPartDialog } from './bom-preview.js';
@@ -73,7 +73,7 @@ function trackerBomUnit(key: string): TrackerBomUnit | null {
     cache.sources ??= bomUnitSources(config, readerSurfaces.buildMembers().map(index => at(pages(), index)).flatMap(page => [...introducedOn(page), ...landingParts(page)]).flatMap(part => MODEL_STATE.registry.get(part)?.occId || []));
     const cad = String(hit.row.name || ''), target = cache.sources.details.get(hit.unit);
     out = { unit, item: hit.item, detail: target === undefined ? hit.item : bomIdentity(target),
-      name: manualNameForComp(cad) || cad, sizedName: target?.name || '',
+      name: manualNameForComp(cad, bomRowNames(hit.row)) || cad, sizedName: target?.name || '',
       category: cache.sources.categories.get(hit.unit) || bomCategoryFor(target ?? hit.row, String(config?.material || '')) || '' };
     cache.byUnit.set(unit, out);
   }

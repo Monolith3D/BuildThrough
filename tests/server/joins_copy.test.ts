@@ -302,3 +302,37 @@ test('REPEATED_TITLE allows consecutive steps moving disjoint parts of the same 
   assert.deepEqual(validateCopy(sameParts, { occurrenceNames: { n1: 'M3 drop-in T-nut', n2: 'M3 drop-in T-nut' } }), []);
   assert.ok(rules(validateCopy(sameParts, { occurrenceNames: { n1: 'Left bracket', n2: 'Right bracket' } })).includes('REPEATED_TITLE'));
 });
+
+test('copy validation keeps both library names in scope after STEP disambiguation', async () => {
+  const { copyContext } = await import('../../server/joins/copy.ts')
+  const { partKeys } = await import('../../core/library-parts.ts')
+  const parts = [{ occId: 'a', comp: 'Metal_nut__geo_111', libraryId: 'a' }, { occId: 'b', comp: 'Metal_nut__geo_222', libraryId: 'b' }]
+  const occ = new Map(parts.map(part => [part.occId, { name: 'Metal_nut', copyName: part.comp }]))
+  const project = { occ, libraryKeys: partKeys(parts), dataset: 'demo', samples: [], space: { dimensions: [], axes: [] } } as unknown as Parameters<typeof copyContext>[0]
+  const model = { samples: [{ owner: occ }] } as unknown as Parameters<typeof copyContext>[1]
+  const context = copyContext(project, model)
+  assert.deepEqual(context.partNameScope, parts.map(part => part.comp))
+  const effective = effectiveCopyContext('missing', { 'part:a': 'Hex nut', 'part:b': 'Lock nut' }, context)
+  assert.deepEqual(validateCopy(guide(), { ...effective, partNameScope: context.partNameScope }), [])
+})
+
+test('unaliased components validate their readable name and keep legacy copy after a STEP merge', async () => {
+  const { partKeys } = await import('../../core/library-parts.ts')
+  const parts = [
+    { occId: 'one', comp: 'Nut', libraryId: 'n' },
+    { occId: 'two', comp: 'Nut__geo_111' },
+    { occId: 'three', comp: 'Metal_nut__geo_222', libraryId: 'a' },
+    { occId: 'four', comp: 'Metal_nut__geo_333', libraryId: 'b' },
+    { occId: 'five', comp: 'M3x8 SHCS__geo_444', libraryId: 's' },
+  ]
+  const occurrenceNames = Object.fromEntries(parts.map(({ occId, comp }) => [occId, comp]))
+  const context = { libraryKeys: partKeys(parts), occurrenceNames, partNameScope: Object.values(occurrenceNames) }
+  const names = { 'part:n': 'Hex nut', Metal_nut: 'Metal nut' }
+  const scoped = effectiveCopyContext('missing', names, context)
+  assert.equal(scoped.partNames?.['Nut__geo_111'], undefined)
+  assert.equal(scoped.partNames?.['Metal_nut__geo_222'], 'Metal nut')
+  assert.deepEqual(validateCopy(guide(), scoped), [])
+  assert.deepEqual(validateCopy(guide(), { ...scoped, partNameScope: context.partNameScope }), [])
+  const bad = effectiveCopyContext('missing', { ...names, 'part:a': 'Bad_label' }, context)
+  assert.ok(validateCopy(guide(), { ...bad, partNameScope: context.partNameScope }).some(item => item.rule === 'INTERNAL_ID' && item.value === 'Bad_label'))
+})
