@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { GraphModel } from '../../server/joins/resolve.ts';
+import type { CompileResult } from '../../server/joins/compile.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-edit-verdicts-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -19,6 +19,7 @@ const { fixtureHandle } = await import('./joins_fixture.ts');
 const { handle } = await import('../../server/joins/api.ts');
 const { loadProject } = await import('../../server/joins/project.ts');
 const { buildModel } = await import('../../server/joins/resolve.ts');
+const { compileGraph } = await import('../../server/joins/compile.ts');
 const { seenAnew } = await import('../../server/joins/edit_verdicts.ts');
 const { readGraph, storePaths } = await import('../../server/joins/store.ts');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -64,6 +65,11 @@ test('a write answers what it brought, what it mended and what was there, and lo
   assert.deepEqual([elsewhere.new, untitled(elsewhere.carried)], [[], []], 'what stands at a step the write left alone is not told again');
   assert.deepEqual(elsewhere.firstMeasured?.map(({ code }) => code), ['REST_NOT_LARGEST'], 'nor is it blamed on this write');
 
+  const stage = (view: string): Promise<Verdicts> => judged({ op: 'set-presentation', presentation: { chapters: { Prepare: { camera: { view, reason: 'Shows the base.' } } } } });
+  const below = await stage('BOTTOM'), still = await stage('FRONT+BOTTOM'), standing = still.carried.filter(({ code }) => code === 'VIEW_BELOW_BENCH');
+  assert.ok(below.new.some(({ code }) => code === 'VIEW_BELOW_BENCH') && standing.length, JSON.stringify([below, still]).slice(0, 1500));
+  assert.ok(still.cameras.steps > 0);
+
   const mended = await judged({ op: 'set-text', id: 'prep_top', title: 'Prepare the lid corner', copies: 'Prepare the other lid corners' });
   assert.ok(mended.fixed.some(key => /TITLE.*\|prep_top\|/.test(key)), JSON.stringify(mended).slice(0, 900));
   assert.deepEqual([mended.new, mended.carried.filter(({ code }) => code === 'VAR_UNRESOLVED').length], [[], 2]);
@@ -71,10 +77,10 @@ test('a write answers what it brought, what it mended and what was there, and lo
 
 test('the steps that take their camera from the changed one are looked at too', async () => {
   const project = await loadProject(dataset), stored = readGraph(dataset), shown = (own: object): object => ({ ...own, reason: 'Shows the insert.' });
-  type Scene = Partial<Pick<typeof stored, 'vars' | 'presentation' | 'joins'>>;
+  type Scene = Partial<Pick<typeof stored, 'vars' | 'presentation' | 'joins' | 'positions'>>;
   const seen = (was: Scene, now: Scene, touched: string[] = []): string[] => {
-    const [before, after] = [was, now].map(scene => buildModel(project, { ...stored, ...scene })) as [GraphModel, GraphModel];
-    return [...seenAnew({ before, after }, touched)].sort();
+    const [before, after] = [was, now].map(scene => compileGraph(buildModel(project, { ...stored, ...scene }))) as [CompileResult, CompileResult];
+    return [...seenAnew(before, after, touched)].sort();
   };
   const guide = (presentation: object): Scene => ({ presentation: presentation }), rear = (camera: object): object => ({ steps: { prep_rear: { camera: shown(camera) } } });
   const zoom = (value: number): Scene => ({ ...guide(rear({ zoom: { var: 'close' } })), vars: { close: { type: 'zoom', value, why: 'Shows the insert.' } } as never });
@@ -83,10 +89,18 @@ test('the steps that take their camera from the changed one are looked at too', 
   assert.deepEqual(seen(guide(rear({ view: 'FRONT' })), guide(rear({ view: 'TOP' }))), both, 'carried on from the join before');
   assert.deepEqual(seen(guide({ steps: { prep_top: { camera: shown({ view: 'FRONT' }) } } }), guide({ steps: { prep_top: { camera: shown({ view: 'TOP' }) } } })), ['prep_top'], 'never back to the join before');
   assert.deepEqual(seen(zoom(1.2), zoom(1.4)), both, 'a shared value');
-  assert.deepEqual(seen(guide({}), guide({ home: 'TOP' })), ['back', 'fit_back', ...both, 'rest'], 'the home view');
+  assert.deepEqual(seen(guide({}), guide({ home: 'TOP' })), ['back', 'fit_back', ...both], 'the home view');
   assert.deepEqual(seen(guide({}), guide({ chapters: { Prepare: { camera: shown({ view: 'TOP' }) } } })), both, 'the camera of the stage');
   assert.deepEqual(seen(guide(rear({ view: 'TOP' })), { ...guide({}), joins: stored.joins.filter(({ id }) => id !== 'prep_rear') }), ['prep_top'], 'a deleted join leaves its camera to nobody');
-  assert.deepEqual(seen({}, guide({ steps: { prep_rear: { continues: 'prep_top' } } }), ['prep_top']), both, 'a continued step');
+  const linked = (view: string): Scene => guide({ chapters: { Panels: { camera: shown({ orientationLink: { join: 'prep_rear', transform: 'identity' } }) } }, steps: { prep_rear: { camera: shown({ view }) } } });
+  assert.deepEqual(seen(linked('FRONT'), linked('TOP')), ['back', 'fit_back', ...both], 'a stage linked to the step');
+  const shared = (view: string): Scene => ({ ...guide({ steps: { back: { camera: shown({ view: { var: 'side' } }) }, prep_rear: { camera: shown({ view: { var: 'side' } }) } } }), vars: { side: { type: 'view', value: view, why: 'Shows the insert.' } } as never });
+  assert.deepEqual(seen(shared('FRONT'), shared('TOP')), ['back', 'fit_back', ...both], 'a shared view in two stages, and the steps after each');
+  const unnamed: unknown = stored.joins.map(join => { const { chapter: _chapter, ...own } = join; return join.id === 'fit_back' ? { ...own, base: { result: 'back' }, inputs: [{ result: 'rest', how: { kind: 'place', dir: '-y', distance: 60 } }] } : join; }), panels = (view: string): Scene => ({ ...guide({ chapters: { Panels: { camera: shown({ view }) } } }), joins: unnamed as typeof stored.joins });
+  assert.deepEqual(seen(panels('FRONT'), panels('TOP')), ['back', 'fit_back'], 'a step whose stage comes from the unit it takes');
+  assert.deepEqual(seen(guide({}), guide({ chapters: { Prepare: { cover: 'prep_top' } } })), ['prep_top'], 'the cover of the stage');
+  const aimed = (selector: object): Scene => ({ ...guide(rear({ focus: [{ part: { position: 'aim' } }] })), positions: { aim: selector } });
+  assert.deepEqual(seen(aimed({ name: '[a]_gusset_x12', in: ['*_Back'] }), aimed({ name: 'M3_Threaded_Insert', in: ['*Gusset_Unit*', '*_Back'] })), ['prep_rear'], 'a named place the camera looks at, up to the copies step, which has its own focus');
 });
 
 test('verdicts belongs to the whole write', async () => {

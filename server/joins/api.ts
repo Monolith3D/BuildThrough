@@ -785,7 +785,7 @@ async function handleWrite(project: Project, dataset: string, graph: Graph, op: 
     rev: committed.rev, touched, ...(changes ? { changes: { joins: [...changes.joins].sort(), builds: changes.builds.size, totalBuilds: checked?.model.samples.length ?? 0 } } : {}), ...(applied.promotion ? { promotion: applied.promotion } : {}), ...(affectedCameras.length ? { affectedCameras } : {}), ...(staleCameras.length ? { staleCameras } : {}), ...(affectedStages.length ? { affectedStages } : {}), ...(stageContinuity.length ? { stageContinuity } : {}),
     warnings: checked?.warnings ?? [], standing: checked?.errors ?? [], ...migration, physical, findings: collected.finish(checked?.model ?? before?.model ?? null), ...(lint.length ? { lint } : {}),
     ...(checked ? { summary: familySummaries(checked.model), stale: await geometryStatus(project, checked.model, touched) } : {}), proof: physical['status'],
-    ...(req['verdicts'] === true ? { verdicts: checked ? await editVerdicts(project, committed.rev, last, { before: before?.model ?? null, after: checked.model }, [...touched, ...(applied.presentation ?? []), ...affectedCameras.map(({ join }) => join), ...(changes?.joins ?? checked.model.walk)], timings) : { unread: [(afterRead as { unresolved: Problem }).unresolved] } } : {}),
+    ...(req['verdicts'] === true ? { verdicts: checked ? await editVerdicts(project, committed.rev, last, before?.model ?? null, [...touched, ...(applied.presentation ?? []), ...(changes?.joins ?? checked.model.walk)], timings) : { unread: [(afterRead as { unresolved: Problem }).unresolved] } } : {}),
   };
 }
 

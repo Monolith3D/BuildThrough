@@ -26,7 +26,7 @@ import { looseInstanceProblems, suppliedFormOf } from './resolve.ts';
 import { restLint, viewJoinFacts } from './rest_lint.ts';
 import { everyBuild, Sizes } from './sizes.ts';
 import { graphAt, raiseRevisionMark, readGraph, readGuideRevision, storePaths, storedGraphSha, withStoreLock, writeOutput } from './store.ts';
-import { atomicWriteFile, countByCode, errMsg, into, memoWeak, pushTo, sha256 } from './util.ts';
+import { atomicWriteFile, countByCode, errMsg, into, isRecord, memoWeak, pushTo, sha256 } from './util.ts';
 import { referenceProblems } from './vars.ts';
 
 type Json = Record<string, unknown>;
@@ -40,7 +40,7 @@ export interface LastReport { open: string[] | null; graphRev: number | null; me
 export function lastReport(file: string): LastReport | null {
   try {
     const { open, graphRev, lint } = JSON.parse(fs.readFileSync(file, 'utf8')) as { open?: unknown; graphRev?: unknown; lint?: { measured?: { rests?: unknown } } | null };
-    return { open: Array.isArray(open) && open.every(key => typeof key === 'string') ? open : null, graphRev: typeof graphRev === 'number' ? graphRev : null, measured: typeof lint?.measured?.rests === 'object' };
+    return { open: Array.isArray(open) && open.every(key => typeof key === 'string') ? open : null, graphRev: typeof graphRev === 'number' ? graphRev : null, measured: isRecord(lint?.measured?.rests) };
   } catch { return null; }
 }
 const openBefore = (file: string): string[] | null => lastReport(file)?.open ?? null;
