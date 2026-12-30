@@ -530,7 +530,7 @@ test('site.ts readProfile validates plugins in builder-site-v1 and buildSite for
       return 0;
     };
     assert.equal(await buildSite(profileFile, out, cache), 0);
-    assert.equal(calls.length, 2, 'packaged once and verified');
+    assert.equal(calls.length, 1, 'packaged and verified once');
     const packageCall = calls[0];
     assert.ok(packageCall);
     const flagIndex = packageCall.args.indexOf('--plugins');

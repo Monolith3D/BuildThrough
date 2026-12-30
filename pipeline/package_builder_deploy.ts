@@ -1471,11 +1471,12 @@ function collectJsonStrings(node: unknown, out: string[]): void {
   else if (isObject(node)) for (const key of objectKeys(node)) collectJsonStrings(node[key], out);
 }
 
-export function verifyTextPrivacy(outDir: string, violations: string[], logicalPaths: Map<string, string> | null = null, scan?: BundleScan): void {
+export function verifyTextPrivacy(outDir: string, violations: string[], logicalPaths: Map<string, string> | null = null, scan?: BundleScan, only?: ReadonlySet<string>): void {
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-  const targets = scan
+  const targets = (scan
     ? scan.entries.filter(e => !e.inTopGit && e.isFile && TEXT_SUFFIXES.has(suffixOf(e.relative))).map(e => [e.full, e.relative] as const)
-    : sortedPaths(rglob(outDir).filter(i => isRegularFile(i) && TEXT_SUFFIXES.has(suffixOf(i)))).map(i => [i, posixRelative(i, outDir)] as const);
+    : sortedPaths(rglob(outDir).filter(i => isRegularFile(i) && TEXT_SUFFIXES.has(suffixOf(i)))).map(i => [i, posixRelative(i, outDir)] as const))
+    .filter(([, relative]) => !only || only.has(relative));
   for (const [item, relative] of targets) {
     const text = decoder.decode(fs.readFileSync(item)).replace(/\r\n?/g, '\n');
     const policyPath = logicalPaths?.get(relative) ?? relative;
@@ -2040,11 +2041,6 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
 
 export const verify = (outDir: string): Promise<Dict> => packagerHooks.verify(outDir);
 
-function addDataLogicalPaths(outDir: string, data: builderDataAssets.DataIdentity, logicalPaths: Map<string, string>): void {
-  for (const logical of objectKeys(data.files)) logicalPaths.set(builderDataAssets.address(logical, data.files[logical]), logical);
-  for (const row of builderDataAssets.retained(outDir, data.files)) logicalPaths.set(row.path, row.logical);
-}
-
 function finishWrappedVerify(fileCount: number, violations: string[], hostFiles: Dict, reportKey: string, reportValue: unknown, result: Dict): Dict {
   result.violations = [...violations, ...(result.violations as unknown[])];
   result.ok = !(result.violations as unknown[]).length;
@@ -2068,17 +2064,23 @@ async function verifyImpl(outDirInput: string): Promise<Dict> {
     if (runtime !== null) {
       builderRuntimeAssets.validate(outDir);
       verifyGeometryCache(outDir, violations, scan);
-      const trees = [runtime, ...builderRuntimeAssets.retained(outDir).map(row => row.identity)];
+      const retainedTrees = builderRuntimeAssets.retained(outDir).map(row => row.identity);
+      const trees = [runtime, ...retainedTrees];
       const logicalPaths = new Map<string, string>();
-      for (const tree of trees) for (const item of objectKeys(tree.files)) logicalPaths.set(builderRuntimeAssets.prefix(tree) + item, item);
-      const data = builderDataAssets.identity(outDir);
-      if (data) addDataLogicalPaths(outDir, data, logicalPaths);
-      verifyTextPrivacy(outDir, violations, logicalPaths, scan);
+      const sealedVersion = builderRuntimeAssets.prefix(runtime) + builderVersion.FILE_NAME;
+      const wrapperOnly = new Set<string>([...HTML_PAGES, MANIFEST_NAME, builderVersion.FILE_NAME, sealedVersion, builderRuntimeAssets.HISTORY]);
+      logicalPaths.set(sealedVersion, builderVersion.FILE_NAME);
+      for (const tree of retainedTrees) for (const item of objectKeys(tree.files)) {
+        const physical = builderRuntimeAssets.prefix(tree) + item;
+        logicalPaths.set(physical, item);
+        wrapperOnly.add(physical);
+      }
+      verifyTextPrivacy(outDir, violations, logicalPaths, scan, wrapperOnly);
       const result = await builderRuntimeAssets.withLogicalView(outDir, async view => {
         refreshAssetHeaders(view);
         restampManifest(view);
         return packagerHooks.verify(view);
-      });
+      }, { readonly: true });
       return finishWrappedVerify(scan.manifestRows().length, violations, hostFiles, 'runtimeIdentity', { id: runtime.id, files: Object.keys(runtime.files).length, retained: trees.length - 1 }, result);
     }
     const data = must(addressed, 'data identity');
@@ -2086,12 +2088,16 @@ async function verifyImpl(outDirInput: string): Promise<Dict> {
     verifyGeometryCache(outDir, violations, scan);
     return await builderDataAssets.withLogicalView(outDir, async view => {
       const logicalPaths = new Map<string, string>();
-      addDataLogicalPaths(outDir, data, logicalPaths);
-      verifyTextPrivacy(outDir, violations, logicalPaths, scan);
+      const wrapperOnly = new Set<string>([...HTML_PAGES, MANIFEST_NAME, builderVersion.FILE_NAME, builderDataAssets.HISTORY]);
+      for (const row of builderDataAssets.retained(outDir, data.files)) {
+        logicalPaths.set(row.path, row.logical);
+        wrapperOnly.add(row.path);
+      }
+      verifyTextPrivacy(outDir, violations, logicalPaths, scan, wrapperOnly);
       fs.writeFileSync(path.join(view, '_headers'), geometryCacheHeaders(activeAndRetainedGeometry(view)), 'utf8');
       restampManifest(view);
       return finishWrappedVerify(scan.manifestRows().length, violations, hostFiles, 'dataIdentity', identityReport, await packagerHooks.verifyLogicalBundle(view));
-    });
+    }, { readonly: true });
   } catch (error) {
     if (!isBundleDataError(error, MissingKeyError)) throw error;
     return { ok: false, violations: [`immutable data: ${errorText(error)}`], gateReports: {}, file_count: 0 };
