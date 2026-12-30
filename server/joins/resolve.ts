@@ -2312,7 +2312,7 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
   });
   for (const j of graph.joins) chapterFrom(j.id);
   const keyOf = (id: string): string => chapterOf.get(id) ?? '\u0000' + startOf(id);
-  const chapterName = (id: string): string => chapterOf.get(id) ? `the chapter "${chapterOf.get(id)}"` : `the unnamed chapter of the branch ${startOf(id)}`;
+  const chapterName = (id: string): string => chapterOf.get(id) ? `the stage "${chapterOf.get(id)}"` : `the unnamed stage of the branch ${startOf(id)}`;
   const firstStep = new Map<string, number>(), firstAny = new Map<string, number>();
   graph.joins.forEach((j, i) => {
     const key = keyOf(j.id);
@@ -2331,7 +2331,7 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
   const chapterOrder = topoOrder(keys, feeds, true);
   const rank = new Map(chapterOrder.map((k, i) => [k, i]));
   for (const j of graph.joins) if (stepJoin(j.id)) for (const dep of deps(j)) if (stepJoin(dep) && (rank.get(keyOf(dep)) ?? 0) > (rank.get(keyOf(j.id)) ?? 0))
-    bad('CHAPTER_ORDER', j.id, `${j.id} is in ${chapterName(j.id)} and uses the result of ${dep}, in ${chapterName(dep)}, which also takes from ${chapterName(j.id)}: each chapter is walked whole before the next, so one of the two has to move`, [`put ${dep} in ${chapterName(j.id)}`, `put ${j.id} in ${chapterName(dep)}`]);
+    bad('CHAPTER_ORDER', j.id, `${j.id} is in ${chapterName(j.id)} and uses the result of ${dep}, in ${chapterName(dep)}, which also takes from ${chapterName(j.id)}: each stage is walked whole before the next, so one of the two has to move`, [`put ${dep} in ${chapterName(j.id)}`, `put ${j.id} in ${chapterName(dep)}`]);
 
   const nextInChain = (id: string): string | null => (uses.get(id) ?? []).find(u => u.role === 'base' && continues(byId.get(u.join) as Join) === id)?.join ?? null;
   const segStart = new Map<string, string>();
@@ -2353,7 +2353,7 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
     if (!hint || hint === 'early') continue;
     if (hint.scope === 'step') {
       if (!byId.has(hint.after)) bad('UNKNOWN_RESULT', j.id, `${j.id} is walked after ${hint.after}, which is not a join`);
-      else if (!stepJoin(j.id) || !stepJoin(hint.after) || keyOf(hint.after) !== keyOf(j.id)) bad('WALK_HINT', j.id, `step order names two played steps in the same chapter: ${j.id} after ${hint.after}`);
+      else if (!stepJoin(j.id) || !stepJoin(hint.after) || keyOf(hint.after) !== keyOf(j.id)) bad('WALK_HINT', j.id, `step order names two played steps in the same stage: ${j.id} after ${hint.after}`);
       else stepAfter.set(j.id, hint.after);
       continue;
     }
@@ -2367,11 +2367,11 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
       continue;
     }
     if (keyOf(hint.after) !== keyOf(j.id)) {
-      bad('WALK_HINT', j.id, `${j.id} is in ${chapterName(j.id)} and ${hint.after} in ${chapterName(hint.after)}: chapters are walked in their order, so walk.after orders branches within one chapter`, [`name a join of ${chapterName(j.id)}`, 'remove the walk hint']);
+      bad('WALK_HINT', j.id, `${j.id} is in ${chapterName(j.id)} and ${hint.after} in ${chapterName(hint.after)}: stages are walked in their order, so walk.after orders branches within one stage`, [`name a join of ${chapterName(j.id)}`, 'remove the walk hint']);
       continue;
     }
     if (segOf(hint.after) === seg) {
-      bad('WALK_HINT', j.id, `${hint.after} is in ${j.id}'s own branch`, ['name a join of another branch in this chapter']);
+      bad('WALK_HINT', j.id, `${hint.after} is in ${j.id}'s own branch`, ['name a join of another branch in this stage']);
       continue;
     }
     after.set(seg, segOf(hint.after));

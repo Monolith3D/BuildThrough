@@ -39,7 +39,7 @@ export function continuationProblems(graph: Graph, rows: readonly ContinuedRow[]
     if (!text.continues || told.has(row.join) || continuesNothing(graph, row.join, text.continues)) return;
     told.add(row.join);
     if (!row.follows || prior !== text.continues || before?.stage !== row.stage) {
-      errors.push({ code: 'NARRATION_CONTINUATION_INVALID', join: row.join, message: `${row.join} continues ${text.continues}, which must be the join emitted just before it in its chapter${prior ? ` (it follows ${prior})` : ''}` });
+      errors.push({ code: 'NARRATION_CONTINUATION_INVALID', join: row.join, message: `${row.join} continues ${text.continues}, which must be the join emitted just before it in its stage${prior ? ` (it follows ${prior})` : ''}` });
       return;
     }
     const owner = continuationOwner(graph, row.join) ?? prior, own = rests.get(row.join), page = rests.get(owner);

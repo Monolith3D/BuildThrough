@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { emptyGraph, normalizeJoin } from '../../server/joins/model.ts';
+import { gizmoView } from '../../core/gizmo-views.ts';
+import { emptyGraph, normalizeJoin, normalizeStepPresentation } from '../../server/joins/model.ts';
 import type { Problem } from '../../server/joins/model.ts';
 import { structure } from '../../server/joins/resolve.ts';
 import { OPS, WRITE_OPS } from '../../server/joins/api.ts';
@@ -188,6 +189,27 @@ test('the stdio catalogue exposes the 8 domain tools with top-level guidance saf
 
   const buildProps = tools.get('joins_build')?.inputSchema.properties;
   assert.match(buildProps?.['expectedRev']?.description ?? '', /ignored when storeOnly:true/);
+});
+
+test('the guide and the tools call a stage a stage, and describe what a camera takes', () => {
+  const repo = path.resolve(import.meta.dirname, '../..');
+  const run = spawnSync(process.execPath, ['scripts/joins_mcp.ts'], { cwd: repo, input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n', encoding: 'utf8', timeout: 30000 });
+  assert.equal(run.status, 0, run.stderr);
+  const { tools } = (JSON.parse(run.stdout.trim()) as { result: { tools: Tool[] } }).result;
+  const descriptions = (value: unknown): string[] => Array.isArray(value) ? value.flatMap(descriptions) : !value || typeof value !== 'object' ? []
+    : Object.entries(value).flatMap(([key, inner]) => key === 'description' && typeof inner === 'string' ? [inner] : descriptions(inner));
+  const fields = /presentation\.chapters|\bchapters\?|\bchapterOrder\?|\(or chapter, one is required\)|\bchapter,initialVisible\?|chapter is the name of the stage|graph \(rev, walk, chapters,/g;
+  for (const text of tools.flatMap(tool => descriptions(tool))) assert.doesNotMatch(text.replace(fields, ''), /chapter/i, text);
+  const authoring = fs.readFileSync(path.join(repo, 'docs', 'AUTHORING.md'), 'utf8');
+  assert.match(authoring, /names its stage in the field `chapter`/);
+  assert.doesNotMatch(authoring.replace(/`chapter`|"chapter":/g, ''), /chapter/i);
+
+  const camera = tools.find(tool => tool.name === 'joins_presentation')?.inputSchema.properties['camera']?.description ?? '';
+  for (const field of ['view', 'zoom', 'focus', 'projection', 'cover', 'heads', 'reason', 'protected', 'orientationLink']) assert.ok(camera.includes(field), `set-camera does not name ${field}`);
+  const problems: Problem[] = [], linked = normalizeStepPresentation({ camera: { orientationLink: { join: 'lid', transform: 'mirror-yz' }, reason: 'The same work on the other side.' } }, 'lid_right', problems);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(linked.camera?.orientationLink, { join: 'lid', transform: 'mirror-yz' });
+  assert.ok(gizmoView('GROUND(LEFT):FRONT+RIGHT'), 'the example of the guide is a view');
 });
 
 test('the MCP serves AUTHORING.md as a tool and resource, its opening as instructions, project preferences, and full CLI parity across the 8 annotated tools', () => {

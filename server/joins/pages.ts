@@ -132,7 +132,7 @@ export class BuildPages {
 
   private jump(step: GuideStep, part: string, was: Vec3, at: Vec3): void {
     if (isZero(sub(was, at), 1e-6) || this.problems.some(p => p.code === 'SCENE_JUMP' && p.join === step.join && p.sample === this.sm.sample.label)) return;
-    this.problems.push({ code: 'SCENE_JUMP', join: step.join, sample: this.sm.sample.label, message: `${occName(this.facts.model.project, part)} is shown at one spot when ${step.key} starts and the step needs it at another, ${Math.round(len(sub(at, was)))} mm away, with no move between: it would jump`, alternatives: ['build it in the chapter it is used in, or use it in a later chapter'] });
+    this.problems.push({ code: 'SCENE_JUMP', join: step.join, sample: this.sm.sample.label, message: `${occName(this.facts.model.project, part)} is shown at one spot when ${step.key} starts and the step needs it at another, ${Math.round(len(sub(at, was)))} mm away, with no move between: it would jump`, alternatives: ['build it in the stage it is used in, or use it in a later stage'] });
   }
 
   private beats(step: GuideStep, state: StepState): PlayedPage[] {
