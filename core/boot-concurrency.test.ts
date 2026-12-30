@@ -4,6 +4,9 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { must } from './checked.js';
+import { ensureMemberDrawing, loadMemberDrawing } from './generated-member-specs.js';
+import { datasetRow } from './state-doubles.support.ts';
+import { patientReader } from './patient-read.js';
 
 // The entry point the evaluated boot script hands back (core/boot.ts), typed by what this test
 // passes it: a stand-in loader and stand-in hooks.
@@ -19,7 +22,7 @@ const executable=parsed.statements.filter(node=>!ts.isImportDeclaration(node))
   +'\n;({loadDataset})';
 function deferred(){let resolve:((value?:unknown)=>void)|undefined,reject:((reason?:unknown)=>void)|undefined;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve:must(resolve,'resolve'),reject:must(reject,'reject')};}
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
+function fixture({sceneAssets=false,generated='frame',smartDescriptors={},members=false}:{members?:boolean;sceneAssets?:boolean;generated?:string;smartDescriptors?:Record<string,unknown>}={}){
   const events:string[]=[],imports:string[]=[],docs=deferred(),mesh=deferred(),narration=deferred(),sections=deferred(),hardware=deferred(),gantry=deferred();
   const ds={base:'p/',manifest:'manifest',lib:'p/shared.glb',id:'fixture',materialBindings:'bindings',faceGroups:'faces',smartObjects:'smart',...(generated?{generated}:{})};
   const manifest={one:{parts:[]}};
@@ -64,7 +67,10 @@ function fixture({sceneAssets=false,generated='frame',smartDescriptors={}}:{scen
     sizeShapes:new Map(),SIZE_SHAPES_FILE:'size_shapes.glb',
     readBuilderRoute:()=>({}),configurableMatrix:()=>false,MATRIX_STATE:ST,DATASETS:{},
     buildMeshLib:()=>{events.push('mesh-library');return new Map();},
-    MEMBERS_FILE:'members.json',generatedMembersFor:()=>[],parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
+    loadMemberDrawing, generatedMembersFor:()=>members?[{fasteners:[{library:'screw'}]}]:[],
+    loadMemberSections:async()=>{if(!events.includes('retry')) throw new Error('section unavailable');return {rail:{}};},
+    overlayGeneratedMembers:()=>{events.push('drawn');return {missing:[],fastenersMissing:[],replaced:[]};},
+    MEMBERS_FILE:'members.json',parseMemberSpecs:()=>[],setGeneratedMembers:()=>{},buildShared:(parts:unknown)=>{events.push('build');ST.builtParts=parts;},
     loadSceneAssetLibrary:()=>sceneAssets?(events.push('narration'),narration.promise):Promise.resolve([]),
     loadPartNames:note('names'),loadBuilderCopy:note('copy'),centerCells:note('center'),
     openProject:()=>({registry:new Map()}),allPartners:()=>[],refreshTransparentEdges(){},invalidate(){},syncFaceAppearances:note('faces'),loadLook:note('look'),
@@ -141,6 +147,16 @@ for(const failed of ['documents','mesh','narration','sections','gantry'] as cons
   f.settle();await rejected;await flush();
   assert.ok(!f.events.includes('faces'));
   if(failed!=='sections'&&failed!=='gantry') for(const event of ['build','names','guide']) assert.ok(!f.events.includes(event));
+});
+
+test('a section failure at boot leaves the drawing available to retry for STEP', async () => {
+  const f = fixture({ members: true });
+  f.settle();
+  await f.boot.loadDataset(f.loader, f.hooks);
+  assert.ok(!f.events.includes('drawn'));
+  f.events.push('retry');
+  await ensureMemberDrawing(datasetRow(f.ds), patientReader());
+  assert.ok(f.events.includes('drawn'));
 });
 
 test('empty projects request no resources',async()=>{

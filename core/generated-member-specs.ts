@@ -1,3 +1,6 @@
+import type { DatasetRow } from './datasets.js';
+import type { PatientReader } from './patient-read.js';
+
 export type MemberRotation = readonly (readonly number[])[];
 export interface MemberFastener { part: string; library: string; rotation: MemberRotation; translationMm: readonly number[] }
 
@@ -33,3 +36,22 @@ export function setGeneratedMembers(project: unknown, specs: readonly MemberSpec
 
 export const generatedMembersFor = (project: unknown): readonly MemberSpec[] => membersByProject.get(String(project || '')) || [];
 export const memberProfileIds = (specs: readonly MemberSpec[]): string[] => [...new Set(specs.map(spec => spec.profile))];
+
+const incomplete = new WeakMap<DatasetRow, () => Promise<void>>();
+
+export async function loadMemberDrawing(dataset: DatasetRow, draw: () => Promise<void>): Promise<void> {
+  incomplete.set(dataset, draw);
+  await draw();
+  if (incomplete.get(dataset) === draw) incomplete.delete(dataset);
+}
+
+export async function ensureMemberDrawing(dataset: DatasetRow, read: PatientReader): Promise<void> {
+  const draw = incomplete.get(dataset);
+  if (!draw) return;
+  try {
+    await read(() => draw());
+  } catch (cause) {
+    throw new Error('Some of its parts could not be loaded.', { cause });
+  }
+  if (incomplete.get(dataset) === draw) incomplete.delete(dataset);
+}

@@ -91,3 +91,22 @@ test('showcase preference',()=>{
   assert.equal(persistConfigureShowcaseEnabled(false,store),true);
   assert.equal(readConfigureShowcaseEnabled(store,()=>({matches:false}) as MediaQueryList),false,'explicit user preference persists');
 });
+
+test('blocked storage getters leave the showcase usable with the motion preference', () => {
+  const keys = ['localStorage', 'sessionStorage'] as const;
+  const previous = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
+  try {
+    for (const key of keys) Object.defineProperty(globalThis, key, {
+      configurable: true, get() { throw new DOMException('Site data blocked', 'SecurityError'); },
+    });
+    assert.equal(readConfigureShowcaseEnabled(), true);
+    assert.equal(readConfigureShowcaseEnabled(undefined, () => ({ matches: true }) as MediaQueryList), false);
+    assert.equal(persistConfigureShowcaseEnabled(false), false);
+  } finally {
+    keys.forEach((key, index) => {
+      const descriptor = previous[index];
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+});

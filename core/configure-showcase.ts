@@ -52,8 +52,9 @@ export function measureConfigureHomeView(fit: (() => unknown) | null | undefined
   return home;
 }
 
-export function readConfigureShowcaseEnabled(storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage, media: ((q: string) => MediaQueryList) | undefined = globalThis.matchMedia) {
+export function readConfigureShowcaseEnabled(storage?: Pick<Storage, 'getItem'> | null, media: ((q: string) => MediaQueryList) | undefined = globalThis.matchMedia) {
   try {
+    if (storage === undefined) storage = globalThis.localStorage;
     const raw = storage?.getItem(CONFIG_SHOWCASE_STORAGE_KEY);
     if (raw === '0' || raw === '1') return raw === '1';
   } catch (_) {}
@@ -61,8 +62,9 @@ export function readConfigureShowcaseEnabled(storage: Pick<Storage, 'getItem'> |
   return true;
 }
 
-export function persistConfigureShowcaseEnabled(enabled: boolean, storage: Pick<Storage, 'setItem'> | null = globalThis.localStorage) {
+export function persistConfigureShowcaseEnabled(enabled: boolean, storage?: Pick<Storage, 'setItem'> | null) {
   try {
+    if (storage === undefined) storage = globalThis.localStorage;
     storage?.setItem(CONFIG_SHOWCASE_STORAGE_KEY, enabled ? '1' : '0');
     return true;
   } catch (_) { return false; }
