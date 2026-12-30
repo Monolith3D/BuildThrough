@@ -212,60 +212,8 @@ function partnerStageUrl({ project, runs }: PartnerGuide, run: StageRun): string
   return builderRouteUrl({ ...route, code: cfgCode() || route.code, view: 'preview', stage: uniqueStageSlugs(runs.map(({ g }) => g)).get(run.g) || run.id, step: 0 }, { href: location.href, preserveBuilder: true, guide: project });
 }
 
-export function createStagesScreen(R: ReaderContext) {
-  const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, playGroup, getThumbs, getStageThumb, coversBeside,
-    setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables,
-    pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds,
-    stageRuns, histPush, gotoProjects, applyView } = R;
-
-  const collapsedParts = partCollapse();
-  let treeFailure: { dataset: typeof PROJECT_STATE.DS; reason: string } | null = null;
-  const renderBuildChoiceStrip = (hostId = 'buildChoiceStrip', sectioned = false): void => {
-    const host = $(hostId);
-    if (host) renderChoiceStripHost(host, CONFIGURATION_STATE.configured || hasResolvedBuild(), sectioned);
-  };
-  const exitBuilder = (): void => { exitSurface('builder'); };
-  const buildMembers = (): number[] => stageRuns().flatMap(run => run.members);
-  const currentTreeFailure = (): string => {
-    if (treeFailure && treeFailure.dataset !== PROJECT_STATE.DS) treeFailure = null;
-    return treeFailure ? treeFailure.reason : '';
-  };
-
-  let tileWaits = false;
-  function ensureDeliverablesTileData(): void {
-    if (BUILDER_DOCS_STATE._deliv || tileWaits) return;
-    tileWaits = true;
-    void R.loadDeliverables().then(() => {
-      tileWaits = false;
-      if (SURFACES_STATE.builderOn) buildBuildTiles();
-    });
-  }
-
-  function deliverablesTileState(): { meta: string } | null {
-    const tile = (meta: string) => ({ meta });
-    if (packageWithheld()) return tile('');
-    if (!BUILDER_DOCS_STATE._deliv) return tileWaits ? tile('Loading the files and the bill of materials…') : null;
-    if (BUILDER_DOCS_STATE._deliv.sourceFailed) return tile(Object.keys(BUILDER_DOCS_STATE._deliv.failures || {}).includes('bom') ? 'The bill of materials did not load. Open to try again' : 'Part of the download did not load. Open to try again');
-    const cats = configuredBom() as BomCategory[];
-    if (bomNativeIssue()) return tile('The bill of materials has a problem. Open to see it');
-    const files = offeredFileParts().length + generatedPackageFiles().length + Number(offeredWholeBuild());
-    const { lines, kitRows, kits } = R.bomCounts(cats);
-    return tile(deliverablesMeta({ files, lines, kits, kitRows, shops: hasShopLinks(cats) }));
-  }
-
-  function enterBuilder(): void {
-    R.bindResilienceActions();
-    R.forgetFailedLoad();
-    setSurfaces('builderOn', true);
-    setSurfaces('guideOn', false);
-    buildBuildTiles();
-    if (options.showBuilderCrumbs ? options.showBuilderCrumbs() : true)
-      setCrumbs('buildHd', [{ label: 'All projects', onClick: gotoProjects, to: 'projects' }, ...projectCrumbs(PROJECT_STATE.projKey, projectLabel())]);
-    enterSurface('builder', escapeKey(() => onBuilderEscape(R.api)));
-    syncBuildUrl();
-    setDocTitle();
-  }
-
+function createStageTileRenderer(R: ReaderContext) {
+  const { deliverables, stageRuns, labels, playGroup, histPush } = R
   const shownBy = new WeakMap<readonly BuildPage[], Map<number, Set<string>>>();
   function showsIn(shown: readonly BuildPage[], { start, end }: { start: number; end: number }): Set<string> {
     let runs = shownBy.get(shown);
@@ -327,6 +275,64 @@ export function createStagesScreen(R: ReaderContext) {
     });
     return { tile, isDone };
   }
+  return stageTileEl
+}
+
+export function createStagesScreen(R: ReaderContext) {
+  const { options, $, enterSurface, exitSurface, escapeKey, loadMatrix, enterConfig, getThumbs, getStageThumb, coversBeside,
+    setDocTitle, syncBuildUrl, projectLabel, onBuilderEscape, packageWithheld, offeredFileParts, offeredWholeBuild, guidedSetup, deliverables,
+    pathWithheld, labels, setCrumbs, hasResolvedBuild, hasProjectConfig, currentProjectSurfaceIds,
+    stageRuns, histPush, gotoProjects, applyView } = R;
+
+  const collapsedParts = partCollapse();
+  let treeFailure: { dataset: typeof PROJECT_STATE.DS; reason: string } | null = null;
+  const renderBuildChoiceStrip = (hostId = 'buildChoiceStrip', sectioned = false): void => {
+    const host = $(hostId);
+    if (host) renderChoiceStripHost(host, CONFIGURATION_STATE.configured || hasResolvedBuild(), sectioned);
+  };
+  const exitBuilder = (): void => { exitSurface('builder'); };
+  const buildMembers = (): number[] => stageRuns().flatMap(run => run.members);
+  const currentTreeFailure = (): string => {
+    if (treeFailure && treeFailure.dataset !== PROJECT_STATE.DS) treeFailure = null;
+    return treeFailure ? treeFailure.reason : '';
+  };
+
+  let tileWaits = false;
+  function ensureDeliverablesTileData(): void {
+    if (BUILDER_DOCS_STATE._deliv || tileWaits) return;
+    tileWaits = true;
+    void R.loadDeliverables().then(() => {
+      tileWaits = false;
+      if (SURFACES_STATE.builderOn) buildBuildTiles();
+    });
+  }
+
+  function deliverablesTileState(): { meta: string } | null {
+    const tile = (meta: string) => ({ meta });
+    if (packageWithheld()) return tile('');
+    if (!BUILDER_DOCS_STATE._deliv) return tileWaits ? tile('Loading the files and the bill of materials…') : null;
+    if (BUILDER_DOCS_STATE._deliv.sourceFailed) return tile(Object.keys(BUILDER_DOCS_STATE._deliv.failures || {}).includes('bom') ? 'The bill of materials did not load. Open to try again' : 'Part of the download did not load. Open to try again');
+    const cats = configuredBom() as BomCategory[];
+    if (bomNativeIssue()) return tile('The bill of materials has a problem. Open to see it');
+    const files = offeredFileParts().length + generatedPackageFiles().length + Number(offeredWholeBuild());
+    const { lines, kitRows, kits } = R.bomCounts(cats);
+    return tile(deliverablesMeta({ files, lines, kits, kitRows, shops: hasShopLinks(cats) }));
+  }
+
+  function enterBuilder(): void {
+    R.bindResilienceActions();
+    R.forgetFailedLoad();
+    setSurfaces('builderOn', true);
+    setSurfaces('guideOn', false);
+    buildBuildTiles();
+    if (options.showBuilderCrumbs ? options.showBuilderCrumbs() : true)
+      setCrumbs('buildHd', [{ label: 'All projects', onClick: gotoProjects, to: 'projects' }, ...projectCrumbs(PROJECT_STATE.projKey, projectLabel())]);
+    enterSurface('builder', escapeKey(() => onBuilderEscape(R.api)));
+    syncBuildUrl();
+    setDocTitle();
+  }
+
+  const stageTileEl = createStageTileRenderer(R)
 
   const questionsListed = (): boolean => guidedSetup() && hasProjectConfig() && !!MATRIX_STATE.MAT && hasQuestionnaire() && !R.introductionGuides() && !!projectSurfacePhase('builder.guide');
   function guideSections(): GuideSection[] {

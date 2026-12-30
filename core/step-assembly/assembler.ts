@@ -1,5 +1,5 @@
 import type { Oc } from './kernel.js';
-import type { EmbindObject, STEPControl_Reader, StepData_StepModel, TDF_Label, TopAbs_ShapeEnumValues, TopoDS_Edge, TopoDS_Shape, gp_Dir, gp_Pnt } from './occt-types.js';
+import type { EmbindObject, Message_ProgressRange, TopLoc_Location, STEPControl_Reader, StepData_StepModel, TDF_Label, TopAbs_ShapeEnumValues, TopoDS_Edge, TopoDS_Shape, gp_Dir, gp_Pnt } from './occt-types.js';
 import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.js';
 import { readStepStructure, type StepItemColor, type StepLeaf, type StepStructure } from './step-structure.js';
 import { MATCH_TOLERANCE_MM, fileFrame, matchParts, partKey } from './match.js';
@@ -303,6 +303,268 @@ function solveCentreFrame(
   return best;
 }
 
+async function fetchSources(input: AssemblyInput, io: AssemblyIO, stats: AssemblyStats): Promise<ReadSource[]> {
+  let fetched = 0;
+  let fetchedBytes = 0;
+  const fetches = new Map<string, Promise<Uint8Array>>();
+  const fetchOnce = (url: string) => {
+    let pending = fetches.get(url);
+    if (!pending) {
+      pending = io.fetchFile(url).then(bytes => {
+        fetchedBytes += bytes.length;
+        return bytes;
+      });
+      fetches.set(url, pending);
+    }
+    return pending;
+  };
+  const sources: ReadSource[] = await Promise.all((input.sources || []).map(async source => {
+    const stat: SourceStat = { url: source.url, id: sourceId(source), folder: source.folder, label: source.label, bytes: 0, parts: 0, placed: 0, notInBuild: 0, hidden: 0, frameScore: 0, centred: 0, colors: 0, colorsLost: 0 };
+    stats.sources.push(stat);
+    let bytes: Uint8Array | null = null;
+    try {
+      bytes = await fetchOnce(source.url);
+      stat.bytes = bytes.length;
+    } catch (error) {
+      stat.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      io.progress?.({ phase: 'files', done: ++fetched, total: (input.sources || []).length, bytes: fetchedBytes, label: source.label });
+    }
+    return { source, stat, bytes, leaves: [], colors: new Map(), frame: null, matched: [], members: new Set<number>() };
+  }));
+  return sources
+}
+
+function sourceGeometry(oc: Oc, o: <T>(value: T) => T, progress: () => Message_ProgressRange, location: (matrix: Matrix16) => TopLoc_Location) {
+  const worldBox = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[], rough = false): number[] | null => {
+    const box = o(new oc.Bnd_Box());
+    for (const { shape, matrix } of placed) {
+      if (!shape) return null;
+      const moved = o(shape.Moved(location(matrix), false));
+      if (rough) oc.BRepBndLib.Add(moved, box, false); else oc.BRepBndLib.AddOptimal(moved, box, false, false);
+    }
+    return box.IsVoid() ? null : [box.GetXMin(), box.GetYMin(), box.GetZMin(), box.GetXMax(), box.GetYMax(), box.GetZMax()];
+  };
+  const worldCentre = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[]): number[] | null => {
+    const b = worldBox(placed);
+    return b ? boxCentre(b) : null;
+  };
+  const boxOf = (shape: TopoDS_Shape | null, matrix: Matrix16): number[] | null => worldBox([{ shape, matrix }]);
+  const kernelFiles = new Map<string, KernelFile | null>(), transferred = new Map<string, TopoDS_Shape | null>();
+  const transfer = (file: KernelFile, rank: number): TopoDS_Shape | null => {
+    const before = file.reader.NbShapes();
+    return file.reader.TransferEntity(o(file.model.Value(rank)), progress()) && file.reader.NbShapes() > before ? o(file.reader.Shape(file.reader.NbShapes())) : null;
+  };
+  const shapeOf = (read: ReadSource, leaf: StepLeaf): TopoDS_Shape | null => {
+    const key = labelKey(read, leaf);
+    let file = kernelFiles.get(read.source.url), shape = transferred.get(key);
+    if (file === undefined) {
+      file = null;
+      if (read.bytes) {
+        const path = '/source.step';
+        oc.FS.writeFile(path, read.bytes);
+        const reader = o(new oc.STEPControl_Reader()), status = reader.ReadFile(path);
+        oc.FS.unlink(path);
+        if (status === oc.IFSelect_ReturnStatus.IFSelect_RetDone) file = { reader, model: o(reader.StepModel()) };
+      }
+      kernelFiles.set(read.source.url, file);
+    }
+    if (shape === undefined) transferred.set(key, shape = file ? transfer(file, leaf.rank) : null);
+    if (!file) read.stat.error ??= 'the kernel could not read it';
+    read.hollow = !shape && read.hollow !== false;
+    return shape;
+  };
+
+  const fits = new Map<string, Matrix16 | null>(), meshIds = new Map<readonly number[], number>();
+  const shapePoints = (shape: TopoDS_Shape): Float64Array => {
+    o(new oc.BRepMesh_IncrementalMesh(shape, 0.05, false, 0.3, false)).Perform(progress());
+    const out: number[] = [];
+    const faces = o(new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE));
+    while (faces.More()) {
+      const where = o(new oc.TopLoc_Location());
+      const mesh = oc.BRep_Tool.Triangulation(o(oc.TopoDS.Face(o(faces.Current()))), where, 0);
+      if (mesh) {
+        o(mesh);
+        const move = where.IsIdentity() ? null : o(where.Transformation());
+        for (let n = 1; n <= mesh.NbNodes(); n++) {
+          const node = o(mesh.Node(n));
+          const p = move ? o(node.Transformed(move)) : node;
+          out.push(p.X(), p.Y(), p.Z());
+        }
+      }
+      faces.Next();
+    }
+    oc.BRepTools.Clean(shape, true);
+    return Float64Array.from(out);
+  };
+  const fitted = (read: ReadSource, leaf: StepLeaf, points: readonly number[]): Matrix16 | null => {
+    let mesh = meshIds.get(points);
+    if (mesh === undefined) {
+      mesh = meshIds.size;
+      meshIds.set(points, mesh);
+    }
+    const key = labelKey(read, leaf) + '|' + mesh, known = fits.get(key);
+    if (known !== undefined) return known;
+    const shape = shapeOf(read, leaf);
+    const frame = shape ? registerRigid(shapePoints(shape), Float64Array.from(points), MESH_FIT_MM)?.matrix ?? null : null;
+    fits.set(key, frame);
+    return frame;
+  };
+
+  return { shapeOf, transfer, kernelFiles, fitted, worldCentre, worldBox, boxOf }
+}
+
+function matchSources(sources: ReadSource[], parts: readonly BuildPart[], geometry: ReturnType<typeof sourceGeometry>) {
+  const { shapeOf, worldCentre } = geometry
+  const matchable = parts.flatMap((part, index) => part.at ? [{ key: part.key, matrix: part.at, index }] : []);
+  const centred = matchable.some(candidate => at(parts, candidate.index).center);
+  const positionOf = new Map(matchable.map((candidate, j) => [candidate.index, j]));
+  const structures = new Map<string, StepStructure | string>(), claimed = new Set<number>();
+  for (const read of sources) {
+    if (!read.bytes) continue;
+    let structure = structures.get(read.source.url);
+    if (structure === undefined) {
+      try {
+        structure = readStepStructure(latin1.decode(read.bytes));
+        if (!structure.leaves.length) structure = 'it holds no part';
+      } catch (error) {
+        structure = 'not a readable STEP file (' + (error instanceof Error ? error.message : String(error)) + ')';
+      }
+      structures.set(read.source.url, structure);
+    }
+    if (typeof structure === 'string') {
+      read.stat.error = structure;
+      read.bytes = null;
+      continue;
+    }
+    read.leaves = structure.leaves;
+    read.colors = structure.colors;
+    read.stat.parts = read.leaves.length;
+    read.matched = read.leaves.map(() => -1);
+    const leaves = read.leaves.map(leaf => ({ key: leafKey(leaf), matrix: leaf.matrix }));
+    const id = sourceId(read.source);
+    if (read.source.seats) {
+      const seatAt = read.source.seatAt, leftOut = matchable.filter(({ index }) => at(parts, index).file === id && !at(parts, index).shown), taken = new Set<number>();
+      if (!seatAt || !leftOut.length) continue;
+      matchParts(leaves, leftOut, seatAt, taken, { sameAxes: true }).forEach((i, l) => { if (i >= 0) read.matched[l] = at(leftOut, i).index; });
+      matchSourceCentres(read, seatAt, parts, leftOut, taken, shapeOf, worldCentre);
+      continue;
+    }
+    const free = matchable.filter((_, j) => !claimed.has(j));
+    const own = free.filter(candidate => at(parts, candidate.index).file === id);
+    const pool = own.length ? own : free;
+    const frame = fileFrame(leaves, pool);
+    read.stat.frameScore = frame.score;
+    const matchIn = (matrix: Matrix16, origins: boolean) => {
+      read.frame = matrix;
+      const byOrigin = (sameAxes: boolean) => {
+        const rest = leaves.flatMap((_, l) => at(read.matched, l) < 0 ? [l] : []);
+        matchParts(rest.map(l => at(leaves, l)), matchable, matrix, claimed, { sameAxes }).forEach((i, k) => {
+          if (i >= 0) read.matched[at(rest, k)] = at(matchable, i).index;
+        });
+      };
+      if (centred) {
+        byOrigin(true);
+        matchSourceCentres(read, matrix, parts, matchable, claimed, shapeOf, worldCentre);
+      }
+      if (origins) byOrigin(false);
+    };
+    if (frame.matrix) matchIn(frame.matrix, true);
+    const placed = () => read.matched.filter(i => i >= 0).length;
+    if (centred && placed() * 2 < read.leaves.length) {
+      const byCentre = solveCentreFrame(read, pool, parts, shapeOf, worldCentre);
+      if (byCentre && byCentre.score > placed()) {
+        read.matched.forEach(i => { if (i >= 0) claimed.delete(must(positionOf.get(i), 'a claimed part')); });
+        read.matched = read.leaves.map(() => -1);
+        read.members.clear();
+        read.stat.centred = 0;
+        read.stat.frameScore = byCentre.score;
+        matchIn(byCentre.matrix, false);
+      }
+    }
+  }
+
+}
+
+function matchReusableParts(sources: ReadSource[], parts: readonly BuildPart[], stats: AssemblyStats, geometry: ReturnType<typeof sourceGeometry>) {
+  const { shapeOf, fitted, worldBox, boxOf } = geometry
+  const covered = new Set<number>();
+  const seated: { key: string; shape: TopoDS_Shape | null; matrix: Matrix16; rough: number[]; box?: number[] | null }[] = [];
+  const exactBox = (part: typeof seated[number]): number[] | null => part.box === undefined ? part.box = boxOf(part.shape, part.matrix) : part.box;
+  const seatedAt = (box: readonly number[]): boolean => seated.some(part => {
+    const exact = boxAround(part.rough, box) ? exactBox(part) : null;
+    return !!exact && boxMatches(exact, box);
+  });
+  sources.forEach(read => {
+    const seatAt = read.source.seatAt;
+    if (!read.source.seats || !seatAt || !read.bytes) return;
+    read.leaves.forEach((leaf, l) => {
+      if (at(read.matched, l) >= 0) return;
+      const shape = shapeOf(read, leaf), matrix = multiply(seatAt, leaf.matrix), rough = worldBox([{ shape, matrix }], true);
+      if (rough) seated.push({ key: leafKey(leaf), shape, matrix, rough });
+    });
+  });
+  if (seated.length) sources.forEach(read => {
+    if (read.source.seats || !read.bytes || !read.frame) return;
+    const frame = read.frame;
+    read.leaves.forEach((leaf, l) => {
+      const i = at(read.matched, l);
+      if (i < 0) return;
+      const box = boxOf(shapeOf(read, leaf), multiply(frame, leaf.matrix));
+      if (!box || !seatedAt(box)) return;
+      read.matched[l] = -1;
+      covered.add(i);
+      read.stat.covered = (read.stat.covered || 0) + 1;
+    });
+  });
+
+  const placedParts = new Set<number>(), library = new Map<string, { read: ReadSource; leaf: StepLeaf }[]>();
+  sources.forEach(read => {
+    read.matched.forEach(i => { if (i >= 0) placedParts.add(i); });
+    if (read.bytes) read.leaves.forEach(leaf => {
+      const key = leafKey(leaf), known = library.get(key);
+      if (!known) library.set(key, [{ read, leaf }]);
+      else if (!known.some(item => item.read.source.url === read.source.url && item.leaf.definition === leaf.definition)) known.push({ read, leaf });
+    });
+  });
+  const failed = new Set(sources.filter(read => !read.bytes).map(read => sourceId(read.source)));
+  const reuse = new Map<number, { read: ReadSource; leaf: StepLeaf; frame?: Matrix16 }>(), unfitted: number[] = [];
+  parts.forEach((part, i) => {
+    if (!part.shown || placedParts.has(i) || covered.has(i) || !part.placements.length) return;
+    const named = part.file && failed.has(part.file) ? undefined : library.get(part.key);
+    if (named && part.meshPoints) {
+      let found: { read: ReadSource; leaf: StepLeaf; frame: Matrix16 } | undefined;
+      for (const item of named) {
+        const frame = fitted(item.read, item.leaf, part.meshPoints);
+        if (frame) {
+          found = { ...item, frame };
+          break;
+        }
+      }
+      if (found) reuse.set(i, found); else unfitted.push(i);
+      return;
+    }
+    const from = named?.[0], centre = part.center;
+    if (centre && seated.some(other => {
+      const box = other.key === part.key ? exactBox(other) : null;
+      return !!box && dist3(boxCentre(box), centre) <= MATCH_TOLERANCE_MM;
+    })) {
+      covered.add(i);
+      return;
+    }
+    if (from && part.at && seated.length) {
+      const box = boxOf(shapeOf(from.read, from.leaf), part.at);
+      if (box && seatedAt(box)) {
+        covered.add(i);
+        return;
+      }
+    }
+    if (from) reuse.set(i, from); else stats.unplaced.push(i);
+  });
+  if (unfitted.length) stats.unfitted = unfitted;
+  return reuse
+}
+
 export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO): Promise<{ step: Uint8Array; stats: AssemblyStats }> {
   const scope = new Scope();
   const o = <T>(value: T) => scope.own(value);
@@ -348,259 +610,18 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
     const place = (parent: TDF_Label, part: TDF_Label, name: string, matrix: Matrix16) => {
       setName(o(shapes.AddComponent(parent, part, location(matrix))), name);
     };
-    const worldBox = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[], rough = false): number[] | null => {
-      const box = o(new oc.Bnd_Box());
-      for (const { shape, matrix } of placed) {
-        if (!shape) return null;
-        const moved = o(shape.Moved(location(matrix), false));
-        if (rough) oc.BRepBndLib.Add(moved, box, false); else oc.BRepBndLib.AddOptimal(moved, box, false, false);
-      }
-      return box.IsVoid() ? null : [box.GetXMin(), box.GetYMin(), box.GetZMin(), box.GetXMax(), box.GetYMax(), box.GetZMax()];
-    };
-    const worldCentre = (placed: readonly { shape: TopoDS_Shape | null; matrix: Matrix16 }[]): number[] | null => {
-      const b = worldBox(placed);
-      return b ? boxCentre(b) : null;
-    };
-    const boxOf = (shape: TopoDS_Shape | null, matrix: Matrix16): number[] | null => worldBox([{ shape, matrix }]);
-
     const parts = input.parts || [];
-    const matchable = parts.flatMap((part, index) => part.at ? [{ key: part.key, matrix: part.at, index }] : []);
     let t = now();
-    let fetched = 0;
-    let fetchedBytes = 0;
-    const fetches = new Map<string, Promise<Uint8Array>>();
-    const fetchOnce = (url: string) => {
-      let pending = fetches.get(url);
-      if (!pending) {
-        pending = io.fetchFile(url).then(bytes => {
-          fetchedBytes += bytes.length;
-          return bytes;
-        });
-        fetches.set(url, pending);
-      }
-      return pending;
-    };
-    const sources: ReadSource[] = await Promise.all((input.sources || []).map(async source => {
-      const stat: SourceStat = { url: source.url, id: sourceId(source), folder: source.folder, label: source.label, bytes: 0, parts: 0, placed: 0, notInBuild: 0, hidden: 0, frameScore: 0, centred: 0, colors: 0, colorsLost: 0 };
-      stats.sources.push(stat);
-      let bytes: Uint8Array | null = null;
-      try {
-        bytes = await fetchOnce(source.url);
-        stat.bytes = bytes.length;
-      } catch (error) {
-        stat.error = error instanceof Error ? error.message : String(error);
-      } finally {
-        io.progress?.({ phase: 'files', done: ++fetched, total: (input.sources || []).length, bytes: fetchedBytes, label: source.label });
-      }
-      return { source, stat, bytes, leaves: [], colors: new Map(), frame: null, matched: [], members: new Set<number>() };
-    }));
+    const sources = await fetchSources(input, io, stats)
     mark('fetchFiles', t);
     const inVain = () => io.whole === true && lacksParts(input, stats);
     if (inVain()) return { step: new Uint8Array(), stats };
     t = now();
 
-    const kernelFiles = new Map<string, KernelFile | null>(), transferred = new Map<string, TopoDS_Shape | null>();
-    const transfer = (file: KernelFile, rank: number): TopoDS_Shape | null => {
-      const before = file.reader.NbShapes();
-      return file.reader.TransferEntity(o(file.model.Value(rank)), progress()) && file.reader.NbShapes() > before ? o(file.reader.Shape(file.reader.NbShapes())) : null;
-    };
-    const shapeOf = (read: ReadSource, leaf: StepLeaf): TopoDS_Shape | null => {
-      const key = labelKey(read, leaf);
-      let file = kernelFiles.get(read.source.url), shape = transferred.get(key);
-      if (file === undefined) {
-        file = null;
-        if (read.bytes) {
-          const path = '/source.step';
-          oc.FS.writeFile(path, read.bytes);
-          const reader = o(new oc.STEPControl_Reader()), status = reader.ReadFile(path);
-          oc.FS.unlink(path);
-          if (status === oc.IFSelect_ReturnStatus.IFSelect_RetDone) file = { reader, model: o(reader.StepModel()) };
-        }
-        kernelFiles.set(read.source.url, file);
-      }
-      if (shape === undefined) transferred.set(key, shape = file ? transfer(file, leaf.rank) : null);
-      if (!file) read.stat.error ??= 'the kernel could not read it';
-      read.hollow = !shape && read.hollow !== false;
-      return shape;
-    };
-
-    const centred = matchable.some(candidate => at(parts, candidate.index).center);
-    const positionOf = new Map(matchable.map((candidate, j) => [candidate.index, j]));
-    const structures = new Map<string, StepStructure | string>(), claimed = new Set<number>();
-    for (const read of sources) {
-      if (!read.bytes) continue;
-      let structure = structures.get(read.source.url);
-      if (structure === undefined) {
-        try {
-          structure = readStepStructure(latin1.decode(read.bytes));
-          if (!structure.leaves.length) structure = 'it holds no part';
-        } catch (error) {
-          structure = 'not a readable STEP file (' + (error instanceof Error ? error.message : String(error)) + ')';
-        }
-        structures.set(read.source.url, structure);
-      }
-      if (typeof structure === 'string') {
-        read.stat.error = structure;
-        read.bytes = null;
-        continue;
-      }
-      read.leaves = structure.leaves;
-      read.colors = structure.colors;
-      read.stat.parts = read.leaves.length;
-      read.matched = read.leaves.map(() => -1);
-      const leaves = read.leaves.map(leaf => ({ key: leafKey(leaf), matrix: leaf.matrix }));
-      const id = sourceId(read.source);
-      if (read.source.seats) {
-        const seatAt = read.source.seatAt, leftOut = matchable.filter(({ index }) => at(parts, index).file === id && !at(parts, index).shown), taken = new Set<number>();
-        if (!seatAt || !leftOut.length) continue;
-        matchParts(leaves, leftOut, seatAt, taken, { sameAxes: true }).forEach((i, l) => { if (i >= 0) read.matched[l] = at(leftOut, i).index; });
-        matchSourceCentres(read, seatAt, parts, leftOut, taken, shapeOf, worldCentre);
-        continue;
-      }
-      const free = matchable.filter((_, j) => !claimed.has(j));
-      const own = free.filter(candidate => at(parts, candidate.index).file === id);
-      const pool = own.length ? own : free;
-      const frame = fileFrame(leaves, pool);
-      read.stat.frameScore = frame.score;
-      const matchIn = (matrix: Matrix16, origins: boolean) => {
-        read.frame = matrix;
-        const byOrigin = (sameAxes: boolean) => {
-          const rest = leaves.flatMap((_, l) => at(read.matched, l) < 0 ? [l] : []);
-          matchParts(rest.map(l => at(leaves, l)), matchable, matrix, claimed, { sameAxes }).forEach((i, k) => {
-            if (i >= 0) read.matched[at(rest, k)] = at(matchable, i).index;
-          });
-        };
-        if (centred) {
-          byOrigin(true);
-          matchSourceCentres(read, matrix, parts, matchable, claimed, shapeOf, worldCentre);
-        }
-        if (origins) byOrigin(false);
-      };
-      if (frame.matrix) matchIn(frame.matrix, true);
-      const placed = () => read.matched.filter(i => i >= 0).length;
-      if (centred && placed() * 2 < read.leaves.length) {
-        const byCentre = solveCentreFrame(read, pool, parts, shapeOf, worldCentre);
-        if (byCentre && byCentre.score > placed()) {
-          read.matched.forEach(i => { if (i >= 0) claimed.delete(must(positionOf.get(i), 'a claimed part')); });
-          read.matched = read.leaves.map(() => -1);
-          read.members.clear();
-          read.stat.centred = 0;
-          read.stat.frameScore = byCentre.score;
-          matchIn(byCentre.matrix, false);
-        }
-      }
-    }
-
-    const covered = new Set<number>();
-    const seated: { key: string; shape: TopoDS_Shape | null; matrix: Matrix16; rough: number[]; box?: number[] | null }[] = [];
-    const exactBox = (part: typeof seated[number]): number[] | null => part.box === undefined ? part.box = boxOf(part.shape, part.matrix) : part.box;
-    const seatedAt = (box: readonly number[]): boolean => seated.some(part => {
-      const exact = boxAround(part.rough, box) ? exactBox(part) : null;
-      return !!exact && boxMatches(exact, box);
-    });
-    sources.forEach(read => {
-      const seatAt = read.source.seatAt;
-      if (!read.source.seats || !seatAt || !read.bytes) return;
-      read.leaves.forEach((leaf, l) => {
-        if (at(read.matched, l) >= 0) return;
-        const shape = shapeOf(read, leaf), matrix = multiply(seatAt, leaf.matrix), rough = worldBox([{ shape, matrix }], true);
-        if (rough) seated.push({ key: leafKey(leaf), shape, matrix, rough });
-      });
-    });
-    if (seated.length) sources.forEach(read => {
-      if (read.source.seats || !read.bytes || !read.frame) return;
-      const frame = read.frame;
-      read.leaves.forEach((leaf, l) => {
-        const i = at(read.matched, l);
-        if (i < 0) return;
-        const box = boxOf(shapeOf(read, leaf), multiply(frame, leaf.matrix));
-        if (!box || !seatedAt(box)) return;
-        read.matched[l] = -1;
-        covered.add(i);
-        read.stat.covered = (read.stat.covered || 0) + 1;
-      });
-    });
-
-    const fits = new Map<string, Matrix16 | null>(), meshIds = new Map<readonly number[], number>();
-    const shapePoints = (shape: TopoDS_Shape): Float64Array => {
-      o(new oc.BRepMesh_IncrementalMesh(shape, 0.05, false, 0.3, false)).Perform(progress());
-      const out: number[] = [];
-      const faces = o(new oc.TopExp_Explorer(shape, oc.TopAbs_ShapeEnum.TopAbs_FACE));
-      while (faces.More()) {
-        const where = o(new oc.TopLoc_Location());
-        const mesh = oc.BRep_Tool.Triangulation(o(oc.TopoDS.Face(o(faces.Current()))), where, 0);
-        if (mesh) {
-          o(mesh);
-          const move = where.IsIdentity() ? null : o(where.Transformation());
-          for (let n = 1; n <= mesh.NbNodes(); n++) {
-            const node = o(mesh.Node(n));
-            const p = move ? o(node.Transformed(move)) : node;
-            out.push(p.X(), p.Y(), p.Z());
-          }
-        }
-        faces.Next();
-      }
-      oc.BRepTools.Clean(shape, true);
-      return Float64Array.from(out);
-    };
-    const fitted = (read: ReadSource, leaf: StepLeaf, points: readonly number[]): Matrix16 | null => {
-      let mesh = meshIds.get(points);
-      if (mesh === undefined) {
-        mesh = meshIds.size;
-        meshIds.set(points, mesh);
-      }
-      const key = labelKey(read, leaf) + '|' + mesh, known = fits.get(key);
-      if (known !== undefined) return known;
-      const shape = shapeOf(read, leaf);
-      const frame = shape ? registerRigid(shapePoints(shape), Float64Array.from(points), MESH_FIT_MM)?.matrix ?? null : null;
-      fits.set(key, frame);
-      return frame;
-    };
-
-    const placedParts = new Set<number>(), library = new Map<string, { read: ReadSource; leaf: StepLeaf }[]>();
-    sources.forEach(read => {
-      read.matched.forEach(i => { if (i >= 0) placedParts.add(i); });
-      if (read.bytes) read.leaves.forEach(leaf => {
-        const key = leafKey(leaf), known = library.get(key);
-        if (!known) library.set(key, [{ read, leaf }]);
-        else if (!known.some(item => item.read.source.url === read.source.url && item.leaf.definition === leaf.definition)) known.push({ read, leaf });
-      });
-    });
-    const failed = new Set(sources.filter(read => !read.bytes).map(read => sourceId(read.source)));
-    const reuse = new Map<number, { read: ReadSource; leaf: StepLeaf; frame?: Matrix16 }>(), unfitted: number[] = [];
-    parts.forEach((part, i) => {
-      if (!part.shown || placedParts.has(i) || covered.has(i) || !part.placements.length) return;
-      const named = part.file && failed.has(part.file) ? undefined : library.get(part.key);
-      if (named && part.meshPoints) {
-        let found: { read: ReadSource; leaf: StepLeaf; frame: Matrix16 } | undefined;
-        for (const item of named) {
-          const frame = fitted(item.read, item.leaf, part.meshPoints);
-          if (frame) {
-            found = { ...item, frame };
-            break;
-          }
-        }
-        if (found) reuse.set(i, found); else unfitted.push(i);
-        return;
-      }
-      const from = named?.[0], centre = part.center;
-      if (centre && seated.some(other => {
-        const box = other.key === part.key ? exactBox(other) : null;
-        return !!box && dist3(boxCentre(box), centre) <= MATCH_TOLERANCE_MM;
-      })) {
-        covered.add(i);
-        return;
-      }
-      if (from && part.at && seated.length) {
-        const box = boxOf(shapeOf(from.read, from.leaf), part.at);
-        if (box && seatedAt(box)) {
-          covered.add(i);
-          return;
-        }
-      }
-      if (from) reuse.set(i, from); else stats.unplaced.push(i);
-    });
-    if (unfitted.length) stats.unfitted = unfitted;
+    const sourceShapes = sourceGeometry(oc, o, progress, location)
+    const { shapeOf, transfer, kernelFiles } = sourceShapes
+    matchSources(sources, parts, sourceShapes)
+    const reuse = matchReusableParts(sources, parts, stats, sourceShapes)
     mark('matchFiles', t);
 
     const subShapes = (shape: TopoDS_Shape, kind: 'TopAbs_SOLID' | 'TopAbs_FACE') => {
