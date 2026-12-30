@@ -80,7 +80,10 @@ export async function verify(project: string, fields: Json, onProgress: (text: s
   const asked = fields['only'] === undefined ? Object.keys(checks) : String(fields['only']).split(','), unknown = asked.filter(name => !(name in checks));
   if (unknown.length) refuse('BAD_SHAPE', `no check ${unknown.join(', ')}`, { alternatives: Object.keys(checks) });
   fs.mkdirSync(kept, { recursive: true });
-  for (const old of fs.globSync(path.join(kept, 'run-*'))) if (Date.now() - fs.statSync(old).mtimeMs > 86_400_000) fs.rmSync(old, { recursive: true, force: true });
+  for (const name of fs.readdirSync(kept).filter(entry => entry.startsWith('run-'))) {
+    const old = path.join(kept, name), stat = fs.statSync(old, { throwIfNoEntry: false });
+    if (stat && Date.now() - stat.mtimeMs > 86_400_000) fs.rmSync(old, { recursive: true, force: true });
+  }
   const scratch = fs.mkdtempSync(path.join(kept, 'run-'));
   const state = path.join(kept, 'passed.json'), stamp = digest([['engine', engineStamp(pluginsRoots())], ...projectFolders().flatMap(({ folder: own }) => [...stampsOf(own)])]);
   const readPassed = (): Record<string, string> => fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) as Record<string, string> : {}, passed = readPassed(), ran: Record<string, string | undefined> = {}, results: Record<string, Json> = {};

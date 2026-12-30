@@ -153,11 +153,12 @@ function halt(): boolean {
   return [...workers].some(w => w.job);
 }
 
+const isProject = (word: string | undefined): boolean => { try { return projectFolders().some(({ id }) => id === word); } catch { return false; } };
 function light({ command, words }: Request): Reply | null {
   if (command === 'help') return { ok: true, text: HELP };
   if (command === 'ops') return ops();
   if (command === 'schema') return schema(words[0]);
-  if (command === 'guide') return projectFolders().some(({ id }) => id === words[0]) ? null : guideSection(words.join(' ') || undefined);
+  if (command === 'guide') return words.length === 1 && isProject(words[0]) ? null : guideSection(words.join(' ') || undefined);
   if (command === 'daemon' && words[0] !== 'stop') {
     return render({ ok: true, op: 'daemon', engine, data: { pid: process.pid, socket, minutes: Math.round((Date.now() - started) / 60000), waiting: queue.length, workers: [...workers].map(w => ({ pid: w.child.pid, lane: w.lane, proving: w.proving, ...(w.job ? { command: w.job.request.command, seconds: Math.round((Date.now() - w.job.started) / 1000) } : {}) })) }, problems: [] });
   }
