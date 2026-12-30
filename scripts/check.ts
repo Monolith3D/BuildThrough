@@ -62,7 +62,7 @@ async function withTempDir<T>(prefix: string, body: (dir: string) => Promise<T>)
 }
 
 const running = new Set<ChildProcess>();
-let leader = false, stopping = false, ending: NodeJS.Signals | null = null;
+let leader = false, stopping = false, failedFast = false, ending: NodeJS.Signals | null = null;
 export function stopRunning(signal: NodeJS.Signals = 'SIGTERM'): void {
   if (!running.size) return;
   if (leader) {
@@ -98,7 +98,7 @@ const print = (text: string): void => {
 
 export async function run(label: string, command: string[], options: { cwd?: string; verdict?: boolean; env?: NodeJS.ProcessEnv } = {}): Promise<CheckRow> {
   print(`\n[${label}]`);
-  if (stopping) return { label, command, ok: false, scope: STOPPED };
+  if (stopping || failedFast) return { label, command, ok: false, scope: skipped() };
   const started = performance.now();
   return withTempDir('builder-check-output-', async holder => {
     const capture = path.join(holder, 'output.txt'), fd = fs.openSync(capture, 'w+');
@@ -191,7 +191,7 @@ async function urlRead(url: string, timeoutMs: number): Promise<Buffer> {
 export async function httpSmoke(node: string, site?: string | null): Promise<boolean> {
   print('\n[HTTP boot smoke]');
   const port = await freePort();
-  if (stopping) return false;
+  if (stopping || failedFast) return false;
   const beside = liveProjectFolders(site);
   return withTempDir('builder-check-smoke-', async holder => {
     const logFile = path.join(holder, 'server.log');
@@ -586,9 +586,13 @@ function checkArguments(argv: string[]) {
   return { parser, args, lowerLint, full, affected, report, problem: bad?.[1] ?? null };
 }
 
-const STOPPED = 'not run: the check was stopped';
+const skipped = (): string => stopping ? 'not run: the check was stopped' : 'not run: an earlier row failed (--fail-fast)';
 
 export async function main(argv: string[], checkout: Checkout | null = null): Promise<number> {
+  try { return await runChecks(argv, checkout); } finally { stopping = failedFast = false; }
+}
+
+async function runChecks(argv: string[], checkout: Checkout | null): Promise<number> {
   const { parser, args, lowerLint, full, affected, report, problem } = checkArguments(argv);
   const usageError = (msg: string): number => {
     process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
@@ -674,18 +678,17 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
 
       type Lane = Promise<[CheckRow, string[]]>;
       const lanes: Lane[] = [];
-      let stopped = false;
       const lane = (label: string, after: Promise<unknown> | undefined, step: () => CheckRow | Promise<CheckRow>): Lane => {
         const pending = block.run([], async (): Promise<[CheckRow, string[]]> => {
           await after;
-          if (stopped || stopping) {
-            const scope = stopping ? STOPPED : 'not run: an earlier row failed (--fail-fast)';
+          if (failedFast || stopping) {
+            const scope = skipped();
             print(`\n[${label}]\n${scope}`);
             return [{ label, ok: false, scope }, block.getStore() ?? []];
           }
           const row = await step();
-          if (failFast && !row.ok && !stopped) {
-            stopped = true;
+          if (failFast && !row.ok && !failedFast) {
+            failedFast = true;
             stopRunning();
           }
           return [row, block.getStore() ?? []];
@@ -789,7 +792,7 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
     const passed = results.filter(r => r.ok).length;
     print(`\nBuilder checks: ${passed}/${results.length} passed`);
     return passed === results.length && !evidenceErrors.length ? 0 : 1;
-  })).finally(() => { stopping = false; });
+  }));
 }
 
 const CHECKOUT_DIR_ENV = 'BUILDTHROUGH_CHECK_DIR', CHECKOUT_TREE_ENV = 'BUILDTHROUGH_CHECK_TREE', WORDING_ONLY = new Set(['GARDEN_PR_TITLE', 'GARDEN_GROWTH_APPROVED']);
@@ -805,9 +808,6 @@ function lintInputs(): string | null {
 
 function checkGroup(argv: string[], checkout: Checkout, started: (group: number) => void): Promise<{ code: number; output: string; cacheable: boolean }> {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [...process.execArgv, import.meta.filename, ...argv], {
-      stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true, env: { ...process.env, [CHECKOUT_DIR_ENV]: checkout.dir, [CHECKOUT_TREE_ENV]: checkout.tree },
-    });
     const output: Buffer[] = [], signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
     let cacheable = true;
     const forward = (signal: NodeJS.Signals): void => {
@@ -817,6 +817,9 @@ function checkGroup(argv: string[], checkout: Checkout, started: (group: number)
       else try { process.kill(-child.pid, signal); } catch { return; }
     };
     for (const signal of signals) process.on(signal, forward);
+    const child = spawn(process.execPath, [...process.execArgv, import.meta.filename, ...argv], {
+      stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true, env: { ...process.env, [CHECKOUT_DIR_ENV]: checkout.dir, [CHECKOUT_TREE_ENV]: checkout.tree },
+    });
     child.stdout.on('data', (chunk: Buffer) => { output.push(chunk); process.stdout.write(chunk); });
     child.stderr.on('data', (chunk: Buffer) => { output.push(chunk); process.stderr.write(chunk); });
     if (child.pid) started(child.pid);

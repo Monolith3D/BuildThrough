@@ -542,8 +542,13 @@ async function endingSleeper<T>(marker: string, action: () => Promise<T>): Promi
 test('--fail-fast also stops a row that is still running when another fails', { timeout: 60_000 }, () => withTemp('builder-check-fail-fast-', async root => {
   const marker = path.join(root, 'pid');
   const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
+  const late: boolean[] = [];
   const rows = async (label: string, command: string[]): Promise<check.CheckRow> => {
-    if (label === 'Current dataset integrity') return original.run(label, sleeper);
+    if (label === 'Current dataset integrity') {
+      const row = await original.run(label, sleeper);
+      late.push((await original.run('Late row', [process.execPath, '-e', ''])).ok, await original.httpSmoke(process.execPath));
+      return row;
+    }
     if (label === 'Repository packaging and privacy') {
       while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
       return { label, command, ok: false, returnCode: 1, output: '' };
@@ -556,15 +561,22 @@ test('--fail-fast also stops a row that is still running when another fails', { 
     assert.equal(status, 1);
     const pid = Number(fs.readFileSync(marker, 'utf8'));
     assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row was stopped, not waited for');
+    assert.deepEqual(late, [false, false], 'and nothing new starts after the failure, not even inside a row');
   });
 }));
 
 test('a check that is told to stop ends the row it runs and starts none of the rest', { timeout: 60_000 }, () => withTemp('builder-check-stop-', async root => {
   const marker = path.join(root, 'pid'), report = path.join(root, 'report.json'), started: string[] = [];
   const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
-  const rows = (label: string, command: string[]): Promise<check.CheckRow> | check.CheckRow => {
+  let release = (): void => undefined;
+  const judged = new Promise<void>(resolve => { release = resolve; });
+  const rows = async (label: string, command: string[]): Promise<check.CheckRow> => {
     started.push(label);
-    if (label === 'Current dataset integrity') return original.run(label, sleeper);
+    if (label === 'Current dataset integrity') {
+      const row = await original.run(label, sleeper);
+      await judged;
+      return row;
+    }
     return { label, command, ok: true, returnCode: 0, output: '' };
   };
   await endingSleeper(marker, async () => {
@@ -572,9 +584,11 @@ test('a check that is told to stop ends the row it runs and starts none of the r
       const whole = check.main(['--quick', '--node', 'fixture-node', '--report', report]);
       while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
       check.stopChecks('SIGTERM');
-      assert.equal(await original.httpSmoke(process.execPath), false, 'the boot smoke starts no server');
-      const late = await original.run('Late row', sleeper);
-      assert.equal(late.ok, false, 'a row that starts after the stop does not run');
+      try {
+        assert.equal(await original.httpSmoke(process.execPath), false, 'the boot smoke starts no server');
+        const late = await original.run('Late row', sleeper);
+        assert.equal(late.ok, false, 'a row that starts after the stop does not run');
+      } finally { release(); }
       return whole;
     }));
     assert.equal(status, 1);

@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-export interface Holder { pid: number; group: number; token: string; kind: string; tree: string; started: number }
+export interface Holder { pid: number; born: string; group: number; groupBorn: string; token: string; kind: string; tree: string; writes: boolean; started: number }
 export interface Outcome { code: number; output: string; finished: number }
 export interface Run { code: number; output: string; cacheable: boolean }
 export interface Guard {
@@ -50,9 +51,23 @@ export async function treeOf(root: string, dir: string): Promise<string> {
 }
 
 export const alive = (pid: number): boolean => {
-  try { process.kill(pid, 0); return true; } catch (error) { return codeOf(error) === 'EPERM'; }
+  try { process.kill(pid, 0); return true; } catch { return false; }
 };
-const running = (holder: Holder): boolean => alive(holder.pid) || (holder.group > 0 && alive(WINDOWS ? holder.group : -holder.group));
+const readProc = (file: string): string => { try { return fs.readFileSync(`/proc/${file}`, 'utf8').trim(); } catch { return ''; } };
+const BOOT = readProc('sys/kernel/random/boot_id');
+// The boot and the clock tick a process started at, so a lock never points at a later process with the same number. '' off Linux.
+export function bornAt(pid: number): string {
+  const stat = readProc(`${String(pid)}/stat`);
+  return BOOT && stat ? `${BOOT} ${stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? ''}` : '';
+}
+function same(pid: number, born: string, started: number): boolean {
+  if (!born) return started >= Date.now() - os.uptime() * 1000 - 5000;
+  const current = bornAt(pid);
+  return current ? current === born : born.startsWith(`${BOOT} `);
+}
+const guardRuns = (holder: Holder): boolean => alive(holder.pid) && same(holder.pid, holder.born, holder.started);
+const groupRuns = (holder: Holder): boolean => holder.group > 0 && alive(WINDOWS ? holder.group : -holder.group) && same(holder.group, holder.groupBorn, holder.started);
+const running = (holder: Holder): boolean => guardRuns(holder) || groupRuns(holder);
 const ageOf = (file: string): number => {
   try { return Date.now() - fs.statSync(file).mtimeMs; } catch { return 0; }
 };
@@ -61,7 +76,8 @@ export function readHolder(file: string): Holder | null {
   try {
     const held = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Holder>;
     const whole = (value: unknown, least: number): boolean => Number.isInteger(value) && (value as number) >= least;
-    return whole(held.pid, 1) && whole(held.group, 0) && typeof held.token === 'string' && typeof held.kind === 'string' && typeof held.tree === 'string' && Number.isFinite(held.started) ? held as Holder : null;
+    return whole(held.pid, 1) && whole(held.group, 0) && typeof held.token === 'string' && typeof held.kind === 'string' && typeof held.tree === 'string'
+      && typeof held.born === 'string' && typeof held.groupBorn === 'string' && typeof held.writes === 'boolean' && Number.isFinite(held.started) ? held as Holder : null;
   } catch { return null; }
 }
 const sameHolder = (lock: string, holder: Holder): boolean => readHolder(lock)?.token === holder.token;
@@ -105,8 +121,9 @@ const rewrite = (guard: Required<Pick<Guard, 'dir' | 'graceMs' | 'pollMs'>>, loc
   });
 
 function signal(holder: Holder, name: NodeJS.Signals): void {
-  if (WINDOWS && holder.group > 0) spawnSync('taskkill', ['/PID', String(holder.group), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-  for (const pid of [...(!WINDOWS && holder.group > 0 ? [-holder.group] : []), holder.pid]) {
+  const group = groupRuns(holder), guard = guardRuns(holder);
+  if (WINDOWS && group) spawnSync('taskkill', ['/PID', String(holder.group), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  for (const pid of [...(!WINDOWS && group ? [-holder.group] : []), ...(guard ? [holder.pid] : [])]) {
     try { process.kill(pid, name); } catch { continue; }
   }
 }
@@ -158,7 +175,9 @@ async function hold(guard: Guard & Required<Pick<Guard, 'graceMs' | 'pollMs'>>, 
   let recorded: Promise<void> = Promise.resolve();
   const run = await guard.start(holder.tree, group => {
     holder.group = group;
-    recorded = rewrite(guard, lock, { ...holder });
+    holder.groupBorn = group > 0 ? bornAt(group) : '';
+    // A lock without the group still names this process, which passes a stop on to the group.
+    recorded = rewrite(guard, lock, { ...holder }).catch(() => undefined);
   });
   await recorded;
   const finished = now(), after = await guard.tree().catch(() => '');
@@ -182,7 +201,7 @@ export async function guarded(given: Guard): Promise<number> {
     if (done) return replay(guard, done);
     if (!fs.existsSync(lock)) {
       if (waited) await look();
-      const holder: Holder = { pid: process.pid, group: 0, token: crypto.randomUUID(), kind: guard.kind, tree, started: now() };
+      const holder: Holder = { pid: process.pid, born: bornAt(process.pid), group: 0, groupBorn: '', token: crypto.randomUUID(), kind: guard.kind, tree, writes: guard.writes === true, started: now() };
       if (createOnce(lock, JSON.stringify(holder))) {
         try {
           const finished = reusable(guard, tree, began);
@@ -197,22 +216,22 @@ export async function guarded(given: Guard): Promise<number> {
       else await sleep(guard.pollMs);
       continue;
     }
-    if (!alive(held.pid)) {
+    if (!guardRuns(held)) {
       if (running(held)) await stopStale(guard, lock, held);
       else await freeIf(guard, lock, again => again?.token === held.token);
       continue;
     }
-    if (held.tree !== tree || Date.now() - looked >= guard.lookMs) {
+    if ((held.tree !== tree && !held.writes) || Date.now() - looked >= guard.lookMs) {
       await look();
-      if (held.tree !== tree) {
+      if (held.tree !== tree && !held.writes) {
         guard.print(`Stopping the check of an earlier state of this checkout (process ${String(held.pid)}).`);
         await stopStale(guard, lock, held);
         continue;
       }
     }
     if (told !== held.token) {
-      guard.print(held.kind === guard.kind ? `Waiting for the same check already running on these files (process ${String(held.pid)}), to reuse its result.`
-        : `Waiting for another check on these files (process ${String(held.pid)}) to finish.`);
+      guard.print(held.kind === guard.kind && held.tree === tree ? `Waiting for the same check already running on these files (process ${String(held.pid)}), to reuse its result.`
+        : `Waiting for another check in this checkout (process ${String(held.pid)}) to finish.`);
       told = held.token;
     }
     await sleep(guard.pollMs);

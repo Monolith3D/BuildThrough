@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { alive, checkoutFolder, createOnce, guarded, prune, readHolder, treeOf, type Guard, type Holder } from './check_lock.ts';
+import { alive, bornAt, checkoutFolder, createOnce, guarded, prune, readHolder, treeOf, type Guard, type Holder } from './check_lock.ts';
 
 function withTemp<T>(action: (root: string) => Promise<T>): Promise<T> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'builder-check-lock-'));
@@ -25,7 +25,7 @@ const waiters: Array<() => void> = [];
 const poke = (): void => { for (const wake of waiters.splice(0)) wake(); };
 const until = async (ready: () => boolean): Promise<void> => { while (!ready()) await new Promise<void>(resolve => waiters.push(resolve)); };
 const printer = (lines: string[]) => (text: string): void => { lines.push(text); poke(); };
-const holderOf = (fields: Partial<Holder> & Pick<Holder, 'pid' | 'tree'>): string => JSON.stringify({ group: 0, token: `t-${String(fields.pid)}`, kind: 'quick', started: 1, ...fields } satisfies Holder);
+const holderOf = (fields: Partial<Holder> & Pick<Holder, 'pid' | 'tree'>): string => JSON.stringify({ born: bornAt(fields.pid), group: 0, groupBorn: fields.group ? bornAt(fields.group) : '', token: `t-${String(fields.pid)}`, kind: 'quick', writes: false, started: Date.now(), ...fields } satisfies Holder);
 
 /** A guard on `dir` whose files are `tree.now`, counting the runs it starts. */
 function guardOn(dir: string, tree: { now: string }, more: Partial<Guard> & { runs?: string[]; gate?: Promise<void>; code?: number } = {}): Guard {
@@ -52,9 +52,14 @@ function group(stubborn = false): { leader: number; child: Promise<number>; ende
   if (leader.pid) {
     const pid = leader.pid;
     sleepers.add(-pid);
-    leader.once('exit', () => sleepers.delete(-pid));
   }
   return { leader: leader.pid ?? 0, child, ended: new Promise<void>(resolve => leader.once('exit', () => resolve())) };
+}
+/** One process that waits, ready once its script has run up to there. */
+function sleeper(script = ''): { pid: number; ready: Promise<void>; ended: Promise<void> } {
+  const child = spawn(process.execPath, ['-e', `${script}; console.log('ready'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'ignore'] }), pid = child.pid ?? 0;
+  if (pid) sleepers.add(pid);
+  return { pid, ready: new Promise(resolve => child.stdout.once('data', () => resolve())), ended: new Promise(resolve => child.once('exit', () => { sleepers.delete(pid); resolve(); })) };
 }
 
 test('the files of a check are HEAD and every file Git keeps, tracked or not, without touching the index', { timeout: 20_000 }, () => withTemp(async root => {
@@ -148,41 +153,70 @@ test('another check on the same files waits for the one running, then runs on th
 }));
 
 test('a check of files that have changed since it started is stopped with its whole process group', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
-  const stale = group(), child = await stale.child, guard = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  if (guard.pid) sleepers.add(guard.pid);
-  const guardEnded = new Promise<void>(resolve => guard.once('exit', () => { sleepers.delete(guard.pid ?? 0); resolve(); }));
-  fs.writeFileSync(path.join(dir, 'lock'), holderOf({ pid: guard.pid ?? 0, group: stale.leader, kind: 'affected', tree: OLD }));
+  const stale = group(), child = await stale.child, guard = sleeper();
+  fs.writeFileSync(path.join(dir, 'lock'), holderOf({ pid: guard.pid, group: stale.leader, kind: 'affected', tree: OLD }));
   const runs: string[] = [], printed: string[] = [];
   assert.equal(await guarded(guardOn(dir, { now: NEW }, { runs, print: printer(printed) })), 0);
-  await Promise.all([stale.ended, guardEnded]);
-  assert.deepEqual([alive(stale.leader), alive(child), alive(guard.pid ?? 0)], [false, false, false], 'the check, what it started and its guard are gone');
+  await Promise.all([stale.ended, guard.ended]);
+  assert.deepEqual([alive(stale.leader), alive(child), alive(guard.pid)], [false, false, false], 'the check, what it started and its guard are gone');
   assert.deepEqual(runs, [NEW], 'and the current files were checked');
   assert.ok(printed.some(line => line.startsWith('Stopping the check of an earlier state')));
 }));
 
 test('a stale run that leaves its lock behind is stopped as soon as its processes end, and a worker recorded meanwhile is stopped too', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
-  const lock = path.join(dir, 'lock'), stale = group(), worker = group();
-  await Promise.all([stale.child, worker.child]);
-  const held = { pid: stale.leader, tree: OLD, token: 'late' };
+  const lock = path.join(dir, 'lock'), next = path.join(dir, 'next'), worker = group();
+  await worker.child;
+  // The guard is told to stop just as its worker starts: it records the worker, then ends.
+  const stale = sleeper(`process.on('SIGTERM', () => { require('node:fs').renameSync(${JSON.stringify(next)}, ${JSON.stringify(lock)}); process.exit(); })`);
+  await stale.ready;
+  const held = { pid: stale.pid, tree: OLD, token: 'late' };
   fs.writeFileSync(lock, holderOf(held));
+  fs.writeFileSync(next, holderOf({ ...held, group: worker.leader }));
   const tree = { now: NEW }, runs: string[] = [], took = performance.now();
-  const print = (text: string): void => { if (text.startsWith('Stopping')) fs.writeFileSync(lock, holderOf({ ...held, group: worker.leader })); poke(); };
-  assert.equal(await guarded(guardOn(dir, tree, { runs, print, stopMs: 15_000 })), 0);
+  assert.equal(await guarded(guardOn(dir, tree, { runs, stopMs: 15_000 })), 0);
   await Promise.all([stale.ended, worker.ended]);
   assert.ok(performance.now() - took < 15_000, 'it does not wait out the stop time for a lock nobody is left to free');
   assert.deepEqual(runs, [NEW]);
 }));
 
 test('a worker that ignores the first signal is ended before the lock is free', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
-  const lock = path.join(dir, 'lock'), stale = group(), worker = group(true), held = { pid: stale.leader, tree: OLD, token: 'late' };
-  await Promise.all([stale.child, worker.child]);
-  fs.writeFileSync(lock, holderOf(held));
-  const print = (text: string): void => { if (text.startsWith('Stopping')) fs.writeFileSync(lock, holderOf({ ...held, group: worker.leader })); };
+  const lock = path.join(dir, 'lock'), stale = sleeper(), worker = group(true);
+  await Promise.all([stale.ready, worker.child]);
+  fs.writeFileSync(lock, holderOf({ pid: stale.pid, group: worker.leader, tree: OLD }));
   let left = true;
   const start: Guard['start'] = () => { left = alive(-worker.leader); return Promise.resolve({ code: 0, output: '', cacheable: true }); };
-  assert.equal(await guarded(guardOn(dir, { now: NEW }, { print, start, stopMs: 300 })), 0);
+  assert.equal(await guarded(guardOn(dir, { now: NEW }, { start, stopMs: 300 })), 0);
   await worker.ended;
   assert.equal(left, false, 'nothing of the old run is left when the next one starts');
+}));
+
+test('a lock whose process number now belongs to another process is freed, and that process is left alone', { timeout: 20_000, skip: process.platform !== 'linux' }, () => withTemp(async dir => {
+  const other = group(), runs: string[] = [];
+  await other.child;
+  for (const [tree, born] of [[T1, `${bornAt(other.leader)}0`], [OLD, `${bornAt(other.leader)}0`], [OLD, 'an-earlier-boot 1']] as const) {
+    fs.writeFileSync(path.join(dir, 'lock'), holderOf({ pid: other.leader, born, group: other.leader, groupBorn: born, tree }));
+    fs.rmSync(path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('result-')) ?? 'none'), { force: true });
+    assert.equal(await guarded(guardOn(dir, { now: T1 }, { runs })), 0);
+  }
+  assert.equal(runs.length, 3, 'neither waited for nor stopped');
+  assert.ok(alive(other.leader) && alive(await other.child));
+}));
+
+test('a check that writes into the checkout is not stopped for the files it changed itself', { timeout: 20_000, skip: process.platform === 'win32' }, () => withTemp(async dir => {
+  const lock = path.join(dir, 'lock'), writer = sleeper(), tree = { now: T1 }, printed: string[] = [], runs: string[] = [];
+  await writer.ready;
+  fs.writeFileSync(lock, holderOf({ pid: writer.pid, kind: 'lower-lint-baseline', writes: true, tree: T1 }));
+  let looks = 0;
+  const files = (): Promise<string> => { looks++; poke(); return Promise.resolve(tree.now); };
+  const waiting = guarded(guardOn(dir, tree, { runs, lookMs: 5, tree: files, print: printer(printed) }));
+  await until(() => printed.some(line => line.startsWith('Waiting for another check')));
+  tree.now = T2;
+  const seen = looks;
+  await until(() => looks > seen + 2);
+  assert.ok(alive(writer.pid) && !printed.some(line => line.startsWith('Stopping')) && runs.length === 0, 'it is waited for');
+  fs.rmSync(lock);
+  assert.equal(await waiting, 0);
+  assert.deepEqual(runs, [T2], 'and the files it left are checked');
 }));
 
 test('a check that waited never names the earlier files in the lock it takes', { timeout: 20_000 }, () => withTemp(async dir => {
