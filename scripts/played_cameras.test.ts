@@ -9,7 +9,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { at, must } from '../server/checked.ts';
-import { cameraOf, compareCameras, coverOf, differenceLines, inTurns, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts';
+import { cameraOf, compareCameras, coverOf, differenceLines, greedyCover, inTurns, playBuild, main as playedCamerasMain, pinOf, playedOf, releasedDatasets, upOf, upTurn, type Camera, type Played } from './played_cameras.ts'
+import type { CameraStop } from '../server/frames/camera_path.ts'
 import { LIBRARY_PART_NAMES_ENV, MATERIALS_ENV, PAIRS_ENV, PLUGINS_ENV, STANDARD_COMPONENTS_ENV, profilePluginFolders, profileProjectFolders, siteProfileEnv, withSiteProfileEnv } from './site_profile_env.ts';
 import { RELEASED_ENV } from '../tests/released.support.ts';
 import { PROJECTS_ENV, configureProjects, projectsRoots } from '../server/project_files.ts';
@@ -109,6 +110,45 @@ test('many builds are played side by side, neighbours together, and few of them 
   assert.deepEqual(inTurns(codes, 4).map(group => [group[0], group.length]), [['0', 10], ['10', 10], ['20', 10], ['30', 10]]);
   assert.deepEqual([inTurns(codes, 4).flat(), inTurns(codes.slice(0, 8), 4).length, inTurns(codes, 1).length, inTurns([], 4)], [codes, 1, 1, [[]]]);
 });
+
+test('short guides avoid extra model loads and long guides split evenly without reordering', () => {
+  const codes = Array.from({ length: 41 }, (_, i) => String(i))
+  assert.deepEqual(inTurns(codes, 4, 8), [codes])
+  const turns = inTurns(codes, 4, 200)
+  assert.deepEqual(turns.map(group => group.length), [10, 10, 10, 11])
+  assert.deepEqual(turns.flat(), codes)
+})
+
+test('the sample keeps rare page transitions and alternative tile sources even when every page is covered', () => {
+  const codes = Array.from({ length: 64 }, (_, i) => i.toString(2).padStart(6, '0').split('').join('-'))
+  const jump = at(codes, 9), tile = at(codes, 31)
+  const plays = (code: string) => code === jump ? ['a', 'c'] : ['a', 'b', 'c']
+  const chosen = coverOf(codes, plays, code => [{ stage: 'frame', key: code === tile ? 'a' : 'c' }])
+  assert.ok(chosen.includes(jump) && chosen.includes(tile))
+  assert.ok(chosen.length < codes.length)
+  assert.deepEqual(greedyCover(['aa', 'ab', 'bc', 'c'], item => item), { selected: ['ab', 'bc'], total: 3 })
+})
+
+test('a stage picture pins its own camera and page, including a fallback, independently of step cameras', () => {
+  const view = (key: string, x: number): CameraStop => ({
+    key, index: 0, eye: [x, -300, 300], target: [0, 0, 0], world: [0, 0, 0, 1], view: null, focus: [], distance: 400,
+  })
+  const build = (x: number, key = 'b'): Played => ({ A: playBuild({
+    path: () => [view('a', 0), view('b', 0)],
+    covers: () => [{ stage: 'frame', key, stop: () => view(key, x) }, { stage: 'feet', key: 'a', stop: () => view('a', 0) }],
+  }, 'A') })
+  const pin = pinOf('demo', 'guide', 'head', { total: 1, sequenceSha256: 'x', played: build(3) })
+  const was = playedOf(pin)
+  assert.deepEqual(was, build(3))
+  assert.deepEqual(compareCameras(was, build(5)).moves.map(m => m.key), ['cover frame'])
+  assert.deepEqual(compareCameras(was, build(3, 'a')).otherSteps, ['A: cover frame shows b -> a'])
+  const legacy: Played = { A: at(Object.values(was), 0).map(([key, pose]) => [key, pose]) }
+  assert.deepEqual(compareCameras(legacy, was), { moves: [], otherSteps: [] })
+  assert.match(at(compareCameras(was, { A: at(Object.values(was), 0).slice(0, -1) }).otherSteps, 0), /cover feet/)
+  assert.throws(() => playBuild({
+    path: () => [], covers: () => [{ stage: 'frame', key: 'b', stop: () => ({ ...view('b', 0), distance: 0 }) }],
+  }, 'A'), /A: cover frame has no camera at b/)
+})
 
 test('a small decision tree plays whole, a large one plays the cover of every step under every value', () => {
   assert.deepEqual(coverOf(['A-1', 'B-1'], () => ['s1']), ['A-1', 'B-1']);
