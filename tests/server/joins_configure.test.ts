@@ -3,20 +3,19 @@
 // no size name. Each family shows its reference tree's parts, and the seven stored CAD trees stay
 // internal samples, keyed by their parameter values, never shown.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_configure.test.ts
+// Run from the repository root: node tests/server/joins_configure.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import * as lanes from '../../core/build-lanes.ts'
+import * as selection from '../../core/matrix-selection-domain.ts'
 import { test } from 'node:test';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const read = (file: string): any => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
 const matrix = read('tests/fixtures/enclosure/model/decision_matrix.json');
 const manifest = read('tests/fixtures/enclosure/model/manifest.json');
-const lanes = await import(pathToFileURL(path.join(ROOT, 'core', 'build-lanes.ts')).href);
-const selection = await import(pathToFileURL(path.join(ROOT, 'core', 'matrix-selection-domain.ts')).href);
 
 const parts: { occId: string; path: string }[] = Object.values(manifest as Record<string, { parts: { occId: string; path: string }[] }>).flatMap(v => v.parts);
 const treeOf = (p: { path: string }): string => (p.path.split('+')[1] ?? '').replace(/:\d+$/, '');

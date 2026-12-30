@@ -1,6 +1,6 @@
 // Which page of a chapter its stage tile shows.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_covers.test.ts
+// Run from the repository root: node tests/server/joins_covers.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeChapters } from '../../server/joins/model.ts';

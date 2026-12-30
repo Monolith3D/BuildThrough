@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { renderSamples } from '../../server/joins/render.ts';
 import { cameraCells } from '../../server/joins/camera_data.ts';
@@ -11,7 +10,6 @@ import { authoredGizmoView, gizmoView, gizmoViewName, groundViews, viewLevel } f
 import * as render from '../../server/joins/render.ts';
 import type { Project, Sample } from '../../server/joins/project.ts';
 
-const root = path.resolve(import.meta.dirname, '../..');
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-render-test-'));
 process.env['JOINS_STORE_DIR'] = store;
 // The project revision high-water marks of this test, never the machine's (store.ts revisionMarkDir).
@@ -93,10 +91,10 @@ test('a look shot counts only when the page played the compiled bytes: a static 
   assert.equal(render.staleShots(expected, null, where)?.code, 'STALE_SHOTS', 'a page with no identity is not the compiled guide');
   assert.equal(render.staleShots(expected, { sourceHash: 'a'.repeat(64), staticFallback: true }, where)?.code, 'STALE_SHOTS');
   // The page read names modules and exports the Builder has.
-  for (const [file, name] of [['core/state-guide.js', 'GUIDE_STATE'], ['core/data-transport.js', 'jsonSourceHash']] as const) {
-    assert.ok(render.LOADED_SEQUENCE_JS.includes(`./${file}`), file);
-    assert.ok(name in (await import(pathToFileURL(path.join(root, file)).href) as object), name);
-  }
+  assert.ok(render.LOADED_SEQUENCE_JS.includes('./core/state-guide.js'))
+  assert.ok(render.LOADED_SEQUENCE_JS.includes('./core/data-transport.js'))
+  assert.ok('GUIDE_STATE' in await import('../../core/state-guide.ts'))
+  assert.ok('jsonSourceHash' in await import('../../core/data-transport.ts'))
 });
 
 test('camera is the single read owner and invalid modes or missing joins are refused before starting a browser', async () => {

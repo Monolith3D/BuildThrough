@@ -2,7 +2,7 @@
 // mesh library, configurations whose numbers all agree share one group and the measures read what the view shows; on
 // the enclosure fixture, every played step answers every cell of its ground with nothing ranked or picked.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_camera_data.test.ts
+// Run from the repository root: node tests/server/joins_camera_data.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

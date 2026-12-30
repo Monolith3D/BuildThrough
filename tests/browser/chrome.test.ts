@@ -1,14 +1,11 @@
 // Focus and theme regressions against the real browser modules and stylesheet cascade.
-// Run after the browser build: node --test tests/browser/chrome.test.ts
+// Run with node --test tests/browser/chrome.test.ts
 // Kept out of the Node quick suite, which does not require an installed browser.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
-import { after, before, test } from 'node:test';
-import { chromium, type Browser, type Page } from 'playwright';
+import { test } from 'node:test'
+import type { Page } from 'playwright'
+import { browserTests } from '../browser_page.support.ts'
 
-const root = path.resolve(import.meta.dirname, '../..');
 const sheets = ['assets/monolith-ui-contracts.css', 'assets/monolith-ui-primitives.css',
   'core/tokens.css', 'core/types.css', 'core/chrome.css'];
 const html = '<!DOCTYPE html><html><head><script type="importmap">'
@@ -17,33 +14,7 @@ const html = '<!DOCTYPE html><html><head><script type="importmap">'
   + '</head><body class="m-ui-root"><button id="opener">Open</button>'
   + '<button id="shared" class="m-ui-button m-ui-button--primary">Shared</button>'
   + '<button id="local" class="dbtn dok">Builder</button></body></html>';
-const server = http.createServer((request, response) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  if (url.pathname === '/') {
-    response.setHeader('Content-Type', 'text/html');
-    response.end(html);
-    return;
-  }
-  const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
-  if (!file.startsWith(root + path.sep)) { response.writeHead(403); response.end(); return; }
-  try {
-    response.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.json') ? 'application/json' : 'text/javascript');
-    response.end(fs.readFileSync(file));
-  } catch { response.writeHead(404); response.end(); }
-});
-let browser: Browser;
-let base: string;
-before(async () => {
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  base = `http://127.0.0.1:${String(address.port)}`;
-  browser = await chromium.launch({ headless: true });
-});
-after(async () => {
-  await browser?.close();
-  await new Promise<void>(resolve => server.close(() => resolve()));
-});
+const site = browserTests(() => ({ '/': html }))
 
 async function focused(page: Page): Promise<string> {
   return page.evaluate(() => document.activeElement?.id ?? '');
@@ -56,10 +27,10 @@ async function settledDialog(page: Page): Promise<void> {
 }
 
 test('dialog tab order contains panel, heading and boundary focus, then restores the opener', async () => {
-  const page = await browser.newPage();
+  const page = await site.browser.newPage();
   try {
     await page.clock.install();
-    await page.goto(base);
+    await page.goto(site.base);
     await page.locator('#opener').focus();
     await page.evaluate(async () => {
       const chromePath = '/core/chrome.js', controlPath = '/core/app-control.js';
@@ -116,11 +87,11 @@ test('dialog tab order contains panel, heading and boundary focus, then restores
 });
 
 test('shared theme changes reach existing Builder buttons at desktop and phone widths', async () => {
-  const page = await browser.newPage();
+  const page = await site.browser.newPage();
   try {
     for (const viewport of [{ width: 1600, height: 900 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);
-      await page.goto(base);
+      await page.goto(site.base);
       const colors = () => page.evaluate(() => ['shared', 'local'].map(id => {
         const element = document.getElementById(id);
         if (!element) throw new Error('Missing theme fixture ' + id);

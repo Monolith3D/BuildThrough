@@ -4,7 +4,7 @@
 // the first waits aside, and its support rests on its bench plane, not on the floor. A part that rests on nothing in a
 // bench scene is still named. The same chain without a rest is worked in place, as before.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_given_bench.test.ts
+// Run from the repository root: node tests/server/joins_given_bench.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

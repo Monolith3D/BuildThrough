@@ -5,7 +5,7 @@
 // size, FL on the flying frame and FI on the fixed one. Every other part is a box placed from the frame's box, and the
 // size recipe stretches that box with the build size. Every fact is written here from the layout, nothing comes from a
 // project's CAD.
-// The files are committed: rerun after changing this script (after the browser build, which it reads).
+// The files are committed: rerun after changing this script.
 //
 // Run from the repository root: node tests/fixtures/enclosure/build.ts
 import crypto from 'node:crypto';

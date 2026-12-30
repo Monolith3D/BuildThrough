@@ -2,7 +2,7 @@
 // once, reads show where each join stands (proven, collision with the blocker and where, floating,
 // unchecked with why, pending), and a check waits for the proofs before it.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_proof.test.ts
+// Run from the repository root: node tests/server/joins_proof.test.ts
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

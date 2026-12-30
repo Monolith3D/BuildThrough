@@ -5,7 +5,7 @@
 // approach) and the mirrored copy picks its corresponding pocket. Synthetic boxes stand in for CAD. No SolidCraft or
 // OCCT worker is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_selector_side.test.ts
+// Run from the repository root: node tests/server/joins_selector_side.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emptyGraph, normalizeJoin, normalizeSelector } from '../../server/joins/model.ts';

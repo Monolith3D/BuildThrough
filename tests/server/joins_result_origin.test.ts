@@ -3,7 +3,7 @@
 // all four and the rest find them consumed (a reproducer from a printer guide). Naming the origin of several
 // instances is refused, never guessed. Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
-// Run from the repository root (after the browser build): node tests/server/joins_result_origin.test.ts
+// Run from the repository root: node tests/server/joins_result_origin.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { emptyGraph, normalizeCamera, normalizeJoin } from '../../server/joins/model.ts';

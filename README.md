@@ -29,7 +29,6 @@ Needs Node.js 24 and pnpm. Authoring and the tests also need Python 3.11 or newe
 git clone https://github.com/Monolith3D/BuildThrough.git
 cd BuildThrough
 pnpm install --frozen-lockfile
-pnpm build
 node scripts/serve.ts --projects <project-folder>
 ```
 
