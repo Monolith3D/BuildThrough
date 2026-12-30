@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -61,15 +61,25 @@ async function withTempDir<T>(prefix: string, body: (dir: string) => Promise<T>)
   try { return await body(dir); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 }
 
-const running = new Map<ChildProcess, boolean>();
+const running = new Set<ChildProcess>();
+let leader = false, ending: NodeJS.Signals | null = null;
 export function stopRunning(signal: NodeJS.Signals = 'SIGTERM'): void {
-  for (const [child, group] of running) {
-    try { if (child.pid) process.kill(group ? -child.pid : child.pid, signal); } catch { continue; }
+  if (leader) {
+    ending = signal;
+    try { process.kill(-process.pid, signal); return; } catch { ending = null; }
   }
+  for (const child of running) child.kill(signal);
 }
-function track(child: ChildProcess, group: boolean): void {
-  running.set(child, group);
+function track(child: ChildProcess): void {
+  running.add(child);
   child.once('close', () => running.delete(child));
+  child.once('error', () => running.delete(child));
+}
+async function endRows(signal: NodeJS.Signals): Promise<never> {
+  for (const child of running) child.kill(signal);
+  for (const deadline = Date.now() + 5000; running.size && Date.now() < deadline;) await sleep(50);
+  for (const child of running) child.kill('SIGKILL');
+  process.exit(128 + (os.constants.signals[signal] ?? 0));
 }
 
 const block = new AsyncLocalStorage<string[]>();
@@ -87,8 +97,8 @@ export async function run(label: string, command: string[], options: { cwd?: str
     let code: number, output: string;
     try {
       const [executable, ...args] = command as [string, ...string[]];
-      const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['ignore', fd, fd], detached: !WINDOWS, windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
-      track(child, !WINDOWS);
+      const child = spawn(executable, args, { cwd: options.cwd ?? ROOT, stdio: ['inherit', fd, fd], windowsHide: true, env: { ...(options.env ?? process.env), PYTHONDONTWRITEBYTECODE: '1' } });
+      track(child);
       const ended = await new Promise<Error | [number | null, NodeJS.Signals | null]>(resolve => {
         child.on('error', resolve);
         child.on('close', (s, g) => resolve([s, g]));
@@ -180,7 +190,7 @@ export async function httpSmoke(node: string, site?: string | null): Promise<boo
     const child = spawn(node, ['scripts/serve.ts', '--host', '127.0.0.1', '--port', String(port), '--readonly', '--lan-readonly-port', '0', ...beside.flatMap(f => ['--projects', f])], {
       cwd: ROOT, stdio: ['inherit', logFd, logFd], windowsHide: true, env: { ...process.env, MONOLITH_STUDIO_REVISION_DIR: path.join(holder, 'project-revisions') },
     });
-    track(child, false);
+    track(child);
     const exited = new Promise<void>(resolve => {
       child.on('exit', (s, g) => {
         returncode = returnCodeOf(s, g);
@@ -542,7 +552,7 @@ export const hooks = {
 
 export interface Checkout { dir: string; tree: string }
 
-export async function main(argv: string[], checkout: Checkout | null = null): Promise<number> {
+function checkArguments(argv: string[]) {
   const parser = new CliParser('check.ts', 'Run portable Builder repository checks.')
     .option('--quick', { action: 'store_true', help: 'run the portable core checks' })
     .option('--full', { action: 'store_true', help: 'run everything: every test, the enabled release package and its browser journey' })
@@ -556,14 +566,7 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
     .option('--lower-lint-baseline', { action: 'store_true', help: 'lower scripts/eslint-baseline.json to a fresh ESLint run, and nothing else' })
     .option('--fail-fast', { action: 'store_true', help: 'stop at the first failing row' });
   const args = parser.parse(argv);
-  const usageError = (msg: string): number => {
-    process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
-    return 2;
-  };
-  const lowerLint = Boolean(args['lower_lint_baseline']);
-  const failFast = Boolean(args['fail_fast']);
-  const lintCache = checkout ? lintReportFile(checkout.dir, lintInputs(), checkout.tree) : null;
-  const full = Boolean(args['full']);
+  const lowerLint = Boolean(args['lower_lint_baseline']), full = Boolean(args['full']);
   const affected = typeof args['affected'] === 'string' ? args['affected'] : null;
   const report = typeof args['report'] === 'string' ? args['report'] : null;
   const bad = ([
@@ -573,7 +576,18 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
     [Boolean(args['json']) && affected === null, '--json needs --affected'],
     [report !== null && isInside(resolvePath(report), resolvePath(ROOT)), '--report must be outside the source checkout'],
   ] as Array<[boolean, string]>).find(([cond]) => cond);
-  if (bad) return usageError(bad[1]);
+  return { parser, args, lowerLint, full, affected, report, problem: bad?.[1] ?? null };
+}
+
+export async function main(argv: string[], checkout: Checkout | null = null): Promise<number> {
+  const { parser, args, lowerLint, full, affected, report, problem } = checkArguments(argv);
+  const usageError = (msg: string): number => {
+    process.stderr.write(`${parser.usage()}\ncheck.ts: error: ${msg}\n`);
+    return 2;
+  };
+  const failFast = Boolean(args['fail_fast']);
+  const lintInput = lintInputs(), lintCache = checkout && lintInput !== null ? lintReportFile(checkout.dir, lintInput, checkout.tree) : null;
+  if (problem) return usageError(problem);
 
   const startedAt = isoformat(runtime().utcNow());
   let sourceBefore: SourceIdentity | null = null;
@@ -769,35 +783,45 @@ export async function main(argv: string[], checkout: Checkout | null = null): Pr
   }));
 }
 
-const CHECKOUT_DIR_ENV = 'BUILDTHROUGH_CHECK_DIR', CHECKOUT_TREE_ENV = 'BUILDTHROUGH_CHECK_TREE';
+const CHECKOUT_DIR_ENV = 'BUILDTHROUGH_CHECK_DIR', CHECKOUT_TREE_ENV = 'BUILDTHROUGH_CHECK_TREE', WORDING_ONLY = new Set(['GARDEN_PR_TITLE', 'GARDEN_GROWTH_APPROVED']);
 const settingsEnv = (): Array<[string, string]> =>
-  Object.entries(process.env).flatMap(([name, value]): Array<[string, string]> => /^(?:BUILDER|MONOLITH)_/.test(name) && value ? [[name, value]] : []).sort(([a], [b]) => compareCodePoints(a, b));
-const lintInputs = (): string => JSON.stringify({ node: process.version, env: settingsEnv() });
-const flagValue = (argv: readonly string[], flag: string): string | null => {
-  const at = argv.findIndex(arg => arg === flag || arg.startsWith(`${flag}=`));
-  return at < 0 ? null : (argv[at] as string).includes('=') ? (argv[at] as string).slice(flag.length + 1) : argv[at + 1] ?? null;
-};
+  Object.entries(process.env).flatMap(([name, value]): Array<[string, string]> => /^(?:BUILDER|MONOLITH|GARDEN|STUDIO|JOINS|SOLIDCRAFT)_|^STEP_ASSEMBLER_WORK$/.test(name) && value ? [[name, value]] : []).sort(([a], [b]) => compareCodePoints(a, b));
+function lintInputs(): string | null {
+  const names = process.env['BUILDER_PROJECT_NAMES']?.trim();
+  try {
+    return JSON.stringify({ node: process.version, tsconfig: process.env['BUILDER_TEST_TSCONFIG'] ?? '', names: names ? sha256(readBytes(path.resolve(ROOT, names))) : '' });
+  } catch { return null; }
+}
 
-function checkGroup(argv: string[], checkout: Checkout, started: (group: number) => void): Promise<{ code: number; output: string }> {
+function checkGroup(argv: string[], checkout: Checkout, started: (group: number) => void): Promise<{ code: number; output: string; cacheable: boolean }> {
   return new Promise(resolve => {
     const child = spawn(process.execPath, [...process.execArgv, import.meta.filename, ...argv], {
       stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true, env: { ...process.env, [CHECKOUT_DIR_ENV]: checkout.dir, [CHECKOUT_TREE_ENV]: checkout.tree },
     });
     const output: Buffer[] = [], signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+    let cacheable = true;
     const forward = (signal: NodeJS.Signals): void => {
-      try { if (child.pid) process.kill(WINDOWS ? child.pid : -child.pid, signal); } catch { return; }
+      cacheable = false;
+      if (!child.pid) return;
+      if (WINDOWS) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      else try { process.kill(-child.pid, signal); } catch { return; }
     };
     for (const signal of signals) process.on(signal, forward);
     child.stdout.on('data', (chunk: Buffer) => { output.push(chunk); process.stdout.write(chunk); });
-    child.stderr.on('data', (chunk: Buffer) => process.stderr.write(chunk));
+    child.stderr.on('data', (chunk: Buffer) => { output.push(chunk); process.stderr.write(chunk); });
     if (child.pid) started(child.pid);
     const done = (code: number): void => {
       for (const signal of signals) process.off(signal, forward);
-      resolve({ code, output: normalizeNewlines(Buffer.concat(output).toString('utf8')) });
+      resolve({ code, output: normalizeNewlines(Buffer.concat(output).toString('utf8')), cacheable });
     };
-    child.on('error', error => { output.push(Buffer.from(launchErrorText(error, process.execPath) + '\n')); done(1); });
+    child.on('error', error => {
+      cacheable = false;
+      output.push(Buffer.from(launchErrorText(error, process.execPath) + '\n'));
+      done(1);
+    });
     child.on('close', (status, signal) => {
       const code = returnCodeOf(status, signal);
+      if (signal) cacheable = false;
       done(code < 0 ? 128 - code : code);
     });
   });
@@ -805,27 +829,30 @@ function checkGroup(argv: string[], checkout: Checkout, started: (group: number)
 
 export async function guardedMain(argv: string[]): Promise<number> {
   const dir = process.env[CHECKOUT_DIR_ENV], tree = process.env[CHECKOUT_TREE_ENV];
-  const rowsEndWithMe = (): void => {
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => { stopRunning(signal); process.exit(128 + (os.constants.signals[signal] ?? 0)); });
-  };
   if (dir && tree) {
     delete process.env[CHECKOUT_DIR_ENV];
     delete process.env[CHECKOUT_TREE_ENV];
-    rowsEndWithMe();
+    leader = !WINDOWS;
+    let stopping = false;
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => {
+      if (ending === signal) { ending = null; return; }
+      if (stopping) return;
+      stopping = true;
+      void endRows(signal);
+    });
     return main(argv, { dir, tree });
   }
-  const lockDir = argv.some(arg => ['--json', '-h', '--help'].includes(arg)) ? null : await checkoutFolder(ROOT);
-  if (lockDir === null) {
-    rowsEndWithMe();
-    return main(argv);
-  }
-  const base = flagValue(argv, '--affected'), env = settingsEnv();
+  const { args, affected, report, lowerLint, problem } = checkArguments(argv);
+  const lockDir = problem || args['json'] ? null : await checkoutFolder(ROOT);
+  if (lockDir === null) return main(argv);
+  const env = settingsEnv();
   let baseCommit = '';
-  if (base !== null) try { baseCommit = trimText((await gitBuffer(ROOT, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])).toString('utf8')); } catch { baseCommit = ''; }
+  if (affected !== null) try { baseCommit = trimText((await gitBuffer(ROOT, ['rev-parse', '--verify', '--quiet', `${affected}^{commit}`])).toString('utf8')); } catch { baseCommit = ''; }
+  const outside = [args['projects'], args['tests']].some(list => Array.isArray(list) && list.length > 0) || typeof args['site'] === 'string' || report !== null;
   return guarded({
     dir: lockDir, kind: JSON.stringify({ argv, cwd: process.cwd(), baseCommit, node: process.version, env }),
-    external: env.length > 0 || ['--projects', '--tests', '--site'].some(flag => flagValue(argv, flag) !== null),
-    writes: argv.includes('--lower-lint-baseline'),
+    external: outside || env.some(([name]) => !WORDING_ONLY.has(name)),
+    writes: lowerLint,
     tree: () => treeOf(ROOT, lockDir), print: text => hooks.print(text),
     start: (now, started) => checkGroup(argv, { dir: lockDir, tree: now }, started),
   });

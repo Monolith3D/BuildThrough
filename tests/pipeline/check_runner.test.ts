@@ -531,3 +531,21 @@ test('--fail-fast stops at the first failing row and runs none of the rest', asy
   assert.ok(!commands.some(command => command.includes('scripts/run_js_tests.ts')), 'nor the tests that need it');
   assert.ok(printed.some(line => line.includes('not run: an earlier row failed (--fail-fast)')));
 });
+
+test('--fail-fast also stops a row that is still running when another fails', { timeout: 60_000 }, () => withTemp('builder-check-fail-fast-', async root => {
+  const marker = path.join(root, 'pid');
+  const sleeper = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => {}, 1000)`];
+  const rows = async (label: string, command: string[]): Promise<check.CheckRow> => {
+    if (label === 'Current dataset integrity') return original.run(label, sleeper);
+    if (label === 'Repository packaging and privacy') {
+      while (!fs.existsSync(marker) || !fs.readFileSync(marker, 'utf8')) await new Promise(resolve => setImmediate(resolve));
+      return { label, command, ok: false, returnCode: 1, output: '' };
+    }
+    if (command.some(arg => arg.endsWith('node_modules/eslint/bin/eslint.js'))) fs.writeFileSync(argument(command, '--output-file'), '[]');
+    return { label, command, ok: true, returnCode: 0, output: '' };
+  };
+  const status = await withFixtureProject(() => withHooks({ run: rows, httpSmoke: async () => true }, () => check.main(['--quick', '--node', 'fixture-node', '--fail-fast'])));
+  assert.equal(status, 1);
+  const pid = Number(fs.readFileSync(marker, 'utf8'));
+  assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the running row was stopped, not waited for');
+}));
