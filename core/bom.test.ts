@@ -9,6 +9,8 @@ import { registerSupplyQuantity, type SupplyAnswer } from './project-plugins.js'
 import type { PartDetails } from './part-details.js';
 import { setBuilderDocs } from './state-builder-docs.js';
 import { setConfiguration } from './state-configuration.js';
+import { BuildGuide } from './guide.js';
+import { guideOf } from './guide.support.ts';
 import { setGuide } from './state-guide.js';
 import { MATRIX_STATE, setMatrix } from './state-matrix.js';
 import { MODEL_STATE, setModel } from './state-model.js';
@@ -227,9 +229,25 @@ test('the units of one part are shared out in the order they are built in, a kit
   const units = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], rel = (id: string) => ['Mount:1', id === 'u3' ? 'KitSub 9mm:1' : 'Generic:1', 'Screw:' + id];
   build({ parts: { material: { M: units } }, config: { material: 'M' }, donor: 'd', manifest: { m: { parts: units.map(occId => ({ occId, rel: rel(occId) })) } }, bom: { schemaVersion: 2, data: [{ name: 'Screw', category: 'self-sourced', quantity: 6, componentId: 'cmp_s' }], occurrences: Object.fromEntries(units.map(id => [id, { item: 'cmp_s' }])) },
     names: names({ supplyAxis: 'material', kitSubassembly: 'KitSub', kits: [{ id: 'k', name: { '*': 'K' }, material: 'M', contents: { '*': { Screw: 4 } } }], donors: [{ id: 'd', label: 'Donor', parts: [{ name: 'Screw', quantity: 1 }] }] }) });
-  const shared = (...order: string[]) => { const found = bomUnitSources({ material: 'M' }, order.map(id => 'occ|' + id)).categories; return units.map(id => found.get(id)); };
+  const shared = (...order: string[]) => { const found = bomUnitSources({ material: 'M' }, order.map(id => 'occ|' + id)).categories; return units.map(id => found.get(id)?.keys().next().value); };
   assert.deepEqual(shared(...units), ['kit', 'kit', 'kit', 'kit', 'reused', 'self-sourced']);
   assert.deepEqual(shared('u1', 'u2', 'u3', 'u4', 'u6', 'u5'), ['kit', 'kit', 'kit', 'kit', 'self-sourced', 'reused']);
+});
+
+test('one occurrence can exhaust a kit and a donor after a missing occurrence', () => {
+  const ids = ['a', 'b', 'c'], config = { material: 'M' };
+  build({ config, parts: { material: { M: ids } }, donor: 'd', bom: { schemaVersion: 2, data: [{ name: 'Screw', category: 'Parts', quantity: 3, componentId: 's' }], occurrences: Object.fromEntries(ids.map(id => [id, { item: 's' }])) },
+    names: names({ supplyAxis: 'material', kits: [{ id: 'k', name: { '*': 'K' }, material: 'M', contents: { '*': { Screw: 1 } } }], donors: [{ id: 'd', label: 'Donor', parts: [{ name: 'Screw', quantity: 1 }] }] }) });
+  const guide = guideOf([{ stage: 'Frame', id: 'one', shows: ids.map(id => 'occ|' + id) }]);
+  const before = bomUnitSources(config, ids);
+  setGuide('OPEN', new BuildGuide(guide, { config, has: () => true, quantities: new Map([['occ|a', 0], ['occ|b', 3]]) }));
+  try {
+    const { categories } = bomUnitSources(config, ids);
+    assert.notEqual(categories, before.categories);
+    assert.equal(categories.has('a'), false);
+    assert.deepEqual(categories.get('b'), new Map([['kit', 1], ['reused', 1], ['Parts', 1]]));
+    assert.deepEqual(categories.get('c'), new Map([['Parts', 1]]));
+  } finally { setGuide('OPEN', null); }
 });
 
 test('a parts list or a list of the model with a mistake is refused, and every mistake is named', () => {
@@ -315,7 +333,7 @@ test('both bodies of a bought motor lead to the selected part in the guide', () 
     for (const id of ['occ_m1a', 'occ_m1b']) {
       const hit = must(bomItemForOccurrence(id), id), target = must(details.get(hit.unit), 'the sized motor');
       assert.equal(target.name, 'Motor ' + (z + 50) + ' mm');
-      assert.equal(categories.get(hit.unit), z === 250 ? 'kit' : 'Parts');
+      assert.deepEqual(categories.get(hit.unit), new Map([[z === 250 ? 'kit' : 'Parts', 1]]));
     }
   }
 });

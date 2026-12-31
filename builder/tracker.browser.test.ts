@@ -31,6 +31,17 @@ const BOOT = `
     });
     return { counts, landed, introduced: tracker.trackerIntroducedRows(1).map(row => row.count) };
   };
+  window.quantities = async guide => {
+    window.play(guide);
+    const { openGuideOfBuild } = await import('core/open-guide.js');
+    const { builderCalloutName } = await import('core/callout-name.js');
+    for (const entry of model.MODEL_STATE.registry.values()) entry.comp = 'Screw';
+    const quantities = new Map([['occ|s1', 3], ['occ|s2', 0]]);
+    matrix.setMatrix('SIZES', { doc: {}, sizer: { onPages: true, at: () => ({ key: 'large', quantities }) } });
+    openGuideOfBuild();
+    const [page, next] = guides.pages();
+    return [builderCalloutName(page, page.moving), builderCalloutName(page, ['occ|s1']), builderCalloutName(page, ['occ|s2']), tracker.trackerListed(next).rows, window.row('old')];
+  };
   window.row = donor => {
     bom.setBomDonor(donor);
     const el = Object.assign(document.createElement('li'), { className: 'pvtrack-row', innerHTML: '<span class="pvtrack-n">3x</span><span class="pvtrack-nm">M3 screw</span>' });
@@ -95,6 +106,14 @@ test('a part the reader has from an old machine is marked while the guide plays,
   const seen = await page.evaluate(own => { const w = window as unknown as { play(guide: unknown): void; row(donor: string): string | null }; w.play(own); return ['', 'old', ''].map(donor => w.row(donor)); }, guide);
   assert.deepEqual(seen, ['Fasteners', '2 Reused + 1 Fasteners', 'Fasteners']);
   await page.close();
+});
+
+test('the callout and installed row count the copies drawn for this size', async () => {
+  const page = await openTracker(), shows = ['occ|s1', 'occ|s2', 'occ|s3'];
+  const steps = guideOf([{ stage: 'Frame', id: 'one', shows }, { stage: 'Frame', id: 'two', shows, moving: ['occ|s3'] }]);
+  const seen = await page.evaluate(own => (window as unknown as { quantities(guide: unknown): unknown }).quantities(own), steps);
+  await page.close();
+  assert.deepEqual(seen, ['4x Screw', '3x Screw', '', [{ name: 'Screw', count: 4, keys: ['bom|s1', 'bom|s3'] }], '2 Reused + 2 Fasteners']);
 });
 
 test('selected prints open their own files and grouped cuts from one roll open that supply', async () => {

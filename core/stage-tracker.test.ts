@@ -43,6 +43,14 @@ test('an occurrence counts once, and a part without a name adds no row', () => {
   assert.deepEqual(counts(upToStep(3).rows), ['3 T-nut']);
 });
 
+test('a sized occurrence contributes its quantity once and leaves with its assembly', () => {
+  const quantity = (key: string) => ({ a: 3, b: 2, c: 0 }[key] ?? 1);
+  const state = stageTrackerState([1, 2, 3], step => step === 1 ? ['a', 'c'] : ['a', 'b', 'd'], key => key === 'cart' ? 'Assembly' : 'Screw',
+    step => step === 3 ? [{ key: 'cart', members: ['a', 'd'] }] : [], quantity);
+  assert.deepEqual(state.before, [{ name: 'Screw', count: 6, keys: ['a', 'b', 'd'] }]);
+  assert.deepEqual(counts(state.rows), ['1 Assembly', '2 Screw']);
+});
+
 test('a single part prints 1x', () => {
   assert.deepEqual(trackerParts('Mount', 1), { count: '1x', name: 'Mount' });
   assert.deepEqual(trackerParts('T-nut', 4), { count: '4x', name: 'T-nut' });

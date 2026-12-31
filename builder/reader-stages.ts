@@ -336,10 +336,13 @@ export function createStagesScreen(R: ReaderContext) {
     if (!partner && PROJECT_STATE.DS?.derivedPaths?.bom && !bom) return null;
     const before = (partner?.runs ?? stageRuns()).filter(r => r.end < i).map(r => showsIn(shown, r));
     const { descriptors } = (partner?.own.smartObjects ?? {}) as { descriptors?: Parameters<typeof narrates>[1] };
-    const parts = new Set([...showsIn(shown, run)].flatMap(key => {
+    const units = new Map<string, number>(), guide = partner?.open ?? GUIDE_STATE.OPEN;
+    for (const key of showsIn(shown, run)) {
       const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0], bought = entry?.occId ? bomItemInSource(entry.occId, bom) : null;
-      return !entry || entry.narrationOnly || before.some(keys => keys.has(key)) || (bomed && entry.occId && !bought) ? [] : [bought?.unit ?? key];
-    })).size;
+      if (!entry || entry.narrationOnly || before.some(keys => keys.has(key)) || (bomed && entry.occId && !bought)) continue;
+      units.set(bought?.unit ?? key, guide?.quantity(key) ?? 1);
+    }
+    const parts = [...units.values()].reduce((sum, n) => sum + n, 0);
     return parts ? parts + ' part' + (parts === 1 ? '' : 's') : null;
   }
 

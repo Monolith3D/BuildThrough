@@ -109,6 +109,7 @@ export interface Guide {
 }
 
 export interface GuideBuild {
+  quantities?: ReadonlyMap<string, number> | undefined;
   guided?: boolean;
   has: (part: string) => boolean;
   config: MatrixConfig;
@@ -215,7 +216,7 @@ export class BuildGuide {
   constructor(guide: Guide, build: GuideBuild) {
     this.guide = guide;
     this.build = build;
-    this.present = guide.parts.map(entry => { const [key, cells] = typeof entry === 'string' ? [entry] : entry; return build.has(key) && cellsSelected(cells, build.config) ? key : null; });
+    this.present = guide.parts.map(entry => { const [key, cells] = typeof entry === 'string' ? [entry] : entry; return this.quantity(key) && build.has(key) && cellsSelected(cells, build.config) ? key : null; });
     for (const copy of guide.copies) if (!this.parts(copy.of).length) guide.parts.forEach((entry, at) => { if ((typeof entry === 'string' ? entry : entry[0]) === 'tmpdup|' + copy.id) this.present[at] = null; });
     const plays = (page: GuidePage): boolean => [page.acts ?? page.moving, page.work].some(list => list !== undefined && this.parts(list).length > 0);
     const pages: BuildPage[] = [];
@@ -228,6 +229,11 @@ export class BuildGuide {
     this.pages = pages;
     this.byId = new Map(pages.map(page => [page.id, page]));
   }
+  quantity(key: string): number {
+    const n = this.build.quantities?.get(key) ?? 1;
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+  }
+  count(keys: readonly string[]): number { return keys.reduce((sum, key) => sum + this.quantity(key), 0); }
   holds(key: string): boolean {
     const own = this.guide.drawn.find(object => object.key === key);
     return own && own.role !== 'narration' ? this.present.includes(key) : (this.shown ??= this.onPages()).has(key);

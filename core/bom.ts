@@ -1,3 +1,4 @@
+import { GUIDE_STATE } from './state-guide.js';
 import { ST } from './state.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { BUILDER_DOCS_STATE } from './state-builder-docs.js';
@@ -764,15 +765,15 @@ export function inKitSubassembly(rel: readonly string[] | null | undefined, patt
   return (rel || []).slice(0, -1).some(name => match.test(String(name || '')));
 }
 
-interface UnitSources { categories: Map<string, string>; details: Map<string, BomItem | null> }
-let unitSourcesMemo: { key: string; build: Build; result: UnitSources } | null = null;
+interface UnitSources { categories: Map<string, Map<string, number>>; details: Map<string, BomItem | null> }
+let unitSourcesMemo: { open: typeof GUIDE_STATE.OPEN; key: string; build: Build; result: UnitSources } | null = null;
 export function bomUnitSources(cfg: Record<string, unknown> | null | undefined = CONFIGURATION_STATE.treeCfg, installOrder: readonly string[] = []): UnitSources {
-  const build = currentBuild(), key = bomDonorId() + '|' + JSON.stringify(cfg || {}) + '|' + installOrder.join(',');
-  if (unitSourcesMemo?.build === build && unitSourcesMemo.key === key) return unitSourcesMemo.result;
+  const { OPEN: open } = GUIDE_STATE, build = currentBuild(), key = bomDonorId() + '|' + JSON.stringify(cfg || {}) + '|' + installOrder.join(',');
+  if (unitSourcesMemo?.build === build && unitSourcesMemo.open === open && unitSourcesMemo.key === key) return unitSourcesMemo.result;
   const member = openBomMember(build);
   const { source, manifest } = member;
   const table = partNamesDocument();
-  const map = new Map<string, string>(), details = new Map<string, BomItem | null>();
+  const map = new Map<string, Map<string, number>>(), details = new Map<string, BomItem | null>();
   const occurrences = bomOccurrences(source);
   const links: SizedLinks = { prints: new Map(), supplies: new Map() };
   const plain = aggregateBom(memberBomRows(member, links));
@@ -796,7 +797,6 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
       else remainder.set(String(item.name), category);
     }
     const templates = bomTemplates(bomSourceRows(source));
-    const used = new Map<string, number>();
     const inBuild = new Set([...(member.occurrences || [])].map(stripOccTrim));
     const guideOrder = [...new Set([...installOrder.map(stripOccTrim).filter(id => inBuild.has(id)), ...inBuild])];
     const relById = new Map(manifestParts(manifest).map(p => [String(p.occId || ''), p.rel || []]));
@@ -809,18 +809,22 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
       const row = details.get(unit) ?? templates.get(bomIdentity({ componentId: ref.item }));
       if (!row || map.has(unit)) continue;
       const name = String(row.name || '');
-      const nth = (used.get(name) || 0) + 1;
-      const fromKit = supplied.get(name) || 0;
-      used.set(name, nth);
-      let category: string;
-      if (nth <= fromKit) category = 'kit';
-      else if (nth <= fromKit + (reused.get(name) || 0)) category = REUSED_CATEGORY;
-      else category = remainder.get(name) || String(bomCategoryFor(row, member.material) || '');
-      map.set(unit, category);
+      let remaining = open?.quantity(occurrenceRegistryKey(id)) ?? 1;
+      if (!remaining) continue;
+      const counts = new Map<string, number>();
+      for (const [stock, category] of [[supplied, 'kit'], [reused, REUSED_CATEGORY]] as const) {
+        const take = Math.min(remaining, stock.get(name) ?? 0);
+        if (!take) continue;
+        addCount(stock, name, -take);
+        counts.set(category, take);
+        remaining -= take;
+      }
+      if (remaining) addCount(counts, remainder.get(name) || String(bomCategoryFor(row, member.material) || ''), remaining);
+      map.set(unit, counts);
     }
   }
   const result = { categories: map, details };
-  unitSourcesMemo = { key, build, result };
+  unitSourcesMemo = { open, key, build, result };
   return result;
 }
 

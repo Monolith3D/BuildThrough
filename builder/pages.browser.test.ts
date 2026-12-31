@@ -10,7 +10,7 @@ import { builderShellHTML } from './shell.js';
 
 /** What a project has. Without a guide its assembly is not written yet. `gone` are parts the build leaves out, `bodies` say which other part a part is bought with. */
 interface Given {
-  axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed' | 'pending'; generated?: boolean;
+  quantities?: Record<string, number>; partnerQuantities?: Record<string, number>; axes?: object[]; rows?: object[]; guide?: ReturnType<typeof guideOf> | null; gone?: string[]; configured?: boolean; config?: Record<string, string>; bom?: string[] | 'loading' | 'failed' | 'pending'; generated?: boolean;
   copy?: object; primer?: boolean; form?: object; download?: boolean; flags?: object; waits?: boolean; names?: object; categories?: Record<string, string>; folders?: Record<string, string>; units?: Record<string, string>; bodies?: Record<string, string>; bare?: boolean; later?: string; beside?: ReturnType<typeof guideOf>; tabs?: string[];
 }
 const BOOT = `
@@ -36,13 +36,13 @@ const BOOT = `
     window.chooseBuild = (selection, out = []) => {
       conf.setConfiguration('treeCfg', selection);
       model.setModel('BUILD', configured && !waits ? { ...resolve.buildSpecFromMatrix(selection) ?? { rows: [], config: {} }, out: new Set(out) } : null);
-      guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: selection, has: key => !out.includes(key) }));
+      guides.setGuide('OPEN', guide && new scene.BuildGuide(guide, { config: selection, quantities: new Map(Object.entries(given.quantities ?? {})), has: key => !out.includes(key) }));
     };
     window.chooseBuild(config, gone);
     const said = { kind: 'bom', url: 'bom.json', status: 500, message: 'The server said no' };
     docs.setBuilderDocs('_delivFailures', bom === 'failed' ? { bom: said } : {});
     docs.setBuilderDocs('_deliv', !bom || bom === 'loading' || bom === 'pending' ? null : bom === 'failed' ? { sourceFailed: true, failures: { bom: said } } : { bom: { schemaVersion: 2, data: listed.map(name => ({ name, componentId: name, geomId: '', quantity: 1, category: categories[name] ?? 'Parts', ...(units[name] && { unit: units[name] }), ...(!bare && { url: 'files/' + name + '.stl' }), ...(folders[name] && { fileFolder: folders[name] }) })), occurrences: Object.fromEntries([...(guide?.parts ?? []).map(key => key.slice(4)), ...parts].flatMap(id => listed.includes(id.replace(/\\d$/, '')) ? [[id, { item: id.replace(/\\d$/, ''), ...(bodies[id] && { unit: bodies[id] }) }]] : [])) } });
-    builds.setPartners(beside ? [{ id: 'other', ds: { id: 'other', label: 'Other', base: '' }, registry: new Map(beside.parts.map(key => [key, { meshes: [], occId: key.slice(4) }])), manifest: null, materialBindings: {}, smartObjects: null, matrix: { version: 1, sections: [], axes: [], rows: [] }, guide: beside, bom: null, partNames: null, sizes: null, partDetails: {} }] : []);
+    builds.setPartners(beside ? [{ id: 'other', ds: { id: 'other', label: 'Other', base: '' }, registry: new Map(beside.parts.map(key => [key, { meshes: [], occId: key.slice(4) }])), manifest: null, materialBindings: {}, smartObjects: null, matrix: { version: 1, sections: [], axes: [], rows: [] }, guide: beside, bom: null, partNames: null, sizes: given.partnerQuantities ? { doc: {}, sizer: { onPages: true, at: () => ({ key: 'partner', quantities: new Map(Object.entries(given.partnerQuantities)) }) } } : null, partDetails: {} }] : []);
     selector.installProjectSelectorHooks(beside ? { projectsAddress: () => '', leaveForProjects() {}, crumbs: (id, label) => [{ label }], buildParts: () => [{ project: 'demo', label: 'Demo', guide: true }, { project: 'other', label: 'Other', guide: false }] } : null);
     docs.setBuilderDocs('BUILDER_COPY', { version: 1, _rev: 1, records: copy ?? {} }); docs.setBuilderDocs('FORM', form);
     docs.setBuilderDocs('PRIMER', primer ? { title: 'Before you build', lead: 'Read this', sections: [] } : null);
@@ -253,6 +253,12 @@ test('a stage counts the parts it adds: not those from before, also one set asid
   ]);
   assert.deepEqual((await open({ guide, gone: ['occ|other'], bom: ['a', 'b', 'n'], bodies: { n3: 'n2' }, download: false })).facts, ['1 part', '2 parts', '1 part'], 'a part set aside counts where it came first, and a bought part counts once, however many bodies it has');
 });
+test('each stage tile counts its own sized parts, even with matching keys in another guide', async () => {
+  const guide = guideOf([{ stage: 'Frame', id: 'one', shows: ['occ|a', 'occ|b'] }]);
+  const view = await open({ guide, beside: guide, download: false, quantities: { 'occ|a': 3, 'occ|b': 0 }, partnerQuantities: { 'occ|a': 4 } });
+  assert.deepEqual(view.facts, ['3 parts', '5 parts']);
+});
+
 test('opening the last step directly counts the next stage by bought units when its list arrives late', async () => {
   const own = await page(), keys = ['a', 'b', 'c', 'd', 'e', 'f'];
   const guide = guideOf([{ stage: 'Bench', id: 's1', shows: ['occ|base'] }, { stage: 'Frame', id: 's2', shows: keys.map(id => 'occ|' + id) }]);
