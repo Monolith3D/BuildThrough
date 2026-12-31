@@ -23,5 +23,6 @@ test('it draws back only as far as the two are apart, and a short way stays clos
   const apart = widest(182, 130);
   assert.ok(apart > 182 && apart < 182 * 1.15, `${apart}`);
   assert.ok(widest(8, 130) < 130 * 2 * REFERENCE_TAN_HALF_V * 1.02);
+  assert.ok(Math.abs(cameraTravel(0.0064, 10, 50000).at(1).moved - 1) < 1e-9, 'a short way that ends far out still arrives');
   assert.ok(cameraTravel(182, 130, 130).effort > 4 * cameraTravel(20, 130, 130).effort);
 });

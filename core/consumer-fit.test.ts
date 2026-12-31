@@ -268,4 +268,9 @@ test('a part that another stand-in draws on the next page stays where it is, and
   assert.deepEqual([drawn(0), drawn(0.2), drawn(0.5), drawn(0.96)], [[false, true, false], [false, true, false], [false, true, false], [false, true, true]]);
   assert.deepEqual(pose(is), pose(was));
   assert.equal(leave(1, 2).crossSlide, true, 'parts of another shape are other parts');
+  const again = leave(0, 1, true);
+  renderTransition(again, 0.2);
+  assert.deepEqual([was.visible, is.visible], [true, false], 'a stage that plays again slides out what was on screen');
+  is.rotation.z = Math.PI;
+  assert.equal(leave(0, 1).crossSlide, true, 'the same shape turned round is another part');
 });
