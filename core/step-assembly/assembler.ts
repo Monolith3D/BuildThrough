@@ -34,9 +34,9 @@ export interface StepSource {
   partName?: string;
 }
 export const sourceId = (source: { url: string; id?: string }) => source.id || source.url;
-export function lacksParts({ sources, parts }: Pick<AssemblyInput, 'sources' | 'parts'>, { sources: read, unplaced, unfitted = [] }: Pick<AssemblyStats, 'sources' | 'unplaced' | 'unfitted'>): boolean {
+export function lacksParts({ sources, parts, longer = [] }: Pick<AssemblyInput, 'sources' | 'parts' | 'longer'>, { sources: read, unplaced, unfitted = [] }: Pick<AssemblyStats, 'sources' | 'unplaced' | 'unfitted'>): boolean {
   const lost = new Set(read.flatMap(({ id, error }) => error ? [id] : []));
-  return lost.size > 0 && (sources.some(source => source.seats && lost.has(sourceId(source))) || [...unplaced, ...unfitted].some(i => { const { file, at: baseline } = at(parts, i); return file ? lost.has(file) : !!baseline; }));
+  return lost.size > 0 && (sources.some(source => source.seats && lost.has(sourceId(source))) || longer.some(({ file }) => lost.has(file)) || [...unplaced, ...unfitted].some(i => { const { file, at: baseline } = at(parts, i); return file ? lost.has(file) : !!baseline; }));
 }
 export interface BuildPart {
   key: string;
@@ -390,6 +390,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       }
       return pending;
     };
+    for (const { name, file } of input.longer ?? []) if (!input.sources.some(source => sourceId(source) === file)) throw new Error(`${name} is made from ${file}, which is no file of this build`);
     const sources: ReadSource[] = await Promise.all((input.sources || []).map(async source => {
       const stat: SourceStat = { url: source.url, id: sourceId(source), folder: source.folder, label: source.label, bytes: 0, parts: 0, placed: 0, notInBuild: 0, hidden: 0, frameScore: 0, centred: 0, colors: 0, colorsLost: 0 };
       stats.sources.push(stat);
@@ -657,7 +658,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       }
     };
 
-    const longerKey = ({ file, solid, moreMm, leadMm, end }: LongerPart) => JSON.stringify([file, solid, moreMm, leadMm, end]), longer = new Map<string, TopoDS_Shape>();
+    const longerKey = ({ file, solid, moreMm, leadMm, axis, repeats, end }: LongerPart) => JSON.stringify([file, solid, moreMm, leadMm, axis, repeats, end]), longer = new Map<string, TopoDS_Shape>();
     const partLabels = new Map<string, TDF_Label>(), readsTotal = sources.filter(read => read.bytes).length;
     let readsDone = 0;
     for (const read of sources) {
@@ -702,8 +703,8 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         partLabels.set(key, label);
       }
       for (const part of input.longer ?? []) if (read.bytes && part.file === sourceId(read.source) && !longer.has(longerKey(part))) {
-        const known = structures.get(read.source.url), rank = typeof known === 'object' ? known.solids.get(part.solid) : undefined, file = fileOf(read), solid = file && rank !== undefined ? transfer(file, rank) : null;
-        if (solid) longer.set(longerKey(part), lengthen(oc, o, solid, part)); else read.stat.error ??= 'it holds no solid ' + part.solid;
+        const known = structures.get(read.source.url), ranks = typeof known === 'object' ? known.solids.get(part.solid) ?? [] : [], file = fileOf(read), solid = file && ranks.length === 1 ? transfer(file, at(ranks, 0)) : null;
+        if (solid) longer.set(longerKey(part), lengthen(oc, o, solid, part)); else read.stat.error ??= ranks.length > 1 ? `it holds ${String(ranks.length)} solids called ${part.solid}` : 'it holds no solid ' + part.solid;
       }
       read.bytes = null;
       mark('readFiles', t);

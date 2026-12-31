@@ -165,7 +165,7 @@ interface Poly_Triangulation extends EmbindObject {
   UVNode(theIndex: number): EmbindObject & { X(): number; Y(): number };
   IsNull?(): boolean;
 }
-interface GProp_GProps extends EmbindObject { Mass(): number }
+interface GProp_GProps extends EmbindObject { Mass(): number; CentreOfMass(): gp_Pnt }
 interface Bnd_Box extends EmbindObject {
   IsVoid(): boolean;
   GetXMin(): number;

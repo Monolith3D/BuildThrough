@@ -26,7 +26,7 @@ test('the STEP kernel is cached',{skip:missing.length&&!required?absent:false},(
 
 if(!missing.length){
   const {compileKernel,instantiateKernel}=await import('./step-assembly/kernel.js');
-  const {assembleStep,FINISH,srgbToLinear}=await import('./step-assembly/assembler.js');
+  const {assembleStep,lacksParts,FINISH,srgbToLinear}=await import('./step-assembly/assembler.js');
   const {readStepStructure}=await import('./step-assembly/step-structure.js');
   /** sRGB, as the source file writes them. */
   const SOURCE_COLORS={plate:[0.392,0,0.784],screw:[0.627,0.627,0.627],screwFace:[0.153,0.153,0.153]} as const;
@@ -345,21 +345,26 @@ if(!missing.length){
       'every seat under its own assembly, named as the reading names it');
   });
 
+  // ── bars for the longer solids: a box or a cut at a place, and a file whose solids are all named Bar ──
+  function barsOf(oc:Awaited<ReturnType<typeof instantiateKernel>>['oc']){
+    const box=(size:readonly [number,number,number],to:readonly [number,number,number])=>{ const t=new oc.gp_Trsf();t.SetValues(1,0,0,to[0],0,1,0,to[1],0,0,1,to[2]);return new oc.BRepBuilderAPI_Transform(new oc.BRepPrimAPI_MakeBox(...size).Shape(),t,true).Shape(); };
+    const cut=(shape:TopoDS_Shape,by:TopoDS_Shape)=>new oc.BRepAlgoAPI_Cut(shape,by,new oc.Message_ProgressRange()).Shape();
+    const fileOf=(...bars:TopoDS_Shape[]):Uint8Array=>{
+      const doc=new oc.TDocStd_Document(new oc.TCollection_ExtendedString('XmlXCAF',true)), shapes=oc.XCAFDoc_DocumentTool.ShapeTool(doc.Main()), writer=new oc.STEPCAFControl_Writer();
+      for(const bar of bars)oc.TDataStd_Name.Set(shapes.AddShape(bar,false,false),new oc.TCollection_ExtendedString('Bar',true));
+      writer.SetNameMode(true);
+      assert.ok(writer.Perform(doc,'/bar.step',new oc.Message_ProgressRange()));
+      return new TextEncoder().encode(new TextDecoder().decode(oc.FS.readFile('/bar.step')).replaceAll("MANIFOLD_SOLID_BREP(''","MANIFOLD_SOLID_BREP('Bar'"));
+    };
+    return {box,cut,fileOf};
+  }
+
   // ── a solid of a file made longer: an 8 x 8 x 100 bar with a notch at its lower end and a slot at its upper end ──
   test('a solid of a file is made longer or shorter in its middle, and both ends keep their shape',async()=>{
-    const {oc:maker}=await instantiateKernel(compiled);
-    const box=(size:readonly [number,number,number],at_:readonly [number,number,number])=>{ const t=new maker.gp_Trsf();t.SetValues(1,0,0,at_[0],0,1,0,at_[1],0,0,1,at_[2]);return new maker.BRepBuilderAPI_Transform(new maker.BRepPrimAPI_MakeBox(...size).Shape(),t,true).Shape(); };
-    const cut=(shape:TopoDS_Shape,by:TopoDS_Shape)=>new maker.BRepAlgoAPI_Cut(shape,by,new maker.Message_ProgressRange()).Shape();
-    const doc=new maker.TDocStd_Document(new maker.TCollection_ExtendedString('XmlXCAF',true)), shapes=maker.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
-    const bar=cut(cut(box([8,8,100],[0,0,0]),box([8,3,10],[0,0,0])),box([2,8,5],[3,0,95]));
-    maker.TDataStd_Name.Set(shapes.AddShape(bar,false,false),new maker.TCollection_ExtendedString('Bar',true));
-    const writer=new maker.STEPCAFControl_Writer();
-    writer.SetNameMode(true);
-    assert.ok(writer.Perform(doc,'/bar.step',new maker.Message_ProgressRange()));
-    const file=new TextEncoder().encode(new TextDecoder().decode(maker.FS.readFile('/bar.step')).replace("MANIFOLD_SOLID_BREP(''","MANIFOLD_SOLID_BREP('Bar'"));
+    const {oc:maker}=await instantiateKernel(compiled), {box,cut,fileOf}=barsOf(maker), file=fileOf(cut(cut(box([8,8,100],[0,0,0]),box([8,3,10],[0,0,0])),box([2,8,5],[3,0,95])));
     assert.deepEqual([...readStepStructure(new TextDecoder('latin1').decode(file)).solids.keys()],['Bar']);
     const wanted=[[50,'max'],[300,'max'],[-20,'max'],[50,'min'],[-20,'min']] as const;
-    const longer=wanted.map(([moreMm,end],i)=>({name:'Bar '+i,file:'bar',solid:'Bar',moreMm,leadMm:5,end,matrix:T(20*i,0,0),group:['Bars']}));
+    const longer=wanted.map(([moreMm,end],i)=>({name:'Bar '+i,file:'bar',solid:'Bar',moreMm,leadMm:5,axis:[4,4] as const,repeats:[10,95] as const,end,matrix:T(20*i,0,0),group:['Bars']}));
     const sources=[{url:'mem://bar.step',id:'bar',folder:'',label:'Bar'}], rest={parts:[],extrusions:[],rails:[],belts:[]};
     const {oc}=await instantiateKernel(compiled), {step,stats}=await assembleStep(oc,{name:'Bars',sources,...rest,longer:[...longer,{...at(longer,0),name:'Bar 0 again',matrix:T(0,50,0)}]},{fetchFile:async()=>file});
     assert.deepEqual([stats.sources.map(({error})=>error),stats.generated.map(({kind,volumeMm3})=>[kind,Math.round(volumeMm3)])],[[undefined],[...wanted,at(wanted,0)].map(([more])=>['longer',6400-240-80+64*more])]);
@@ -377,6 +382,64 @@ if(!missing.length){
     assert.deepEqual(made.sort((a,b)=>at(a,1)-at(b,1)||at(a,0)-at(b,0)),[...levels,[0,50,0,10,145,150]],'the notch and the slot stand at their ends');
     const lost=await assembleStep(oc,{name:'Bars',sources,...rest,longer:[{...at(longer,0),solid:'Rod'}]},{fetchFile:async()=>file});
     assert.equal(at(lost.stats.sources,0).error,'it holds no solid Rod');
+  });
+
+  const plain={sources:[{url:'mem://bar.step',id:'bar',folder:'',label:'Bar'}],parts:[],extrusions:[],rails:[],belts:[]};
+  const one=(more:Partial<import('./step-assembly/assembler.js').LongerPart>)=>({name:'Long bar',file:'bar',solid:'Bar',moreMm:0,leadMm:5,axis:[0,0],repeats:[10,95],end:'max',matrix:T(0,0,0),group:['Bars'],...more}) as const;
+
+  test('the end that moves turns with the thread, also by a part of a turn, and no joint is longer than 250 mm',async()=>{
+    const {oc}=await instantiateKernel(compiled), {box,cut,fileOf}=barsOf(oc);
+    // A round bar with a step on its -Y side at the upper end.
+    const round=(length:number)=>fileOf(cut(new oc.BRepPrimAPI_MakeCylinder(4,length).Shape(),box([8,3,5],[-4,-4,length-5])));
+    const read=async(length:number,more:Partial<import('./step-assembly/assembler.js').LongerPart>)=>{
+      const {step}=await assembleStep(oc,{name:'Bars',...plain,longer:[one(more)]},{fetchFile:async()=>round(length)});
+      oc.FS.writeFile('/made.step',step);
+      const reader=new oc.STEPControl_Reader();
+      reader.ReadFile('/made.step');reader.TransferRoots(new oc.Message_ProgressRange());
+      const made=reader.OneShape(),faces=new oc.TopExp_Explorer(made,oc.TopAbs_ShapeEnum.TopAbs_FACE),walls:number[]=[],rounds:number[]=[];
+      assert.ok(new oc.BRepCheck_Analyzer(made,true,false).IsValid());
+      while(faces.More()){
+        const face=faces.Current(),own=new oc.Bnd_Box(),mass=new oc.GProp_GProps();
+        oc.BRepBndLib.AddOptimal(face,own,false,false);oc.BRepGProp.SurfaceProperties(face,mass,false,false);
+        const centre=mass.CentreOfMass(),tall=own.GetZMax()-own.GetZMin();
+        if(tall>0.1&&Math.abs(Math.hypot(centre.X(),centre.Y())-1)<1e-3)walls.push(Math.round(own.GetZMax()),Math.round((Math.atan2(centre.Y(),centre.X())*180/Math.PI+360)%360));
+        else if(tall>0.1)rounds.push(Math.round(own.GetZMax()));
+        faces.Next();
+      }
+      return {walls,joints:rounds.length-1};
+    };
+    assert.deepEqual((await read(100,{moreMm:0})).walls,[100,270]);
+    assert.deepEqual((await read(100,{moreMm:13})).walls,[113,126],'2.6 turns: 216 degrees on');
+    assert.deepEqual((await read(100,{moreMm:-13})).walls,[87,54],'and as much back');
+    assert.deepEqual((await read(100,{moreMm:213})).walls,[313,126],'in several joints too');
+    const slow=await read(400,{moreMm:300,leadMm:300,repeats:[10,390]});
+    assert.deepEqual([slow.walls,slow.joints>1],[[700,270],true],'a turn longer than a joint may be takes several of them');
+  });
+
+  test('only the stretch that repeats is made longer, and what cannot be made is refused',async()=>{
+    const {oc}=await instantiateKernel(compiled), {box,cut,fileOf}=barsOf(oc), drilled=fileOf(cut(box([8,8,100],[-4,-4,0]),box([8,2,4],[-4,-1,18])));
+    const make=(file:Uint8Array,more:Parameters<typeof one>[0],rest:object={},whole=false)=>assembleStep(oc,{name:'Bars',...plain,longer:[one(more)],...rest},{fetchFile:async()=>file,whole});
+    const volumes=async(more:Parameters<typeof one>[0])=>(await make(drilled,more)).stats.generated.map(({volumeMm3})=>Math.round(volumeMm3));
+    assert.deepEqual([await volumes({}),await volumes({moreMm:70,repeats:[30,95]})],[[6400-64],[6400-64+64*70]],'the hole at 20 mm is there once');
+    for(const [more,why] of [
+      [{moreMm:12,leadMm:-5},/longer than 0 mm/],[{moreMm:12,leadMm:0},/longer than 0 mm/],[{moreMm:12,leadMm:NaN},/not a number/],[{moreMm:Infinity},/not a number/],[{moreMm:5,axis:[0,NaN]},/not a number/],
+      [{moreMm:5,repeats:[50,50]},/too short/],[{moreMm:-90},/too short/],[{moreMm:5,repeats:[50,130]},/not on it/],[{moreMm:5,repeats:[-20,50]},/not on it/],[{moreMm:7},/do not close/],
+    ] as [Parameters<typeof one>[0],RegExp][])await assert.rejects(make(drilled,more),why,JSON.stringify(more));
+    // The same bar without one of its faces, as a solid and as a surface.
+    const text=new TextDecoder('latin1').decode(drilled),shell=must(/CLOSED_SHELL\('',\(#\d+,/.exec(text)?.[0],'the shell'),open=text.replace(shell,"CLOSED_SHELL('',("),bytes=(of:string)=>new TextEncoder().encode(of);
+    const surface=open.replace('CLOSED_SHELL','OPEN_SHELL').replace(/MANIFOLD_SOLID_BREP\('Bar',(#\d+)\)/,"SHELL_BASED_SURFACE_MODEL('Bar',($1))");
+    for(const file of [open,surface])for(const moreMm of [0,10])await assert.rejects(make(bytes(file),{moreMm,repeats:[30,95]}),/closed solid|do not close/);
+    // In a whole build nothing is left out in silence, whatever else is in it.
+    const square={extrusions:[{name:'Beam',profile:{units:'mm',curves:[{t:'circle',c:[0,0],r:2}]},lengthMm:10,matrix:T(0,0,0)}]}, build={name:'Bars',...plain,...square,longer:[one({solid:'Rod'})]} as unknown as import('./step-assembly/assembler.js').AssemblyInput;
+    const lost=await assembleStep(oc,build,{fetchFile:async()=>drilled,whole:true}),gone=await assembleStep(oc,build,{fetchFile:()=>Promise.reject(new Error('HTTP 404')),whole:true});
+    assert.deepEqual([lost,gone].map(({step,stats})=>[step.length,at(stats.sources,0).error,lacksParts(build,stats)]),[[0,'it holds no solid Rod',true],[0,'HTTP 404',true]]);
+    await assert.rejects(make(drilled,{file:'rod'},square),/Long bar is made from rod, which is no file of this build/);
+  });
+
+  test('two solids of one name are only a problem for who asks for that name',async()=>{
+    const {oc}=await instantiateKernel(compiled), {box,fileOf}=barsOf(oc), file=fileOf(box([8,8,100],[0,0,0]),box([4,4,50],[20,0,0]));
+    const asked=await assembleStep(oc,{name:'Bars',...plain,longer:[one({})]},{fetchFile:async()=>file}),seated=await assembleStep(oc,{name:'Bars',...plain,sources:[{...at(plain.sources,0),seats:[T(0,0,0)]}]},{fetchFile:async()=>file});
+    assert.deepEqual([at(asked.stats.sources,0).error,asked.stats.generated.length,at(seated.stats.sources,0).error,seated.stats.placedFromFiles],['it holds 2 solids called Bar',0,undefined,2]);
   });
 
   // ── a file part that does not fit the mesh it stands for is left out and named, never drawn askew ──

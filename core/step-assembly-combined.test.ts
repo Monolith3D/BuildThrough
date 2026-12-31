@@ -47,7 +47,7 @@ const boxes: StepAdapter = {
       config, missing: [{ what: project + ' tape', count: 1, reason: 'not drawn' }], hidden: [], size: null,
       input: {
         name: project, sources: [{ url: 'https://build.example.org/box.step', id: 'box', folder: project, label: 'Box', seats: placed.flatMap(({ placements }) => placements) }], parts: placed,
-        extrusions: [{ name: 'bar', profile: round, lengthMm: 1, matrix }], rails: [{ name: 'rail', profile: round, lengthMm: 1, matrix, holes: { zMm: [], throughDiaMm: 1, counterboreDiaMm: 1, counterboreDepthMm: 1, leadInChamferMm: 1 } }], longer: [{ name: 'screw', file: 'box', solid: 'Box', moreMm: 5, leadMm: 1, end: 'max', matrix }], belts: [{ name: 'belt', primitives: [], pathLengthMm: 1, widthMm: 1, thicknessMm: 1, matrix }],
+        extrusions: [{ name: 'bar', profile: round, lengthMm: 1, matrix }], rails: [{ name: 'rail', profile: round, lengthMm: 1, matrix, holes: { zMm: [], throughDiaMm: 1, counterboreDiaMm: 1, counterboreDepthMm: 1, leadInChamferMm: 1 } }], longer: [{ name: 'screw', file: 'box', solid: 'Box', moreMm: 5, leadMm: 1, axis: [0, 0], repeats: [1, 9], end: 'max', matrix }], belts: [{ name: 'belt', primitives: [], pathLengthMm: 1, widthMm: 1, thicknessMm: 1, matrix }],
       },
     });
   },
@@ -209,9 +209,13 @@ test('a STEP file of a build holds all its parts or there is none, and what coul
   const alone: StepAdapter = { ...recipes, manifest: async context => { const { input, ...rest } = await recipes.manifest(context); return { ...rest, input: { ...input, sources: [], parts: [], extrusions: [], rails: [], belts: [] } }; } };
   assert.equal(await make({}, alone), 'Its part files could not be read.', 'also when the build is made of recipes only');
   // Parts taken out of a file one by one: the first is one of the file, then a nut any file may hold, and a bracket whose file nobody named.
-  const loose: StepAdapter = { ...boxes, id: 'loose', manifest: async context => { const { input, ...rest } = await boxes.manifest(context), [first] = input.parts, { file: _file, ...plain } = must(first, 'a part'); return { ...rest, input: { ...input, sources: input.sources.map(({ seats: _seats, ...source }) => source), parts: [must(first, 'a part'), { ...plain, name: 'nut' }, { ...plain, name: 'bracket', at: IDENTITY16 }] } }; } };
+  const loose: StepAdapter = { ...boxes, id: 'loose', manifest: async context => { const { input, ...rest } = await boxes.manifest(context), [first] = input.parts, { file: _file, ...plain } = must(first, 'a part'); return { ...rest, input: { ...input, longer: [], sources: input.sources.map(({ seats: _seats, ...source }) => source), parts: [must(first, 'a part'), { ...plain, name: 'nut' }, { ...plain, name: 'bracket', at: IDENTITY16 }] } }; } };
   const why = async (stats: object) => (await make({ sources: [lost, file('b')], ...stats }, loose)) === 'build.step';
   assert.deepEqual([await why({}), await why({ unplaced: [1] }), await why({ unplaced: [0] }), await why({ unfitted: [0] }), await why({ unplaced: [2] })], [true, true, false, false, false], 'what counts is whether a part of the lost file has no body');
+  // Only drawn parts next to the screw that is made from a solid of the file.
+  const screws: StepAdapter = { ...boxes, id: 'screws', manifest: async context => { const { input, ...rest } = await boxes.manifest(context); return { ...rest, input: { ...input, parts: [], sources: input.sources.map(({ seats: _seats, ...source }) => source) } }; } };
+  assert.deepEqual([await make({ sources: [box] }, screws), await make({ sources: [lost, file('b')] }, screws), await make({ sources: [file('box', 'it holds no solid Box')] }, screws), await make({ sources: [box, file('b', 'HTTP 404')] }, screws)],
+    ['build.step', '1 of its 2 part files could not be read.', 'Its part files could not be read.', 'build.step'], 'a part made longer is never left out in silence');
 });
 
 test('a document that did not load is missed even by an adapter that goes on without it, and tried again first', async () => {

@@ -17,7 +17,8 @@ export interface StepStructure {
   unitMm: number;
   entities: number;
   colors: ReadonlyMap<number, readonly StepItemColor[]>;
-  solids: ReadonlyMap<string, number>;
+  /** The solids of each name, by rank. A file may use a name twice. */
+  solids: ReadonlyMap<string, readonly number[]>;
 }
 
 interface Entity {
@@ -192,7 +193,12 @@ export function readStepStructure(text: string): StepStructure {
     kids.forEach(kid => walk(kid.child, multiply(matrix, kid.matrix), [...names, kid.name], depth + 1));
   };
   [...definitions.keys()].filter(id => !used.has(id)).sort((a, b) => a - b).forEach(root => walk(root, [...IDENTITY16], [], 0));
-  return { leaves, unitMm, entities, colors: itemColors(table, faceRanks, representation), solids: new Map([...table.values()].flatMap(({ type, rank, args }) => SOLIDS.includes(type) && textOf(args?.[0]) ? [[textOf(args?.[0]) as string, rank] as const] : [])) };
+  const solids = new Map<string, number[]>();
+  for (const { type, rank, args } of table.values()) {
+    const name = SOLIDS.includes(type) ? textOf(args?.[0]) : null;
+    if (name) solids.set(name, [...solids.get(name) ?? [], rank]);
+  }
+  return { leaves, unitMm, entities, colors: itemColors(table, faceRanks, representation), solids };
 }
 
 function itemColors(table: Map<number, Entity>, faceRanks: ReadonlyMap<number, number>, representation: ReadonlyMap<number, number>): Map<number, StepItemColor[]> {
