@@ -74,7 +74,7 @@ To work on the partner's own parts, add `assets/<id>/asset.json` with
 from the smart objects document (`registration` maps the partner's frame onto the guide's, in mm). Load both project
 folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `supplied` names the other members with
 `in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. The partner leaves
-them out, so none is drawn twice.
+them out, in all their variants, so none is drawn twice.
 
 `alone` is one build code of the partner, at the size of the guide's model. Opened without it, the guide plays
 beside that build, which stays out of Configure, the parts list and the downloads.
@@ -83,8 +83,8 @@ beside that build, which stays out of Configure, the parts list and the download
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
 - **Join:** removes `inputs` outward (`how.dir`) from `base` (`rest`, part, or unit) to form `result`.
-- **Twins:** units built alike are one join a side, all in `base` and `origin`.
-- **Scene:** `inspect` and `actuate` on a `result` keep its parts.
+- **Twins:** alike units are one join a side, all in `base` and `origin`.
+- **Scene:** `inspect`/`actuate` on a `result` keep its parts.
 - **Unit:** removed whole, built on one bench face (`rests`, its camera floor), and installed whole.
 - **Stage:** joins played together in `walk` order. A join names its stage in the field `chapter`.
 

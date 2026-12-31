@@ -2,7 +2,7 @@ import type { Arrival, GraphModel, Instance, NodeModel, SampleModel } from './re
 import { registryRow, type Project, type Sample, type Seat } from './project.ts';
 import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
-import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, triangleSquared, unit, type Box, type Vec3 } from './vec.ts';
+import { add, boxDistance, boxVolume, cross, dot, invertRigid, len, mul, scale, sub, transformDir, transformPoint, triangleSquared, unit, type Box, type Vec3 } from './vec.ts';
 import { at, must, numAt } from '../checked.ts';
 import { into, isStandIn, keepNew, memoWeak, occName, pushTo, realOf, sha256, toolOf } from './util.ts';
 import { type Graph, inspectsUnit, presentationOf } from './model.ts';
@@ -18,7 +18,7 @@ const MAX_MEMOS = 2048;
 const POSITION_MM = 0.1;
 const ANGLE_RAD = Math.PI / 180;
 const CONTACT_MM = 0.05;
-const SIDEWAYS = 0.1;
+const SIDEWAYS = 0.15;
 const IDENTITY: Mat = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
 const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const symmetryLibs = new WeakMap<Project, { mesh: GeometryMeshes | null; matches: Map<string, boolean> }>();
@@ -120,24 +120,20 @@ function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
   return covers(a, b) && covers(b, a);
 }
 
-function turnAxis(turn: Mat): Vec3 | null {
-  const [[a = 0, b = 0, c = 0] = [], [d = 0, e = 0, f = 0] = [], [g = 0, h = 0, i = 0] = []] = turn, skew: Vec3 = [h - f, c - g, d - b];
-  if (len(skew) > 1e-3) return unit(skew);
-  if (a + e + i > 1) return null;
-  return unit(([[a + 1, d, g], [b, e + 1, h], [c, f, i + 1]] as Vec3[]).reduce((most, column) => len(column) > len(most) ? column : most));
+function turnAxis(turn: Mat): { axis: Vec3; centre: Vec3 } | null {
+  const [[a = 0, b = 0, c = 0, x = 0] = [], [d = 0, e = 0, f = 0, y = 0] = [], [g = 0, h = 0, i = 0, z = 0] = []] = turn, skew: Vec3 = [h - f, c - g, d - b], twist = len(skew), trace = a + e + i, move: Vec3 = [x, y, z];
+  if (dot(cross([a, d, g], [b, e, h]), [c, f, i]) < 0 || (twist <= 1e-3 && trace > 1)) return null;
+  const axis = twist > 1e-3 ? unit(skew) : unit(([[a + 1, d, g], [b, e + 1, h], [c, f, i + 1]] as Vec3[]).reduce((most, column) => len(column) > len(most) ? column : most));
+  const across = cross(axis, move), cot = twist > 1e-3 ? (1 + trace) / twist : 0;
+  return Math.abs(dot(axis, move)) > POSITION_MM ? null : { axis, centre: scale(add(sub(move, scale(axis, dot(axis, move))), scale(across, cot)), 0.5) };
 }
 
 function turnedAboutItself(raw: Float64Array, turn: Mat): boolean {
-  const axis = turnAxis(turn);
-  if (!axis) return false;
-  const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
-  raw.forEach((v, at) => { const k = at % 3 as 0 | 1 | 2; min[k] = Math.min(min[k], v); max[k] = Math.max(max[k], v); });
-  const centre = min.map((v, k) => (v + numAt(max, k)) / 2) as Vec3;
-  if (!raw.length || len(sub(transformPoint(turn, centre), centre)) > POSITION_MM) return false;
-  return placedTriangles(raw, IDENTITY).every(({ points: [p, q, r], normal }) => {
-    const middle = [0, 1, 2].map(k => (numAt(p, k) + numAt(q, k) + numAt(r, k)) / 3 - numAt(centre, k)) as Vec3, sideways = cross(axis, middle), radius = len(sideways);
+  const about = raw.length ? turnAxis(turn) : null;
+  return !!about && placedTriangles(raw, IDENTITY).every(({ points, normal }) => points.every(point => {
+    const sideways = cross(about.axis, sub(point, about.centre)), radius = len(sideways);
     return radius < POSITION_MM || Math.abs(dot(normal, sideways)) <= SIDEWAYS * radius;
-  });
+  }));
 }
 
 export function sameGeometryPlacement(project: Project, geometry: string, left: Mat, right: Mat): boolean {
@@ -423,8 +419,8 @@ function readCopies(model: Typed, node: NodeModel, movable: PartSet, now: Copies
 
 export const isCopy = (copies: Copies | undefined, join: string, instance: string, order: number): boolean => !!copies && (copies.instances.has(instanceKey(join, instance)) || copies.windows.has(windowKey(join, instance, order)));
 
-export function repeatedUnits({ project, samples, chapterOf, uses }: Pick<GraphModel, 'project' | 'samples' | 'chapterOf' | 'uses'>): string[][] {
-  const checked = new Set([...project.checkSamples.values()].map(({ key }) => key)), groupOf = new Map<string, string[]>();
+export function repeatedUnits({ project, samples, chapterOf }: Pick<GraphModel, 'project' | 'samples' | 'chapterOf'>): string[][] {
+  const checked = new Set([...project.checkSamples.values()].map(({ key }) => key)), groupOf = new Map<string, string[]>(), baseOf = new Map<string, string>(), apart = new Set<string>(), typesOf = (parts: readonly string[]): string => parts.map(part => repeatPartType({ project }, part)).sort().join();
   for (const { sample, walk, nodes, frames } of samples) {
     if (!checked.has(sample.key)) continue;
     const last = new Map<string, Arrival>(), built = new Map<string, { join: string; inst: Instance }[]>(), seat: SeatOf = part => sample.seat(part);
@@ -432,13 +428,17 @@ export function repeatedUnits({ project, samples, chapterOf, uses }: Pick<GraphM
       const node = nodes.get(join), inst = node?.instances[0];
       noteArrivals(last, node);
       if (node?.join.verb !== 'join' || !inst?.arrivals.length || node.instances.some(({ id }) => frames.get(id)?.kind !== 'bench')) continue;
-      const main = inst.origin[0] ?? '', same = into(built, JSON.stringify([chapterOf.get(join), ...inst.partsAfter.map(part => repeatPartType({ project }, part)).sort()]), () => []);
-      const first = same.find(({ inst: { origin: [from = ''], partsAfter }, inst: rep }) => !unitMotionsDiffer(seat, rep, inst, from, main) && !differences({ project }, seat, partsAfter, inst.partsAfter, from, main, last).differs.length);
+      const main = inst.origin[0] ?? '', same = into(built, JSON.stringify([chapterOf.get(join), ...[inst.baseParts, inst.startParts, inst.partsAfter].map(typesOf)]), () => []);
+      if (node.join.base && 'result' in node.join.base) baseOf.set(join, node.join.base.result);
+      const known = groupOf.get(join), first = same.find(({ join: other, inst: { origin: [from = ''], partsAfter }, inst: rep }) => {
+        const pair = `${other}|${join}`, one = !!known && groupOf.get(other) === known;
+        if (one || apart.has(pair)) return one;
+        return !unitMotionsDiffer(seat, rep, inst, from, main) && !differences({ project }, seat, partsAfter, inst.partsAfter, from, main, last).differs.length || !apart.add(pair);
+      });
       if (!first) { same.push({ join, inst }); continue; }
-      const group = groupOf.get(first.join) ?? groupOf.get(join) ?? [];
-      for (const id of [first.join, join]) { if (!group.includes(id)) group.push(id); groupOf.set(id, group); }
+      const group = [...new Set([...groupOf.get(first.join) ?? [first.join], ...known ?? [join]])];
+      for (const id of group) groupOf.set(id, group);
     }
   }
-  const repeated = (join: string): boolean => !!uses.get(join)?.some(use => use.role === 'base' && groupOf.has(use.join) && groupOf.get(use.join) !== groupOf.get(join));
-  return [...new Set(groupOf.values())].filter(group => !group.every(repeated));
+  return [...new Set(groupOf.values())].filter(group => !group.every(join => { const base = groupOf.get(baseOf.get(join) ?? ''); return !!base && base !== group; }));
 }

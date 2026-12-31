@@ -485,8 +485,8 @@ class Compiler {
     const continued = continuationProblems(model.graph, rows.map(row => ({ join: row.step.join, stage: row.stage, follows: row.follows })), restFaces(model.graph, model.chapterOf));
     this.errors.push(...continued.errors);
     this.warnings.push(...continued.warnings);
-    const lent = new Map(samples.flatMap(sm => [...sm.states.values()].flatMap(({ context }) => (context?.participants ?? []).flatMap(p => p.kind === 'occurrence' ? [[p.target, p.sources] as const] : []))));
-    this.warnings.push(...sceneProblems(model, samples, rows.map(row => ({ join: row.step.join, stage: row.stage, shows: row.shows })), lent), ...repeatProblems(model), ...siblingViewProblems(model, rows.flatMap((row, i) => row.follows || row.step.kind === 'copies' ? [] : [{ join: row.step.join, stage: row.stage, view: looks[i]?.view, moving: row.moving.find(own => own), focus: row.focus }])));
+    const lent = samples.map(sm => new Map([...sm.states.values()].flatMap(({ context }) => (context?.participants ?? []).flatMap(p => p.kind === 'occurrence' ? [[p.target, p.sources] as const] : []))));
+    this.warnings.push(...sceneProblems(model, samples, rows.map(row => ({ join: row.step.join, stage: row.stage, shows: row.shows, goesOn: row.step.kind !== 'copies' && ['inspect', 'actuate'].includes(this.byId.get(row.step.join)?.verb ?? '') })), lent), ...repeatProblems(model), ...siblingViewProblems(model, rows.flatMap((row, i) => row.follows || row.step.kind === 'copies' ? [] : [{ join: row.step.join, stage: row.stage, view: looks[i]?.view, moving: row.moving.find(own => own), focus: row.focus, face: row.look.face }])));
     this.errors.push(...unknownHeadProblems(model.graph, report, this.heads, this.folded));
     const authored = new Set(Object.entries(model.graph.presentation.steps ?? {}).flatMap(([id, step]) => step.camera?.cover?.view !== undefined ? [id] : []));
     this.errors.push(...coverTileProblems(rows.flatMap((row, i) => looks[i]?.tile ? [{ id: row.id, join: row.step.join, stage: (this.stages[row.stage] as Stage).label, view: looks[i]?.cover ?? row.page.view }] : []), authored));

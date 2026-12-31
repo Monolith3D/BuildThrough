@@ -28,20 +28,20 @@ function tube(holeOffset=0):Mesh {
   return{vertices,faces};
 }
 /** A washer of so many flat pieces about the axis of the tube. */
-function ring(sides:number):Mesh {
+function ring(sides:number,outer=3):Mesh {
   const vertices:number[][]=[],faces:number[][]=[],spot=(i:number)=>(i%sides)*2*Math.PI/sides;
-  for(const z of [-4,4])for(const radius of [3,1])for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(spot(i)),radius*Math.sin(spot(i)),z]);
+  for(const z of [-4,4])for(const radius of [outer,1])for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(spot(i)),radius*Math.sin(spot(i)),z]);
   for(let i=0;i<sides;i++){const j=(i+1)%sides,at=(row:number,k:number)=>row*sides+k;for(const [a,b] of [[0,1],[1,3],[3,2],[2,0]] as const)faces.push([at(a,i),at(a,j),at(b,j)],[at(a,i),at(b,j),at(b,i)]);}
   return{vertices,faces};
 }
-function fixture(holeOffset=0,shift=0,meshPresent=true,{mesh=tube(holeOffset),degrees=180}:{mesh?:Mesh;degrees?:number}={}){
+function fixture(holeOffset=0,shift=0,meshPresent=true,{mesh=tube(holeOffset),degrees=180,lift=0,up=1}:{mesh?:Mesh;degrees?:number;lift?:number;up?:number}={}){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'joins-shape-repeat-'));
   const [cos,sin]=[Math.cos(degrees*Math.PI/180),Math.sin(degrees*Math.PI/180)],occ=new Map<string,Occurrence>();
   for(const [id,geomId,world] of [
     ['bodyA','body',[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]],
     ['bodyB','body',[[1,0,0,100],[0,1,0,0],[0,0,1,0],[0,0,0,1]]],
     ['tubeA','tube',[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]],
-    ['tubeB','tube',[[cos,-sin,0,105-5*cos+shift],[sin,cos,0,-5*sin],[0,0,1,0],[0,0,0,1]]],
+    ['tubeB','tube',[[cos,-sin,0,105-5*cos+shift],[sin,cos,0,-5*sin],[0,0,up,lift],[0,0,0,1]]],
   ] as [string,string,number[][]][]){
     const local=geomId==='tube'?{min:[2,-3,-4] as Vec3,max:[8,3,4] as Vec3}:{min:[-10,-10,-1] as Vec3,max:[10,10,1] as Vec3};
     const corners=Array.from({length:8},(_,i)=>transformPoint(world,[i&1?local.max[0]:local.min[0],i&2?local.max[1]:local.min[1],i&4?local.max[2]:local.min[2]]));
@@ -74,8 +74,12 @@ for(const [name,shift,mesh] of [['displaced geometry',.01,true],['unavailable ge
   const f=fixture(0,shift,mesh);try{assert.equal(f.sm.copies.classes.get('fit')?.length,2);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
 
-for(const [name,mesh,degrees,classes] of [['a round part turned about its own axis is the same fit',ring(31),40,1],['a round part turned half way round is the same fit',ring(31),180,1],['a hexagon turned a little is another fit',ring(6),40,2]] as const)test(name,()=>{
+for(const [name,mesh,degrees,classes] of [['a round part turned about its own axis is the same fit',ring(31),40,1],['a round part turned half way round is the same fit',ring(31),180,1],['a round part of 31 pieces and 80 mm across is the same fit',ring(31,40),180,1],['a hexagon turned a little is another fit',ring(6),40,2],['a part with twelve flats turned half a flat is another fit',ring(12),15,2]] as const)test(name,()=>{
   const f=fixture(0,0,true,{mesh,degrees});try{assert.equal(f.sm.copies.classes.get('fit')?.length,classes);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+for(const [name,lift,up] of [['moved along its axis',.5,1],['mirrored',0,-1]] as const)test('a turned round part that is also '+name+' is another fit',()=>{
+  const f=fixture(0,0,true,{mesh:ring(31),degrees:40,lift,up});try{assert.equal(f.sm.copies.classes.get('fit')?.length??2,2);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
 
 test('a point keeps its distance from a triangle, however thin and however it is turned', () => {

@@ -73,6 +73,14 @@ test('plates that each get a step of their own for the same bearing are told onc
   assert.deepEqual(told.map(({ message }) => message.match(/fit\d/g)), [['fit1', 'fit4', 'fit5', 'fit0'], ['fit3', 'fit6', 'fit7', 'fit2']]);
 });
 
+test('of units built in two steps each, the first step is the one to join up, and a unit built in one step is no copy of them', () => {
+  const spacers = [0, 1, 2].map((i): Part => ({ id: `spacer${i}`, type: 'spacer', at: [i * 100, 0, 12], size: [8, 8, 4] })), rows = [0, 1, 2].flatMap((i): Part[] => [{ id: `plate${i}`, type: 'plate', at: [i * 100, 0, 0], size: [40, 40, 3] }, { id: `bearing${i}`, type: 'bearing', at: [i * 100, 0, 4], size: [8, 8, 4] }]);
+  const down = (id: string): Json => ({ part: occ(id), how: place([0, 0, 1]) });
+  const { told } = compiled([...rows, ...spacers, frame], [...[0, 1].flatMap(i => [{ id: `first${i}`, base: { part: occ(`plate${i}`) }, inputs: [down(`bearing${i}`)] }, { id: `then${i}`, base: { result: `first${i}` }, inputs: [down(`spacer${i}`)] }]), { id: 'at_once', base: { part: occ('plate2') }, inputs: [down('bearing2'), down('spacer2')] },
+    { id: 'install', chapter: 'Install', base: { part: occ('frame') }, inputs: ['then0', 'then1', 'at_once'].map(result => ({ result, how: place([0, -1, 0]) })) }]);
+  assert.deepEqual(told.map(({ code, join, message }) => [code, join, message.includes('first1'), message.includes('at_once')]), [['UNIT_REPEATED', 'first0', true, false]]);
+});
+
 test('one join for each face plays each as one step and its three copies', () => {
   const faces = [plates.filter(marked), plates.filter(i => !marked(i))];
   const { guide, codes, told } = compiled(plateParts, [
@@ -87,8 +95,11 @@ test('one join for each face plays each as one step and its three copies', () =>
 test('a corner seen from another height or distance than the one before it is told, a mirrored view is not', () => {
   const parts: Part[] = [{ id: 'panel', type: 'panel', at: [0, 0, 0], size: [200, 200, 3] }, ...[-80, 80].map((x, i): Part => ({ id: `bearing${i}`, type: 'bearing', at: [x, -80, 4], size: [8, 8, 4] }))];
   const joins: Json[] = [0, 1].map(i => ({ id: `corner${i}`, base: i ? { result: 'corner0' } : { part: occ('panel') }, inputs: [{ part: occ(`bearing${i}`), how: place([0, 0, 1]) }] }));
-  const told = (view: string, zoom: number): (string | undefined)[][] => compiled(parts, joins, { corner0: { view: 'FRONT+LEFT+TOP', zoom: 0.35, focus: [{ part: occ('bearing0') }] }, corner1: { view, zoom, focus: [{ part: occ('bearing1') }] } }).told.map(({ code, join }) => [code, join]);
+  const all = (view: string, zoom: number) => compiled(parts, joins, { corner0: { view: 'FRONT+LEFT+TOP', zoom: 0.35, focus: [{ part: occ('bearing0') }] }, corner1: { view, zoom, focus: [{ part: occ('bearing1') }] } }).told;
+  const told = (view: string, zoom: number): (string | undefined)[][] => all(view, zoom).map(({ code, join }) => [code, join]), said = (view: string, zoom: number): string => all(view, zoom)[0]?.message ?? '';
   assert.deepEqual(told('FRONT+RIGHT+TOP', 0.35), []);
   assert.deepEqual(told('FRONT+RIGHT+TOP', 0.42), [['SIBLING_VIEW_DIFFERS', 'corner1']]);
   assert.deepEqual(told('FRONT+TOP', 0.35), [['SIBLING_VIEW_DIFFERS', 'corner1']]);
+  assert.match(said('FRONT+RIGHT+TOP', 0.42), /1\.20 times closer/);
+  assert.match(said('FRONT+RIGHT+TOP', 0.28), /1\.25 times farther away/);
 });

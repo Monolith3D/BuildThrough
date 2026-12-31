@@ -5,7 +5,7 @@ import { repeatPartType, repeatedUnits } from './repeat.ts';
 import type { GraphModel, SampleModel } from './resolve.ts';
 import { occName } from './util.ts';
 import { continuesNothing } from './views.ts';
-import { GIZMO_CAMERA, qrotate, viewTurn } from '../../core/gizmo-views.ts';
+import { GIZMO_CAMERA, type GizmoFace, groundUp, qrotate, viewTurn } from '../../core/gizmo-views.ts';
 import type { PageView } from '../../core/guide.ts';
 import { sceneOccurrenceId } from '../../core/scene-assets.ts';
 
@@ -77,42 +77,45 @@ export const repeatProblems = (model: GraphModel): Problem[] => repeatedUnits(mo
   alternatives: [`name every copy in ${first} (base: {part} with all of them, or base: {result, origin} with the part each one starts from) and remove the others: the first is shown, the rest go in as copies`],
 }));
 
-interface SceneRow { join: string; stage: number; shows: readonly (PartSet | undefined)[] }
-export function sceneProblems({ project }: Pick<GraphModel, 'project'>, samples: readonly SampleModel[], rows: readonly SceneRow[], sourceOf: ReadonlyMap<string, readonly string[]>): Problem[] {
+interface SceneRow { join: string; stage: number; goesOn: boolean; shows: readonly (PartSet | undefined)[] }
+export function sceneProblems({ project }: Pick<GraphModel, 'project'>, samples: readonly SampleModel[], rows: readonly SceneRow[], sourcesOf: readonly ReadonlyMap<string, readonly string[]>[]): Problem[] {
   const told = new Set<string>(), last = samples.map((): SceneRow | undefined => undefined), out: Problem[] = [];
-  const partsOf = ({ sample }: SampleModel, shows: PartSet): Map<string, string> => new Map([...shows].flatMap(part => {
-    const lent = sample.narration?.get(part), sources = sourceOf.get(part) ?? [lent?.narration ? part.replace(sceneOccurrenceId(lent.narration.descriptor, ''), '') : part];
-    return sources.map(source => [source, lent?.name ?? occName(project, source)] as const);
+  const partsOf = (b: number, shows: PartSet, not: PartSet): Map<string, string> => new Map([...shows].flatMap(part => {
+    if (not.has(part)) return [];
+    const lent = samples[b]?.sample.narration?.get(part), sources = sourcesOf[b]?.get(part) ?? [lent?.narration ? part.replace(sceneOccurrenceId(lent.narration.descriptor, ''), '') : part];
+    return sources.map(source => { const name = lent?.name ?? occName(project, source); return [`${source}|${name}`, name] as const; });
   }));
-  const stays = (shows: PartSet, was: PartSet): boolean => { for (const part of shows) if (was.has(part)) return true; return false; };
-  for (const row of rows) samples.forEach((sm, b) => {
+  for (const row of rows) samples.forEach((_, b) => {
     const shows = row.shows[b], before = last[b], was = before?.shows[b];
     if (!shows) return;
     last[b] = row;
-    if (!before || !was || before.stage !== row.stage || before.join === row.join || told.has(row.join) || stays(shows, was)) return;
-    const old = partsOf(sm, was), names = [...new Set([...partsOf(sm, shows)].flatMap(([source, name]) => old.has(source) ? [name] : []))];
+    if (!before || !was || before.stage !== row.stage || before.join === row.join || !row.goesOn || told.has(row.join)) return;
+    const old = partsOf(b, was, shows), names = [...new Set([...partsOf(b, shows, was)].flatMap(([source, name]) => old.has(source) ? [name] : []))];
     if (!names.length) return;
     told.add(row.join);
-    out.push({ code: 'SCENE_REPLACED', warning: true, join: row.join, message: `${row.join} clears the table and brings the same parts back as others (${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}): to the reader they are different parts`, alternatives: [`continue the scene of ${before.join}: base: {result: "${before.join}"} and the parts it already shows`] });
+    out.push({ code: 'SCENE_REPLACED', warning: true, join: row.join, message: `${row.join} takes parts off the table and brings the same ones back as others (${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}): to the reader they are different parts`, alternatives: [`continue the scene of ${before.join}: base: {result: "${before.join}"} and the parts it already shows`] });
   });
   return out;
 }
 
-interface SiblingRow { join: string; stage: number; view: PageView | undefined; moving: PartSet | undefined; focus: readonly string[] | undefined }
+interface SiblingRow { join: string; stage: number; view: PageView | undefined; moving: PartSet | undefined; focus: readonly string[] | undefined; face: GizmoFace | undefined }
 const SIBLING_PAGES = 8, ELEVATION_DEG = 5, ZOOM_RATIO = 1.1;
 export function siblingViewProblems({ project }: Pick<GraphModel, 'project'>, rows: readonly SiblingRow[]): Problem[] {
   const told = new Set<string>(), typesOf = (parts: Iterable<string>): string => [...parts].map(part => repeatPartType({ project }, bareOf(part))).sort().join();
-  const seen = rows.map(({ view, moving, focus }) => !view || !moving?.size || !focus?.length ? null : {
-    work: `${typesOf(moving)}|${typesOf(focus)}`, height: Math.asin(Math.max(-1, Math.min(1, qrotate(viewTurn(view), [0, 1, 0]).reduce((sum, v, k) => sum + v * (GIZMO_CAMERA[k] ?? 0), 0)))) * 180 / Math.PI, zoom: view.z ?? 1, moving,
+  const seen = rows.map(({ view, moving, focus, face }) => !view || !moving?.size || !focus?.length ? null : {
+    work: `${typesOf(moving)}|${typesOf(focus)}`, height: Math.asin(Math.max(-1, Math.min(1, qrotate(viewTurn(view), groundUp(face)).reduce((sum, v, k) => sum + v * (GIZMO_CAMERA[k] ?? 0), 0)))) * 180 / Math.PI, zoom: view.z ?? 1, moving,
   });
   return rows.flatMap((row, i): Problem[] => {
     const own = seen[i];
     if (!own || told.has(row.join)) return [];
-    const at = seen.findLastIndex((other, k) => k < i && i - k < SIBLING_PAGES && rows[k]?.stage === row.stage && rows[k].join !== row.join && other?.work === own.work && [...own.moving].every(part => !other.moving.has(part))), other = seen[at], prior = rows[at]?.join;
+    let at = i - 1;
+    const alike = (other: typeof own | null | undefined, before: SiblingRow | undefined): boolean => before?.stage === row.stage && before.join !== row.join && other?.work === own.work && [...own.moving].every(part => !other.moving.has(part));
+    while (at > i - SIBLING_PAGES && !alike(seen[at], rows[at])) at--;
+    const other = at > i - SIBLING_PAGES ? seen[at] : null, prior = rows[at]?.join;
     if (!other || !prior || own.height * other.height < 0) return [];
     const ratio = Math.max(own.zoom / other.zoom, other.zoom / own.zoom), higher = Math.abs(own.height - other.height);
     if (higher <= ELEVATION_DEG && ratio <= ZOOM_RATIO) return [];
     told.add(row.join);
-    return [{ code: 'SIBLING_VIEW_DIFFERS', warning: true, join: row.join, message: `${row.join} does the work of ${prior} at another place, seen from ${[...(higher > ELEVATION_DEG ? [`${Math.round(own.height)} degrees up instead of ${Math.round(other.height)}`] : []), ...(ratio > ZOOM_RATIO ? [`${ratio.toFixed(2)} times ${own.zoom > other.zoom ? 'farther away' : 'closer'}`] : [])].join(' and ')}: the reader loses which place it is`, alternatives: [`set-camera ${row.join} orientationLink: {join: "${prior}", transform: "mirror-yz"} (or "identity")`, `the same height and zoom as ${prior}`] }];
+    return [{ code: 'SIBLING_VIEW_DIFFERS', warning: true, join: row.join, message: `${row.join} does the work of ${prior} at another place, seen from ${[...(higher > ELEVATION_DEG ? [`${Math.round(own.height)} degrees up instead of ${Math.round(other.height)}`] : []), ...(ratio > ZOOM_RATIO ? [`${ratio.toFixed(2)} times ${own.zoom > other.zoom ? 'closer' : 'farther away'}`] : [])].join(' and ')}: the reader loses which place it is`, alternatives: [`set-camera ${row.join} orientationLink: {join: "${prior}", transform: "mirror-yz"} (or "identity")`, `the same height and zoom as ${prior}`] }];
   });
 }
