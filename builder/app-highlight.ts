@@ -41,7 +41,7 @@ function paintInstalls(): void {
   if (!_installsBomHooked) {
     _installsBomHooked = true;
     onTrackerBomArrived(() => {
-      if (SURFACES_STATE.builderPreview) paintInstalls();
+      if (SURFACES_STATE.builderPreview) rebuildUnits();
     });
   }
   const installs = $('pvInstalls');

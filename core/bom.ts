@@ -212,6 +212,11 @@ export const bomLists = (occId: string, source: BomDocument | null | undefined =
   return !known || Object.hasOwn(known, stripOccTrim(occId));
 };
 export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null { return bomItemInSource(occId, bomSource()); }
+/** The name a part bought by length has in this build's parts list, else ''. */
+export function sizedBoughtName({ row }: BomOccurrenceItem): string {
+  const sized = bomRulesOf(bomSource())?.sized, bought = sized?.bought?.[String(row.name || '')], mm = sized && bought ? sizeLawMm(bought, sized.at, currentBuild().size) : NaN;
+  return bought && validCut(mm) ? itemDisplayName('', boughtName(bought, mm)) : '';
+}
 
 export const manifestParts = (manifest: ManifestDocument | null | undefined = MODEL_STATE.MANIFEST): ManifestPart[] =>
   Object.values(manifest && typeof manifest === 'object' ? manifest : {})
@@ -443,6 +448,7 @@ function withPrintCount(row: BomItem, line: BomItem, split = false): BomItem {
 }
 
 const validCut = (mm: number) => mm >= 1 && mm <= 1e6;
+const boughtName = (bought: { name: string }, mm: number): string => bought.name.replace(/\{mm\}/g, String(round3(mm)));
 export const NO_CUT_SIZE = 'Its size rule gives no cut length from 1 to 1,000,000 mm for this build.';
 export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView, links?: SizedLinks, answer: (name: string) => SupplyAnswer = () => ({})): { rows: BomItem[]; lengths: Map<string, number> } {
   const lengths = new Map<string, number>();
@@ -494,7 +500,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       const length = String(round3(mm));
       const { cadNames: _c, ...rest } = item;
       const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
-      rest.name = bought.name.replace(/\{mm\}/g, length);
+      rest.name = boughtName(bought, mm);
       if (changed) {
         delete rest.mergedFrom;
         if (item.componentId) rest.componentId = rest.geomId = `${item.componentId}@${length}`;

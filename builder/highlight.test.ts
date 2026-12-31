@@ -10,7 +10,8 @@ globalThis.location = { search: '', pathname: '/studio.html' } as unknown as Loc
 const { at } = await import('../core/checked.js');
 const { guideOf, openTestGuide } = await import('../core/guide.support.ts');
 const { CURSOR_STATE, setCursor } = await import('../core/state-cursor.js');
-const { setModel } = await import('../core/state-model.js');
+const { MODEL_STATE, setModel } = await import('../core/state-model.js');
+const { setBuilderDocs } = await import('../core/state-builder-docs.js');
 const { PLAYER_STATE, setPlayer } = await import('../core/state-player.js');
 const { setSurfaces } = await import('../core/state-surfaces.js');
 
@@ -38,10 +39,11 @@ const lit = new Map<string, number>();
 const materials = new Map(PAGES.flat().flatMap(unit => unit.keys).map(key => [key, new THREE.MeshStandardMaterial({ name: key })]));
 setModel('registry', new Map([...materials].map(([key, material]) => [key, { meshes: [{ material }] }])) as never);
 openTestGuide(guide);
-let isRewinding = false, pictures = 0;
+let isRewinding = false, pictures = 0, bomArrived = (): void => {};
 const doubles: Record<string, (...args: never[]) => unknown> = {
   $: () => null, manualJobsActive: () => false, rewinding: () => isRewinding, displayedStep: (index: number) => index,
   invalidate: () => { pictures++; },
+  onTrackerBomArrived: (listener: () => void) => { bomArrived = listener; },
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
@@ -146,4 +148,16 @@ test('an omitted occurrence has no playback stop or held highlight', async () =>
     s.go(1);
     assert.deepEqual(PLAYER_STATE.hlUnits.map(unit => unit.keys), [['occ|tie']]);
   } finally { openTestGuide(guide); }
+});
+
+test('a step takes the names of the parts list when the list arrives after it', async () => {
+  const s = await stage(), entry = MODEL_STATE.registry.get('occ|panel');
+  assert.ok(entry);
+  Object.assign(entry, { comp: 'Panel body', occId: 'panel' });
+  s.go(2);
+  assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel body']);
+  setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Panel', componentId: 'panel', category: 'Parts' }], occurrences: { panel: { item: 'panel' } }, rules: { sized: { at: { width: 200 }, bought: { Panel: { mm: 'width', name: 'Panel {mm} mm' } } } } } } as never);
+  bomArrived();
+  assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel 200 mm']);
+  setBuilderDocs('_deliv', null as never);
 });

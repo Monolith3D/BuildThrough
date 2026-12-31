@@ -10,7 +10,7 @@ import { at } from '../core/checked.js';
 import { BuildPage, type BuildCart } from '../core/guide.js';
 import { unitsOf } from '../core/page-player.js';
 import { COPY_PREFIX, copiedParts, copiesStandFor, isCopy } from '../core/copies.js';
-import { manualNameForComp } from '../core/callout-name.js';
+import { listedName } from '../core/callout-name.js';
 import { isTrackerCartKey, landingParts, stageTrackerState, trackerAppearingUnits, trackerCartId, trackerCartKey, trackerFittedOwners, trackerFold, trackerIntroductions, trackerParts, trackerRowsSame, trackerTintAfter, type TrackerAssembly, type TrackerRow, type TrackerTint } from '../core/stage-tracker.js';
 import { bomCategoryFor, bomCategoryOrder, bomDonorId, bomIdentity, bomItemForOccurrence, bomUnitSources, linkedBomIdentities, REUSED_CATEGORY } from '../core/bom.js';
 import { categoryDisplayName } from '../core/part-names.js';
@@ -74,9 +74,9 @@ function trackerBomUnit(key: string): TrackerBomUnit | null {
   out = cache.byUnit.get(unit) ?? null;
   if (hit && !out) {
     cache.sources ??= bomUnitSources(config, readerSurfaces.buildMembers().map(index => at(pages(), index)).flatMap(page => [...introducedOn(page), ...landingParts(page)]).flatMap(part => MODEL_STATE.registry.get(part)?.occId || []));
-    const cad = String(hit.row.name || ''), target = cache.sources.details.get(hit.unit);
+    const target = cache.sources.details.get(hit.unit);
     out = { quantity, unit, item: hit.item, detail: target === undefined ? hit.item : bomIdentity(target),
-      name: manualNameForComp(cad) || cad, sizedName: target?.name || '',
+      name: listedName(hit), sizedName: target?.name || '',
       categories: cache.sources.categories.get(hit.unit) ?? new Map([[bomCategoryFor(target ?? hit.row, String(config?.material || '')) || '', quantity]]) };
     cache.byUnit.set(unit, out);
   }
