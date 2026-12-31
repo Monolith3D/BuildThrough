@@ -126,7 +126,7 @@ export interface BomDocument {
   occurrences?: Record<string, BomOccurrenceRef>;
   rules?: BomDocumentRules
 }
-export interface BomOccurrenceItem { item: string; unit: string; row: BomItem }
+export interface BomOccurrenceItem { item: string; unit: string; joined: boolean; row: BomItem }
 export interface BomMember {
   project: string;
   partNames?: PartNamesDocument | null;
@@ -152,7 +152,7 @@ interface BomOccurrenceResult {
 }
 
 const stripOcc = (v: unknown) => String(v || '').replace(/^occ\|/, '');
-export const stripOccTrim = (v: unknown) => stripOcc(v).trim();
+const stripOccTrim = (v: unknown) => stripOcc(v).trim();
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const bomRulesOf = (source: BomDocument | null | undefined): BomDocumentRules | null => source?.rules ?? null;
 const addCount = (map: Map<string, number>, key: string, delta: number) => { map.set(key, (map.get(key) || 0) + delta); };
@@ -198,6 +198,13 @@ function bomTemplates(rows: BomItem[]): Map<string, BomItem> {
   return templates;
 }
 
+const unitOf = (ref: BomOccurrenceRef, id: string): string => JSON.stringify([bomIdentity({ componentId: ref.item }), String(ref.unit || id)]);
+const joinedUnitsCache = new WeakMap<object, Set<string>>();
+function joinedUnits(occurrences: Record<string, BomOccurrenceRef>): Set<string> {
+  let units = joinedUnitsCache.get(occurrences);
+  if (!units) joinedUnitsCache.set(occurrences, units = new Set(Object.entries(occurrences).flatMap(([id, ref]) => isRecord(ref) && ref.unit && ref.unit !== id ? [unitOf(ref, id)] : [])));
+  return units;
+}
 export function bomItemInSource(occId: string, source: BomDocument | null | undefined): BomOccurrenceItem | null {
   const occurrences = bomOccurrences(source);
   if (!occurrences) return null;
@@ -205,8 +212,11 @@ export function bomItemInSource(occId: string, source: BomDocument | null | unde
   if (!ref || typeof ref !== 'object') return null;
   const item = bomIdentity({ componentId: ref.item });
   const row = item ? bomTemplates(bomSourceRows(source)).get(item) : undefined;
-  return row ? { item, unit: String(ref.unit || id), row } : null;
+  const unit = unitOf(ref, id);
+  return row ? { item, unit, joined: joinedUnits(occurrences).has(unit), row } : null;
 }
+export const boughtUnit = (key: string, occId: string | null | undefined, source: BomDocument | null | undefined = bomSource()): string | null =>
+  occId && bomOccurrences(source) ? bomItemInSource(occId, source)?.unit ?? null : key;
 export const bomLists = (occId: string, source: BomDocument | null | undefined = bomSource()): boolean => {
   const known = bomOccurrences(source);
   return !known || Object.hasOwn(known, stripOccTrim(occId));
@@ -289,7 +299,7 @@ export function bomRowsForOccurrences(source: BomDocument | null | undefined, ma
       const key = bomIdentity({ componentId: ref.item });
       if (!key) continue;
       matchedOccurrences++;
-      addToSetMap(units, key, String(ref.unit || id));
+      addToSetMap(units, key, unitOf(ref, id));
       const name = names.get(id);
       if (name) addToSetMap(cadNames, key, name);
     }
@@ -783,7 +793,7 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
       const id = stripOccTrim(raw), ref = occurrences[id];
       if (!ref) continue;
       const item = links.prints.get(id) ?? links.supplies.get(bomIdentity({ componentId: ref.item }));
-      if (item) details.set(ref.unit || id, rows.get(item) ?? null);
+      if (item) details.set(unitOf(ref, id), rows.get(item) ?? null);
     }
   }
   const split = bomWithKits(plain, cfg);
@@ -805,7 +815,7 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
     for (const id of ordered) {
       const ref = occurrences[id];
       if (!ref || typeof ref !== 'object') continue;
-      const unit = String(ref.unit || id);
+      const unit = unitOf(ref, id);
       const row = details.get(unit) ?? templates.get(bomIdentity({ componentId: ref.item }));
       if (!row || map.has(unit)) continue;
       const name = String(row.name || '');

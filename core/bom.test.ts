@@ -1,7 +1,7 @@
 // The parts list: what a build needs and how many, where each part comes from, the sheet it is ordered with, and what is cut to size.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, captureBomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
+import { aggregateBom, allFileParts, bomCategoryFor, bomCategoryOrder, bomCsv, captureBomCsv, bomTickDescription, bomDonorId, bomDonorOptions, bomItemForOccurrence, bomItemInSource, boughtUnit, bomItemLinks, bomNativeIssue, bomRowsForOccurrences, bomSections, bomShopGroups, bomUnitSources, bomWithKits, currentBomRows, generatedPackageFiles, hasShopLinks, isDownloadableFileUrl, linkedBomIdentities, memberBomRows, NO_CUT_SIZE, packagedFileName, packageFolder, prettyBomName, setBomDonor, sizeExpression, sizeLawMm, sizedBomRows, SUPPLY_QUANTITY_UNAVAILABLE, supplyRows, validateBomDocument, validateManifestDocument, type BomItem, type BomSizedRules, type BomDocument, type ManifestDocument } from './bom.js';
 import { at, must } from './checked.js';
 import { reconcileMatrixWithManifest, type SeedMatrixDocument } from './matrix-seed.js';
 import { setPartNames, type PartNamesDocument } from './part-names.js';
@@ -41,6 +41,7 @@ function build({ bom = motors, parts = SMALL, config = {}, manifest: listed = nu
   setBomDonor(donor);
 }
 const counts = (list: readonly BomItem[] = currentBomRows()) => list.map(({ name, quantity }) => [name, quantity]);
+const unitOf = (item: string, unit: string) => JSON.stringify([item, unit]);
 const names = (more: Partial<PartNamesDocument>): PartNamesDocument => ({ version: 1, names: {}, ...more });
 
 test('a build counts the parts its choices bring, each bought assembly once', () => {
@@ -75,9 +76,15 @@ test('the open build is what the parts list, its files and the sheet are made of
 
   build({ config: { size: 'small' } });
   assert.deepEqual([counts().sort(), bomNativeIssue()], [[['Bracket', 2], ['NEMA17 S45R', 1]], null]);
-  assert.deepEqual(['occ_m1b', 'occ|occ_a1', 'occ_rail'].map(id => bomItemForOccurrence(id)), [{ item: 'asm:motor', unit: 'M:1', row: motors.data?.[1] }, { item: 'cmp_a', unit: 'occ_a1', row: motors.data?.[0] }, null], 'a body answers with its assembly, a part for itself');
+  assert.deepEqual(['occ_m1b', 'occ|occ_a1', 'occ_rail'].map(id => bomItemForOccurrence(id)), [{ item: 'asm:motor', unit: unitOf('asm:motor', 'M:1'), joined: true, row: motors.data?.[1] }, { item: 'cmp_a', unit: unitOf('cmp_a', 'occ_a1'), joined: false, row: motors.data?.[0] }, null], 'a body answers with its assembly, a part for itself');
   build({ bom: { data: rows } });
   assert.equal(bomItemForOccurrence('occ_a1'), null, 'a list without that map answers nothing');
+  const ofBody = (occId: string, source: BomDocument | null) => boughtUnit('occ|' + occId, occId, source);
+  assert.deepEqual([ofBody('occ_a1', null), ofBody('occ_a1', { data: rows }), ofBody('occ_rail', motors), boughtUnit('belt|xy', '', motors)], ['occ|occ_a1', 'occ|occ_a1', null, 'belt|xy'], 'without the map a body stands for itself, with it a body that is left out is no part');
+  const alike: BomDocument = { data: motors.data ?? [], occurrences: { a: { item: 'cmp_a', unit: '1' }, m: { item: 'asm:motor', unit: '1' }, first: { item: 'asm:motor' }, second: { item: 'asm:motor', unit: 'first' } } };
+  assert.notEqual(ofBody('a', alike), ofBody('m', alike), 'two items may both call their unit 1');
+  assert.equal(ofBody('first', alike), ofBody('second', alike));
+  assert.equal(must(bomItemInSource('first', alike), 'the first body').joined, true, 'a unit may carry the name of its first body');
 });
 
 test('a build that cannot be counted lists nothing and says why', () => {
@@ -229,7 +236,7 @@ test('the units of one part are shared out in the order they are built in, a kit
   const units = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], rel = (id: string) => ['Mount:1', id === 'u3' ? 'KitSub 9mm:1' : 'Generic:1', 'Screw:' + id];
   build({ parts: { material: { M: units } }, config: { material: 'M' }, donor: 'd', manifest: { m: { parts: units.map(occId => ({ occId, rel: rel(occId) })) } }, bom: { schemaVersion: 2, data: [{ name: 'Screw', category: 'self-sourced', quantity: 6, componentId: 'cmp_s' }], occurrences: Object.fromEntries(units.map(id => [id, { item: 'cmp_s' }])) },
     names: names({ supplyAxis: 'material', kitSubassembly: 'KitSub', kits: [{ id: 'k', name: { '*': 'K' }, material: 'M', contents: { '*': { Screw: 4 } } }], donors: [{ id: 'd', label: 'Donor', parts: [{ name: 'Screw', quantity: 1 }] }] }) });
-  const shared = (...order: string[]) => { const found = bomUnitSources({ material: 'M' }, order.map(id => 'occ|' + id)).categories; return units.map(id => found.get(id)?.keys().next().value); };
+  const shared = (...order: string[]) => { const found = bomUnitSources({ material: 'M' }, order.map(id => 'occ|' + id)).categories; return units.map(id => found.get(unitOf('cmp_s', id))?.keys().next().value); };
   assert.deepEqual(shared(...units), ['kit', 'kit', 'kit', 'kit', 'reused', 'self-sourced']);
   assert.deepEqual(shared('u1', 'u2', 'u3', 'u4', 'u6', 'u5'), ['kit', 'kit', 'kit', 'kit', 'self-sourced', 'reused']);
 });
@@ -244,9 +251,9 @@ test('one occurrence can exhaust a kit and a donor after a missing occurrence', 
   try {
     const { categories } = bomUnitSources(config, ids);
     assert.notEqual(categories, before.categories);
-    assert.equal(categories.has('a'), false);
-    assert.deepEqual(categories.get('b'), new Map([['kit', 1], ['reused', 1], ['Parts', 1]]));
-    assert.deepEqual(categories.get('c'), new Map([['Parts', 1]]));
+    assert.equal(categories.has(unitOf('s', 'a')), false);
+    assert.deepEqual(categories.get(unitOf('s', 'b')), new Map([['kit', 1], ['reused', 1], ['Parts', 1]]));
+    assert.deepEqual(categories.get(unitOf('s', 'c')), new Map([['Parts', 1]]));
   } finally { setGuide('OPEN', null); }
 });
 

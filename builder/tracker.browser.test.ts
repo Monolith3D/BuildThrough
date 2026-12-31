@@ -113,7 +113,7 @@ test('the callout and installed row count the copies drawn for this size', async
   const steps = guideOf([{ stage: 'Frame', id: 'one', shows }, { stage: 'Frame', id: 'two', shows, moving: ['occ|s3'] }]);
   const seen = await page.evaluate(own => (window as unknown as { quantities(guide: unknown): unknown }).quantities(own), steps);
   await page.close();
-  assert.deepEqual(seen, ['4x Screw', '3x Screw', '', [{ name: 'Screw', count: 4, keys: ['bom|s1', 'bom|s3'] }], '2 Reused + 2 Fasteners']);
+  assert.deepEqual(seen, ['4x Screw', '3x Screw', '', [{ name: 'Screw', count: 4, keys: ['bom|["screw","s1"]', 'bom|["screw","s3"]'] }], '2 Reused + 2 Fasteners']);
 });
 
 test('selected prints open their own files and grouped cuts from one roll open that supply', async () => {

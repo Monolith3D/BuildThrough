@@ -320,6 +320,7 @@ test('a repeat counts the parts of the second unit in preparation, only when it 
   const build = { guide, bom: ['arm', 'motor', 'extra', 'screw'], bodies: { motor2: 'motor1', motor4: 'motor3' }, download: false };
   assert.deepEqual((await open({ ...build, gone: ['occ|extra'] })).facts, ['4 parts', '1 part']);
   assert.deepEqual((await open({ ...build, gone: ['occ|extra', 'tmpdup|second'] })).facts, ['2 parts', '3 parts']);
+  assert.deepEqual((await open({ ...build, bodies: { arm1: '1', motor1: '1', motor2: '1', motor4: 'motor3' }, gone: ['occ|extra'] })).facts, ['4 parts', '1 part'], 'two items may both call their unit 1');
 });
 test('a project page with one single way on is not shown, one with a second way or something to read is', async () => {
   const choice = { rows: ROWS, axes: SIZE, guide: UNWRITTEN, bom: 'loading' as const }, none = { ...choice, axes: [{ id: 'build', label: 'Build', values: [{ code: 'A', label: 'All', default: true }] }] };

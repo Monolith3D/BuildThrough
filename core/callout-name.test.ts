@@ -199,6 +199,8 @@ test('a step counts a bought unit once, whatever its bodies are called', async (
     body: ['Lift motor 200mm', 'lift', 'lift:1'], screw: ['Lift motor 200mm', 'lift', 'lift:1'], body2: ['Lift motor 200mm', 'lift', 'lift:2'],
     housing: ['Fan housing', 'fan', 'fan:1'], rotor: ['Fan rotor', 'fan', 'fan:1'], housing2: ['Fan housing', 'fan', 'fan:2'], rotor2: ['Fan rotor', 'fan', 'fan:2'],
     railX: ['Rail body', 'railX', 'railX:1'], endX: ['Rail end', 'railX', 'railX:1'], railY: ['Rail body', 'railY', 'railY:1'], endY: ['Rail end', 'railY', 'railY:1'],
+    leadA: ['Drive body', 'drive', ''], leadB: ['Drive nut', 'drive', 'leadA'], pinA: ['Pin', 'pin', '1'], capA: ['Cap', 'cap', '1'],
+    jig: ['Drill jig', '', ''], plate: ['Test plate', '', ''], jig2: ['Drill jig', '', ''],
     tapeA: ['Tape 40mm', 'tape', ''], tapeB: ['Tape 90mm', 'tape', ''], bolt: ['M3x8 SHCS', 'bolt', ''],
   };
   const ids = Object.keys(bodies), keys = ids.map(id => 'occ|' + id), entries = Object.entries(bodies), of = (...own: string[]) => own.map(id => 'occ|' + id);
@@ -216,15 +218,20 @@ test('a step counts a bought unit once, whatever its bodies are called', async (
     openTestGuide(guide);
     assert.deepEqual([named('body', 'screw'), named(...fan), named(...rails)], ['2x Lift motor 200mm', '2 parts', '4 parts'], 'without a parts list every body is a part');
     setBuilderDocs('_deliv', { bom: {
-      schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', railX: 'Rail X', railY: 'Rail Y', tape: 'Tape roll', bolt: 'M3x8 SHCS' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
-      occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, ...(unit ? { unit } : {}) }])),
+      schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', railX: 'Rail X', railY: 'Rail Y', tape: 'Tape roll', bolt: 'M3x8 SHCS', drive: 'Z drive', pin: 'Pin', cap: 'Cap' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
+      occurrences: Object.fromEntries(entries.flatMap(([id, [, item, unit]]) => item ? [[id, { item, ...(unit ? { unit } : {}) }]] : [])),
     } });
     openTestGuide(guide);
-    assert.deepEqual(currentBomRows().map(row => [row.name, row.quantity]), [['Lift motor', 2], ['Cooling fan', 2], ['Rail X', 1], ['Rail Y', 1], ['Tape roll', 2], ['M3x8 SHCS', 1]]);
+    assert.deepEqual(currentBomRows().map(row => [row.name, row.quantity]), [['Lift motor', 2], ['Cooling fan', 2], ['Rail X', 1], ['Rail Y', 1], ['Z drive', 1], ['Pin', 1], ['Cap', 1], ['Tape roll', 2], ['M3x8 SHCS', 1]]);
     assert.deepEqual([named('body', 'screw'), named('body', 'screw', 'body2')], ['Lift motor 200mm', '2x Lift motor 200mm'], 'the motor and its screw are one bought motor');
     assert.deepEqual([named(...fan), named(...fans), named('railX', 'endX')], ['Cooling fan', '2x Cooling fan', 'Rail X'], 'different bodies of one bought part are that part');
     assert.deepEqual([named(...rails), named(...fan, 'bolt'), named('tapeA', 'tapeB'), named('bolt')], ['2 parts', '2 parts', '2 parts', 'M3x8 SHCS'], 'a mixed group counts what is bought');
     assert.deepEqual([copyOf(fan), copyOf(['body', 'screw']), copyOf(rails), copyOf(fans), copyOf([...fan, 'bolt'])], ['Cooling fan', 'Lift motor 200mm', '2 parts', '2 parts', '2 parts'], 'and so does a copy without a title');
+    assert.deepEqual([named('body', 'screw', 'bolt', 'jig'), named('body', 'screw', 'jig'), named(...fan, 'jig'), named('bolt', 'jig')], ['2 parts', 'Lift motor 200mm', 'Cooling fan', 'M3x8 SHCS'], 'a body the list leaves out is not counted beside parts to buy');
+    assert.deepEqual([named('jig'), named('jig', 'jig2'), named('jig', 'plate')], ['Drill jig', '2x Drill jig', '2 parts'], 'on its own it is named and counted as it is drawn');
+    assert.deepEqual([copyOf(['body', 'screw', 'bolt', 'jig']), copyOf(['body', 'screw', 'jig']), copyOf([...fan, 'jig']), copyOf(['jig', 'plate'])], ['2 parts', 'Lift motor 200mm', 'Cooling fan', '2 parts'], 'in a copy too');
+    assert.deepEqual([named('leadA', 'leadB'), copyOf(['leadA', 'leadB'])], ['Z drive', 'Z drive'], 'a unit may carry the name of its first body');
+    assert.deepEqual([named('pinA', 'capA'), copyOf(['pinA', 'capA'])], ['2 parts', '2 parts'], 'two items may both call their unit 1');
     assert.deepEqual([copyOf(fan, { title: 'Second fan' }), copyOf(['bolt', ...fan], { standsFor: listOf(of(...fan)) })], ['Second fan', 'Cooling fan']);
     at(guide.pages, 0).moves = [{ of: listOf(of(...rails)), start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], cart: 'rails', name: 'Side rails' }, { of: listOf(of('body', 'screw')), start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], cart: 'lift', name: 'Left motor' }];
     at(guide.pages, 0).sets = [{ id: 'fan', name: 'Loaded fan', of: listOf(of(...fan)) }];
