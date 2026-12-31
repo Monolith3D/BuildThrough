@@ -226,13 +226,14 @@ test('a read never pairs a graph with notes that a rollback and a later write le
   const record = { op: 'edit', reason: 'Synthetic write reason.', replaceIntent: true };
   // Revision 8 with note B, written and then rolled back: the bytes a reader can catch mid-write.
   const before = [fs.readFileSync(paths.graph), fs.readFileSync(paths.notes)] as const;
+  const history = fs.existsSync(paths.history) ? fs.readFileSync(paths.history) : '';
   commitGraph('rollback-reuse', 7, reason('Synthetic note B, rolled back.'), record);
   const inFlight = [fs.readFileSync(paths.graph), fs.readFileSync(paths.notes)] as const;
   fs.writeFileSync(paths.graph, before[0]); fs.writeFileSync(paths.notes, before[1]);
   const committed = 'Synthetic note C, committed at the same revision.';
   // The reader catches revision 8 with note B. Between its graph read and its notes read the write is
   // rolled back, and before it reads the graph again revision 8 is written once more, with note C: the store restored
-  // by hand on a machine that keeps no high-water mark of it (one revision per project never reuses 8 otherwise).
+  // by hand, history included, on a machine that keeps no high-water mark of it (8 is never reused otherwise).
   fs.writeFileSync(paths.graph, inFlight[0]); fs.writeFileSync(paths.notes, inFlight[1]);
   const read = fs.readFileSync;
   let step = 0;
@@ -245,6 +246,7 @@ test('a read never pairs a graph with notes that a rollback and a later write le
     } else if (at === 2 && file === paths.graph) {
       step = 3;
       fs.rmSync(path.join(store.revisionMarkDir(), 'rollback-reuse.json'), { force: true });
+      fs.writeFileSync(paths.history, history);
       commitGraph('rollback-reuse', 7, reason(committed), record);
     } else if (at === 0 && file === paths.graph) step = 1;
     return (read as (...args: unknown[]) => unknown)(file, ...rest);

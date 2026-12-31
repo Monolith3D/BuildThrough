@@ -150,14 +150,15 @@ const arrOrNull = (value: unknown): unknown[] | null => Array.isArray(value) ? v
 const stringsOrNull = (value: unknown): string[] | null => isStrings(value) ? value : null;
 const beforeAfter = (value: unknown): { before: unknown; after: unknown } | null => isRecord(value) && 'before' in value ? { before: value['before'], after: value['after'] } : null;
 
+export const isReceipt = (value: unknown): value is Record<string, unknown> & { rev: number } => isRecord(value) && Number.isSafeInteger(value['rev']) && Number(value['rev']) > 0;
 export function readReceipts(file: string): ReceiptLine[] {
   if (!fs.existsSync(file)) return [];
   const out: ReceiptLine[] = [];
-  forEachLineSync(file, (buf, { start, end }) => {
+  forEachLineSync(file, (buf, { start, end, terminated }) => {
     let value: unknown = null, malformed = false;
     try { value = JSON.parse(buf.toString('utf8')); } catch { malformed = true; }
-    const receipt: Receipt | null = isRecord(value) && typeof value['rev'] === 'number' ? {
-      rev: value['rev'], reason: typeof value['reason'] === 'string' ? value['reason'] : '',
+    const receipt: Receipt | null = isReceipt(value) && terminated ? {
+      rev: value.rev, reason: typeof value['reason'] === 'string' ? value['reason'] : '',
       graphSha256: typeof value['graphSha256'] === 'string' ? value['graphSha256'] : null,
       previousGraphSha256: typeof value['previousGraphSha256'] === 'string' ? value['previousGraphSha256'] : null,
       changes: arrOrNull(value['changes']), presentation: arrOrNull(value['presentation']), positions: arrOrNull(value['positions']),
@@ -194,38 +195,23 @@ function lastLine(fd: number, end: number): { start: number; text: string } | nu
   return stop > 0 ? { start: 0, text: Buffer.concat(parts).toString('utf8') } : null;
 }
 
-function walkTail<T>(file: string, step: (line: { start: number; text: string }) => { done: true; value: T } | { done: false }, fallback: T): T {
+function walkTail<T>(file: string, step: (receipt: Record<string, unknown>, rev: number) => { done: true; value: T } | { done: false }, fallback: T): T {
   if (!fs.existsSync(file)) return fallback;
   const fd = fs.openSync(file, 'r');
   try {
-    let end = fs.fstatSync(fd).size;
-    for (; ;) {
+    const { size } = fs.fstatSync(fd);
+    for (let end = size; ;) {
       const line = lastLine(fd, end);
       if (!line) return fallback;
       end = line.start;
-      const r = step(line);
+      let value: unknown;
+      try { value = JSON.parse(line.text); } catch { continue; }
+      if (!isReceipt(value) || end + Buffer.byteLength(line.text) === size) continue;
+      const r = step(value, value.rev);
       if (r.done) return r.value;
     }
   } finally { fs.closeSync(fd); }
 }
 
-export function receiptRecordAt(file: string, rev: number): Record<string, unknown> | null {
-  return walkTail<Record<string, unknown> | null>(file, line => {
-    let value: unknown;
-    try { value = JSON.parse(line.text); } catch { return { done: false }; }
-    if (!isRecord(value) || typeof value['rev'] !== 'number') return { done: false };
-    if (value['rev'] === rev) return { done: true, value };
-    return value['rev'] < rev ? { done: true, value: null } : { done: false };
-  }, null);
-}
-
-export function abandonedTail(file: string, storedRev: number): number | null {
-  let at: number | null = null;
-  return walkTail<number | null>(file, line => {
-    let rev: unknown;
-    try { rev = (JSON.parse(line.text) as { rev?: unknown }).rev; } catch { return { done: true, value: at }; }
-    if (typeof rev !== 'number' || rev <= storedRev) return { done: true, value: at };
-    at = line.start;
-    return { done: false };
-  }, null);
-}
+export const newestRevision = (file: string): number => walkTail(file, (_, value) => ({ done: true, value }), 0);
+export const reservedFrom = (file: string, rev: number): boolean => walkTail(file, (value, at) => at < rev ? { done: true, value: false } : value['reserved'] === true ? { done: true, value: true } : { done: false }, false);

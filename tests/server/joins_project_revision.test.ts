@@ -292,3 +292,115 @@ test('a served file that names another dataset, or none, counts for nothing in t
   fs.writeFileSync(file, guideFile(705, 'second-target'));
   assert.equal(write('second-target'), 706);
 });
+
+test('a write after an older plan is restored branches off, and the later revisions still read back once their plan returns', () => {
+  const graphFile = storePaths('branch', builder).graph, notesFile = storePaths('branch', builder).notes, kept = new Map<number, [string, string | null]>();
+  const keep = (): void => { kept.set(readGraph('branch', builder).rev, [fs.readFileSync(graphFile, 'utf8'), fs.existsSync(notesFile) ? fs.readFileSync(notesFile, 'utf8') : null]); };
+  const restore = (rev: number): void => {
+    const [graph, notes] = kept.get(rev) as [string, string | null];
+    fs.writeFileSync(graphFile, graph);
+    if (notes !== null) fs.writeFileSync(notesFile, notes);
+  };
+  for (let i = 0; i < 6; i++) { write('branch'); keep(); }
+  restore(2);
+  assert.equal(write('branch'), 7);
+  keep();
+  assert.deepEqual(revs('branch'), [1, 2, 3, 4, 5, 6, 7], 'nothing of the later history is removed');
+  const branched = readGraph('branch', builder);
+  assert.deepEqual([7, 2, 1].map(rev => !!graphAt('branch', branched, rev, builder)), [true, true, true]);
+  assert.equal(graphAt('branch', branched, 4, builder), null, 'revision 4 is not part of this branch');
+  restore(6);
+  const back = readGraph('branch', builder);
+  for (const rev of [1, 2, 3, 4, 5, 6]) assert.equal(JSON.stringify(graphAt('branch', back, rev, builder)?.graph.positions), JSON.stringify((JSON.parse((kept.get(rev) as [string, string | null])[0]) as { positions: unknown }).positions), `revision ${rev} reads back`);
+  // Restored by one revision only, the last write is kept as well.
+  restore(5);
+  assert.equal(write('branch'), 8);
+  assert.deepEqual(revs('branch'), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(graphAt('branch', readGraph('branch', builder), 5, builder));
+  // A write that fails takes back its own receipt and nothing else.
+  restore(6);
+  commitSteps.after = step => { if (step === 'notes') throw new Error('stopped'); };
+  try { assert.throws(() => write('branch'), /stopped/); } finally { delete commitSteps.after; }
+  assert.deepEqual(revs('branch'), [1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('a store with neither a mark nor a guide never gives a number of its later receipts again', () => {
+  const graphFile = storePaths('unmarked', builder).graph;
+  write('unmarked'); write('unmarked');
+  const older = fs.readFileSync(graphFile, 'utf8');
+  legacy('unmarked', 4);
+  const newest = fs.readFileSync(graphFile, 'utf8');
+  fs.writeFileSync(graphFile, older);
+  assert.equal(write('unmarked'), 7);
+  assert.deepEqual(revs('unmarked'), [1, 2, 3, 4, 5, 6, 7]);
+  fs.writeFileSync(graphFile, newest);
+  const back = readGraph('unmarked', builder);
+  for (const rev of [1, 2, 3, 4, 5, 6]) assert.ok(graphAt('unmarked', back, rev, builder), `revision ${rev} reads back`);
+});
+
+test('a receipt cut off while it was written, or without a whole revision, moves no number', () => {
+  for (const [id, line] of [['cut-off', '{"rev":2000,"reason":"cut off"}'], ['half', '{"rev":3.5}\n'], ['below', '{"rev":-4}\n']] as const) {
+    assert.equal(write(id), 1);
+    fs.appendFileSync(storePaths(id, builder).history, line);
+    assert.deepEqual([write(id), write(id)], [2, 3], id);
+  }
+  for (const [i, line] of ['{"rev":1}', '{"rev":-4}\n', '{"rev":1.5}\n'].entries()) {
+    const id = `restored-tail-${i}`, { graph, notes, history } = storePaths(id, builder);
+    write(id); write(id);
+    const older = [graph, notes].filter(file => fs.existsSync(file)).map(file => [file, fs.readFileSync(file, 'utf8')] as const);
+    for (let n = 0; n < 4; n++) write(id);
+    for (const [file, text] of older) fs.writeFileSync(file, text);
+    fs.appendFileSync(history, line);
+    assert.equal(write(id), 7, line);
+    assert.ok(graphAt(id, readGraph(id, builder), 2, builder), `${line}: revision 2 reads back`);
+  }
+});
+
+test('a restored store from before the rule is renumbered without its later receipts, which stay in the kept history', () => {
+  for (let i = 0; i < 2; i++) write('restored-fork');
+  const graphFile = storePaths('restored-fork', builder).graph, older = fs.readFileSync(graphFile, 'utf8');
+  legacy('restored-fork', 2);
+  fs.writeFileSync(graphFile, older);
+  serve('restored-fork', 100);
+  assert.equal(write('restored-fork'), 103);
+  assert.deepEqual(revs('restored-fork'), [101, 102, 103], 'one series, no number twice');
+  assert.deepEqual(readReceipts(`${storePaths('restored-fork', builder).history}.before-103`).map(l => l.receipt?.rev), [1, 2, 3, 4]);
+  readsBack('restored-fork');
+});
+
+test('a restored plan from before the rule takes no receipt of the shared numbering away', () => {
+  const { graph, history } = storePaths('upgraded', builder), read = (): string => fs.readFileSync(graph, 'utf8');
+  write('upgraded'); write('upgraded');
+  const second = read();
+  legacy('upgraded', 4);
+  const sixth = read();
+  fs.writeFileSync(graph, second);
+  assert.equal(write('upgraded'), 7);
+  const seventh = read();
+  for (const [i, older] of [sixth, second, sixth].entries()) {
+    fs.writeFileSync(graph, older);
+    assert.equal(write('upgraded'), 8 + i);
+    assert.deepEqual(revs('upgraded'), Array.from({ length: 8 + i }, (_, n) => n + 1));
+  }
+  serve('upgraded', 100);
+  fs.writeFileSync(graph, sixth);
+  assert.equal(write('upgraded'), 101, 'nor when the project has moved on elsewhere');
+  assert.deepEqual(revs('upgraded'), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 101]);
+  fs.writeFileSync(graph, seventh);
+  for (const rev of [1, 2, 7]) assert.ok(graphAt('upgraded', readGraph('upgraded', builder), rev, builder), `revision ${rev} reads back`);
+  assert.deepEqual(fs.readdirSync(path.dirname(history)).filter(name => name.includes('upgraded') && name.includes('.before-')), [], 'nothing was renumbered');
+});
+
+test('a plan file from before a renumbering, put back, leaves the renumbered receipts where they are', () => {
+  write('put-back');
+  legacy('put-back', 2);
+  const graph = storePaths('put-back', builder).graph, older = fs.readFileSync(graph, 'utf8');
+  serve('put-back', 100);
+  const first = write('put-back'), kept = revs('put-back'), newest = fs.readFileSync(graph, 'utf8');
+  fs.writeFileSync(graph, older);
+  const next = write('put-back');
+  assert.ok(next > first);
+  assert.deepEqual(revs('put-back').slice(0, kept.length), kept);
+  fs.writeFileSync(graph, newest);
+  for (const rev of kept) assert.ok(graphAt('put-back', readGraph('put-back', builder), Number(rev), builder), `revision ${rev} reads back`);
+});
