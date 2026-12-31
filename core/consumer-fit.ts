@@ -11,6 +11,7 @@ import type { Arriving } from './arrival-fade.js';
 import { allPartners, openProject } from './build-projects.js';
 import { applyCanonicalConfigureState } from './configure-state.js';
 import { arrangePages, copiesIn, stageRevision } from './build-scene.js';
+import { cameraTravel, type CameraTravel } from './camera-travel.js';
 import { effZoom, explicitFitAspect, fitAspect, fitCover, homeIso, orthographicAt, rectFit, revolvedSamples, useCam, viewAt, type FitToOptions } from './camera-fit.js';
 import { applyReferenceFov } from './reference-frame.js';
 import { applyViewComposition, matchOrthographic, refreshViewComposition } from './viewport-safe.js';
@@ -27,8 +28,7 @@ import { clamp, ease } from './util.js';
 type FitFilter = (entry: BuilderRegistryEntry, key: string) => boolean;
 interface FitSamplesResult { pts: number[]; box: THREE.Box3 }
 interface CameraPose { pos: THREE.Vector3; target: THREE.Vector3 }
-type Placed = Map<string, { meshes: readonly THREE.Object3D[]; spots: THREE.Vector3[] }>;
-interface TransitionRow { key: string; meshes: readonly THREE.Object3D[]; from: THREE.Vector3[] | undefined; to: THREE.Vector3[] | undefined }
+interface TransitionRow { key: string; mesh: THREE.Object3D; from?: THREE.Vector3 | undefined; to?: THREE.Vector3 | undefined }
 export interface PageTransition {
   fromPage: number;
   toPage: number;
@@ -41,10 +41,9 @@ export interface PageTransition {
   slideD: number;
   crossSlide: boolean;
   cellBasePosition: THREE.Vector3;
-  sharedCenterFrom: THREE.Vector3 | null;
-  sharedCenterTo: THREE.Vector3 | null;
-  framingDiffers: boolean;
-  settle: number;
+  aimFrom: THREE.Vector3;
+  aimTo: THREE.Vector3;
+  travel: CameraTravel;
   arriving?: Arriving;
 }
 export type PreviewTransition = { t0: number; dur: number; commit: () => void } & ({ mode: 'hold' } | ({ mode: 'fwd' | 'back' } & PageTransition));
@@ -52,7 +51,7 @@ export interface CameraTween { fromP: THREE.Vector3; toP: THREE.Vector3; fromT: 
 
 const frameCache = new Map<string, CameraPose>(), sampleCache = new Map<string, FitSamplesResult & { frame: THREE.Matrix4 }>();
 const FRAME_LIMIT = 256, SAMPLE_LIMIT = 6, COINCIDENT_MM = 1;
-const corner = new THREE.Vector3(), scratch = new THREE.Box3(), screenRight = new THREE.Vector3(), localRight = new THREE.Vector3(), parentTurn = new THREE.Quaternion();
+const corner = new THREE.Vector3(), scratch = new THREE.Box3(), screenRight = new THREE.Vector3(), localRight = new THREE.Vector3(), parentTurn = new THREE.Quaternion(), placed = new THREE.Matrix4();
 
 const cellGroup = (): THREE.Object3D | undefined => MODEL_STATE.cells[0]?.group;
 const sceneKey = (): string => [GUIDE_STATE.guideRev, copiesRevision(), stageRevision()].join('|');
@@ -199,92 +198,47 @@ export function cellQuatAt(index: number): THREE.Quaternion {
   const view = viewAt(index), pivot = ST.pivot.quaternion, turn = view ? new THREE.Quaternion().fromArray(view.r) : new THREE.Quaternion(), q = pivot.clone().invert().multiply(turn).multiply(pivot);
   return view?.f ? q.multiply(FLIPY) : q;
 }
-const inFocus = (key: string, index: number): boolean => { const focus = pages()[index]?.focus(!!ST.coverRender); return !focus || focus.has(key); };
-function framingDiffers(from: number, to: number, camFrom: CameraPose, camTo: CameraPose): boolean {
-  const near = Math.max(1, 0.005 * camFrom.pos.distanceTo(camFrom.target)), cover = !!ST.coverRender;
-  if (camFrom.pos.distanceTo(camTo.pos) > near || camFrom.target.distanceTo(camTo.target) > near) return true;
-  const a = pages()[from]?.focus(cover), b = pages()[to]?.focus(cover);
-  return from !== to && (a?.size !== b?.size || [...a ?? []].some(key => !b?.has(key)));
-}
 
-const centerOf = (rows: readonly TransitionRow[], index: number): THREE.Vector3 | null => {
-  const box = new THREE.Box3();
-  for (const { key, meshes, from, to } of rows) if (from && to && inFocus(key, index)) for (const mesh of meshes) if (mesh instanceof THREE.Mesh && !mesh.userData.noFrame) {
-    const shape = geometryBox(mesh.geometry as THREE.BufferGeometry);
-    if (shape) box.union(scratch.copy(shape).applyMatrix4(mesh.matrixWorld));
+interface Stand { key: string; at: THREE.Vector3; room: () => THREE.Box3 | null }
+const visibleStands = (): Map<THREE.Object3D, Stand> => {
+  const drawn: [string, readonly THREE.Object3D[]][] = [...MODEL_STATE.registry].map(([key, { meshes }]) => [key, meshes]);
+  for (const { id, cell } of allPartners()) if (cell) drawn.push(['project ' + id, [cell]]);
+  return new Map(drawn.flatMap(([key, meshes]) => meshes.filter(mesh => mesh.visible && mesh.parent).map(mesh => {
+    const spot = mesh.position.clone(), turn = mesh.quaternion.clone(), shape = mesh instanceof THREE.Mesh ? geometryBox(mesh.geometry as THREE.BufferGeometry) : null;
+    return [mesh, { key, at: spot, room: () => shape && new THREE.Box3().copy(shape).applyMatrix4(placed.compose(spot, turn, mesh.scale)) }] as const;
+  })));
+};
+function keepInPlace(rows: readonly TransitionRow[], from: ReadonlyMap<THREE.Object3D, Stand>, to: ReadonlyMap<THREE.Object3D, Stand>): void {
+  const shapeOf = ({ mesh }: TransitionRow): unknown => mesh instanceof THREE.Mesh ? mesh.geometry : mesh, came = new Map<unknown, TransitionRow[]>();
+  for (const row of rows) if (!row.from) came.set(shapeOf(row), [...came.get(shapeOf(row)) ?? [], row]);
+  for (const row of rows) {
+    const next = row.to ? [] : came.get(shapeOf(row)) ?? [], was = next.length ? from.get(row.mesh)?.room() : null;
+    const same = was && next.find(({ mesh, from: taken }) => { const is = !taken && mesh.parent === row.mesh.parent ? to.get(mesh)?.room() : null; return !!is && is.min.distanceTo(was.min) < COINCIDENT_MM && is.max.distanceTo(was.max) < COINCIDENT_MM; });
+    if (!same) continue;
+    same.from = same.to;
+    delete row.from;
   }
-  return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
-};
-function sharedCenters(cell: THREE.Object3D, qFrom: THREE.Quaternion, qTo: THREE.Quaternion, rows: readonly TransitionRow[], fromPage: number, toPage: number) {
-  const basePosition = cell.position.clone(), turn = cell.quaternion.clone(), held = rows.flatMap(({ meshes, from, to }) => from && to ? meshes.map((mesh, i) => ({ mesh, from: from[i], to: to[i], position: mesh.position.clone() })) : []);
-  const pose = (quaternion: THREE.Quaternion, edge: 'from' | 'to' | 'position'): void => {
-    for (const item of held) { const spot = item[edge]; if (spot) item.mesh.position.copy(spot); }
-    cell.quaternion.copy(quaternion);
-    ST.spreadRoot.updateMatrixWorld(true);
-  };
-  pose(qFrom, 'from');
-  const fromCenter = centerOf(rows, fromPage);
-  pose(qTo, 'to');
-  const toCenter = centerOf(rows, toPage) ?? centerOf(rows, fromPage);
-  pose(turn, 'position');
-  return { basePosition, fromCenter, toCenter };
-}
-function pinSharedCenter(T: PageTransition, cell: THREE.Object3D, wanted: THREE.Vector3): void {
-  cell.updateMatrixWorld(true);
-  const from = centerOf(T.rows, T.fromPage), to = T.framingDiffers ? centerOf(T.rows, T.toPage) : null, now = from && to ? from.lerp(to, clamp(T.settle, 0, 1)) : from ?? to;
-  if (!now) return;
-  cell.position.add(cell.parent ? cell.parent.worldToLocal(wanted.clone()).sub(cell.parent.worldToLocal(now)) : wanted.clone().sub(now));
-  cell.updateMatrixWorld(true);
 }
 
-function cameraBasis({ pos, target }: CameraPose) {
-  const forward = target.clone().sub(pos);
-  if (forward.lengthSq() < 1e-12) return null;
-  forward.normalize();
-  let right = forward.clone().cross(new THREE.Vector3(0, 1, 0));
-  if (right.lengthSq() < 1e-12) right = forward.clone().cross(new THREE.Vector3(0, 0, 1));
-  if (right.lengthSq() < 1e-12) return null;
-  right.normalize();
-  return { forward, right, up: right.clone().cross(forward).normalize() };
-}
-function onScreen(center: THREE.Vector3, pose: CameraPose): { x: number; y: number; depth: number } | null {
-  const basis = cameraBasis(pose);
-  if (!basis) return null;
-  const delta = center.clone().sub(pose.pos), depth = delta.dot(basis.forward);
-  return Math.abs(depth) < 1e-9 ? null : { x: delta.dot(basis.right) / depth, y: delta.dot(basis.up) / depth, depth };
-}
-function wantedCenter(T: PageTransition, fromCenter: THREE.Vector3, toCenter: THREE.Vector3, pose: CameraPose): THREE.Vector3 {
-  if (fromCenter.distanceTo(toCenter) <= COINCIDENT_MM) return fromCenter.clone();
-  const from = onScreen(fromCenter, T.camFrom), to = onScreen(toCenter, T.camTo), basis = from && to ? cameraBasis(pose) : null;
-  if (!from || !to) return fromCenter.clone().lerp(toCenter, T.settle);
-  if (!basis) return pose.pos.clone();
-  const depth = THREE.MathUtils.lerp(from.depth, to.depth, T.settle);
-  return pose.pos.clone().addScaledVector(basis.forward, depth).addScaledVector(basis.right, THREE.MathUtils.lerp(from.x, to.x, T.settle) * depth).addScaledVector(basis.up, THREE.MathUtils.lerp(from.y, to.y, T.settle) * depth);
-}
-
-const visiblePlaces = (): Placed => {
-  const rows: [string, readonly THREE.Object3D[]][] = [...MODEL_STATE.registry].map(([key, { meshes }]) => [key, meshes.filter(mesh => !!mesh.parent)]);
-  for (const { id, cell } of allPartners()) if (cell) rows.push(['project ' + id, [cell]]);
-  return new Map(rows.filter(([, meshes]) => meshes.some(mesh => mesh.visible)).map(([key, meshes]) => [key, { meshes, spots: meshes.map(mesh => mesh.position.clone()) }]));
-};
-function captureTransition(fromPage: number, toPage: number, rewind: boolean): PageTransition | null {
+function captureTransition(fromPage: number, toPage: number, rewind: boolean, again = false): PageTransition | null {
   const cell = cellGroup(), other = rewind ? fromPage : toPage, page = pages()[other];
   if (!cell || !page) return null;
   ST.camera.updateMatrixWorld();
-  const camNow: CameraPose = { pos: ST.camera.position.clone(), target: ST.controls.target.clone() }, qNow = cell.quaternion.clone(), now = visiblePlaces(), qOther = cellQuatAt(other);
+  const camNow: CameraPose = { pos: ST.camera.position.clone(), target: ST.controls.target.clone() }, qNow = cell.quaternion.clone(), now = visibleStands(), qOther = cellQuatAt(other);
   cell.quaternion.copy(qOther);
   const size = Math.max(focusFitSamples(other).box.getSize(new THREE.Vector3()).length() / 2, 1), camOther = pageFraming(other) ?? { target: new THREE.Vector3(), pos: ISO.clone() };
   showPage(other, rewind ? 1 : 0);
-  ST.spreadRoot.updateMatrixWorld(true);
-  const there = visiblePlaces();
+  const there = visibleStands(), inModel = ({ target }: CameraPose, turn: THREE.Quaternion): THREE.Vector3 => { cell.quaternion.copy(turn); cell.updateWorldMatrix(true, false); return cell.worldToLocal(target.clone()); };
+  const [camFrom, camTo, qFrom, qTo, from, to] = rewind ? [camOther, camNow, qOther, qNow, there, now] : [camNow, camOther, qNow, qOther, now, there];
+  const aimFrom = inModel(camFrom, qFrom), aimTo = inModel(camTo, qTo);
   cell.quaternion.copy(qNow);
   restoreLiveState();
-  const [camFrom, camTo, qFrom, qTo, from, to] = rewind ? [camOther, camNow, qOther, qNow, there, now] : [camNow, camOther, qNow, qOther, now, there];
-  const rows = [...new Map([...from, ...to])].map(([key, { meshes }]): TransitionRow => ({ key, meshes, from: from.get(key)?.spots, to: to.get(key)?.spots }));
-  const { basePosition, fromCenter, toCenter } = sharedCenters(cell, qFrom, qTo, rows, fromPage, toPage), canvas = must(ST.canvas, 'canvas');
+  const rows = [...new Map([...from, ...to])].map(([mesh, { key }]): TransitionRow => ({ key, mesh, from: from.get(mesh)?.at, to: to.get(mesh)?.at })), canvas = must(ST.canvas, 'canvas');
+  keepInPlace(rows, from, to);
+  const crossSlide = again || !rows.some(row => row.from && row.to), travel = cameraTravel(crossSlide ? 0 : aimFrom.distanceTo(aimTo), camFrom.pos.distanceTo(camFrom.target), camTo.pos.distanceTo(camTo.target)), lead = pages()[toPage]?.lead ?? 0;
   return {
-    fromPage, toPage, dur: Math.max(1, pages()[toPage]?.lead ?? 0), camFrom, camTo, qFrom, qTo, rows, slideD: size * 3 * Math.max(2.5, canvas.clientWidth / Math.max(1, canvas.clientHeight)),
-    crossSlide: !rows.some(row => row.from && row.to), cellBasePosition: basePosition, sharedCenterFrom: fromCenter, sharedCenterTo: toCenter, framingDiffers: framingDiffers(fromPage, toPage, camFrom, camTo), settle: 0,
+    fromPage, toPage, dur: Math.max(1, crossSlide ? lead : lead * (1 + Math.max(travel.effort / 2, qFrom.angleTo(qTo) / Math.PI))), camFrom, camTo, qFrom, qTo, rows,
+    slideD: size * 3 * Math.max(2.5, canvas.clientWidth / Math.max(1, canvas.clientHeight)), crossSlide, cellBasePosition: cell.position.clone(), aimFrom, aimTo, travel,
   };
 }
 
@@ -320,8 +274,8 @@ export function startPreviewTransition(toPage: number, then: () => void, wrap: b
     pauseAndRequestFrame();
     return;
   }
-  const transition = captureTransition(CURSOR_STATE.cur, toPage, false);
-  runTransition(transition && { ...transition, crossSlide: transition.crossSlide || wrap, dur: Math.max(transition.dur, delay) }, 'fwd', then);
+  const transition = captureTransition(CURSOR_STATE.cur, toPage, false, wrap);
+  runTransition(transition && { ...transition, dur: Math.max(transition.dur, delay) }, 'fwd', then);
 }
 export function tickPreviewTransition(): void {
   const T = PLAYER_STATE.pvTrans;
@@ -352,34 +306,38 @@ export function renderTransition(T: PageTransition, p: number): void {
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
   arrangePages();
-  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), turning = ease(clamp(p * 3 - 1, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [], rest: THREE.Object3D[] = [];
-  const together = !T.crossSlide && T.framingDiffers && !!T.sharedCenterFrom && !!T.sharedCenterTo;
-  ST.camera.position.lerpVectors(T.camFrom.pos, T.camTo.pos, whole);
-  ST.controls.target.lerpVectors(T.camFrom.target, T.camTo.target, whole);
+  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [], rest: THREE.Object3D[] = [];
+  const { moved, distance } = T.travel.at(whole), ends = [T.camFrom, T.camTo] as const;
+  const [seenFrom, seenTo] = ends.map(({ pos, target }) => pos.clone().sub(target).normalize()) as [THREE.Vector3, THREE.Vector3];
+  ST.controls.target.lerpVectors(T.camFrom.target, T.camTo.target, moved);
+  ST.camera.position.copy(ST.controls.target).addScaledVector(seenFrom.lerp(seenTo, whole).normalize(), distance);
+  if (p >= 1) ST.camera.position.copy(T.camTo.pos);
   ST.camera.up.set(0, 1, 0);
   cell.position.copy(T.cellBasePosition);
-  if (T.crossSlide) cell.quaternion.copy(first ? T.qFrom : T.qTo); else cell.quaternion.slerpQuaternions(T.qFrom, T.qTo, together ? whole * whole : turning);
+  if (T.crossSlide) cell.quaternion.copy(first ? T.qFrom : T.qTo);
+  else {
+    cell.quaternion.slerpQuaternions(T.qFrom, T.qTo, whole);
+    cell.updateWorldMatrix(true, false);
+    const aim = cell.localToWorld(T.aimFrom.clone().lerp(T.aimTo, moved)), to = ST.controls.target.clone();
+    if (p < 1) cell.position.add(cell.parent ? cell.parent.worldToLocal(to).sub(cell.parent.worldToLocal(aim)) : to.sub(aim));
+  }
   ST.camera.lookAt(ST.controls.target);
   if (ST.camera instanceof THREE.OrthographicCamera) matchOrthographic(ST.camera);
   ST.camera.updateMatrixWorld();
   screenRight.setFromMatrixColumn(ST.camera.matrixWorld, 0).normalize();
-  const place = (meshes: readonly THREE.Object3D[], spots: readonly THREE.Vector3[], slide: number): void => meshes.forEach((mesh, i) => {
+  const place = (mesh: THREE.Object3D, spot: THREE.Vector3, slide: number): void => {
     localRight.copy(screenRight);
     if (mesh.parent) localRight.applyQuaternion(mesh.parent.getWorldQuaternion(parentTurn).invert());
     mesh.visible = true;
-    mesh.position.copy(at(spots, i)).addScaledVector(localRight, slide);
-  });
-  for (const { meshes, from, to } of T.rows) {
-    if (from && first && (T.crossSlide || !to)) place(meshes, from, -T.slideD * leaving);
-    else if (to && !from && !T.crossSlide && faded > 0) { place(meshes, to, 0); fresh.push(...meshes); }
-    else if (to && last && T.crossSlide) place(meshes, to, T.slideD * (1 - arriving));
-    else if (from && to && !T.crossSlide) { meshes.forEach((mesh, i) => { mesh.visible = true; mesh.position.lerpVectors(at(from, i), at(to, i), last ? arriving : 0); }); rest.push(...meshes); }
-    else for (const mesh of meshes) mesh.visible = false;
+    mesh.position.copy(spot).addScaledVector(localRight, slide);
+  };
+  for (const { mesh, from, to } of T.rows) {
+    if (from && first && (T.crossSlide || !to)) place(mesh, from, -T.slideD * leaving);
+    else if (to && !from && !T.crossSlide && faded > 0) { place(mesh, to, 0); fresh.push(mesh); }
+    else if (to && last && T.crossSlide) place(mesh, to, T.slideD * (1 - arriving));
+    else if (from && to && !T.crossSlide) { place(mesh, from, 0); mesh.position.lerp(to, moved); rest.push(mesh); }
+    else mesh.visible = false;
   }
   if (fresh.length && faded < 1) T.arriving = { parts: fresh, rest, share: faded };
-  if (!T.crossSlide && T.sharedCenterFrom && T.sharedCenterTo) {
-    T.settle = together ? whole : last ? arriving : 0;
-    pinSharedCenter(T, cell, wantedCenter(T, T.sharedCenterFrom, T.sharedCenterTo, { pos: ST.camera.position.clone(), target: ST.controls.target.clone() }));
-  }
   if (p >= 1) rememberFrame(T.toPage, T.camTo);
 }
