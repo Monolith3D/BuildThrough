@@ -115,6 +115,36 @@ test('building a project writes one guide that carries its sizes', async () => {
   assert.deepEqual([gate.admitted, gate.findings.byCode['SIZE_CHANGES_STEP']], [false, 1], 'the gate judges the guide at every size');
 });
 
+test('a distance that follows a size starts the part that much further out, with all that travels with it', async () => {
+  const project = withSizes(design([box('plate', 'Plate', 0, 0, [60, 60, 10]), box('motor', 'Motor', 0, -30), box('screw', 'Screw', 0, 100, [8, 8, 240]), box('clip', 'Clip', 20, 10)], [{ params: {}, parts: ['plate', 'motor', 'screw', 'clip'] }]), {
+    axis: 'build', families: { ALL: { tree: 'T', size: { build_z: 250 } } },
+    stretch: { box: { ALL: { min: [-30, -30, -40], max: [30, 30, 220] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { build_z: 1 } } },
+    parts: { ALL: { screw: { x: 'mid', y: 'mid', z: ['min', 'max'] } } },
+  }, { build_z: [150, 600] });
+  must(project.space.dimensions[0], 'the height').step = 50;
+  const distance = { size: 'build_z', plus: 160, least: 410 }, joins = (far: Json | number): Json[] => [
+    { id: 'unit', chapter: 'Bench', base: { part: 'motor' }, inputs: [{ part: 'screw', how: place('+z', 40) }] },
+    { id: 'install', chapter: 'Fit', base: { part: 'plate' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '-z', distance: far } }, { part: 'clip', how: place('+z', 30) }] },
+  ];
+  const sized = await sizedGuide(project, graphOf(joins(distance))), plain = await sizedGuide(project, graphOf(joins(410))), starts = (guide: ReturnType<typeof sized.at>): number[] => ['motor', 'screw', 'clip'].map(part => {
+    const page = must(guide.pages.find(own => own.id.startsWith('js_install') && own.movesOf(`occ|${part}`).length), part);
+    return page.start(`occ|${part}`).at[2];
+  });
+  assert.deepEqual(sized.made.errors, []);
+  for (const [build_z, from] of [[150, 410], [250, 410], [263, 423], [300, 460], [437, 597], [600, 760]] as const) {
+    assert.deepEqual(starts(sized.at({ build_z })), [-from, -from, 30], `${build_z} mm`);
+    assert.deepEqual(starts(plain.at({ build_z })), [-410, -410, 30], 'a distance that is a number stays');
+    assert.ok(readAlike(sized.at({ build_z }), await sized.compiled({ build_z }), 1e-3) > 4);
+  }
+  const wrong = ({ made: { guide, pages } }: typeof sized) => arrivalProblems(guide, project, everyBuild(project), new Map([...pages].map(([page, { join }]) => [page, join])));
+  assert.deepEqual(wrong(sized), wrong(plain), 'the arrival check plays the longer way too');
+  assert.deepEqual(blocking(modelOf(project, joins({ size: 'build_q' }))), ['ZERO_MOVE install']);
+  assert.deepEqual(blocking(modelOf(project, [{ id: 'install', base: { part: 'plate' }, inputs: [{ part: 'screw', how: { kind: 'screw', dir: '+z', distance: { size: 'build_q' } } }] }])), ['ZERO_MOVE install']);
+  const problems: Problem[] = [];
+  normalizeJoin(joins({ size: 'build_z', least: 'far' })[1], problems);
+  assert.match(must(problems[0], 'the problem').message, /follows a size as/);
+});
+
 const reference = { build_x: 250, build_y: 250, build_z: 250 };
 /** Where a point of a part is in the Builder's scene, at the size the reader has chosen. */
 function inScene(project: ReturnType<typeof design>): (size: Size) => ReturnType<typeof sizing.spotAtSize> {

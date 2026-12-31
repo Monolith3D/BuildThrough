@@ -58,10 +58,11 @@ export interface Var {
   from?: string
 }
 export interface VarRef { var: string; mirror?: MirrorPlane | VarRef }
+export interface SizedDistance { size: string; times?: number; plus?: number; least?: number }
 export interface How {
   kind: HowKind;
   dir?: unknown;
-  distance?: number | VarRef;
+  distance?: number | SizedDistance | VarRef;
   spread?: number | VarRef;
   via?: unknown[];
   open?: Hinge;
@@ -375,6 +376,12 @@ function normalizeVarRef(value: unknown, where: string, problems: Problem[], joi
     else shape(problems, join, `${where}.mirror is ${MIRROR_PLANES.join(' or ')}, or {var: name} of a plane`);
   }
   return out;
+}
+function normalizeSizedDistance(value: Json, where: string, problems: Problem[], join?: string): SizedDistance | null {
+  unknownFields(value, ['size', 'times', 'plus', 'least'], where, problems, join);
+  const { size, times, plus, least } = value;
+  if (!isNonEmptyStr(size) || ![times, plus, least].every(v => v === undefined || isFiniteNum(v))) return shape(problems, join, `${where} follows a size as {size: its id in the decision matrix, times?, plus?, least?}: times the size, plus and at least that many millimetres`);
+  return { size, ...(times === undefined ? {} : { times: times as number }), ...(plus === undefined ? {} : { plus: plus as number }), ...(least === undefined ? {} : { least: least as number }) };
 }
 export function normalizeProjectAcceptance(name: string, value: unknown, problems: Problem[]): ProjectAcceptance | null {
   const text = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
@@ -708,7 +715,7 @@ function normalizeHow(value: unknown, where: string, problems: Problem[], join?:
       return rock ? { ...rock, ...(coupled === true || coupled === 'entry' ? { coupled } : {}), ...(slideIn === true ? { slideIn: true as const } : {}) } : null;
     }],
     ['dir', v => v],
-    ['distance', v => varOr(v, `${where}.distance`, isFiniteNum, `${where}.distance must be a number of millimetres`, problems, join)],
+    ['distance', v => isRecord(v) && v['size'] !== undefined ? normalizeSizedDistance(v, `${where}.distance`, problems, join) : varOr(v, `${where}.distance`, isFiniteNum, `${where}.distance must be a number of millimetres`, problems, join)],
     ['via', v => Array.isArray(v) ? v : null, `${where}.via must be seat-relative waypoints, optionally preceded by {from: "start", at: [x, y, z]} pickup offsets`],
     ['open', v => {
       if (!isRecord(v) || v['axis'] === undefined || v['through'] === undefined || !isFiniteNum(v['angle']) || v['angle'] === 0) return shape(problems, join, `${where}.open must be {axis: direction, through: selector of the hinge part the axis passes through, angle: degrees (not 0)}`);
@@ -907,7 +914,7 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
   const approach = (raw: unknown, where: string): How | null => {
     const how = normalizeHow(raw, where, problems, id);
     if (how && (!['place', 'slide', 'path'].includes(how.kind) || how.open || how.align)) return shape(problems, id, `${where}: a given waits at the start of a place, slide or path approach, optionally rocked: never opened on a hinge or aligned`);
-    return how && how.kind !== 'path' && !(how.dir !== undefined && (isVarRef(how.distance) || (how.distance ?? 0) > 0)) ? shape(problems, id, `${where}: a given waits at an authored start: a dir and a positive distance, or a path`) : how;
+    return how && how.kind !== 'path' && !(how.dir !== undefined && (typeof how.distance === 'object' || (how.distance ?? 0) > 0)) ? shape(problems, id, `${where}: a given waits at an authored start: a dir and a positive distance, or a path`) : how;
   };
   readFields<Join>(value, out, [
     ['workingFrame', raw => {
