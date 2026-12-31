@@ -1,6 +1,7 @@
 import { at, got, must } from '../../server/checked.ts';
 import './enclosure_fixture.support.ts';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,8 @@ import type { Authored } from '../../server/joins/declarations.ts';
 import { loadProject } from '../../server/joins/project.ts';
 import { buildModel } from '../../server/joins/resolve.ts';
 import type { Project } from '../../server/joins/project.ts';
-import type { SweepSpec } from '../../server/joins/sweep.ts';
+import type { Probe, SweepSpec } from '../../server/joins/sweep.ts';
+import { boxDistance, shiftBox, type Box, type Vec3 } from '../../server/joins/vec.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-deflection-bound-'));
 process.env['JOINS_STORE_DIR'] = path.join(root, 'store');
@@ -53,6 +55,59 @@ test('bounded deflection is checked beyond the seat, not waived for the pair', a
   const deep = await testing.sweepWith(spec, p);
   assert.equal(deep.status, 'collision');
   assert.ok(at(deep.findings, 0).at > 3);
+});
+
+// Two bars crossing like a plus sign: every corner of each stays outside the other, so the corner depth is 0.
+function crossing(deep: number): { spec: SweepSpec; probe: Probe } {
+  const bar: Box = { min: [-50, -5, 0], max: [50, 5, 10] }, post: Box = { min: [-5, -50, 10 - deep], max: [5, 50, 40] };
+  const spec: SweepSpec = { movers: ['bar'], present: ['post'], displaced: new Map(), hinge: null,
+    phases: [{ kind: 'line', from: { offset: [0, 0, -20], angle: 0 }, to: { offset: [0, 0, 0], angle: 0 }, permits: { seat: true, deflection: true, thread: false }, label: 'approach', weight: 1 }],
+    box: id => id === 'bar' ? bar : post, turnsInto: new Set(), deflects: () => true, deflectionMaxMm: () => 1.5 };
+  const extents = (poses: Map<string, { offset: Vec3 }>): number[] => { const a = shiftBox(bar, got(poses, 'bar').offset); return [0, 1, 2].map(i => Math.max(0, Math.min(at(a.max, i), at(post.max, i)) - Math.max(at(a.min, i), at(post.min, i)))); };
+  return { spec, probe: {
+    measure: async poses => new Map([['bar|post', boxDistance(shiftBox(bar, got(poses, 'bar').offset), post)]]),
+    depth: async () => new Map([['bar|post', 0]]),
+    common: async (poses, _pairs, within = 0) => { const [x = 0, y = 0, z = 0] = extents(poses), volume = x * y * z; return new Map([['bar|post', { volume, small: 1e4, area: volume ? 2 * (x * y + y * z + z * x) : 0, fits: z <= within }]]); },
+  } };
+}
+
+test('two bars that cross deeper than the limit are never cleared, though no corner of either is inside the other', async () => {
+  for (const deep of [1.51, 2, 6]) {
+    const { spec, probe: crossed } = crossing(deep), answer = await testing.sweepWith(spec, crossed);
+    assert.equal(answer.status, 'unchecked', `${deep} mm: ${JSON.stringify(answer)}`);
+    assert.deepEqual([answer.findings, answer.deflection], [[], []], 'the common volume alone is no collision');
+    assert.match(must(answer.reason, 'reason'), /bar and post share .* mm3 of material .* not resolved, so not cleared/);
+  }
+  const { spec, probe: crossed } = crossing(1), shallow = await testing.sweepWith(spec, crossed);
+  assert.deepEqual([shallow.status, shallow.deflection], ['clear', [['bar', 'post']]], 'crossing by less than the limit stays allowed');
+  // The boxes of a pin and its hole overlap whole: only the depth of the shared material tells an allowed press from a deep one.
+  for (const [shown, status] of [[{ area: 150, fits: true }, 'clear'], [{ area: 150, fits: false }, 'unchecked'], [{ area: 150 }, 'unchecked'], [{ area: 15, fits: true }, 'unchecked']] as const) {
+    const pin = crossing(6), answer = await testing.sweepWith(pin.spec, { ...pin.probe, common: async () => new Map([['bar|post', { volume: 27, small: 1e4, ...shown }]]) });
+    assert.equal(answer.status, status, JSON.stringify([shown, answer]));
+  }
+});
+
+const python = process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? process.env['JOINS_OCCT_PYTHON'];
+test('the worker shows shared material to be within a depth only where all of it is, also between mesh corners', { skip: python ? false : 'needs the OCCT Python (STUDIO_NATIVE_OCCT_PYTHON or JOINS_OCCT_PYTHON), not configured here' }, () => {
+  const r = spawnSync(python ?? 'python3', ['-I', '-B', path.join(import.meta.dirname, 'joins_shared_depth_check.py')], { encoding: 'utf8', timeout: 120000, windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  const seen = JSON.parse(r.stdout) as Record<string, { corners: number; under: boolean; over: boolean; volume: number; unasked: boolean }>;
+  for (const [name, volume] of [['crossing6', 600], ['crossing1', 100], ['posed', 100], ['press', 27.14], ['round', 73.95], ['ridge', 48]] as const) {
+    const of = got(new Map(Object.entries(seen)), name);
+    assert.deepEqual([of.corners, of.under, of.over, of.unasked], [0, false, true, false], `${name}: refused just under its depth, allowed just over it`);
+    assert.ok(Math.abs(of.volume - volume) < 0.01, `${name}: ${JSON.stringify(of)}`);
+  }
+});
+
+test('a common volume that cannot be made, or that contradicts the depth, leaves bounded deflection unchecked', async () => {
+  for (const common of [{ volume: -1, small: -1 }, { volume: 1e4, small: 1e4, area: 1e9 }]) {
+    const { spec, probe: crossed } = crossing(6);
+    const answer = await testing.sweepWith(spec, { ...crossed, common: async () => new Map([['bar|post', common]]) });
+    assert.equal(answer.status, 'unchecked', JSON.stringify(answer));
+  }
+  const { spec, probe: silent } = crossing(6);
+  delete silent.common;
+  assert.equal((await testing.sweepWith(spec, silent)).status, 'unchecked', 'no common volume to ask for');
 });
 
 test('write validates maxMm and keeps the bound through a reload', () => {

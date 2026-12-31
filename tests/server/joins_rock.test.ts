@@ -119,7 +119,12 @@ test('a part that turns while it travels is swept over its whole travel', async 
 });
 
 test('a clip may flex only as far as it is declared to, at the seat and on its way down', async () => {
-  const deep = (depth: (pose: Phase['from']) => number): Probe => ({ measure: async () => new Map([['part|still', 0]]), depth: async (poses: Map<string, Phase['from']>) => new Map([['part|still', depth(must(poses.get('part'), 'pose'))]]) });
+  // The common solid agrees with the depth the corners show: a 20 mm square slab that thick, of two 20 mm cubes.
+  const deep = (depth: (pose: Phase['from']) => number): Probe => ({
+    measure: async () => new Map([['part|still', 0]]),
+    depth: async (poses: Map<string, Phase['from']>) => new Map([['part|still', depth(must(poses.get('part'), 'pose'))]]),
+    common: async (poses: Map<string, Phase['from']>, _pairs, within = 0) => { const thick = depth(must(poses.get('part'), 'pose')); return new Map([['part|still', { volume: 400 * thick, small: 8000, area: 800 + 80 * thick, fits: thick <= within }]]); },
+  });
   const flexing = (phases: Phase[], more: Partial<SweepSpec> = {}): SweepSpec => against(around([0, 0, 0], 10), around([0, 0, 0], 10), phases, { deflects: () => true, flexureMaxMm: () => 1, deflectionMaxMm: () => 1, ...more });
   const turn = [phase('turn', [[0, 0, 0], 0], [[0, 0, 0], Math.PI / 2], FLEX)], down = [phase('line', [[0, 0, 10], 30 * DEG], [[0, 0, 0], 30 * DEG], FLEX)], halfway = await testing.sweepWith(flexing(turn), deep(({ angle }) => Math.abs(angle - Math.PI / 4) < 0.1 ? 2 : 0.5));
   assert.ok(halfway.status === 'collision' && halfway.findings.some(f => f.at > 35 && f.at < 55), 'too deep only halfway through');

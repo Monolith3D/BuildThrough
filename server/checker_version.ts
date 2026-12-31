@@ -1,1 +1,1 @@
-export const CHECKER_VERSION = 'joins-geometry-28';
+export const CHECKER_VERSION = 'joins-geometry-29';

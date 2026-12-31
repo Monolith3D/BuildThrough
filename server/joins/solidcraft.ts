@@ -832,11 +832,11 @@ export async function distanceBounds(project: Project, build: Sample, g: BuildGe
 export async function distanceDepth(project: Project, build: Sample, g: BuildGeometry, pairs: [string, string][], poses: Record<string, number[]>, timeoutMs = 600000): Promise<number[]> {
   return ((await askPairs(project, build, g, pairs, poses, 'overlap depth', timeoutMs, () => ({ depth: true })))['depth'] as number[]).map(Number);
 }
-export async function distanceCommon(project: Project, build: Sample, g: BuildGeometry, pairs: [string, string][], poses: Record<string, number[]>, timeoutMs = 600000): Promise<{ volume: number; small: number; area: number }[]> {
-  const answer = await askPairs(project, build, g, pairs, poses, 'common volume', timeoutMs, () => ({ common: true }));
+export async function distanceCommon(project: Project, build: Sample, g: BuildGeometry, pairs: [string, string][], poses: Record<string, number[]>, timeoutMs = 600000, within?: number): Promise<{ volume: number; small: number; area: number; fits?: boolean }[]> {
+  const answer = await askPairs(project, build, g, pairs, poses, 'common volume', timeoutMs, () => ({ common: true, ...(within !== undefined ? { within } : {}) }));
   const small = (answer['small'] as number[] | undefined) ?? [];
-  const area = (answer['area'] as number[] | undefined) ?? [];
-  return (answer['volume'] as number[]).map((v, i) => ({ volume: Number(v), small: Number(small[i] ?? -1), area: Number(area[i] ?? -1) }));
+  const area = (answer['area'] as number[] | undefined) ?? [], fits = answer['fits'] as boolean[] | undefined;
+  return (answer['volume'] as number[]).map((v, i) => ({ volume: Number(v), small: Number(small[i] ?? -1), area: Number(area[i] ?? -1), ...(fits ? { fits: fits[i] === true } : {}) }));
 }
 function requirePairDistances(engine: string, pairs: readonly [string, string][], out: ReadonlyMap<string, number>): void {
   const missing = pairs.filter(([m, c]) => !out.has(pairKey(m, c)));

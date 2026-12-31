@@ -10,7 +10,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 from joins_meshdist import (  # noqa: E402
-    BoundsBudgetExpired, Mesh, _near_batches, _pose_tris, _turn_matrix,
+    BoundsBudgetExpired, Mesh, _near_batches, _pose_tris, _turn_matrix, nearest_triangle, point_triangle_d2,
     bounds as mesh_bounds, check_bounds_deadline, deepest as mesh_deepest,
     overlap as mesh_overlap, swept_bounds, triangle_triangle_d, turned_bounds,
 )
@@ -53,6 +53,7 @@ IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0
 SOURCES_KEPT, SCENES_KEPT, MAX_OPTIONAL_FINE_TRIANGLES, ADVANCE_SWEEP_BUDGET = 3, 3, 4096, 4096
 BARE_FACE_SETTINGS = ((5, False, 0.5), (20, False, 0.8), (0.1, True, 0.5), (0.3, True, 0.8))
 MESH_DEFLECTION, FINE_DEFLECTION, LOOK_MM, MIN_STEP_MM, CREEP_MM, INITIAL_ARC_MM = 0.003, 0.0005, 0.1, 1e-3, 0.05, 25.0
+MAX_PIECES = 4000  # of a shared solid looked at before its depth stays unproven
 SOLIDS, FINE, VOLUMES = {}, {}, {}
 
 
@@ -524,19 +525,40 @@ def solid_volume(key, occ, items):
     return VOLUMES[(key, occ)]
 
 
+def fits_within(solid, sides, limit):
+    """Whether the whole surface of the shared solid of two parts is shown to lie within `limit` of the surface of each.
+    The distance to one triangle is convex, so over a flat piece it is largest at a corner: one triangle within the
+    limit of all three corners settles the piece, and a piece no triangle settles is cut in four. How far either mesh
+    may lie off its curved face is taken from the limit."""
+    shared, pieces = mesh_of(solid, TopLoc_Location(), MESH_DEFLECTION), 0
+    for mesh, (r, t) in sides:
+        left = list(zip((shared.tris - t) @ r, limit - shared.defl))
+        while left:
+            (piece, room), pieces = left.pop(), pieces + 1
+            depth, n = nearest_triangle(mesh, piece.mean(axis=0))
+            most = room - mesh.defl[n]
+            if depth > most or pieces > MAX_PIECES:
+                return False
+            if point_triangle_d2(piece, *np.broadcast_to(mesh.tris[n][:, None], (3, 3, 3))).max() > most * most:
+                a, b, c = piece
+                ab, bc, ca = (a + b) / 2, (b + c) / 2, (c + a) / 2
+                left += [(np.array(cut), room) for cut in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))]
+    return True
+
+
 @_catch_not_loaded
 def distance_common(scenes, request):
     key = request['key']
-    _require_scene(scenes, key)
-    poses, out, small, areas = request.get('poses', {}), [], [], []
+    meshes = _require_scene(scenes, key)
+    poses, limit, out, small, areas, fits = request.get('poses', {}), request.get('within'), [], [], [], []
     for a, b in request['pairs']:
         ia, ib = SOLIDS.get((key, a)), SOLIDS.get((key, b))
         if not ia or not ib:
-            out.append(-1.0); small.append(-1.0); areas.append(-1.0); continue
+            out.append(-1.0); small.append(-1.0); areas.append(-1.0); fits.append(False); continue
         small.append(min(solid_volume(key, a, ia), solid_volume(key, b, ib)))
-        total, area = 0.0, 0.0
-        for sa, la in ia:
-            for sb, lb in ib:
+        total, area, fit = 0.0, 0.0, limit is not None and bool(meshes.get(a) and meshes.get(b))
+        for i, (sa, la) in enumerate(ia):
+            for j, (sb, lb) in enumerate(ib):
                 xa, xb = posed(sa, la, poses, a), posed(sb, lb, poses, b)
                 if shape_box(xa, False).IsOut(shape_box(xb, False)):
                     continue
@@ -545,10 +567,13 @@ def distance_common(scenes, request):
                     total = -1.0; break
                 total += max(0.0, shape_volume(op.Shape()))
                 area += max(0.0, shape_area(op.Shape()))
+                if fit:
+                    sides = ((meshes[a][i], pose_rt(poses, a)), (meshes[b][j], pose_rt(poses, b)))
+                    fit = all(fits_within(s, sides, limit) for s in solids_in(op.Shape()))
             if total < 0:
                 break
-        out.append(total); areas.append(area if total >= 0 else -1.0)
-    return _ok(volume=out, small=small, area=areas)
+        out.append(total); areas.append(area if total >= 0 else -1.0); fits.append(fit)
+    return _ok(volume=out, small=small, area=areas, **({'fits': fits} if limit is not None else {}))
 
 
 def _contained(sa, la, sb, lb, A, B, r, t, where):
