@@ -9,9 +9,12 @@ export interface ModelLoader { loadAsync: (path: string) => Promise<ModelAsset> 
 const ADDRESSED = /\.([a-f0-9]{64})\.glb$/, STORE = 'builder-models';
 export const modelName = (path: string): string => ADDRESSED.test(path) ? path.slice(path.lastIndexOf('/') + 1) : path;
 const address = (name: string): string => new URL(STORE + '/' + name, globalThis.document?.baseURI || location.href).href;
-let opened: Promise<Cache | null> | undefined;
-const store = (): Promise<Cache | null> => opened ??= typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(STORE).catch(() => null);
-const kept = async (name: string): Promise<Response | undefined> => ADDRESSED.test(name) ? (await store())?.match(address(name)) : undefined;
+let opened: Promise<Cache | undefined> | undefined;
+const store = () => opened ??= Promise.resolve().then(() => globalThis.caches?.open(STORE)).catch(() => undefined);
+async function kept(name: string): Promise<Response | undefined> {
+  if (!ADDRESSED.test(name)) return;
+  try { return await (await store())?.match(address(name)); } catch { return undefined; }
+}
 
 const coming = new Map<string, Promise<ArrayBuffer>>(), received = new Map<string, number>(), taken = new Set<string>(), followers = new Set<() => void>();
 
@@ -42,7 +45,10 @@ const unpack = (bytes: ArrayBuffer): Promise<ArrayBuffer> => {
 export function modelBytes(path: string): Promise<ArrayBuffer> {
   const name = modelName(path), started = coming.get(name);
   if (started) return started;
-  const job = kept(name).then(async response => unpack(response ? await response.arrayBuffer() : await fetched(path, name)));
+  const job = kept(name).then(async response => {
+    const bytes = await response?.arrayBuffer().catch(() => undefined);
+    return unpack(bytes ?? await fetched(path, name));
+  });
   coming.set(name, job);
   const done = (): void => { coming.delete(name); };
   job.then(done, done);
@@ -62,6 +68,10 @@ export async function followModels(paths: readonly string[], sizeOf: (name: stri
 }
 
 export async function forgetOldModels(): Promise<void> {
-  const cache = await store(), named = new Set(Object.values(DATASETS).flatMap(ds => [ds.lib, ...ds.libParts ?? [], ...Object.values(ds.modelChunks ?? {}).flat()]).map(path => modelName(path ?? '')));
-  for (const request of await cache?.keys() ?? []) if (!named.has(modelName(at(request.url.split('?'), 0)))) await cache?.delete(request);
+  const cache = await store();
+  if (!cache) return;
+  const named = new Set(Object.values(DATASETS).flatMap(ds => [ds.lib, ...ds.libParts ?? [], ...Object.values(ds.modelChunks ?? {}).flat()]).map(path => modelName(path ?? '')));
+  try {
+    for (const request of await cache.keys()) if (!named.has(modelName(at(request.url.split('?'), 0)))) await cache.delete(request);
+  } catch {}
 }

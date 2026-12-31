@@ -1102,3 +1102,120 @@ test('packaging checks the shipped mesh chunks even without derived files', temp
   fs.writeFileSync(chunk, gzipSync(glbBytes(doc, bin)));
   assert.throws(() => packager.rebuildDerivedProvenance(root, registry), /Nut.*Steel.*Plastic/);
 }));
+
+test('verifyTextPrivacy with an explicit filter checks only the named wrapper files while verify catches retained and active leaks', temporary(async directory => {
+  const makeSealed = (name: string, lazyJs: string, dataJson: string) => {
+    const root = path.join(directory, name);
+    fs.mkdirSync(root);
+    const page = '<html><head></head><body><script type="module" src="./builder/main.js"></script></body></html>';
+    for (const html of ['builder.html', 'index.html']) fs.writeFileSync(path.join(root, html), page);
+    const files: Record<string, string> = {
+      'builder/main.js': "export const lazy = () => import('./lazy.js');",
+      'builder/lazy.js': lazyJs,
+      'builder-version.json': JSON.stringify({ version: '2026.12.30', commit: 'a'.repeat(8) }),
+      'variants/_registry/datasets.json': JSON.stringify({ schemaVersion: 3, datasets: {} }),
+      'variants/_sequence/sample.json': dataJson,
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      const target = path.join(root, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    }
+    dataAssets.seal(root);
+    runtimeAssets.seal(root);
+    packager.refreshAssetHeaders(root);
+    packager.stampStaticBundle(root);
+    fs.writeFileSync(path.join(root, 'bundle-manifest.json'), JSON.stringify({ schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: [], files: packager.manifest(root) }));
+    return root;
+  };
+  const oldLeak = makeSealed('old', "export const x = 'C:/Users/example/retained-runtime.txt';", '{"note":"C:/Users/example/retained-data.txt"}');
+  const current = makeSealed('current', "export const x = 'clean';", '{"note":"clean"}');
+  runtimeAssets.retain(current, oldLeak, runtimeAssets.retentionPlan(current, oldLeak, 'a'.repeat(64)));
+  dataAssets.retain(current, oldLeak, dataAssets.retentionPlan(current, oldLeak, 'a'.repeat(64)));
+  packager.refreshAssetHeaders(current);
+  packager.stampStaticBundle(current);
+  fs.writeFileSync(path.join(current, 'bundle-manifest.json'), JSON.stringify({ schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: [], files: packager.manifest(current) }));
+  const activeLeak = makeSealed('active', "export const x = 'C:/Users/example/active-runtime.txt';", '{"note":"C:/Users/example/active-data.txt"}');
+
+  const stubLogical = packager.packagerHooks.verifyLogicalBundle;
+  packager.packagerHooks.verifyLogicalBundle = async view => {
+    const violations: string[] = [];
+    packager.verifyTextPrivacy(view, violations);
+    return { ok: !violations.length, violations, gateReports: {}, file_count: 0 };
+  };
+  try {
+    const retainedReport = await packager.verify(current);
+    const retainedViolations = retainedReport.violations as string[];
+    assert.ok(retainedViolations.some(v => v.includes('local-path in _runtime/') && v.includes('builder/lazy.js')), retainedViolations.join('\n'));
+    assert.ok(retainedViolations.some(v => v.includes('local-path in variants/_sequence/sample.')), retainedViolations.join('\n'));
+
+    const activeReport = await packager.verify(activeLeak);
+    const activeViolations = activeReport.violations as string[];
+    assert.ok(activeViolations.some(v => v.includes('local-path in builder/lazy.js')), activeViolations.join('\n'));
+    assert.ok(activeViolations.some(v => v.includes('local-path in variants/_sequence/sample.json')), activeViolations.join('\n'));
+    assert.equal(activeViolations.filter(v => v.includes('local-path')).length, 2, 'active files are privacy-scanned once, not repeated per wrapper');
+
+    const leakedStamp = '{"version":"2026.12.30","commit":"aaaaaaaa","note":"C:/Users/example/sealed-stamp.txt"}';
+    const resealed = makeSealed('root-version-leak', "export const x = 'clean';", '{"note":"clean"}');
+    const rootStampFile = path.join(resealed, 'builder-version.json');
+    const rootStamp = JSON.parse(fs.readFileSync(rootStampFile, 'utf8')) as Record<string, unknown>;
+    const dupKeyStamp = `{"note":"C:/Users/example/root-dup.txt","note":"clean","version":${JSON.stringify(rootStamp.version)},"commit":${JSON.stringify(rootStamp.commit)},"bundleId":${JSON.stringify(rootStamp.bundleId)}}`;
+    fs.writeFileSync(rootStampFile, dupKeyStamp);
+    fs.writeFileSync(path.join(resealed, 'bundle-manifest.json'), JSON.stringify({ schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: [], files: packager.manifest(resealed) }));
+    const snapshotFiles = ['builder.html', 'builder-version.json', '_headers', 'bundle-manifest.json'];
+    const beforeRootSnapshot = Object.fromEntries(snapshotFiles.map(name => [name, fs.readFileSync(path.join(resealed, name), 'utf8')]));
+    const rootStampReport = await packager.verify(resealed);
+    for (const name of snapshotFiles) assert.equal(fs.readFileSync(path.join(resealed, name), 'utf8'), beforeRootSnapshot[name], `verify keeps root ${name} intact`);
+    const rootStampViolations = rootStampReport.violations as string[];
+    assert.ok(rootStampViolations.some(v => v.includes('local-path in builder-version.json')), rootStampViolations.join('\n'));
+
+    const dataOnlyLeak = path.join(directory, 'data-only-version-leak');
+    fs.mkdirSync(dataOnlyLeak);
+    const page = '<html><head></head><body><script type="module" src="./builder/main.js"></script></body></html>';
+    for (const html of ['builder.html', 'index.html']) fs.writeFileSync(path.join(dataOnlyLeak, html), page);
+    for (const [rel, content] of Object.entries({
+      'builder/main.js': "export const lazy = () => import('./lazy.js');",
+      'builder/lazy.js': "export const x = 'clean';",
+      'builder-version.json': JSON.stringify({ version: '2026.12.30', commit: 'a'.repeat(8) }),
+      'variants/_registry/datasets.json': JSON.stringify({ schemaVersion: 3, datasets: {} }),
+      'variants/_sequence/sample.json': '{"note":"clean"}',
+    })) {
+      const target = path.join(dataOnlyLeak, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    }
+    dataAssets.seal(dataOnlyLeak);
+    packager.refreshAssetHeaders(dataOnlyLeak);
+    const dataOnlyBid = packager.stampStaticBundle(dataOnlyLeak);
+    fs.writeFileSync(path.join(dataOnlyLeak, 'builder-version.json'), `{"note":"C:/Users/example/data-only-dup.txt","note":"clean","version":"2026.12.30","commit":"aaaaaaaa","bundleId":${JSON.stringify(dataOnlyBid)}}`);
+    fs.writeFileSync(path.join(dataOnlyLeak, 'bundle-manifest.json'), JSON.stringify({ schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: [], files: packager.manifest(dataOnlyLeak) }));
+    const dataOnlyReport = await packager.verify(dataOnlyLeak);
+    assert.ok((dataOnlyReport.violations as string[]).some(v => v.includes('local-path in builder-version.json')), (dataOnlyReport.violations as string[]).join('\n'));
+
+    const cleanWithSealedLeak = path.join(directory, 'sealed-version-clean-root');
+    fs.mkdirSync(cleanWithSealedLeak);
+    for (const html of ['builder.html', 'index.html']) fs.writeFileSync(path.join(cleanWithSealedLeak, html), page);
+    for (const [rel, content] of Object.entries({
+      'builder/main.js': "export const lazy = () => import('./lazy.js');",
+      'builder/lazy.js': "export const x = 'clean';",
+      'builder-version.json': leakedStamp,
+      'variants/_registry/datasets.json': JSON.stringify({ schemaVersion: 3, datasets: {} }),
+      'variants/_sequence/sample.json': '{"note":"clean"}',
+    })) {
+      const target = path.join(cleanWithSealedLeak, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    }
+    dataAssets.seal(cleanWithSealedLeak);
+    runtimeAssets.seal(cleanWithSealedLeak);
+    fs.writeFileSync(path.join(cleanWithSealedLeak, 'builder-version.json'), JSON.stringify({ version: '2026.12.30', commit: 'a'.repeat(8) }));
+    packager.refreshAssetHeaders(cleanWithSealedLeak);
+    packager.stampStaticBundle(cleanWithSealedLeak);
+    fs.writeFileSync(path.join(cleanWithSealedLeak, 'bundle-manifest.json'), JSON.stringify({ schemaVersion: 2, artifact: 'monolith-builder-bundle', datasets: [], files: packager.manifest(cleanWithSealedLeak) }));
+    const sealedStampReport = await packager.verify(cleanWithSealedLeak);
+    const sealedStampViolations = sealedStampReport.violations as string[];
+    assert.ok(sealedStampViolations.some(v => v.includes('local-path in _runtime/') && v.includes('builder-version.json')), sealedStampViolations.join('\n'));
+  } finally {
+    packager.packagerHooks.verifyLogicalBundle = stubLogical;
+  }
+}));

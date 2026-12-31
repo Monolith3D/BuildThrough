@@ -47,6 +47,12 @@ test('current documents ship once and the validation view is isolated', temporar
     fs.writeFileSync(logical, 'changed by validator');
   });
   assert.deepEqual(snapshot(root), before);
+  await assets.withLogicalView(root, view => {
+    assert.deepEqual(fs.readFileSync(path.join(view, 'variants/_sequence/sample.json')), fs.readFileSync(path.join(root, physical)));
+    assert.ok(!fs.existsSync(path.join(view, physical)));
+    fs.writeFileSync(path.join(view, 'builder.html'), 'rewritten html');
+  }, { readonly: true });
+  assert.deepEqual(snapshot(root), before, 'readonly hardlinked view keeps root pages and files unchanged');
   assert.deepEqual(assets.seal(root), assets.validate(root).files, 'sealing is idempotent');
 }));
 

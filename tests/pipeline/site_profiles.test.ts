@@ -209,13 +209,13 @@ test('the command packages the profile\'s project folders in its order, captures
     assert.equal(await buildSite(file, out, cache), 0);
     const settingsFile = path.join(cache, 'sites', 'site.settings.json'), report = path.join(cache, 'sites', 'site.report.json'), store = path.join(cache, 'cards');
     const packaging = ['--out', out, '--settings', settingsFile, '--projects', folders[0] as string, '--projects', folders[1] as string, '--deploy-flags', '{"guidedSetup":true}', '--theme', FIXTURE_THEME, '--cards', store, '--report', report];
-    assert.deepEqual(calls, [packaging, packaging, ['--verify-only', out, '--projects', folders[0] as string, '--projects', folders[1] as string]],
+    assert.deepEqual(calls, [packaging, packaging],
       'packaged again once its missing card is captured');
     assert.deepEqual(captured, [[out, [{ dataset: 'widget', project: 'widget', inputs: 'h1', code: 'W-1' }], store]], 'the card shows the project\'s presentation build');
     assert.deepEqual((JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Dict)['projectAvailability'], { gadget: false });
     calls.length = 0;
     assert.equal(await buildSite(file, out, cache), 0);
-    assert.equal(calls.length, 2, 'every card placed: packaged once and verified');
+    assert.equal(calls.length, 1, 'every card placed: packaged and verified once');
     shipped = ['widget', 'gadget'];
     assert.equal(await buildSite(file, out, cache), 1, 'a bundle that ships a project switched off fails');
     placed = null;
@@ -227,7 +227,7 @@ test('the command packages the profile\'s project folders in its order, captures
     captured.length = 0;
     siteHooks.captureCards = (bundle, wanted, store) => { captured.push([bundle, wanted, store]); placed = 'store'; return Promise.resolve([]); };
     assert.equal(await buildSite(file, out, cache), 0, 'a stale thumbnail is re-rendered and replaced during the site build');
-    assert.equal(calls.length, 3, 're-packaged and verified after rendering the stale thumbnail');
+    assert.equal(calls.length, 2, 're-packaged once after rendering the stale thumbnail');
     assert.equal(captured.length, 1, 'capture runs for a stale thumbnail');
     placed = 'stale';
     calls.length = 0;

@@ -135,12 +135,10 @@ const store = createSealedAssetStore<RuntimeIdentity, RetainedRuntime>({
   },
   logicalViewOptions: (root, value) => ({
     skipTopDirs: [DIRECTORY], skipTopFiles: [HISTORY],
-    afterCopy: view => {
+    afterCopy: (view, place) => {
       for (const l of objectKeys(value.files)) {
         if (l === 'builder-version.json') continue;
-        const target = path.join(view, l);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(path.join(root, prefix(value), l), target);
+        place(path.join(root, prefix(value), l), path.join(view, l));
       }
       for (const name of HTML_PAGES) {
         const page = path.join(view, name);
