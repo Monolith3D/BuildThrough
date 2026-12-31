@@ -156,8 +156,8 @@ test('a step takes the names of the parts list when the list arrives after it', 
   Object.assign(entry, { comp: 'Panel body', occId: 'panel' });
   s.go(2);
   assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel body']);
-  setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Panel', componentId: 'panel', category: 'Parts' }], occurrences: { panel: { item: 'panel' } }, rules: { sized: { at: { width: 200 }, bought: { Panel: { mm: 'width', name: 'Panel {mm} mm' } } } } } } as never);
+  setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Panel', componentId: 'panel', category: 'Parts' }], occurrences: { panel: { item: 'panel' } }, rules: { sized: { at: { width: 200 }, bought: { Panel: { mm: 'width', name: 'Panel {mm} mm' } } } } } });
   bomArrived();
   assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel 200 mm']);
-  setBuilderDocs('_deliv', null as never);
+  setBuilderDocs('_deliv', null);
 });
