@@ -21,7 +21,7 @@ const seated = (button: HTMLElement): boolean => {
   const room = roomOf(button);
   return !!panel && !!room && (button.dataset.flagRoom?.startsWith('+') ? room.nextElementSibling : panel.parentElement === room ? panel : null) === panel;
 };
-const noteOf = (): HTMLInputElement | null => panel?.querySelector<HTMLInputElement>('.flagnote') ?? null;
+const noteOf = (): HTMLTextAreaElement | null => panel?.querySelector<HTMLTextAreaElement>('.flagnote') ?? null;
 
 function statusText(record: FlagRecord): string {
   const { words } = receiver;
@@ -47,12 +47,13 @@ function paint(): void {
 }
 
 function panelHTML(key: string, again: boolean): string {
-  const { words, noteMax } = receiver, subject = flagSubject(key), record = receiver.record(key);
+  const { words } = receiver, subject = flagSubject(key), record = receiver.record(key);
   const reasons = subject ? receiver.reasons(subject) : [];
   return '<div class="flaghead"><b>' + escHTML(again ? words.again : words.flagged) + '</b> <span class="flagstatus" role="status"></span> <button type="button" class="flagundo" data-flag-act="undo">' + escHTML(words.undo) + '</button></div>'
     + '<button type="button" class="flagclose" data-flag-act="close" aria-label="' + escHTML(words.close) + '" title="' + escHTML(words.close) + '">' + CLOSE_MARK_HTML + '</button>'
     + (reasons.length ? '<div class="flagreasons" role="group" aria-label="' + escHTML(words.more) + '">' + reasons.map(r => '<button type="button" class="flagchip" data-flag-reason="' + escHTML(r.id) + '" aria-pressed="false">' + escHTML(r.label) + '</button>').join('') + '</div>' : '')
-    + '<div class="flagwrite"><input type="text" class="flagnote" maxlength="' + noteMax + '" autocomplete="off" enterkeyhint="send" placeholder="' + escHTML(record.noted ? words.noted : words.note) + '" aria-label="' + escHTML(words.note) + '"><button type="button" class="flagsend" data-flag-act="send" disabled>' + escHTML(words.send) + '</button></div>'
+    + '<div class="flagwrite"><textarea class="flagnote" rows="3" autocomplete="off" enterkeyhint="send" aria-describedby="flagcount" placeholder="' + escHTML(record.noted ? words.noted : words.note) + '" aria-label="' + escHTML(words.note) + '"></textarea><button type="button" class="flagsend" data-flag-act="send" disabled>' + escHTML(words.send) + '</button></div>'
+    + '<div class="flagcount" id="flagcount"></div>'
     + '<div class="flagfoot">' + escHTML(words.privacy) + '</div>';
 }
 
@@ -111,9 +112,15 @@ function openPanel(button: HTMLElement, key: string, again: boolean): void {
   reveal();
 }
 
+const count = (n: number): string => n.toLocaleString('en-US');
+
 function syncSend(): void {
-  const send = panel?.querySelector<HTMLButtonElement>('.flagsend');
-  if (send) send.disabled = !noteOf()?.value.trim();
+  const note = noteOf(), send = panel?.querySelector<HTMLButtonElement>('.flagsend'), counter = panel?.querySelector<HTMLElement>('.flagcount');
+  if (!note || !send || !counter) return;
+  const { length } = note.value.trim(), over = length > receiver.noteMax, said = over ? count(length) + ' / ' + count(receiver.noteMax) : '';
+  send.disabled = !length || over;
+  note.setAttribute('aria-invalid', String(over));
+  if (counter.textContent !== said) counter.textContent = said;
 }
 
 function press(button: HTMLElement): void {
@@ -139,7 +146,7 @@ const over = (): boolean => {
 
 function sendNote(): void {
   const input = noteOf(), note = input?.value.trim();
-  if (!input || !note || over()) return;
+  if (!input || !note || note.length > receiver.noteMax || over()) return;
   receiver.add(openKey, { note });
   input.value = '';
   input.placeholder = receiver.words.noted;
@@ -187,14 +194,14 @@ function onClick(event: MouseEvent): void {
 function onKey(event: KeyboardEvent): void {
   const own = inFlag(event);
   if (!own) return;
-  const writing = event.target instanceof HTMLInputElement;
+  const writing = event.target instanceof HTMLTextAreaElement;
   if (event.key === 'Escape' && panel) {
     event.preventDefault();
     event.stopPropagation();
     closePanel(true);
   } else if (writing || event.key === 'Enter' || event.key === ' ') {
     event.stopPropagation();
-    if (writing && event.key === 'Enter' && !event.isComposing) {
+    if (writing && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       sendNote();
     } else if (event.repeat && !writing) event.preventDefault();
