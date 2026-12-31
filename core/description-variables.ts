@@ -3,11 +3,11 @@ import type { BuildPage } from './guide.js';
 import { uniqueOccurrenceSlots } from './instance.js';
 import { listPhrase, partTypeName } from './util.js';
 
-function namedCounts(keys: readonly string[]) {
+function namedCounts(page: BuildPage, keys: readonly string[]) {
   const counts = new Map<string, number>();
   for (const key of keys) {
     const name = String(partTypeName(key) || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
-    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+    if (name) counts.set(name, (counts.get(name) || 0) + page.guide.quantity(key));
   }
   return counts;
 }
@@ -25,7 +25,7 @@ export function resolveDescription(text: string, page: BuildPage | null = curren
   return text.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match: string, rawToken: string) => {
     const counted = /^counted\s*:/i.test(rawToken), keys = tokenKeys(page, rawToken.replace(/^counted\s*:/i, ''), counted);
     if (!keys) return match;
-    const counts = namedCounts(uniqueOccurrenceSlots(keys));
+    const counts = namedCounts(page, uniqueOccurrenceSlots(keys));
     return listPhrase(counted ? [...counts].map(([name, count]) => count + '× ' + name) : [...counts.keys()]) || match;
   });
 }

@@ -33,15 +33,14 @@ const BOOT = `
   };
   window.quantities = async guide => {
     window.play(guide);
-    const { drawSizes } = await import('core/sizing.js'), { currentBuild } = await import('core/build-projects.js');
+    const { openGuideOfBuild } = await import('core/open-guide.js');
     const { builderCalloutName } = await import('core/callout-name.js');
     for (const entry of model.MODEL_STATE.registry.values()) entry.comp = 'Screw';
     const quantities = new Map([['occ|s1', 3], ['occ|s2', 0]]);
-    const draw = () => ({ quantities, write: () => '', undo() {} });
-    matrix.setMatrix('SIZES', { doc: {}, sizer: { onPages: true, at: () => ({ key: 'large', draw }) } });
-    drawSizes(currentBuild(), 'pages');
+    matrix.setMatrix('SIZES', { doc: {}, sizer: { onPages: true, at: () => ({ key: 'large', quantities }) } });
+    openGuideOfBuild();
     const [page, next] = guides.pages();
-    return [builderCalloutName(page, page.moving), builderCalloutName(page, ['occ|s1']), builderCalloutName(page, ['occ|s2']), tracker.trackerListed(next).rows];
+    return [builderCalloutName(page, page.moving), builderCalloutName(page, ['occ|s1']), builderCalloutName(page, ['occ|s2']), tracker.trackerListed(next).rows, window.row('old')];
   };
   window.row = donor => {
     bom.setBomDonor(donor);
@@ -114,7 +113,7 @@ test('the callout and installed row count the copies drawn for this size', async
   const steps = guideOf([{ stage: 'Frame', id: 'one', shows }, { stage: 'Frame', id: 'two', shows, moving: ['occ|s3'] }]);
   const seen = await page.evaluate(own => (window as unknown as { quantities(guide: unknown): unknown }).quantities(own), steps);
   await page.close();
-  assert.deepEqual(seen, ['4x Screw', '3x Screw', '', [{ name: 'Screw', count: 4, keys: ['bom|s1', 'bom|s3'] }]]);
+  assert.deepEqual(seen, ['4x Screw', '3x Screw', '', [{ name: 'Screw', count: 4, keys: ['bom|s1', 'bom|s3'] }], '2 Reused + 2 Fasteners']);
 });
 
 test('selected prints open their own files and grouped cuts from one roll open that supply', async () => {

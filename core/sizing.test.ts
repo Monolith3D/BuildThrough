@@ -241,3 +241,12 @@ test('the guide and its size are opened for the same choices', () => {
   assert.deepEqual([GUIDE_STATE.OPEN?.build.config, GUIDE_STATE.OPEN?.build.size], [{ family: 'B' }, null], 'the standard size of B is no change');
   setModel('BUILD', null);
 });
+
+test('only positive whole quantities enter the guide and a missing quantity stays one', async () => {
+  const { BuildGuide } = await import('./guide.js'), { guideOf } = await import('./guide.support.ts');
+  const shows = ['zero', 'negative', 'infinite', 'nan', 'fractional', 'normal'];
+  const quantities = new Map([0, -2, Infinity, NaN, 1.5].map((n, i) => [must(shows[i], 'part'), n]));
+  const guide = new BuildGuide(guideOf([{ stage: 'One', id: 'one', shows }]), { config: {}, has: () => true, quantities });
+  assert.deepEqual(guide.pages[0]?.moving, ['normal']);
+  assert.equal(guide.count(shows), 1);
+});
