@@ -103,6 +103,7 @@ test('a long note grows over several lines, Shift+Enter starts a new one and Ent
   await page.locator('#a .flagbtn').click();
   const note = page.locator('.flagnote'), height = async () => must(await note.boundingBox(), 'note').height;
   const before = await height();
+  assert.equal(before, must(await page.locator('.flagsend').boundingBox(), 'send').height);
   await note.fill('first');
   await note.press('Shift+Enter');
   await note.pressSequentially('second');

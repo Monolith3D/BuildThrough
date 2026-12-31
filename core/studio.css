@@ -937,9 +937,9 @@ body.builder #buildTiles .build-part-note{ grid-column:1/-1; margin:0; font-size
   .dev-touch .flagchip{ min-height:var(--touch-target); }
   .flagchip.on{ border-color:rgba(var(--accent-rgb),.4); background:var(--tray-on); color:var(--tray-on-ink); font-weight:600; }
   .flagwrite{ display:flex; align-items:flex-end; gap:6px; margin-top:7px; }
-  .flagnote{ flex:1 1 auto; min-width:0; min-height:var(--touch-target); max-height:160px; box-sizing:border-box; field-sizing:content; resize:none; padding:12px 14px; border:1px solid var(--tray-edge); border-radius:var(--r-inset); background:var(--code); color:var(--txt); font:400 13px/18px var(--font); }
+  .flagnote{ flex:1 1 auto; min-width:0; min-height:var(--touch-target); max-height:160px; box-sizing:border-box; margin:0; field-sizing:content; resize:none; padding:8px 14px; border:1px solid var(--tray-edge); border-radius:var(--r-inset); background:var(--code); color:var(--txt); font:400 13px/18px var(--font); }
   .flagnote[aria-invalid=true]{ border-color:var(--bad); }
-  .dev-touch .flagnote{ font-size:16px; line-height:22px; }
+  .dev-touch .flagnote{ padding-block:6px; font-size:16px; line-height:22px; }
   .flagnote::placeholder{ color:var(--low); }
   .flagcount:not(:empty){ margin-top:4px; color:var(--bad); font-size:12px; }
   .flagsend{ flex:0 0 auto; height:var(--touch-target); padding:0 14px; border:0; border-radius:var(--r-control); background:var(--tray-on); color:var(--tray-on-ink); font:600 12px/1 var(--font); cursor:pointer; }

@@ -53,7 +53,7 @@ function panelHTML(key: string, again: boolean): string {
     + '<button type="button" class="flagclose" data-flag-act="close" aria-label="' + escHTML(words.close) + '" title="' + escHTML(words.close) + '">' + CLOSE_MARK_HTML + '</button>'
     + (reasons.length ? '<div class="flagreasons" role="group" aria-label="' + escHTML(words.more) + '">' + reasons.map(r => '<button type="button" class="flagchip" data-flag-reason="' + escHTML(r.id) + '" aria-pressed="false">' + escHTML(r.label) + '</button>').join('') + '</div>' : '')
     + '<div class="flagwrite"><textarea class="flagnote" rows="3" autocomplete="off" enterkeyhint="send" aria-describedby="flagcount" placeholder="' + escHTML(record.noted ? words.noted : words.note) + '" aria-label="' + escHTML(words.note) + '"></textarea><button type="button" class="flagsend" data-flag-act="send" disabled>' + escHTML(words.send) + '</button></div>'
-    + '<div class="flagcount" id="flagcount"></div>'
+    + '<div class="flagcount" id="flagcount" role="status"></div>'
     + '<div class="flagfoot">' + escHTML(words.privacy) + '</div>';
 }
 
