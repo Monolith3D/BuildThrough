@@ -1326,7 +1326,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
   if (join.verb === 'tool') {
     (join.inputs ?? []).forEach((input, k) => {
       const where = `inputs[${k}]`;
-      const reals = input.part ? selectorParts(ctx, join, input.part, where) : [];
+      const reals = input.part && playsHere(ctx, join, input, where) ? selectorParts(ctx, join, input.part, where) : [];
       const window = new Map<string, number>();
       const side = input.part?.side;
       let sided = 0;
@@ -1808,8 +1808,11 @@ function stackRefusals(ctx: Ctx, join: Join, input: Input, where: string, stack:
   return { lineWords, dirWhy, noAxis, absent, offAxis };
 }
 
+const playsHere = (ctx: Ctx, join: Join, input: Input, where: string): boolean => !input.when || selectorParts(ctx, join, input.when, `${where}.when`).length > 0;
+
 function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, k: number, bump: (inst: Instance, by: number) => number): void {
   const where = `inputs[${k}]`;
+  if (!playsHere(ctx, join, input, where)) return;
   const sample = ctx.label;
   const bucket = new Map<string, Arrival[]>(instances.map(inst => [inst.id, []]));
   const bindAll = (moving: string[], label: string, given?: Binding): Instance | null => {

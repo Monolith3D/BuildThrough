@@ -326,7 +326,7 @@ function valueUsesKey(value: unknown, key: 'var' | 'position', names: ReadonlySe
   return (typeof record[key] === 'string' && names.has(record[key])) || Object.values(record).some(item => valueUsesKey(item, key, names));
 }
 const inputMotionShape = (inputs: Join['inputs']): unknown => (inputs ?? []).map(i => ({ how: i.how, leave: i.leave ?? null, short: i.short ?? null, held: i.held ?? null, together: i.together ?? null }));
-const inputPartsShape = (inputs: Join['inputs']): unknown => (inputs ?? []).map(i => ({ part: i.part ?? null, result: i.result ?? null, stack: i.stack ?? null, carrier: i.carrier ?? null, screw: i.screw ?? null, count: i.count ?? null, in: i.in ?? null, origin: i.origin ?? null }));
+const inputPartsShape = (inputs: Join['inputs']): unknown => (inputs ?? []).map(i => ({ part: i.part ?? null, result: i.result ?? null, stack: i.stack ?? null, carrier: i.carrier ?? null, screw: i.screw ?? null, count: i.count ?? null, in: i.in ?? null, origin: i.origin ?? null, when: i.when ?? null }));
 const changedKeys = <T>(a: Record<string, T> | undefined, b: Record<string, T> | undefined, pick: (v: T | undefined) => unknown = v => v): Set<string> =>
   new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})].filter(k => !sameJson(pick(a?.[k]), pick(b?.[k]))));
 

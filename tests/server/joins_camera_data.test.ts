@@ -420,6 +420,10 @@ test('staleCamerasOf, affectedStagesOf, and stageContinuityOf compute exact writ
     { join: 'd', chapter: 'S2', reasons: ['parts'], via: 'c' },
   ], 'set-position changes flag joins referencing that position');
 
+  const afterWhen = structuredClone(beforeGraph);
+  must(afterWhen.joins[3]?.inputs?.[0], 'the trim').when = { name: 'bracket' };
+  assert.deepEqual(staleCamerasOf(beforeGraph, afterWhen, camModel, ['d'], []), [{ join: 'd', chapter: 'S2', reasons: ['parts'] }], 'an input kept to other builds');
+
   assert.deepEqual(staleCamerasOf(beforeGraph, beforeGraph, camModel, ['a'], []), [], 'unchanged motion/ground/parts produce no stale cameras');
 
   const stageModelBefore = {

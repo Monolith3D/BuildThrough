@@ -81,7 +81,7 @@ export const TYPE_NOTES: Readonly<Record<string, string>> = {
     'verb is join unless stated. prepare works faces (bt faces gives the groups), inspect and retighten continue base {"result"}, tool places a stand-in, push drives short inputs home, smart takes {descriptor, initial, chapter}.',
     'Titles, cameras and labels are not fields here: set-text, set-camera, set-label, set-teaching, set-narration.',
   ].join('\n'),
-  Input: 'One of part, result or stack (deepest first). threadedInto or threadedOnto turns the whole unit on that thread. held "threaded" drives into the receiver first.',
+  Input: 'One of part, result or stack (deepest first). threadedInto or threadedOnto turns the whole unit on that thread. held "threaded" drives into the receiver first. when keeps the input to builds that have a part it names.',
   How: [
     'dir: "+x" to "-z", [x, y, z], "head", "-head", "axis", "-axis" or "outward". Millimetres, Z up.',
     'via holds the points it passes, each measured from the seat, start first and the seat left out. 60 mm out and 20 mm up, then down, then in: [[{"dir": "+y", "distance": 60}, {"dir": "+z", "distance": 20}], [{"dir": "+y", "distance": 60}]] or [[0, 60, 20], [0, 60, 0]].',
