@@ -192,3 +192,46 @@ test('an unnamed copy counts the parts it represents at this size', async () => 
   setGuide('OPEN', new BuildGuide(guide, { config: {}, has: () => true, quantities: new Map([['occ|bolt', 3], ['occ|pin', 0]]) }));
   try { assert.equal(manualPartName('tmpdup|unit'), '3 parts'); } finally { openTestGuide(null); }
 });
+
+test('a step counts a bought unit once, whatever its bodies are called', async () => {
+  const [{ setBuilderDocs }, { setConfiguration }, { currentBomRows }, { setMatrix }] = await Promise.all([import('./state-builder-docs.js'), import('./state-configuration.js'), import('./bom.js'), import('./state-matrix.js')]);
+  const bodies: Record<string, [comp: string, item: string, unit: string]> = {
+    body: ['Lift motor 200mm', 'lift', 'lift:1'], screw: ['Lift motor 200mm', 'lift', 'lift:1'], body2: ['Lift motor 200mm', 'lift', 'lift:2'],
+    housing: ['Fan housing', 'fan', 'fan:1'], rotor: ['Fan rotor', 'fan', 'fan:1'], housing2: ['Fan housing', 'fan', 'fan:2'], rotor2: ['Fan rotor', 'fan', 'fan:2'],
+    railX: ['Rail body', 'railX', 'railX:1'], endX: ['Rail end', 'railX', 'railX:1'], railY: ['Rail body', 'railY', 'railY:1'], endY: ['Rail end', 'railY', 'railY:1'],
+    tapeA: ['Tape 40mm', 'tape', ''], tapeB: ['Tape 90mm', 'tape', ''], bolt: ['M3x8 SHCS', 'bolt', ''],
+  };
+  const ids = Object.keys(bodies), keys = ids.map(id => 'occ|' + id), entries = Object.entries(bodies), of = (...own: string[]) => own.map(id => 'occ|' + id);
+  setModel('registry', new Map(entries.map(([id, [comp]]) => ['occ|' + id, { name: comp, comp, occId: id, meshes: [] }])));
+  setModel('MANIFEST', { main: { parts: entries.map(([occId, [name, componentId]]) => ({ occId, name, componentId })) } });
+  setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: keys }] });
+  setConfiguration('treeCfg', {});
+  const guide = guideOf([{ id: 'fit', stage: 'S', shows: keys }]), listOf = (parts: string[]) => guide.lists.push(parts.map(key => guide.parts.indexOf(key))) - 1, named = (...parts: string[]) => builderCalloutName(at(pages(), 0), of(...parts));
+  const copyOf = (own: string[], more: object = {}) => {
+    openTestGuide({ ...guide, copies: [{ id: 'copy', of: listOf(of(...own)), page: 0, copies: 1, offset: [0, 0, 9], ...more }] });
+    return manualPartName('tmpdup|copy');
+  };
+  const fan = ['housing', 'rotor'], fans = [...fan, 'housing2', 'rotor2'], rails = ['railX', 'endX', 'railY', 'endY'];
+  try {
+    openTestGuide(guide);
+    assert.deepEqual([named('body', 'screw'), named(...fan), named(...rails)], ['2x Lift motor 200mm', '2 parts', '4 parts'], 'without a parts list every body is a part');
+    setBuilderDocs('_deliv', { bom: {
+      schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', railX: 'Rail X', railY: 'Rail Y', tape: 'Tape roll', bolt: 'M3x8 SHCS' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
+      occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, ...(unit ? { unit } : {}) }])),
+    } });
+    openTestGuide(guide);
+    assert.deepEqual(currentBomRows().map(row => [row.name, row.quantity]), [['Lift motor', 2], ['Cooling fan', 2], ['Rail X', 1], ['Rail Y', 1], ['Tape roll', 2], ['M3x8 SHCS', 1]]);
+    assert.deepEqual([named('body', 'screw'), named('body', 'screw', 'body2')], ['Lift motor 200mm', '2x Lift motor 200mm'], 'the motor and its screw are one bought motor');
+    assert.deepEqual([named(...fan), named(...fans), named('railX', 'endX')], ['Cooling fan', '2x Cooling fan', 'Rail X'], 'different bodies of one bought part are that part');
+    assert.deepEqual([named(...rails), named(...fan, 'bolt'), named('tapeA', 'tapeB'), named('bolt')], ['2 parts', '2 parts', '2 parts', 'M3x8 SHCS'], 'a mixed group counts what is bought');
+    assert.deepEqual([copyOf(fan), copyOf(['body', 'screw']), copyOf(rails), copyOf(fans), copyOf([...fan, 'bolt'])], ['Cooling fan', 'Lift motor 200mm', '2 parts', '2 parts', '2 parts'], 'and so does a copy without a title');
+    assert.deepEqual([copyOf(fan, { title: 'Second fan' }), copyOf(['bolt', ...fan], { standsFor: listOf(of(...fan)) })], ['Second fan', 'Cooling fan']);
+    at(guide.pages, 0).moves = [{ of: listOf(of(...rails)), start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], cart: 'rails', name: 'Side rails' }, { of: listOf(of('body', 'screw')), start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], cart: 'lift', name: 'Left motor' }];
+    at(guide.pages, 0).sets = [{ id: 'fan', name: 'Loaded fan', of: listOf(of(...fan)) }];
+    openTestGuide(guide);
+    assert.deepEqual([named(...rails), named('body', 'screw'), named(...fan)], ['Side rails', 'Left motor', 'Loaded fan'], 'a name the guide wrote stays');
+  } finally {
+    setBuilderDocs('_deliv', null);
+    openTestGuide(null);
+  }
+});

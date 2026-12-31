@@ -152,7 +152,7 @@ interface BomOccurrenceResult {
 }
 
 const stripOcc = (v: unknown) => String(v || '').replace(/^occ\|/, '');
-const stripOccTrim = (v: unknown) => stripOcc(v).trim();
+export const stripOccTrim = (v: unknown) => stripOcc(v).trim();
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const bomRulesOf = (source: BomDocument | null | undefined): BomDocumentRules | null => source?.rules ?? null;
 const addCount = (map: Map<string, number>, key: string, delta: number) => { map.set(key, (map.get(key) || 0) + delta); };

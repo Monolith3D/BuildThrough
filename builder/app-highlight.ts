@@ -8,7 +8,7 @@ import { at } from '../core/checked.js';
 import type { BuildPage } from '../core/guide.js';
 import { REACHED } from '../core/motion.js';
 import { heldUnit, spanOf, unitAt, unitsOf } from '../core/page-player.js';
-import { builderCalloutName, manualPartName } from '../core/callout-name.js';
+import { builderCallout, manualPartName, partCount } from '../core/callout-name.js';
 import { copiesRevision, copyRows } from '../core/copies.js';
 import { setPartHighlight } from '../core/appearance.js';
 import { returnToSharedFinish, takeOwnFinish } from '../core/part-mesh.js';
@@ -20,7 +20,7 @@ import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playbac
 import { displayedStep } from './app-stage-nav.js';
 import { followInstructions, showInstruction } from './app-island.js';
 
-export interface HighlightUnit { keys: string[]; win: [number, number]; name: string }
+export interface HighlightUnit { keys: string[]; win: [number, number]; name: string; counted?: readonly string[] }
 let _hlHold: HighlightUnit | null = null;
 let _installsBomHooked = false;
 let _installsMarked = -1;
@@ -30,7 +30,10 @@ const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? curren
 
 export function rebuildUnits(): void {
   const page = shownPage(), next = page ? pages()[page.index + 1] : undefined;
-  const units = page ? unitsOf(page, namedParts(page)).map((unit): HighlightUnit => ({ ...unit, name: builderCalloutName(page, unit.keys, pages()[displayedStep(page.index)]) })) : [];
+  const units = page ? unitsOf(page, namedParts(page)).map((unit): HighlightUnit => {
+    const { label, counted } = builderCallout(page, unit.keys, pages()[displayedStep(page.index)]);
+    return { ...unit, name: label, counted };
+  }) : [];
   setPlayer('hlUnits', units);
   if (units.length) setPlayer('annoSpan', spanOf(page));
   _hlHold = next && next.stage === page?.stage ? heldUnit(units, unitsOf(next, namedParts(next)), PLAYER_STATE.annoSpan || 1, REACHED) : null;
@@ -41,7 +44,7 @@ function paintInstalls(): void {
   if (!_installsBomHooked) {
     _installsBomHooked = true;
     onTrackerBomArrived(() => {
-      if (SURFACES_STATE.builderPreview) paintInstalls();
+      if (SURFACES_STATE.builderPreview) rebuildUnits();
     });
   }
   const installs = $('pvInstalls');
@@ -77,8 +80,8 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
   });
   const legend = trackerLegendRows(units.map(u => {
     const p = legendParts(u.name);
-    return { name: p.name, count: p.count ? Number.parseInt(p.count, 10) : 1, keys: u.keys, assembly: trackerIsAssembly(u.keys) };
-  }));
+    return { name: p.name, count: p.count ? Number.parseInt(p.count, 10) : 1, keys: u.keys, assembly: trackerIsAssembly(u.keys), counted: u.counted ?? [] };
+  }), page ? keys => partCount(page.guide, keys) : undefined);
   trackerLegendCopies(page ? copyRows(page, manualPartName) : [], legend).forEach(row => {
     const el = installsRowEl(row.count, row.name, row.keys);
     el.classList.add('pvInstalls-intro');
@@ -94,11 +97,7 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
   return rows.length;
 }
 
-function installsIndex(unit: HighlightUnit | null | undefined): number {
-  if (!unit) return -1;
-  const units = PLAYER_STATE.hlUnits, own = units.indexOf(unit);
-  return own >= 0 ? own : units.findIndex(e => e.name === unit.name && e.win[0] === unit.win[0]);
-}
+const installsIndex = (lit: readonly string[]): number => PLAYER_STATE.hlUnits.findIndex(({ keys }) => lit.some(key => keys.includes(key)));
 
 function markInstalls(index: number, pulse: number): void {
   const installs = $('pvInstalls');
@@ -142,13 +141,13 @@ export function updateMoveHighlight(): void {
   const pulse = 0.5 + 0.5 * Math.max(0, Math.sin(now / 170));
   let barName = '';
   let barIv = 0;
-  let barUnit: HighlightUnit | null = null;
+  let barKeys: readonly string[] = [];
   const live = SURFACES_STATE.builderPreview;
   const inPv = live && !PLAYER_STATE.pvTrans && !PLAYER_STATE.camTween;
   const pick = (unit: HighlightUnit, keys: readonly string[] = unit.keys): void => {
     keys.forEach((k: string) => want.set(k, pulse));
     barName = unit.name || '';
-    barUnit = unit;
+    barKeys = keys;
     barIv = pulse;
   };
   if (inPv && manualJobsActive()) PLAYER_STATE.manualJobs.filter((j: ManualMotionJob) => j.step === CURSOR_STATE.cur).forEach((j: ManualMotionJob) => pick(j, j.highlightKeys || j.keys || []));
@@ -165,7 +164,7 @@ export function updateMoveHighlight(): void {
     if (f <= 0) PLAYER_STATE._fade.delete(k);
     else want.set(k, pulse * f);
   });
-  markInstalls(barName ? installsIndex(barUnit) : -1, barIv);
+  markInstalls(barName ? installsIndex(barKeys) : -1, barIv);
   const lit = PLAYER_STATE._hlPrev, redrawn = _litCopies !== copiesRevision(), changed = [...want].filter(([k, iv]) => redrawn || lit.get(k) !== iv), gone = [...lit.keys()].filter(k => !want.has(k));
   for (const [k, iv] of changed) setKeyHighlight(k, iv);
   for (const k of gone) setKeyHighlight(k, 0);

@@ -81,18 +81,20 @@ export function stageTrackerState(steps: readonly number[], keysForStep: (i: num
   return { rows, before, deltas, contents };
 }
 
-export function trackerLegendRows<K>(units: readonly { name: string; count: number; keys: readonly K[]; assembly: boolean }[]) {
-  const rows: { name: string; count: number; units: number[]; keys: K[]; assembly: boolean }[] = [];
+export function trackerLegendRows<K>(units: readonly { name: string; count: number; keys: readonly K[]; assembly: boolean; counted?: readonly K[] }[], partCount: (keys: readonly K[]) => number = keys => keys.length) {
+  const rows: { name: string; count: number; units: number[]; keys: K[]; assembly: boolean; named: number; counted: K[] }[] = [];
   units.forEach((u, i) => {
     if (!u.name) return;
-    const last = rows[rows.length - 1];
+    const last = rows.at(-1), named = u.counted?.length ? 0 : u.count, counted = u.counted ?? [];
     if (last && !last.assembly && !u.assembly && last.name === u.name) {
-      last.count += u.count;
+      last.named += named;
+      last.counted.push(...counted);
+      last.count = last.named + partCount(last.counted);
       last.units.push(i);
       last.keys.push(...u.keys);
       return;
     }
-    rows.push({ name: u.name, count: u.count, units: [i], keys: [...u.keys], assembly: u.assembly });
+    rows.push({ name: u.name, count: u.count, units: [i], keys: [...u.keys], assembly: u.assembly, named, counted: [...counted] });
   });
   return rows;
 }

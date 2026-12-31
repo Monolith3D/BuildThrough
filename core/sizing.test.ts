@@ -248,5 +248,5 @@ test('only positive whole quantities enter the guide and a missing quantity stay
   const quantities = new Map([0, -2, Infinity, NaN, 1.5].map((n, i) => [must(shows[i], 'part'), n]));
   const guide = new BuildGuide(guideOf([{ stage: 'One', id: 'one', shows }]), { config: {}, has: () => true, quantities });
   assert.deepEqual(guide.pages[0]?.moving, ['normal']);
-  assert.equal(guide.count(shows), 1);
+  assert.equal(shows.reduce((sum, key) => sum + guide.quantity(key), 0), 1);
 });
