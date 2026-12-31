@@ -56,7 +56,7 @@ const corner = new THREE.Vector3(), scratch = new THREE.Box3(), screenRight = ne
 
 const cellGroup = (): THREE.Object3D | undefined => MODEL_STATE.cells[0]?.group;
 const sceneKey = (): string => [GUIDE_STATE.guideRev, copiesRevision(), stageRevision()].join('|');
-function lruSet<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
+export function lruSet<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
   map.delete(key);
   map.set(key, value);
   while (map.size > limit) map.delete(map.keys().next().value as string);

@@ -14,6 +14,7 @@ import { bootHeadlessBuilder } from '../../server/frames/headless_builder.ts';
 import { cameraRig, type CameraRig } from '../../server/frames/camera_path.ts';
 import { guideText } from '../../server/guide_file.ts';
 import { configureProjects } from '../../server/project_files.ts';
+import { sha256 } from '../../server/joins/util.ts';
 import { fixture } from './authoring_fixture.support.ts';
 import { box, writeGlb } from './glb.support.ts';
 
@@ -45,10 +46,10 @@ function project(change: (own: Fixture) => void = () => {}, seats: Record<string
   write('model/shared.glb', blocks);
   write('guide/sequence.json', guideText(own.guide));
   if (borrowed) {
-    const sha256 = 'a'.repeat(64);
+    const digest = sha256(borrowed);
     fs.mkdirSync(path.join(folder, 'assets/tool'), { recursive: true });
-    write(`assets/tool/shared.${sha256}.glb`, borrowed);
-    write('assets/tool/asset.json', JSON.stringify({ format: 'monolith-scene-asset-v1', id: 'tool', label: 'Tool', source: { file: 'tool.step', sha256 }, library: `variants/library/tool/shared.${sha256}.glb`, credit: { id: 'source', name: 'Source', source: 'https://example.org/source', licence: 'MIT', licenseUrl: 'https://example.org/license' }, parts: [{ id: BORROWED, geomId: 'geo_0123456789abcdef', comp: 'tool', name: 'Tool', path: 'Tool+Body', m: AS_MADE, bounds: [[-50, -5, -5], [50, 5, 5]] }] }));
+    write(`assets/tool/shared.${digest}.glb`, borrowed);
+    write('assets/tool/asset.json', JSON.stringify({ format: 'monolith-scene-asset-v1', id: 'tool', label: 'Tool', source: { file: 'tool.step', sha256: digest }, library: `variants/library/tool/shared.${digest}.glb`, credit: { id: 'source', name: 'Source', source: 'https://example.org/source', licence: 'MIT', licenseUrl: 'https://example.org/license' }, parts: [{ id: BORROWED, geomId: 'geo_0123456789abcdef', comp: 'tool', name: 'Tool', path: 'Tool+Body', m: AS_MADE, bounds: [[-50, -5, -5], [50, 5, 5]] }] }));
     write('model/smart_objects.json', JSON.stringify({ format: 'monolith-smart-objects-v1', descriptors: { own: { kind: 'asset', role: 'narration', asset: 'variants/library/tool/asset.json', label: 'Tool', registration: AS_MADE } } }));
   }
   configureProjects([folder]);
@@ -183,8 +184,8 @@ test('two builds that show the same page share its picture, and a part more make
 });
 
 /** Parts of the fixture that only one kind of build has: the same carrier, listed again with the kind it is for. */
-const perKind = (own: Fixture): Record<'A' | 'B', number> => {
-  const list = (kind: string): number => own.guide.lists.push([own.guide.parts.push(['occ|carrier', { kind: { [kind]: 'need' } }]) - 1]) - 1;
+const perKind = (own: Fixture, part = 'occ|carrier'): Record<'A' | 'B', number> => {
+  const list = (kind: string): number => own.guide.lists.push([own.guide.parts.push([part, { kind: { [kind]: 'need' } }]) - 1]) - 1;
   return { A: list('A'), B: list('B') };
 };
 const comesFrom = (z: number, to: number, of: number): Pick<GuidePage, 'lay' | 'moves'> => ({ lay: [{ of, at: [0, 0, z] }], moves: [{ of, start: 0, ms: 500, from: [0, 0, z], to: [0, 0, to] }] });
@@ -222,7 +223,66 @@ test('a part turned by a belt on the page a camera falls back to stands as made 
 test('the picture of a stage is judged by the view the stage shows', async () => {
   const guide = project(own => { Object.assign(page(own, 's1'), { tile: true, cover: { view: { r: [0, 0, 0, 1], z: 6 }, focus: 0 } }); });
   await rigged(guide, rig => assert.deepEqual(rig.covers('A').map(({ stage, key, stop }) => [stage, key, stop().view?.z]), [['one', 's1', 6], ['two', 's4', 1]]));
-  assert.ok(issues(await checkCameras('blocks', { config: { kind: 'A' } }), 's1').includes('cover-cut s1 carrier'));
+});
+
+/** The findings on the pictures of the second stage, with `late`, which only build A has, as a block of `size` at `seat` and the stage seen at `zoom`. */
+async function coversOf(size: Vec, seat: Vec, zoom = 1, change: (own: Fixture) => void = () => {}, borrowed?: Buffer): Promise<CameraReport> {
+  project(own => { Object.assign(page(own, 's4'), { tile: true, cover: { view: { r: [0, 0, 0, 1], z: zoom }, focus: 0 } }); change(own); }, { late: seat }, borrowed);
+  fs.writeFileSync(path.join(scratch, String(made), 'model/shared.glb'), writeGlb([['carrier', box([60, 60, 60])], ['late', box(size)], ['loose', box([60, 60, 60])]]));
+  return checkCameras('blocks', { stage: 'two', coversOnly: true });
+}
+/** A spot on the line from the carrier (0) to the eye of the picture of the second stage (1). */
+const towardsEye = async (share: number): Promise<Vec> => {
+  await coversOf([60, 60, 60], [0, 0, 400]);
+  const sequence = path.join(scratch, String(made), 'guide/sequence.json');
+  return rigged(JSON.parse(fs.readFileSync(sequence, 'utf8')) as Guide, rig => { const { eye, target } = present(rig.covers('A')[1], 'the second cover').stop(); return eye.map((v, i) => (target[i] ?? 0) + (v - (target[i] ?? 0)) * share) as Vec; });
+};
+
+test('a stage picture that shows what the stage works on has no finding and no hint, also with the camera in a part that hides nothing', async () => {
+  for (const [size, seat] of [[[60, 60, 60], [70, 0, 0]], [[10, 10, 10], await towardsEye(1.1)]] as [Vec, Vec][]) {
+    const { verdict, steps } = await coversOf(size, seat);
+    assert.deepEqual([verdict.verdict, verdict.examples, verdict.lint, steps.map(({ key, played, configs }) => [key, played.length, configs])], ['pass', [], [], [['s4', 0, ['A', 'B']]]]);
+  }
+});
+
+test('a stage picture from inside a part, with its part hidden or tiny, is a finding of its stage in the builds that show it so', async () => {
+  const inside = await coversOf([220, 220, 220], await towardsEye(1)), hidden = await coversOf([160, 160, 20], await towardsEye(0.45)), small = await coversOf([10, 10, 10], [70, 0, 0], 0.2);
+  assert.deepEqual([inside, hidden, small].map(({ verdict }) => verdict.examples.map(({ kind, stage, part, by, configs }) => [kind, stage, part ?? by?.join(), configs.join()])), [[['cover-inside', 'Second stage', 'late', 'A']], [['cover-hidden', 'Second stage', 'late', 'A']], [['cover-too-small', 'Second stage', undefined, 'A,B']]]);
+});
+
+const found = ({ verdict }: CameraReport): [string, string | undefined, string][] => verdict.examples.map(({ kind, part, by, configs }) => [kind, part ?? by?.join(), configs.join()]);
+
+test('a stage that prepares parts is judged by those parts, not by the tool its picture also looks at', async () => {
+  const report = await coversOf([10, 10, 10], [0, 0, 0], 1, own => {
+    const { guide } = own, tool = guide.parts.push(`occ|occ_narr_own_${BORROWED}`) - 1, list = (...parts: number[]): number => guide.lists.push(parts) - 1, all = list(0, tool), s4 = page(own, 's4');
+    Object.assign(s4, { shows: all, opens: all, cover: { view: { r: [0, 0, 0, 1], z: 1 } } });
+    const last = { ...s4, id: 's5', shows: list(tool), opens: list(tool), moving: list(tool), moves: [], lay: [] };
+    delete s4.focus;
+    delete last.tile;
+    guide.pages.push(last);
+  }, writeGlb([['tool', box([100, 100, 100])]]));
+  assert.deepEqual(found(report), [['cover-hidden', 'Tool', 'A,B']]);
+});
+
+test('a part that stands on another place in another build gives that build its own answer', async () => {
+  const seat = await towardsEye(0.45), report = await coversOf([10, 10, 10], [0, 0, 0], 1, own => {
+    const { A, B } = perKind(own, 'occ|loose'), s4 = page(own, 's4'), all = own.guide.lists.push([0, own.guide.parts.length - 2, own.guide.parts.length - 1]) - 1;
+    for (const shown of [page(own, 's3'), s4]) Object.assign(shown, { shows: all, opens: all });
+    Object.assign(s4, { lay: [...s4.lay ?? [], { of: A, at: seat }, { of: B, at: [0, 0, -400] }] });
+  });
+  assert.deepEqual(found(report), [['cover-hidden', 'loose', 'A']]);
+});
+
+/** The second stage puts the late part on, and still looks at the carrier. */
+const addsLate = (own: Fixture): void => { Object.assign(page(own, 's4'), { moving: 1, moves: [{ of: 1, start: 0, ms: 500, from: [0, 0, 1], to: [0, 0, 0] }], lay: [{ of: 1, at: [0, 0, 1] }] }); };
+
+test('a stage picture from inside a part of the stage itself is a finding', async () => {
+  assert.deepEqual(found(await coversOf([220, 220, 220], await towardsEye(1), 1, addsLate)), [['cover-inside', 'late', 'A']]);
+});
+
+test('a stage picture beside all parts of the stage is a finding, and one with a part too small for the measure is not', async () => {
+  assert.deepEqual(found(await coversOf([60, 60, 60], [2000, 0, 0], 1, addsLate)), [['cover-hidden', '', 'A']]);
+  assert.deepEqual(found(await coversOf([0.2, 0.2, 0.2], [40.3, 0.3, 0], 1, addsLate)), []);
 });
 
 test('a stage and a step are named by number, id or title, and what is not there is refused', () => {
