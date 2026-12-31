@@ -116,3 +116,23 @@ test('a page knows whether a part of it ends at its place, or all of it lies at 
   ], stages: [{ id: 's', label: 'Motors' }, { id: 'p', label: 'Prepare the parts', phase: 'Prepare' }] }, { config: {}, has: () => true });
   assert.deepEqual(build.pages.map(({ id, inPlace }) => [id, inPlace]), [['lies', false], ['joined', false], ['turned', false], ['copied', false], ['fitted', true], ['prepared', false]], 'a stage that prepares plays at the bench, also where its parts lie as they will sit');
 });
+
+test('a part that is longer at its leading end starts that much further out, with all that goes in with it', () => {
+  const page = { stage: 0, title: 'x', ms: 500, lead: 0, shows: 0, moving: 0 }, up: Vec = [0, 0, -40], seat: Vec = [0, 0, 0];
+  const own: Guide = { ...guide, parts: ['screw', 'body', 'plate'], lists: [[0, 1, 2], [0], [1], [0, 1]], copies: [], carts: [], pages: [
+    { ...page, id: 'below', lay: [{ of: 1, at: up }, { of: 2, at: up }], moves: [{ of: 1, start: 0, ms: 500, from: up, to: seat }, { of: 2, start: 0, ms: 500, from: up, to: seat }] },
+    { ...page, id: 'above', lay: [{ of: 1, at: [0, 0, 40] }], moves: [{ of: 1, start: 0, ms: 500, from: [0, 0, 40], to: seat }] },
+    { ...page, id: 'aside', lay: [{ of: 1, at: [30, 0, 0] }], moves: [{ of: 1, start: 0, ms: 500, from: [30, 0, 0], to: seat }] },
+    { ...page, id: 'out', moves: [{ of: 1, start: 0, ms: 500, from: seat, to: up }] },
+    { ...page, id: 'turns', lay: [{ of: 1, at: up }], moves: [{ of: 1, start: 0, ms: 500, from: up, to: seat }, { of: 1, start: 0, ms: 500, turn: [[0, 0, 0, 1], [0, 0, 1, 0]], about: { at: seat } }] },
+  ] };
+  const starts = (lo: number, hi: number) => { const built = new BuildGuide(own, { config: {}, has: () => true, grown: part => part === 'screw' ? { min: [0, 0, lo], max: [0, 0, hi] } : { min: [0, 0, 0], max: [0, 0, 0] } }); return built.pages.map(at => [at.start('screw').at, at.start('body').at]); };
+  const same = [[up, up], [[0, 0, 40], seat], [[30, 0, 0], seat], [seat, seat], [up, seat]];
+  assert.deepEqual(starts(0, 0), same, 'at the modelled size');
+  assert.deepEqual(starts(0, 350), [[[0, 0, -390], [0, 0, -390]], ...same.slice(1)], 'longer at the top: only the move that goes up');
+  assert.deepEqual(starts(-350, 0), [[up, up], [[0, 0, 390], seat], ...same.slice(2)], 'longer at the bottom: only the move that goes down');
+  assert.deepEqual(starts(0, -100), same, 'shorter');
+  assert.deepEqual(starts(250, 250), same, 'moved, and as long as before');
+  const page0 = new BuildGuide(own, { config: {}, has: () => true, grown: () => ({ min: [0, 0, 0], max: [0, 0, 350] }) }).pages[0];
+  assert.deepEqual([page0?.moves[0]?.from, page0?.end('screw').at], [[0, 0, -390], seat], 'the move starts there and ends where it did');
+});

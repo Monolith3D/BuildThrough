@@ -3,21 +3,21 @@ import { BuildGuide, type Guide, type GuideBuild } from './guide.js';
 import { buildHas, partsOf } from './in-build.js';
 import { isCopy } from './copies.js';
 import { hasGuide } from './build-lanes.js';
-import { atSize, spotAtSize } from './sizing.js';
+import { atSize, grownAtSize, spotAtSize } from './sizing.js';
 import { CONFIGURATION_STATE } from './state-configuration.js';
 import { setCursor } from './state-cursor.js';
 import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 
-type GuideSizing = Pick<GuideBuild, 'size' | 'spot' | 'quantities'>;
+type GuideSizing = Pick<GuideBuild, 'size' | 'spot' | 'grown' | 'quantities'>;
 
 function guideSizing(build: Build, project: BuildProject): GuideSizing {
   const sized = atSize(build, project, 'picture');
   const dimensions = Object.keys(project.guide?.sizes?.grid ?? {});
   const usesPartnerSize = build.projects.length > 1 && !project.ds?.sizes && !project.sizes && !project.matrix?.dimensions?.length
     && dimensions.length > 0 && dimensions.every(dim => Number.isFinite(build.size[dim]));
-  return { quantities: sized?.quantities, size: sized?.key || usesPartnerSize ? build.size : null, spot: spotAtSize(project, sized) };
+  return { quantities: sized?.quantities, size: sized?.key || usesPartnerSize ? build.size : null, spot: spotAtSize(project, sized), grown: grownAtSize(project, sized) };
 }
 
 function openedFor(guide: Guide, { matrix, registry }: BuildProject, config: Record<string, string>, has: (key: string) => boolean, sizing: GuideSizing): BuildGuide {

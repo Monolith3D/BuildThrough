@@ -2,7 +2,7 @@ import type { GizmoFace } from './gizmo-views.js';
 import { markList, readList } from './guide-lists.js';
 import type { ScrewThread } from './motion-progress.js';
 import { cellsSelected, type MatrixConfig } from './matrix-selection-domain.js';
-import { sizeTableAt, type SizeTable } from './size-recipe.js';
+import { sizeTableAt, type Box3, type SizeTable } from './size-recipe.js';
 
 export const GUIDE_FORMAT = 'buildthrough-guide-v1';
 
@@ -115,8 +115,9 @@ export interface GuideBuild {
   config: MatrixConfig;
   size?: Readonly<Record<string, number>> | null | undefined;
   spot?: ((part: string, point: Vec) => readonly number[] | null) | undefined;
+  grown?: ((part: string) => Box3 | null) | undefined;
 }
-export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: MoveHow }
+export interface BuildMove extends Omit<PageMove, 'of' | 'about' | 'by' | 'how'> { parts: readonly string[]; about?: Vec; how: MoveHow; further?: true }
 export interface PartState { at: Vec; turn: Quat | null; about: Vec }
 export interface BuildCart { id: string; name: string; unit: boolean; parts: readonly string[]; inside: string | null }
 interface Ending { at: Vec; turn: Quat | null; about: Vec }
@@ -167,19 +168,20 @@ export class BuildPage {
     return (this.page.drawn ?? []).flatMap(([part, from, to, start = 0, ms = 0]) => { const key = this.guide.part(part); return key ? [{ key, from, to, start, ms }] : []; });
   }
   get moves(): readonly BuildMove[] {
-    return this.memo.moves ??= (this.page.moves ?? []).flatMap(({ of, about, by, how = {}, ...move }) => {
+    return this.memo.moves ??= this.guide.further((this.page.moves ?? []).flatMap(({ of, about, by, how = {}, ...move }) => {
       const parts = this.guide.parts(of);
       if (!parts.length) return [];
       const [from, to, turn, point] = (by ?? []).map(at => this.guide.shift(at));
       return [{ ...move, ...(move.from ? { from: plus(move.from, from) } : {}), ...(move.to ? { to: plus(move.to, to) } : {}), parts, ...(about ? { about: this.guide.spot(about, turn, point) } : {}), how }];
-    });
+    }));
   }
   movesOf(part: string): readonly BuildMove[] {
     const byPart = this.memo.byPart ??= [...this.moves].sort((a, b) => a.start - b.start).reduce((map, move) => { for (const key of move.parts) { const list = map.get(key); if (list) list.push(move); else map.set(key, [move]); } return map; }, new Map<string, BuildMove[]>());
     return byPart.get(part) ?? [];
   }
   start(part: string): PartState {
-    return (this.memo.lay ??= this.guide.lays(this.page.lay))(part);
+    const lay = (this.memo.lay ??= this.guide.lays(this.page.lay))(part), from = this.guide.build.grown && this.movesOf(part).find(move => move.further)?.from;
+    return from ? { ...lay, at: from } : lay;
   }
   end(part: string): PartState {
     const moves = this.movesOf(part);
@@ -262,6 +264,21 @@ export class BuildGuide {
   shift(by: number | null | undefined): Vec | null {
     const { guide: { sizes }, build: { size } } = this;
     return by == null || !size || !sizes ? null : this.shifts[by] ??= (sizes.shifts[by] ?? []).map(table => Math.round(sizeTableAt(table, sizes.grid, size) * 1e4) / 1e4) as Vec;
+  }
+  further(moves: BuildMove[]): BuildMove[] {
+    const { grown } = this.build;
+    if (!grown) return moves;
+    const uses = new Map<string, number>(), more = new Map<string, number>(), way = ({ start, from }: BuildMove): string => JSON.stringify([start, from]);
+    for (const part of moves.flatMap(move => move.parts)) uses.set(part, (uses.get(part) ?? 0) + 1);
+    const enters = new Set(moves.filter(({ parts, from, to }) => from?.some(n => n) && to?.every(n => !n) && parts.every(part => uses.get(part) === 1)));
+    for (const move of enters) {
+      const from = move.from as Vec, far = Math.hypot(...from), end = ({ min, max }: Box3, front: boolean): number => from.reduce((sum, n, i) => sum - n / far * ((n < 0 === front ? max : min)[i] as number), 0);
+      for (const box of move.parts.flatMap(part => grown(part) ?? [])) more.set(way(move), Math.max(more.get(way(move)) ?? 0, Math.min(end(box, true), end(box, true) - end(box, false))));
+    }
+    return moves.map(move => {
+      const by = enters.has(move) ? more.get(way(move)) ?? 0 : 0, from = move.from as Vec;
+      return by > 1e-3 ? { ...move, from: plus(from, from.map(n => n / Math.hypot(...from) * by)), further: true as const } : move;
+    });
   }
   lays(list: readonly PageLay[] | undefined): (part: string) => PartState {
     const lay = new Map<string, PartState>();
