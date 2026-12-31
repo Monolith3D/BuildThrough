@@ -10,11 +10,17 @@ import { loadSitePlugins, type PluginContext } from './project-plugins.js';
 import { recipeSizer } from './recipe-sizer.js';
 import type { Box3 } from './size-recipe.js';
 import type { BuilderRegistryEntry } from './state.js';
+import { currentProjectKey } from './state-project.js';
 import { MODEL_STATE } from './state-model.js';
 import type { PlanarTravel } from './configure-travel.js';
 
 export type Size = Readonly<Record<string, number>>;
-export interface Drawing { write(): string; undo(): void; travel?: PlanarTravel }
+export interface Drawing {
+  write(): string;
+  undo(): void;
+  travel?: PlanarTravel;
+  readonly quantities?: ReadonlyMap<string, number>;
+}
 export interface Sized {
   readonly key: string;
   readonly outline?: Box3;
@@ -94,6 +100,11 @@ let revision = 0, boxKey = '';
 export const sizesRevision = (): number => revision;
 export const sizedBoxKey = (): string => boxKey;
 export const travelOf = (id: string): PlanarTravel | undefined => drawn.get(id)?.drawing.travel;
+export function guideQuantities(): ReadonlyMap<string, number> | undefined {
+  const guide = drawn.get(currentProjectKey());
+  return guide && guide.registry === MODEL_STATE.registry ? guide.drawing.quantities : undefined;
+}
+export const sizedQuantity = (key: string): number => guideQuantities()?.get(key) ?? 1;
 export function drawSizes(build: Build, view: View): void {
   const wanted = new Map(build.projects.flatMap(project => { const sized = atSize(build, project, view); return sized?.key ? [[project.id, { sized, key: sized.key, registry: project.registry, doc: project.sizes?.doc, arrived: MODEL_STATE.arrivals }] as const] : []; }));
   const changed = () => { revision++; invalidate(); };
