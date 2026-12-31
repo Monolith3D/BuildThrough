@@ -529,8 +529,13 @@ def fits_within(solid, sides, limit):
     """Whether the whole surface of the shared solid of two parts is shown to lie within `limit` of the surface of each.
     The distance to one triangle is convex, so over a flat piece it is largest at a corner: one triangle within the
     limit of all three corners settles the piece, and a piece no triangle settles is cut in four. How far either mesh
-    may lie off its curved face is taken from the limit."""
-    shared, pieces = mesh_of(solid, TopLoc_Location(), MESH_DEFLECTION), 0
+    may lie off its curved face is taken from the limit. A solid that cannot be meshed shows nothing."""
+    try:
+        shared, pieces = mesh_of(solid, TopLoc_Location(), MESH_DEFLECTION), 0
+    except Exception:
+        return False
+    if not all(len(mesh.tris) for mesh in (shared, *(mesh for mesh, _ in sides))):
+        return False
     for mesh, (r, t) in sides:
         left = list(zip((shared.tris - t) @ r, limit - shared.defl))
         while left:
@@ -565,14 +570,15 @@ def distance_common(scenes, request):
                 op = BRepAlgoAPI_Common(xa, xb)
                 if not op.IsDone():
                     total = -1.0; break
-                total += max(0.0, shape_volume(op.Shape()))
+                volume, shared = shape_volume(op.Shape()), solids_in(op.Shape())
+                total += max(0.0, volume)
                 area += max(0.0, shape_area(op.Shape()))
                 if fit:
                     sides = ((meshes[a][i], pose_rt(poses, a)), (meshes[b][j], pose_rt(poses, b)))
-                    fit = all(fits_within(s, sides, limit) for s in solids_in(op.Shape()))
+                    fit = bool(shared or volume == 0) and all(fits_within(s, sides, limit) for s in shared)
             if total < 0:
                 break
-        out.append(total); areas.append(area if total >= 0 else -1.0); fits.append(fit)
+        out.append(total); areas.append(area if total >= 0 else -1.0); fits.append(fit and total >= 0)
     return _ok(volume=out, small=small, area=areas, **({'fits': fits} if limit is not None else {}))
 
 

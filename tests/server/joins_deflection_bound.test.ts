@@ -91,12 +91,14 @@ const python = process.env['STUDIO_NATIVE_OCCT_PYTHON'] ?? process.env['JOINS_OC
 test('the worker shows shared material to be within a depth only where all of it is, also between mesh corners', { skip: python ? false : 'needs the OCCT Python (STUDIO_NATIVE_OCCT_PYTHON or JOINS_OCCT_PYTHON), not configured here' }, () => {
   const r = spawnSync(python ?? 'python3', ['-I', '-B', path.join(import.meta.dirname, 'joins_shared_depth_check.py')], { encoding: 'utf8', timeout: 120000, windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
-  const seen = JSON.parse(r.stdout) as Record<string, { corners: number; under: boolean; over: boolean; volume: number; unasked: boolean }>;
+  const { unproven, ...seen } = JSON.parse(r.stdout) as Record<string, { corners: number; under: boolean; over: boolean; volume: number; unasked: boolean }>;
   for (const [name, volume] of [['crossing6', 600], ['crossing1', 100], ['posed', 100], ['press', 27.14], ['round', 73.95], ['ridge', 48]] as const) {
     const of = got(new Map(Object.entries(seen)), name);
     assert.deepEqual([of.corners, of.under, of.over, of.unasked], [0, false, true, false], `${name}: refused just under its depth, allowed just over it`);
     assert.ok(Math.abs(of.volume - volume) < 0.01, `${name}: ${JSON.stringify(of)}`);
   }
+  const rounded = JSON.parse(JSON.stringify(unproven), (_, value: unknown) => typeof value === 'number' ? Math.round(value) : value) as unknown;
+  assert.deepEqual(rounded, { whole: [100, true], touching: [0, true], bare: [100, false], empty: [100, false], shell: [100, false], stopped: [-1, false] }, 'a proof that could not be made shows nothing, and the volume still answers');
 });
 
 test('a common volume that cannot be made, or that contradicts the depth, leaves bounded deflection unchecked', async () => {
