@@ -7,7 +7,7 @@ import type { SizeRecipe } from '../../core/size-recipe.ts';
 import { must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
 import type { Graph } from '../../server/joins/model.ts';
-import { paramsKey, type Project, type Sample } from '../../server/joins/project.ts';
+import { drawnSizes, paramsKey, type Project, type Sample } from '../../server/joins/project.ts';
 import { buildModel, type GraphModel } from '../../server/joins/resolve.ts';
 import { atSize, readSizeRecipe, Sizes } from '../../server/joins/sizes.ts';
 import { projectFile } from './joins_boxes.support.ts';
@@ -19,7 +19,12 @@ export function withSizes(project: Project, recipe: Omit<SizeRecipe, 'format'>, 
   const reference = must(Object.values(recipe.families)[0], 'a family').size;
   projectFile('size_recipe.json', { format: 'monolith-size-recipe-v1', ...recipe });
   project.space.dimensions = Object.entries(reference).map(([id, value]) => { const [min, max] = offered[id] ?? [value, value]; return { id, min, max, step: max - min || 1, default: value }; });
-  for (const sample of project.samples) { sample.params = { ...sample.params, ...reference }; sample.key = paramsKey(sample.params); }
+  for (const sample of project.samples) {
+    const family = recipe.families[String(sample.params[recipe.axis] ?? 'ALL')] ?? recipe.families['ALL'];
+    sample.params = { ...sample.params, ...reference, ...family?.size };
+    sample.key = paramsKey(sample.params);
+    sample.sizes = drawnSizes(project.space.dimensions, { ...family?.size });
+  }
   return project;
 }
 

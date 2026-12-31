@@ -377,6 +377,14 @@ function normalizeVarRef(value: unknown, where: string, problems: Problem[], joi
   }
   return out;
 }
+export function sizedDistances(value: unknown): SizedDistance[] {
+  const found: SizedDistance[] = [];
+  JSON.stringify(value, (key, own: unknown) => {
+    if (key === 'distance' && isRecord(own) && isNonEmptyStr(own['size'])) found.push({ ...own, size: own['size'] });
+    return own;
+  });
+  return found;
+}
 function normalizeSizedDistance(value: Json, where: string, problems: Problem[], join?: string): SizedDistance | null {
   unknownFields(value, ['size', 'times', 'plus', 'least'], where, problems, join);
   const { size, times, plus, least } = value;
@@ -715,7 +723,7 @@ function normalizeHow(value: unknown, where: string, problems: Problem[], join?:
       return rock ? { ...rock, ...(coupled === true || coupled === 'entry' ? { coupled } : {}), ...(slideIn === true ? { slideIn: true as const } : {}) } : null;
     }],
     ['dir', v => v],
-    ['distance', v => isRecord(v) && v['size'] !== undefined ? normalizeSizedDistance(v, `${where}.distance`, problems, join) : varOr(v, `${where}.distance`, isFiniteNum, `${where}.distance must be a number of millimetres`, problems, join)],
+    ['distance', v => isRecord(v) && v['size'] !== undefined ? kind === 'path' ? shape(problems, join, `${where}.distance cannot follow a size on a path: a path starts at its first via point. Use place or slide for a start that follows a size`) : normalizeSizedDistance(v, `${where}.distance`, problems, join) : varOr(v, `${where}.distance`, isFiniteNum, `${where}.distance must be a number of millimetres`, problems, join)],
     ['via', v => Array.isArray(v) ? v : null, `${where}.via must be seat-relative waypoints, optionally preceded by {from: "start", at: [x, y, z]} pickup offsets`],
     ['open', v => {
       if (!isRecord(v) || v['axis'] === undefined || v['through'] === undefined || !isFiniteNum(v['angle']) || v['angle'] === 0) return shape(problems, join, `${where}.open must be {axis: direction, through: selector of the hinge part the axis passes through, angle: degrees (not 0)}`);

@@ -5,9 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import type { Guide } from '../../core/guide.ts';
-import { currentBuild, guideOf } from '../../core/build-projects.js';
+import { combinedMatrix, currentBuild, guideOf, setPartners } from '../../core/build-projects.js';
 import { recipeSizer } from '../../core/recipe-sizer.js';
 import * as sizing from '../../core/sizing.js';
+import { forgetOpenGuide, openGuideOfBuild } from '../../core/open-guide.js';
+import { setPairs } from '../../core/project-selector.js';
+import { setProject } from '../../core/state-project.js';
+import { GUIDE_STATE, setGuide } from '../../core/state-guide.js';
+import { loadedProject } from '../../core/state-doubles.support.ts';
+import { openBuild } from '../../server/joins/camera_check.ts';
 import * as THREE from 'three';
 import { setConfiguration } from '../../core/state-configuration.js';
 import { setMatrix } from '../../core/state-matrix.js';
@@ -138,8 +144,6 @@ test('a distance that follows a size starts the part that much further out, with
   }
   const wrong = ({ made: { guide, pages } }: typeof sized) => arrivalProblems(guide, project, everyBuild(project), new Map([...pages].map(([page, { join }]) => [page, join])));
   assert.deepEqual(wrong(sized), wrong(plain), 'the arrival check plays the longer way too');
-  assert.deepEqual(blocking(modelOf(project, joins({ size: 'build_q' }))), ['ZERO_MOVE install']);
-  assert.deepEqual(blocking(modelOf(project, [{ id: 'install', base: { part: 'plate' }, inputs: [{ part: 'screw', how: { kind: 'screw', dir: '+z', distance: { size: 'build_q' } } }] }])), ['ZERO_MOVE install']);
   const problems: Problem[] = [];
   normalizeJoin(joins({ size: 'build_z', least: 'far' })[1], problems);
   assert.match(must(problems[0], 'the problem').message, /follows a size as/);
@@ -230,9 +234,10 @@ test('each option is one build at the size its CAD is drawn at, without what the
     own('model/size_recipe.json', { axis: 'mode', families: { A: { size: { len: 100 } }, B: { size: { len: 200 } } } });
     const drawn = async (): Promise<unknown[]> => (await loadProject(dataset)).samples.map(({ key, without }) => [key, [...without ?? []]]);
     project('size_recipe.json');
-    assert.deepEqual(await drawn(), [['len=100,mode=A', []], ['len=200,mode=B', ['belt|loop']]]);
+    assert.deepEqual([await drawn(), (await loadProject(dataset)).samples.map(({ sizes }) => sizes)], [[['len=100,mode=A', []], ['len=200,mode=B', ['belt|loop']]], [{ len: 100 }, { len: 200 }]]);
     project();
     assert.deepEqual(await drawn(), [['len=100,mode=A', []], ['len=100,mode=B', ['belt|loop']]], 'a recipe the project does not name has no say');
+    assert.deepEqual((await loadProject(dataset)).samples.map(({ sizes }) => sizes), [{}, {}], 'and then no distance can follow a size');
     project('size_recipe.json');
     own('model/decision_matrix.json', { version: 1, axes: [], dimensions, sections: [], rows: [] });
     own('model/size_recipe.json', { axis: 'build', families: { ALL: { size: { len: 200 } } } });
@@ -253,4 +258,82 @@ test('each option is one build at the size its CAD is drawn at, without what the
     if (known === undefined) Reflect.deleteProperty(process.env, PROJECTS_ENV); else process.env[PROJECTS_ENV] = known;
     fs.rmSync(folder, { recursive: true, force: true });
   }
+});
+
+// A motor that goes in from below, further out the taller the build is, in each family at the size its CAD is drawn at.
+type Range = { min: number; max: number; step: number };
+const lift = (drawn: Record<string, Size>, ranges: Record<string, Range>): ReturnType<typeof design> => {
+  const kinds = Object.keys(drawn), each = <T>(of: T): Record<string, T> => Object.fromEntries(kinds.map(kind => [kind, of]));
+  const project = withSizes(design([box('plate', 'Plate', 0, 0, [60, 60, 10]), box('motor', 'Motor', 0, -30)], kinds.map(size => ({ params: { size }, parts: ['plate', 'motor'] }))), {
+    axis: 'size', families: Object.fromEntries(kinds.map(kind => [kind, { tree: 'T', size: drawn[kind] as Size }])), stretch: { box: each({ min: [-30, -30, -40], max: [30, 30, 400] }), hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { build_z: 1 } } }, parts: each({}),
+  } as never, {});
+  project.space.dimensions = Object.entries(ranges).map(([id, range]) => ({ id, ...range, default: range.min }));
+  for (const sample of project.samples) sample.sizes = Object.fromEntries(Object.entries(drawn[String(sample.params['size'])] ?? {}).filter(([id]) => ranges[id]));
+  return project;
+};
+const goesIn = (distance: Json | number, how: Json = {}): Json => ({ id: 'install', chapter: 'Fit', base: { part: 'plate' }, inputs: [{ part: 'motor', how: { kind: 'place', dir: '-z', distance, ...how } }] });
+const startOf = (guide: ReturnType<typeof openBuild>): number => -must(guide.pages.find(page => page.movesOf('occ|motor').length), 'the page').start('occ|motor').at[2];
+/** Opens a guide as the Builder does once a reader has typed a size, alone or combined with another project. */
+function inBuilder(project: ReturnType<typeof design>, guide: Guide, code: string, partner?: Parameters<typeof loadedProject>[1]): (size: Size) => number {
+  setModel('registry', new Map([...project.occ].map(([id, { name }]) => ['occ|' + id, { meshes: [], name, occId: id }])) as never);
+  const own = { axes: [{ id: 'size', values: project.samples.map(({ params }, i) => ({ code: params['size'], default: i === 0 })) }], rows: [], dimensions: project.space.dimensions } as never;
+  setMatrix('SIZES', { sizer: recipeSizer, doc: must(readSizeRecipe(project), 'the size recipe') });
+  setModel('BUILD', null);
+  setProject('projKey', 'boxes');
+  setPairs(partner ? [{ projects: ['boxes', 'other'], rows: [] }] : []);
+  setPartners(partner ? [loadedProject('other', partner)] : []);
+  const MAT = combinedMatrix(own);
+  setMatrix('MAT', MAT);
+  setConfiguration('treeCfg', { [must(MAT.axes[0], 'the choice').id]: code });
+  setGuide('GUIDE', guide);
+  return size => { setConfiguration('cfgSize', { ...size }); forgetOpenGuide(); openGuideOfBuild(); return startOf(must(GUIDE_STATE.OPEN, 'the open guide')); };
+}
+const tall = { size: 'build_z', plus: 160 };
+
+for (const [name, drawn, range, least, typed, grid] of [
+  ['the size it was written at lies between two steps', 275, { min: 250, max: 300, step: 50 }, 435, [250, 260, 275, 290, 300], [250, 275, 300]],
+  ['the last step is under the highest size', 250, { min: 150, max: 625, step: 50 }, 410, [150, 250, 437, 600, 613, 625], [150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 625]],
+  ['the lowest size is under the written one', 400, { min: 150, max: 600, step: 450 }, 0, [150, 263, 400, 600], [150, 400, 600]],
+  ['its least distance ends between two steps', 250, { min: 150, max: 600, step: 450 }, 430, [150, 250, 263, 270, 275, 600], [150, 250, 270, 600]],
+  ['there are no steps', 250, { min: 150, max: 600, step: 0 }, 410, [150, 250, 437, 600], [150, 250, 600]],
+] as [string, number, Range, number, number[], number[]][]) test(`a start that follows a size is the same in the Builder, in the checks and made at that size, where ${name}`, async () => {
+  const project = lift({ one: { build_z: drawn } }, { build_z: range }), sized = await sizedGuide(project, graphOf([goesIn({ ...tall, least })])), inPlace = inBuilder(project, sized.made.guide, 'one'), recipe = must(readSizeRecipe(project), 'the size recipe'), sample = must(project.samples[0], 'the build');
+  assert.deepEqual([sized.made.errors, sized.made.guide.sizes?.grid], [[], { build_z: grid }]);
+  for (const build_z of typed) {
+    const wanted = Math.max(least, build_z + 160), checked = openBuild(sized.made.guide, { sample: atSize(project, recipe, sample, { build_z }) } as never);
+    for (const start of [inPlace({ build_z }), startOf(checked), startOf(await sized.compiled({ build_z }))]) assert.ok(Math.abs(start - wanted) < 1e-3, `${build_z}: ${start} is not ${wanted}`);
+  }
+  assert.equal(startOf(openBuild(sized.made.guide, { sample } as never)), Math.max(least, drawn + 160), 'the build as its CAD is drawn');
+});
+
+test('families drawn at different sizes share one grid, and two sizes at once each keep their own', async () => {
+  const project = lift({ low: { build_z: 275, build_x: 200 }, high: { build_z: 310, build_x: 200 } }, { build_z: { min: 250, max: 350, step: 50 }, build_x: { min: 100, max: 320, step: 100 } });
+  const sized = await sizedGuide(project, graphOf([goesIn({ size: 'build_x', times: 2 })])), other = await sizedGuide(project, graphOf([goesIn(tall)]));
+  assert.deepEqual([sized.made.errors, sized.made.guide.sizes?.grid], [[], { build_z: [250, 275, 300, 310, 350], build_x: [100, 200, 300, 320] }]);
+  for (const [code, label] of project.samples.map(({ params, label }) => [String(params['size']), label] as const)) for (const size of [{ build_z: 275, build_x: 200 }, { build_z: 310, build_x: 320 }, { build_z: 333, build_x: 111 }, { build_z: 350, build_x: 100 }]) {
+    for (const [own, wanted] of [[sized, 2 * size.build_x], [other, size.build_z + 160]] as const) for (const start of [inBuilder(project, own.made.guide, code)(size), startOf(await own.compiled(size, label))]) assert.ok(Math.abs(start - wanted) < 1e-3, `${code} at ${JSON.stringify(size)}: ${start} is not ${wanted}`);
+  }
+});
+
+test('a build combined with another project starts as far out as alone', async () => {
+  const project = lift({ one: { build_z: 250 } }, { build_z: { min: 150, max: 625, step: 50 } }), { made } = await sizedGuide(project, graphOf([goesIn(tall)])), open = inBuilder(project, made.guide, 'one', { matrix: { axes: [], rows: [], dimensions: [{ id: 'build_z', min: 175, max: 700, step: 50, default: 175, snap: true }] } } as never);
+  assert.deepEqual([175, 275, 425, 625, 700, 150].map(build_z => Math.round(open({ build_z }) * 1000) / 1000 - 160), [175, 275, 425, 625, 625, 175], 'on the steps both have, up to the highest size of this one');
+});
+
+test('a distance follows only a size this build is offered in, and never on a path', () => {
+  const ranges = { build_z: { min: 150, max: 600, step: 50 } }, project = lift({ one: { build_z: 250 } }, ranges);
+  const said = (own: typeof project, distance: Json, how: Json = {}): string[] => { const { problems, samples } = modelOf(own, [goesIn(distance, how)]); return [...problems, ...samples.flatMap(sm => sm.problems)].filter(p => !p.warning).map(({ code, join, message }) => `${code} ${join}: ${message}`); };
+  assert.deepEqual(said(project, tall), []);
+  for (const how of [{}, { kind: 'slide' }, { kind: 'screw' }]) assert.deepEqual(said(project, { size: 'build_q' }, how), ['NO_SUCH_SIZE install: how.distance follows "build_q", which is no size this build is offered in. It can follow build_z']);
+  const code = design([box('plate', 'Plate', 0, 0, [60, 60, 10]), box('motor', 'Motor', 0, -30)], [{ params: { rail: '300' }, parts: ['plate', 'motor'] }]);
+  assert.deepEqual(said(code, { size: 'rail' }), ['NO_SUCH_SIZE install: how.distance follows "rail", which is no size this build is offered in. It is offered in one size only, so give the distance in mm'], 'the code of an option is no size');
+  const fixed = lift({ one: { build_z: 250 } }, ranges);
+  fixed.space.dimensions.push({ id: 'hat', min: 0, max: 300, step: 50, default: 0 });
+  for (const sample of fixed.samples) sample.params = { ...sample.params, hat: 0 };
+  assert.match(must(said(fixed, { size: 'hat', plus: 100 })[0], 'the problem'), /NO_SUCH_SIZE install: .*"hat"/, 'a size the CAD of this family does not follow');
+  const two = lift({ one: { build_z: 250 }, none: {} }, ranges);
+  assert.equal(said(two, tall).length, 1, 'nor in the family that has no sizes');
+  const refused = (how: Json): string => { const problems: Problem[] = []; normalizeJoin(goesIn(tall, how), problems); return problems.map(({ message }) => message).join(); };
+  assert.match(refused({ kind: 'path', via: [[0, 0, -40]] }), /inputs\[0\]\.how\.distance cannot follow a size on a path/);
+  assert.notDeepEqual(said(project, 40 as never, { kind: 'path', distance: undefined, via: [[{ dir: '-z', distance: tall }]] }), [], 'nor in a point of the path');
 });

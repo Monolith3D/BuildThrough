@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { Guide, Vec } from '../../core/guide.ts';
 import { recipeFamily, sizedBox, sizedScene, sizeRecipeProblems, type SizeRecipe, type SizeTable } from '../../core/size-recipe.ts';
 import { type CopyPattern, copyGridFor, type GuideStep, guideScenes } from './guide.ts';
-import type { Problem } from './model.ts';
+import { type Problem, type SizedDistance, sizedDistances } from './model.ts';
 import type { BuildPages, Lay, Leg, PlayedPage } from './pages.ts';
 import { BitBuilder, type PartSet, type PartTable } from './part_set.ts';
 import { type Project, paramsKey, readSizes, registryRow, resizedSeat, type Sample, type Seat, sizeRecipeFile, withSceneAssetSeats } from './project.ts';
@@ -35,22 +35,28 @@ export function atSize(project: Project, recipe: SizeRecipe, build: Sample, size
 
 const recipeText = new WeakMap<SizeRecipe, string>();
 const sizedSamples = new WeakMap<Sample, Map<string, Sample>>();
-interface Offered { dims: string[]; grid: Record<string, number[]>; samples: Sample[] }
-function offeredSizes(project: Project, recipe: SizeRecipe, sample: Sample): Offered | null {
+interface Offered { dims: string[]; samples: Sample[] }
+type Grid = Readonly<Record<string, number[]>>;
+function sizeGrid(project: Project, recipe: SizeRecipe, distances: readonly SizedDistance[] = []): Grid {
+  const drawn = Object.values(recipe.families).flatMap(({ size }) => Object.entries(size));
+  return Object.fromEntries([...new Set(drawn.map(([dim]) => dim))].map(dim => {
+    const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, grid = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
+    const written = drawn.flatMap(([id, value]) => id === dim ? [value] : []), ends = max > min ? [min, max] : [], bends = distances.flatMap(({ size, times = 1, plus = 0, least }) => size === dim && times && least !== undefined ? [(least - plus) / times] : []).filter(value => value > min && value < max);
+    for (const value of [...written, ...ends, ...bends]) if (!grid.some(known => Math.abs(known - value) < 1e-6)) grid.push(value);
+    return [dim, grid.sort((a, b) => a - b)];
+  }));
+}
+function offeredSizes(project: Project, recipe: SizeRecipe, grid: Grid, sample: Sample): Offered | null {
   const key = recipeFamily(recipe, sample.params), family = key && recipe.families[key];
   if (!family) return null;
-  const dims = Object.keys(family.size), grid: Offered['grid'] = {}, text = memoWeak(recipeText, recipe, () => sha256(JSON.stringify(recipe)));
+  const dims = Object.keys(family.size), text = memoWeak(recipeText, recipe, () => sha256(JSON.stringify(recipe)));
   if (dims.some(dim => Number(sample.params[dim] ?? family.size[dim]) !== family.size[dim])) return null;
-  for (const dim of dims) {
-    const { min = 0, max = -1, step = 0 } = project.space.dimensions.find(own => own.id === dim) ?? {}, offered = step > 0 ? Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, n) => min + n * step) : [];
-    grid[dim] = offered.length ? offered : [family.size[dim] as number];
-  }
-  const all = dims.reduce<Record<string, number>[]>((list, dim) => list.flatMap(size => (grid[dim] as number[]).map(value => ({ ...size, [dim]: value }))), [{}]);
-  return { dims, grid, samples: all.map(size => into(memoWeak(sizedSamples, sample, () => new Map<string, Sample>()), `${text}${JSON.stringify(size)}`, () => atSize(project, recipe, sample, size))) };
+  const all = dims.reduce<Record<string, number>[]>((list, dim) => list.flatMap(size => (grid[dim] ?? []).map(value => ({ ...size, [dim]: value }))), [{}]);
+  return { dims, samples: all.map(size => into(memoWeak(sizedSamples, sample, () => new Map<string, Sample>()), `${text}${JSON.stringify(size)}`, () => atSize(project, recipe, sample, size))) };
 }
 export function everyBuild(project: Project): Sample[] {
-  const recipe = readSizeRecipe(project);
-  return recipe ? project.samples.flatMap(sample => [sample, ...offeredSizes(project, recipe, sample)?.samples ?? []]) : project.samples;
+  const recipe = readSizeRecipe(project), grid = recipe && sizeGrid(project, recipe);
+  return grid ? project.samples.flatMap(sample => [sample, ...offeredSizes(project, recipe, grid, sample)?.samples ?? []]) : project.samples;
 }
 export class Sizes {
   readonly grid: Record<string, number[]> = {};
@@ -62,11 +68,12 @@ export class Sizes {
   static of({ project, graph, samples, problems }: GraphModel): Sizes | null {
     const recipe = readSizeRecipe(project), sizes = new Sizes(), keyOf = ({ code, join }: Problem): string => `${code}|${join ?? ''}`, known = new Set([...problems, ...samples.flatMap(sm => sm.problems)].map(keyOf));
     if (!recipe) return null;
+    const grid = sizeGrid(project, recipe, sizedDistances(graph.joins));
     for (const { sample, optionalRoot } of samples) {
-      const offered = offeredSizes(project, recipe, sample);
+      const offered = offeredSizes(project, recipe, grid, sample);
       if (!offered) continue;
-      const { dims, grid } = offered;
-      Object.assign(sizes.grid, grid);
+      const { dims } = offered;
+      for (const dim of dims) sizes.grid[dim] = grid[dim] ?? [];
       const model = buildModel(project, graph, [sample, ...offered.samples], optionalRoot), [own, ...at] = model.samples.map(sm => ({ ...model, samples: [sm] }));
       for (const { problem, at: size } of [...model.problems.map(problem => ({ problem, at: sample.label })), ...model.samples.flatMap(sm => sm.problems.map(problem => ({ problem, at: sm.sample.label })))]) if (!problem.warning && !known.has(keyOf(problem))) { known.add(keyOf(problem)); sizes.problems.push({ ...problem, sample: size }); }
       for (const { key, join } of model.steps) {
@@ -87,7 +94,7 @@ export class Sizes {
     return into(this.ids, JSON.stringify(tables), () => this.shifts.push(tables) - 1);
   }
   private table(dims: readonly string[], values: readonly number[]): SizeTable {
-    const counts = dims.map(dim => (this.grid[dim] as number[]).length), stride = (k: number): number => counts.slice(k + 1).reduce((n, count) => n * count, 1);
+    const counts = dims.map(dim => (this.grid[dim] ?? []).length), stride = (k: number): number => counts.slice(k + 1).reduce((n, count) => n * count, 1);
     const place = (flat: number, k: number): number => Math.floor(flat / stride(k)) % (counts[k] as number), used = dims.map((_, k) => values.some((v, flat) => place(flat, k) + 1 < (counts[k] as number) && Math.abs(v - (values[flat + stride(k)] as number)) > 1e-6));
     return { dims: dims.filter((_, k) => used[k]), values: values.filter((_, flat) => dims.every((_dim, k) => used[k] || place(flat, k) === 0)) };
   }
