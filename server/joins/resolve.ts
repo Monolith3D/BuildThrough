@@ -5,7 +5,7 @@ import { moved } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
-import { type SizedDistance, AXES, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
+import { type SizedDistance, AXES, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame, sizedDistanceProblems } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
@@ -926,7 +926,8 @@ function sizedDistance({ size, times = 1, plus = 0, least = -Infinity }: SizedDi
   const { written, lowest, highest, first, last, step } = range, bend = (least - plus) / times, onStep = (value: number): boolean => value > first - 1e-6 && value < last + 1e-6 && Math.abs(value - first - Math.round((value - first) / step) * step) < 1e-6;
   const off = ([[written, 'the size the CAD is drawn at'], [lowest, 'the lowest size'], [highest, 'the highest size'], [bend > lowest && bend < highest ? bend : first, 'where least begins']] as const).find(([value]) => !onStep(value));
   if (off) return `how.distance follows "${size}", which the guide knows from ${first} in steps of ${step}. ${round(off[0], 3)}, ${off[1]}, is not on a step, so the start would be wrong near it. Put it on a step, or give the distance in mm`;
-  return Math.max(least, plus + times * Math.min(highest, Math.max(lowest, at)));
+  const start = (value: number): number => Math.max(least, plus + times * value), bad = [lowest, highest].find(value => !(start(value) > 0 && start(value) < Infinity));
+  return bad === undefined ? start(Math.min(highest, Math.max(lowest, at))) : `how.distance comes to ${start(bad)} at ${size} ${bad}. It must be a positive number of millimetres at every size`;
 }
 function distanceOf(ctx: Ctx, join: Join, { distance }: Pick<How, 'distance'>): number {
   const own = literalOf(distance) ?? 0, mm = typeof own === 'number' ? own : ctx.look(read.sized(own));
@@ -949,6 +950,10 @@ function resolveDirection(ctx: Ctx, join: Join, how: How, moving: readonly strin
   }
   if (fastenerCheck) for (const id of moving) {
     const head = headSide(ctx.seat(id));
+    if (head && typeof literalOf(how.distance) === 'object') {
+      failJoin(ctx, join, 'SIZED_DISTANCE', `${where}.how.distance follows a size, and ${ctx.project.occ.get(id)?.name} is a fastener, which turns on its way in. Give the distance in mm`);
+      break;
+    }
     if (head && angleDeg(d, head) > FASTENER_AXIS_TOL_DEG) {
       fail(ctx, join, 'FASTENER_OFF_AXIS', `${where}: ${ctx.project.occ.get(id)?.name} is a fastener and arrives along its own axis from its head side (${dirText(head)}), not ${dirText(d)}`, { alternatives: ['how: {kind: "screw"}', `how: {kind: "${how.kind}", dir: "${dirText(head)}"}`] });
       break;
@@ -2577,7 +2582,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
   return sharingParts(() => {
     const graph = resolveMechanics(authored).graph;
     const { uses, walk, chainStart, branchParent, chapterOf, problems: structural } = structureMechanics(graph);
-    const problems: Problem[] = [];
+    const problems: Problem[] = authored.joins.flatMap(join => sizedDistanceProblems(join).map(message => ({ code: 'SIZED_DISTANCE', join: join.id, message })));
     for (const join of graph.joins) {
       if (join.verb === 'smart' && join.descriptor && !smartDescriptor(project, join.descriptor)) problems.push({ code: 'UNKNOWN_SMART', join: join.id, message: `${join.id} declares a smart object of descriptor ${join.descriptor}, which the project's smart_objects.json does not register` });
     }

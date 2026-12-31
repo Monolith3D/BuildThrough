@@ -25,6 +25,7 @@ import { compileGraph } from '../../server/joins/compile.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem, type SizedDistance } from '../../server/joins/model.ts';
 import { loadProject, registryRow, sizeRanges, type Sample, sameSample, sizeRecipeFile } from '../../server/joins/project.ts';
 import { arrivalProblems } from '../../server/joins/played_arrivals.ts';
+import { buildModel } from '../../server/joins/resolve.ts';
 import { atSize, everyBuild, readSizeRecipe, Sizes } from '../../server/joins/sizes.ts';
 import { PROJECTS_ENV, configureProjects } from '../../server/project_files.ts';
 import { blocking, box, design, graphOf, type Json, modelOf, type Part, place, root } from './joins_boxes.support.ts';
@@ -122,33 +123,37 @@ test('building a project writes one guide that carries its sizes', async () => {
   assert.deepEqual([gate.admitted, gate.findings.byCode['SIZE_CHANGES_STEP']], [false, 1], 'the gate judges the guide at every size');
 });
 
-test('a distance that follows a size starts the part that much further out, with all that travels with it', async () => {
-  const project = withSizes(design([box('plate', 'Plate', 0, 0, [60, 60, 10]), box('motor', 'Motor', 0, -30), box('screw', 'Screw', 0, 100, [8, 8, 240]), box('clip', 'Clip', 20, 10)], [{ params: {}, parts: ['plate', 'motor', 'screw', 'clip'] }]), {
+// A plate and a motor whose lead screw grows with the build, twice, and a top plate that moves up with it.
+const tall = { size: 'build_z', plus: 160, least: 410 }, from = (part: string, how: Json = {}): Json => ({ part: { occ: [part] }, how: { kind: 'place', dir: '-z', distance: tall, ...how } });
+const onPlate = (...inputs: Json[]): Json => ({ id: 'install', chapter: 'Fit', base: { part: 'plate' }, inputs });
+const intoFrame = (joined: Json, more: Json = {}): Json[] => [{ ...joined, id: 'unit', chapter: 'Prepare', ...more }, { id: 'install', chapter: 'Fit', base: { part: 'frame' }, inputs: [{ result: 'unit', how: place('-z', 80) }] }];
+const clip = { part: 'clip', how: place('+z', 30) }, upsideDown = { unit: { camera: { view: 'BOTTOM' } }, install: { camera: { view: 'BOTTOM' } } };
+for (const [name, joins, steps] of [
+  ['a loose part', [onPlate(from('motor'), clip)]],
+  ['a slide', [onPlate(from('motor', { kind: 'slide' }), clip)]],
+  ['a vector', [onPlate(from('motor', { dir: [1, 0, -2] }))]],
+  ['a supplied assembly', [onPlate({ part: { occ: ['motor'], supplied: [{ name: 'Lead' }] }, how: { kind: 'place', dir: '-z', distance: tall } })]],
+  ['two parts taught together', [onPlate(from('motor'), clip)], { install: { teaching: { batches: [[0, 1]] } } }],
+  ['copies', [{ ...onPlate(), base: { part: { name: 'Plate' } }, inputs: [{ ...from('motor'), part: { name: 'Motor' } }] }]],
+  ['copies made on the bench', intoFrame({ base: { part: { name: 'Plate' } }, inputs: [{ ...from('motor'), part: { name: 'Motor' } }] })],
+  ['a base that lies turned on the bench', intoFrame(onPlate(from('motor')), { rests: { face: 'TOP', reason: 'the plate lies on its top' } }), upsideDown],
+  ['a part whose own place moves with the size', [{ ...onPlate(from('hook')), base: { part: 'top' } }]],
+  ['a step with a second sized part', [onPlate(from('motor')), { id: 'next', chapter: 'Fit', base: { result: 'install' }, inputs: [from('lead', { distance: { size: 'build_z', times: 2, plus: 10 } }), clip] }]],
+] as [string, Json[], Json?][]) test(`a distance that follows a size reads between two steps of the grid as made there: ${name}`, async () => {
+  const parts = [box('plate', 'Plate', 0, 0, [60, 60, 10]), box('motor', 'Motor', 0, -30), box('lead', 'Lead', 0, -50, [8, 8, 30]), box('plate2', 'Plate', 200, 0, [60, 60, 10]), box('motor2', 'Motor', 200, -30), box('top', 'Top', 0, 500, [60, 60, 10]), box('hook', 'Hook', 0, 480), box('clip', 'Clip', 20, 10), box('frame', 'Frame', 0, 60, [200, 20, 20])];
+  const project = withSizes(design(parts, [{ params: {}, parts: parts.map(({ id }) => id) }]), {
     axis: 'build', families: { ALL: { tree: 'T', size: { build_z: 250 } } },
     stretch: { box: { ALL: { min: [-30, -30, -40], max: [30, 30, 220] } }, hold: { x: 'mid', y: 'mid', z: 'min' }, grow: { z: { build_z: 1 } } },
-    parts: { ALL: { screw: { x: 'mid', y: 'mid', z: ['min', 'max'] } } },
+    parts: { ALL: { lead: { x: 'mid', y: 'mid', z: ['min', 'max'] } } },
   }, { build_z: [150, 600] });
   must(project.space.dimensions[0], 'the height').step = 50;
   must(project.samples[0], 'the build').sizes = sizeRanges(project.space.dimensions, { build_z: 250 }, {});
-  const distance = { size: 'build_z', plus: 160, least: 410 }, joins = (far: Json | number): Json[] => [
-    { id: 'unit', chapter: 'Bench', base: { part: 'motor' }, inputs: [{ part: 'screw', how: place('+z', 40) }] },
-    { id: 'install', chapter: 'Fit', base: { part: 'plate' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '-z', distance: far } }, { part: 'clip', how: place('+z', 30) }] },
-  ];
-  const sized = await sizedGuide(project, graphOf(joins(distance))), plain = await sizedGuide(project, graphOf(joins(410))), starts = (guide: ReturnType<typeof sized.at>): number[] => ['motor', 'screw', 'clip'].map(part => {
-    const page = must(guide.pages.find(own => own.id.startsWith('js_install') && own.movesOf(`occ|${part}`).length), part);
-    return page.start(`occ|${part}`).at[2];
-  });
+  const sized = await sizedGuide(project, graphOf(joins, steps)), plain = await sizedGuide(project, graphOf(JSON.parse(JSON.stringify(joins).replaceAll(JSON.stringify(tall), '410')) as Json[], steps));
   assert.deepEqual(sized.made.errors, []);
-  for (const [build_z, from] of [[150, 410], [250, 410], [263, 423], [300, 460], [437, 597], [600, 760]] as const) {
-    assert.deepEqual(starts(sized.at({ build_z })), [-from, -from, 30], `${build_z} mm`);
-    assert.deepEqual(starts(plain.at({ build_z })), [-410, -410, 30], 'a distance that is a number stays');
-    assert.ok(readAlike(sized.at({ build_z }), await sized.compiled({ build_z }), 1e-3) > 4);
-  }
+  for (const build_z of [150, 225, 249, 250, 263, 437, 575, 600]) assert.ok(readAlike(sized.at({ build_z }), await sized.compiled({ build_z }), 1e-3) > 4, `${build_z} mm`);
+  assert.throws(() => readAlike(sized.at({ build_z: 437 }), plain.at({ build_z: 437 }), 1e-3), 'a distance that is a number starts elsewhere');
   const wrong = ({ made: { guide, pages } }: typeof sized) => arrivalProblems(guide, project, everyBuild(project), new Map([...pages].map(([page, { join }]) => [page, join])));
   assert.deepEqual(wrong(sized), wrong(plain), 'the arrival check plays the longer way too');
-  const problems: Problem[] = [];
-  normalizeJoin(joins({ size: 'build_z', least: 'far' })[1], problems);
-  assert.match(must(problems[0], 'the problem').message, /follows a size as/);
 });
 
 const reference = { build_x: 250, build_y: 250, build_z: 250 };
@@ -292,7 +297,7 @@ function inBuilder(project: ReturnType<typeof design>, guide: Guide, code: strin
   setGuide('GUIDE', guide);
   return size => { setConfiguration('cfgSize', { ...size }); forgetOpenGuide(); openGuideOfBuild(); return startOf(must(GUIDE_STATE.OPEN, 'the open guide')); };
 }
-const tall = { size: 'build_z', plus: 160, least: 410 }, height = { min: 150, max: 600, step: 50 };
+const height = { min: 150, max: 600, step: 50 };
 
 for (const [name, range, distance, typed] of [
   ['is free and longer from the written size on', height, tall, [150, 249, 250, 251, 300, 437, 587, 600]],
@@ -335,7 +340,7 @@ test('a distance follows only a size of this build, never on a path, and only wh
   ] as [Range, number, Json, string][]) assert.deepEqual(said(lift({ one: { build_z: written } }, { build_z: range }), distance), [`SIZED_DISTANCE install: how.distance follows "build_z", which the guide knows from ${range.min} in steps of 50. ${why} is not on a step, so the start would be wrong near it. Put it on a step, or give the distance in mm`]);
   assert.deepEqual(said(project, { ...tall, least: 100 }), [], 'least may begin outside the range');
   const none = (size: string, where: string): string[] => [`SIZED_DISTANCE install: how.distance follows "${size}", which is no size this build is offered in. ${where}`], only = 'It is offered in one size only, so give the distance in mm';
-  for (const how of [{}, { kind: 'slide' }, { kind: 'screw' }]) for (const size of ['build_q', 'constructor', '__proto__', 'size']) assert.deepEqual(said(project, { size }, how), none(size, 'It can follow build_z'));
+  for (const how of [{}, { kind: 'slide' }]) for (const size of ['build_q', 'constructor', '__proto__', 'size']) assert.deepEqual(said(project, { size }, how), none(size, 'It can follow build_z'));
   const code = design([box('plate', 'Plate', 0, 0, [60, 60, 10]), box('motor', 'Motor', 0, -30)], [{ params: { rail: '300' }, parts: ['plate', 'motor'] }]);
   for (const size of ['rail', 'constructor']) assert.deepEqual(said(code, { size }), none(size, only), 'the code of an option is no size');
   for (const range of [{ min: 250, max: 250, step: 50 }, { ...height, step: 0 }, { ...height, when: { size: ['two'] } }]) assert.deepEqual(said(lift({ one: { build_z: 250 } }, { build_z: range }), tall), none('build_z', only), 'a size that does not vary here');
@@ -343,7 +348,39 @@ test('a distance follows only a size of this build, never on a path, and only wh
   for (const sample of hat.samples) sample.params = { ...sample.params, hat: 0 };
   assert.deepEqual(said(hat, { size: 'hat', plus: 100 }), none('hat', 'It can follow build_z'), 'a size the CAD of this family does not follow');
   assert.deepEqual(said(lift({ one: { build_z: 250 }, none: {} }, { build_z: height }), tall), none('build_z', only), 'nor in the family that has no sizes');
-  const refused = (how: Json): string => { const problems: Problem[] = []; normalizeJoin(goesIn(tall, how), problems); return problems.map(({ message }) => message).join(); };
-  assert.match(refused({ kind: 'path', via: [[0, 0, -40]] }), /inputs\[0\]\.how\.distance cannot follow a size on a path/);
-  assert.notDeepEqual(said(project, 40 as never, { kind: 'path', distance: undefined, via: [[{ dir: '-z', distance: tall }]] }), [], 'nor in a point of the path');
+  const amount = (distance: Json, text: string): void => { assert.deepEqual(said(project, distance), [`SIZED_DISTANCE install: how.distance comes to ${text}. It must be a positive number of millimetres at every size`]); };
+  amount({ size: 'build_z', times: 1e306 }, 'Infinity at build_z 600');
+  amount({ size: 'build_z', plus: -150 }, '0 at build_z 150');
+  amount({ size: 'build_z', times: -1, plus: 500 }, '-100 at build_z 600');
+});
+
+test('a distance follows a size only for a loose part that goes straight in, along a direction that no size turns', () => {
+  const project = lift({ one: { build_z: 250 } }, { build_z: height }), sized = { kind: 'place', dir: '-z', distance: tall }, own = (input: Json, more: Json = {}): Json => ({ id: 'install', chapter: 'Fit', base: { part: 'plate' }, inputs: [{ part: 'motor', how: sized, ...input }], ...more });
+  // What the edit of a plan says, and the same of a plan that is already stored.
+  const refused = (join: Json): string => {
+    const problems: Problem[] = [], graph = emptyGraph('boxes');
+    graph.joins = [must(normalizeJoin(join, problems), 'the join')];
+    const stored = buildModel(project, graph).problems.filter(({ code }) => code === 'SIZED_DISTANCE');
+    assert.deepEqual(stored.map(({ message }) => message), problems.map(({ message }) => message).filter(message => message.includes('follow')));
+    return stored.map(({ message }) => message).join();
+  };
+  assert.equal(refused(own({})), '');
+  for (const dir of ['outward', 'inward', 'head', '-head', 'axis', '-axis', 'base:-z', 'part:-z', { var: 'down' }]) assert.equal(refused(own({ how: { ...sized, dir } })), `inputs[0].how.distance follows a size, so its dir must be the same at every size, and ${JSON.stringify(dir)} can turn with it. Write the axis, such as "-z", or a vector [x, y, z]`);
+  const kindOf = (kind: string): string => `inputs[0].how.distance cannot follow a size on a ${kind}: only a place or a slide of a join can. Give the distance in mm`;
+  assert.equal(refused(own({ how: { ...sized, kind: 'screw' } })), kindOf('screw'));
+  assert.match(refused(own({ how: { ...sized, kind: 'path', via: [[0, 0, -40]] } })), /on a path.*Leave out how\.via/);
+  assert.match(refused(own({ part: undefined, stack: ['motor'], carrier: 'plate', how: { ...sized, kind: 'stack', spread: 12 } })), /on a stack.*Leave out .*stack/);
+  assert.equal(refused(own({}, { verb: 'tool' })), kindOf('tool'));
+  const pivot = { part: 'motor', point: [0, 0, 0] }, turn = { axis: '+x', pivot, angle: 20 };
+  for (const [left, join] of Object.entries({
+    result: own({ part: undefined, result: 'unit' }), held: own({ held: true }), together: own({ together: true }), short: own({ short: 5 }), leave: own({ leave: place('-z', 30) }),
+    'how.rock': own({ how: { ...sized, rock: turn } }), 'how.align': own({ how: { ...sized, align: turn } }), 'part.with': own({ part: { name: 'Motor', with: [{ name: 'Lead' }] } }), workingFrame: own({}, { workingFrame: turn }),
+  })) assert.equal(refused(join), `inputs[0].how.distance follows a size, which only a loose part that goes straight in can. Leave out ${left}, or give the distance in mm`);
+  const elsewhere = (where: string): string => `${where}.distance cannot follow a size: only a loose part that a join puts in can start further out at a larger size. Give the distance in mm`, waits = { id: 'wait', verb: 'given', parts: ['motor'] };
+  assert.equal(refused(own({ how: place('-z', 40), leave: sized })), elsewhere('inputs[0].leave'));
+  assert.equal(refused({ ...waits, how: sized }), elsewhere('how'));
+  assert.equal(refused({ ...waits, how: [{ part: 'motor', how: sized }] }), elsewhere('how[0].how'));
+  const bolted = lift({ one: { build_z: 250 } }, { build_z: height });
+  must(bolted.occ.get('motor'), 'the motor').fastener = { axis: [0, 0, -1], head: [0, 0, -1] } as never;
+  assert.deepEqual(blocking(modelOf(bolted, [own({})])), ['SIZED_DISTANCE install'], 'a fastener turns on its way in');
 });

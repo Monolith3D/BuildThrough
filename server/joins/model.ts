@@ -383,6 +383,19 @@ function normalizeSizedDistance(value: Json, where: string, problems: Problem[],
   if (!isNonEmptyStr(size) || ![times, plus, least].every(v => v === undefined || isFiniteNum(v))) return shape(problems, join, `${where} follows a size as {size: its id in the decision matrix, times?, plus?, least?}: times the size, plus and at least that many millimetres`);
   return { size, ...(times === undefined ? {} : { times: times as number }), ...(plus === undefined ? {} : { plus: plus as number }), ...(least === undefined ? {} : { least: least as number }) };
 }
+const followsSize = (how: How | undefined): how is How & { distance: SizedDistance } => isRecord(how?.distance) && how.distance['size'] !== undefined;
+export function sizedDistanceProblems({ verb, workingFrame, inputs = [], how = [] }: Join): string[] {
+  const elsewhere = [...(Array.isArray(how) ? how.map((own, i) => [`how[${i}].how`, own.how] as const) : [['how', how] as const]), ...inputs.map((input, i) => [`inputs[${i}].leave`, input.leave] as const)];
+  return [...elsewhere.flatMap(([where, own]) => followsSize(own) ? [`${where}.distance cannot follow a size: only a loose part that a join puts in can start further out at a larger size. Give the distance in mm`] : []), ...inputs.flatMap(({ part, how: own, ...more }, i) => {
+    if (!followsSize(own)) return [];
+    const { kind, dir, distance: _, ...turns } = own, where = `inputs[${i}]`, extra = [...Object.keys(more), ...Object.keys(turns).map(key => `how.${key}`), ...(part?.with ? ['part.with'] : []), ...(workingFrame ? ['workingFrame'] : [])];
+    return [
+      ...(verb !== 'join' || (kind !== 'place' && kind !== 'slide') ? [`${where}.how.distance cannot follow a size on a ${verb === 'join' ? kind : verb}: only a place or a slide of a join can. Give the distance in mm`] : []),
+      ...(parseDirection(dir) ? [] : [`${where}.how.distance follows a size, so its dir must be the same at every size, and ${JSON.stringify(dir)} can turn with it. Write the axis, such as "-z", or a vector [x, y, z]`]),
+      ...(extra.length ? [`${where}.how.distance follows a size, which only a loose part that goes straight in can. Leave out ${extra.join(', ')}, or give the distance in mm`] : []),
+    ];
+  })];
+}
 export function normalizeProjectAcceptance(name: string, value: unknown, problems: Problem[]): ProjectAcceptance | null {
   const text = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
   const fields = isRecord(value) ? { name, components: Array.isArray(value['components']) ? [...new Set(value['components'].map(text))] : [], reason: text(value['reason']), by: text(value['by']), on: text(value['on']) } : null;
@@ -715,7 +728,7 @@ function normalizeHow(value: unknown, where: string, problems: Problem[], join?:
       return rock ? { ...rock, ...(coupled === true || coupled === 'entry' ? { coupled } : {}), ...(slideIn === true ? { slideIn: true as const } : {}) } : null;
     }],
     ['dir', v => v],
-    ['distance', v => isRecord(v) && v['size'] !== undefined ? kind === 'path' ? shape(problems, join, `${where}.distance cannot follow a size on a path: a path starts at its first via point. Use place or slide for a start that follows a size`) : normalizeSizedDistance(v, `${where}.distance`, problems, join) : varOr(v, `${where}.distance`, isFiniteNum, `${where}.distance must be a number of millimetres`, problems, join)],
+    ['distance', v => isRecord(v) && v['size'] !== undefined ? normalizeSizedDistance(v, `${where}.distance`, problems, join) : varOr(v, `${where}.distance`, isFiniteNum, `${where}.distance must be a number of millimetres`, problems, join)],
     ['via', v => Array.isArray(v) ? v : null, `${where}.via must be seat-relative waypoints, optionally preceded by {from: "start", at: [x, y, z]} pickup offsets`],
     ['open', v => {
       if (!isRecord(v) || v['axis'] === undefined || v['through'] === undefined || !isFiniteNum(v['angle']) || v['angle'] === 0) return shape(problems, join, `${where}.open must be {axis: direction, through: selector of the hinge part the axis passes through, angle: degrees (not 0)}`);
@@ -1047,6 +1060,7 @@ export function normalizeJoin(value: unknown, problems: Problem[]): Join | null 
     [verb !== 'actuate' && out.motion, 'only an actuate has motion'],
     [(verb === 'given' || verb === 'reference' || verb === 'smart') && out.walk, `a ${verb} has no walk`],
     [(verb === 'given' || verb === 'reference') && out.rests, `a ${verb} adds no step: it has no rest face`],
+    ...sizedDistanceProblems(out).map((message): [boolean, string] => [true, message]),
   ]);
   return out;
 }
