@@ -94,8 +94,8 @@ export const TYPE_NOTES: Readonly<Record<string, string>> = {
   ].join('\n'),
   Camera: [
     'view is a gizmo view such as "FRONT+RIGHT+TOP", or "GROUND(LEFT):FRONT+RIGHT" for a unit on its LEFT face. reason is needed with view or zoom and in each heads entry.',
-    'heads {"1": {...}} are the later steps of the join. orientationLink {join, transform: "identity" | "mirror-yz"} takes view, zoom and projection from another join.',
-    'What is left out carries on from the step before.',
+    'heads {"1": {...}} are the later steps of the join. orientationLink {join, transform: "identity" | "mirror-yz"} takes view and zoom from another join.',
+    'What is left out carries on from the step before. projection "orthographic" plays only on its own step, and only with approved {said, on}.',
   ].join('\n'),
   Presentation: 'chapters {stage: {camera, cover}}, chapterOrder [stage names], steps {join: {spacing, layout}}. null removes one.',
 };

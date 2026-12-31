@@ -200,6 +200,7 @@ function noteSlots(graph: Graph): Array<[string, Holder, string]> {
   for (const [kind, group] of cameraGroups) for (const [name, entry] of Object.entries(group ?? {})) {
     add(`presentation/${kind}/${keyPart(name)}/camera/protected`, entry?.camera, 'protected');
     add(`presentation/${kind}/${keyPart(name)}/camera/reason`, entry?.camera, 'reason');
+    add(`presentation/${kind}/${keyPart(name)}/camera/approved`, (entry?.camera as Holder | undefined)?.['approved'], 'said');
   }
   for (const join of graph.joins ?? []) {
     const base = `joins/${keyPart(join.id)}`, times = new Map<string, number>();

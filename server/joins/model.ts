@@ -172,6 +172,7 @@ export interface Camera {
   orientationLink?: { join: string; transform: typeof LINK_TRANSFORMS[number] };
   cover?: Pick<Camera, 'view' | 'zoom' | 'focus'>;
   projection?: 'orthographic' | 'perspective';
+  approved?: { said: string; on: string };
   protected?: string;
   reason?: string;
   heads?: Record<string, HeadCamera>
@@ -298,7 +299,7 @@ const FIELDS = {
   selector: ['name', 'in', 'parent', 'position', 'occ', 'count', 'side', 'seatedIn', 'along', 'with', 'supplied'],
   input: ['part', 'result', 'count', 'in', 'origin', 'stack', 'carrier', 'axis', 'screw', 'how', 'leave', 'together', 'blind', 'held', 'short', 'threadedOnto', 'threadedInto', 'fit'],
   how: ['kind', 'dir', 'distance', 'spread', 'via', 'open', 'align', 'rock', 'thread'],
-  camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
+  camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection', 'approved'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
   context: ['participants', 'reason'],
@@ -443,7 +444,11 @@ export function normalizeCamera(value: unknown, join: string | undefined, proble
       return link;
     }],
     ['cover', v => normalizeCamera(v, join, problems, true)],
-    ['projection', v => v !== 'orthographic' && v !== 'perspective' ? shape(problems, join, 'camera.projection is orthographic or perspective') : rec['orientationLink'] !== undefined ? shape(problems, join, 'a linked camera plays its source\'s projection, edit its explicit source') : v],
+    ['projection', v => v !== 'orthographic' && v !== 'perspective' ? shape(problems, join, 'camera.projection is orthographic or perspective') : v],
+    ['approved', v => {
+      const said = isRecord(v) && hasOnlyKeys(v, ['said', 'on']) ? nonEmptyString(v['said']) : null, on = isRecord(v) ? nonEmptyString(v['on']) : null;
+      return said && on && /^\d{4}-\d\d-\d\d$/.test(on) && rec['projection'] === 'orthographic' ? { said, on } : shape(problems, join, 'camera.approved is {said, on} beside projection "orthographic": the words that approved it for this step, and the day (YYYY-MM-DD)');
+    }],
     ['protected', nonEmptyString, 'camera.protected needs the reason for retaining this choice'],
     ['reason', nonEmptyString, 'camera.reason says why this step sets its own camera'],
     ['heads', v => {
@@ -485,6 +490,7 @@ export function normalizeChapters(value: unknown, problems: Problem[]): Record<s
     unknownFields(pref, ['camera', 'cover'], `stage ${name}`, problems);
     const camera = pref['camera'] === undefined ? undefined : normalizeCamera(pref['camera'], undefined, problems);
     if (camera?.cover) shape(problems, undefined, 'choose a stage cover by join id, not a default camera leaf');
+    if (camera?.projection) shape(problems, undefined, 'a projection belongs to one step, not to a stage');
     let cover: ChapterCamera['cover'];
     if (pref['cover'] !== undefined) {
       const raw = pref['cover'], choices: CoverChoice[] = [];
@@ -629,7 +635,6 @@ export function cameraOf(graph: Pick<Graph, 'presentation'>, join: Pick<Join, 'i
   if (own?.orientationLink) {
     delete merged.view;
     delete merged.zoom;
-    delete merged.projection;
   }
   return merged;
 }

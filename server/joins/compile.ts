@@ -341,7 +341,8 @@ class Compiler {
     });
     let carried: string[] | undefined, aim: CameraSource = { from: 'everything', step: null };
     this.rows.forEach((row, i) => {
-      const { view, own, tile, cover, from } = looks[i] as RowLook, page = row.page, { face } = row.look;
+      const { view: look, own, tile, cover, from } = looks[i] as RowLook, page = row.page, { face } = row.look, camera = graph.presentation.steps?.[row.step.join]?.camera;
+      const view = look && camera?.projection === 'orthographic' && camera.approved ? { ...look, projection: camera.projection } : look;
       if (this.rows[i - 1]?.stage !== row.stage) { carried = undefined; aim = { from: 'everything', step: null }; }
       carried = row.focus ?? carried;
       if (row.focus) aim = row.focus.length ? { from: row.step.kind === 'copies' ? 'copies' : 'written', step: row.id } : { from: 'everything', step: null };

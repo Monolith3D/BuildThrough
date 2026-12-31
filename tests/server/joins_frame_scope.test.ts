@@ -133,7 +133,7 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
   const pAfter = { presentation: { steps: { a: { camera: { view: 'BACK' } }, b: { camera: { view: 'TOP' } } } } };
   assert.deepEqual(cameraEditedJoins(pBefore, pAfter, ['a', 'a', 'b']), ['a']);
 
-  // affectedCamerasOf: empty editedIds, channel-specific deltas (focus never crosses orientationLink, projection updates dir).
+  // affectedCamerasOf: empty editedIds, channel-specific deltas (neither focus nor projection crosses orientationLink).
   const chanGraph = {
     joins: [
       { id: 'a', chapter: 'C1', verb: 'join' as const },
@@ -155,8 +155,8 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
   assert.deepEqual(affectedCamerasOf(chanGraph, null, ['a'], chanGraph), [], 'identical camera produces no affected joins');
 
   const afterProj = structuredClone(chanGraph);
-  (afterProj.presentation.steps.a.camera as Record<string, unknown>)['projection'] = 'ortho';
-  assert.deepEqual(affectedCamerasOf(afterProj, null, ['a'], chanGraph), [{ join: 'c', relation: 'linked', via: 'a' }], 'projection change propagates dir across orientationLink');
+  (afterProj.presentation.steps.a.camera as Record<string, unknown>)['projection'] = 'orthographic';
+  assert.deepEqual(affectedCamerasOf(afterProj, null, ['a'], chanGraph), [], 'a projection stays on its own step');
 
   // zoomWithoutFocusLint: empty editedIds, zoom=1 allowed, stage boundary resets inherited focus.
   assert.deepEqual(zoomWithoutFocusLint(chanGraph, []), []);

@@ -136,8 +136,8 @@ A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg 
 
 - Set a camera only where direction, aim, or zoom changes. Show insertions from the entering side, never below the bench.
 - `GROUND(LEFT):FRONT+RIGHT` is a view of a unit that rests on its `LEFT` face, with that face down in the picture.
-- Link repeated work to its first occurrence: `orientationLink: { "join", "transform" }`, `identity` or `mirror-yz`, in place of `view`, `zoom` and `projection`.
-- Use `projection: "orthographic"` for gaps, flush edges, or single-axis offsets, perspective when two faces matter.
+- Link repeated work to its first occurrence: `orientationLink: { "join", "transform" }`, `identity` or `mirror-yz`, in place of `view` and `zoom`.
+- Keep perspective. `projection: "orthographic"` plays only on its own step, with the maintainer's yes in `approved: {said, on}`.
 - A stage tile uses its cover step's end camera, else its last step.
 
 ## Released guides

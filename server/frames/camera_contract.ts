@@ -44,7 +44,7 @@ type Channel = typeof CHANNELS[number];
 type ChannelDelta = Record<Channel, boolean>;
 const changedChannels = (before: Camera | undefined, after: Camera | undefined): ChannelDelta => {
   const link = !sameJson(before?.orientationLink, after?.orientationLink);
-  return { dir: link || !sameJson(before?.view, after?.view) || !sameJson(before?.projection, after?.projection), zoom: link || !sameJson(before?.zoom, after?.zoom), aim: !sameJson(before?.focus, after?.focus) };
+  return { dir: link || !sameJson(before?.view, after?.view), zoom: link || !sameJson(before?.zoom, after?.zoom), aim: !sameJson(before?.focus, after?.focus) };
 };
 
 interface StageMeta { key: string; chapter: string | null; branch?: string }
