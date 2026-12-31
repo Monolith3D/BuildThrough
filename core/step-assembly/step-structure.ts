@@ -17,7 +17,6 @@ export interface StepStructure {
   unitMm: number;
   entities: number;
   colors: ReadonlyMap<number, readonly StepItemColor[]>;
-  /** The solids of each name, by rank. A file may use a name twice. */
   solids: ReadonlyMap<string, readonly number[]>;
 }
 
