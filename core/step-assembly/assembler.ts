@@ -2,6 +2,7 @@ import type { Oc } from './kernel.js';
 import type { EmbindObject, STEPControl_Reader, StepData_StepModel, TDF_Label, TopAbs_ShapeEnumValues, TopoDS_Edge, TopoDS_Shape, gp_Dir, gp_Pnt } from './occt-types.js';
 import { IDENTITY16, invertRigid, multiply, type Matrix16 } from '../matrix.js';
 import { readStepStructure, type StepItemColor, type StepLeaf, type StepStructure } from './step-structure.js';
+import { lengthen, type Lengthening } from './lengthen.js';
 import { MATCH_TOLERANCE_MM, fileFrame, matchParts, partKey } from './match.js';
 import type { Point2, SectionArc, SectionCircle, SectionLine, SectionProfile } from '../profile-sweep.js';
 import { srgbToLinear } from '../environment.js';
@@ -75,6 +76,14 @@ export interface RailPart {
   role?: string;
   group?: readonly string[]
 }
+export interface LongerPart extends Lengthening {
+  name: string;
+  file: string;
+  solid: string;
+  matrix: Matrix16;
+  color?: readonly number[];
+  group?: readonly string[]
+}
 export interface BeltPrimitive {
   type: string;
   start: readonly number[];
@@ -102,6 +111,7 @@ export interface AssemblyInput {
   extrusions: readonly ExtrusionPart[];
   rails: readonly RailPart[];
   belts: readonly BeltPart[];
+  longer?: readonly LongerPart[];
   groups?: { frame: string; belts: string };
   groupNames?: Readonly<Record<string, string>>;
   writePcurves?: boolean;
@@ -120,7 +130,7 @@ export interface AssemblyIO {
 }
 export interface GeneratedStat {
   name: string;
-  kind: 'extrusion' | 'rail' | 'belt';
+  kind: 'extrusion' | 'rail' | 'belt' | 'longer';
   matrix: Matrix16;
   lengthMm?: number;
   holes?: number;
@@ -404,9 +414,8 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       const before = file.reader.NbShapes();
       return file.reader.TransferEntity(o(file.model.Value(rank)), progress()) && file.reader.NbShapes() > before ? o(file.reader.Shape(file.reader.NbShapes())) : null;
     };
-    const shapeOf = (read: ReadSource, leaf: StepLeaf): TopoDS_Shape | null => {
-      const key = labelKey(read, leaf);
-      let file = kernelFiles.get(read.source.url), shape = transferred.get(key);
+    const fileOf = (read: ReadSource): KernelFile | null => {
+      let file = kernelFiles.get(read.source.url);
       if (file === undefined) {
         file = null;
         if (read.bytes) {
@@ -418,8 +427,13 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         }
         kernelFiles.set(read.source.url, file);
       }
-      if (shape === undefined) transferred.set(key, shape = file ? transfer(file, leaf.rank) : null);
       if (!file) read.stat.error ??= 'the kernel could not read it';
+      return file;
+    };
+    const shapeOf = (read: ReadSource, leaf: StepLeaf): TopoDS_Shape | null => {
+      const key = labelKey(read, leaf), file = fileOf(read);
+      let shape = transferred.get(key);
+      if (shape === undefined) transferred.set(key, shape = file ? transfer(file, leaf.rank) : null);
       read.hollow = !shape && read.hollow !== false;
       return shape;
     };
@@ -643,6 +657,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
       }
     };
 
+    const longerKey = ({ file, solid, moreMm, leadMm, end }: LongerPart) => JSON.stringify([file, solid, moreMm, leadMm, end]), longer = new Map<string, TopoDS_Shape>();
     const partLabels = new Map<string, TDF_Label>(), readsTotal = sources.filter(read => read.bytes).length;
     let readsDone = 0;
     for (const read of sources) {
@@ -685,6 +700,10 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         setName(label, want.name);
         paint(read, want.leaf, label, shape);
         partLabels.set(key, label);
+      }
+      for (const part of input.longer ?? []) if (read.bytes && part.file === sourceId(read.source) && !longer.has(longerKey(part))) {
+        const known = structures.get(read.source.url), rank = typeof known === 'object' ? known.solids.get(part.solid) : undefined, file = fileOf(read), solid = file && rank !== undefined ? transfer(file, rank) : null;
+        if (solid) longer.set(longerKey(part), lengthen(oc, o, solid, part)); else read.stat.error ??= 'it holds no solid ' + part.solid;
       }
       read.bytes = null;
       mark('readFiles', t);
@@ -743,7 +762,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
     if (inVain()) return { step: new Uint8Array(), stats };
 
     const geometry = new Geometry(oc, o);
-    const generatedTotal = (input.extrusions || []).length + (input.rails || []).length + (input.belts || []).length;
+    const generatedTotal = (input.extrusions || []).length + (input.rails || []).length + (input.belts || []).length + (input.longer || []).length;
     let generatedDone = 0;
     const addPart = (groupPath: readonly string[], name: string, shape: TopoDS_Shape, matrix: Matrix16, rgb: readonly number[], stat: Omit<GeneratedStat, 'name' | 'matrix'>) => {
       const label = o(shapes.AddShape(shape, false, false));
@@ -768,6 +787,10 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         { kind: 'rail', lengthMm: part.lengthMm, holes: part.holes.zMm.length, volumeMm3: geometry.volume(solid), ...(part.role ? { role: part.role } : {}) });
     }
     mark('rails', t);
+    for (const part of input.longer || []) {
+      const solid = longer.get(longerKey(part));
+      if (solid) addPart(part.group || frameGroup, part.name, solid, part.matrix, part.color || FINISH.rail, { kind: 'longer', volumeMm3: geometry.volume(solid) });
+    }
     t = now();
     for (const belt of input.belts || []) {
       const offset = belt.offsetMm || [-belt.thicknessMm / 2, belt.thicknessMm / 2];

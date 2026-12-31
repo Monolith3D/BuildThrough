@@ -47,7 +47,7 @@ const boxes: StepAdapter = {
       config, missing: [{ what: project + ' tape', count: 1, reason: 'not drawn' }], hidden: [], size: null,
       input: {
         name: project, sources: [{ url: 'https://build.example.org/box.step', id: 'box', folder: project, label: 'Box', seats: placed.flatMap(({ placements }) => placements) }], parts: placed,
-        extrusions: [{ name: 'bar', profile: round, lengthMm: 1, matrix }], rails: [{ name: 'rail', profile: round, lengthMm: 1, matrix, holes: { zMm: [], throughDiaMm: 1, counterboreDiaMm: 1, counterboreDepthMm: 1, leadInChamferMm: 1 } }], belts: [{ name: 'belt', primitives: [], pathLengthMm: 1, widthMm: 1, thicknessMm: 1, matrix }],
+        extrusions: [{ name: 'bar', profile: round, lengthMm: 1, matrix }], rails: [{ name: 'rail', profile: round, lengthMm: 1, matrix, holes: { zMm: [], throughDiaMm: 1, counterboreDiaMm: 1, counterboreDepthMm: 1, leadInChamferMm: 1 } }], longer: [{ name: 'screw', file: 'box', solid: 'Box', moreMm: 5, leadMm: 1, end: 'max', matrix }], belts: [{ name: 'belt', primitives: [], pathLengthMm: 1, widthMm: 1, thicknessMm: 1, matrix }],
       },
     });
   },
@@ -90,7 +90,8 @@ test('a STEP file holds every part where Configure draws it, whichever guide is 
   for (const guide of Object.keys(world.sides)) {
     const made = await stepOf(guide, world);
     assert.deepEqual(placesFrom('plate', made), drawnFrom('plate'), guide);
-    assert.deepEqual([made.extrusions, made.rails, made.belts].map(list => list.length), [5, 5, 5], 'with the bars, rails and belts of a repeated project');
+    assert.deepEqual([made.extrusions, made.rails, made.belts, made.longer ?? []].map(list => list.length), [5, 5, 5, 5], 'with the bars, rails, belts and longer parts of a repeated project');
+    assert.ok(made.longer?.every(({ file }) => made.sources.some(({ id }) => id === file)), 'each from the file of its own project');
     assert.deepEqual([made.missing.length, new Set(made.sources.map(({ id }) => id)).size, made.groupNames?.foot], [4, 4, 'foot files'], 'and the files of each project apart');
     assert.equal(made.parts.find(({ id }) => id === 'pad')?.name, 'Rubber pad');
   }

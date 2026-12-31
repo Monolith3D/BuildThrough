@@ -345,6 +345,40 @@ if(!missing.length){
       'every seat under its own assembly, named as the reading names it');
   });
 
+  // ── a solid of a file made longer: an 8 x 8 x 100 bar with a notch at its lower end and a slot at its upper end ──
+  test('a solid of a file is made longer or shorter in its middle, and both ends keep their shape',async()=>{
+    const {oc:maker}=await instantiateKernel(compiled);
+    const box=(size:readonly [number,number,number],at_:readonly [number,number,number])=>{ const t=new maker.gp_Trsf();t.SetValues(1,0,0,at_[0],0,1,0,at_[1],0,0,1,at_[2]);return new maker.BRepBuilderAPI_Transform(new maker.BRepPrimAPI_MakeBox(...size).Shape(),t,true).Shape(); };
+    const cut=(shape:TopoDS_Shape,by:TopoDS_Shape)=>new maker.BRepAlgoAPI_Cut(shape,by,new maker.Message_ProgressRange()).Shape();
+    const doc=new maker.TDocStd_Document(new maker.TCollection_ExtendedString('XmlXCAF',true)), shapes=maker.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
+    const bar=cut(cut(box([8,8,100],[0,0,0]),box([8,3,10],[0,0,0])),box([2,8,5],[3,0,95]));
+    maker.TDataStd_Name.Set(shapes.AddShape(bar,false,false),new maker.TCollection_ExtendedString('Bar',true));
+    const writer=new maker.STEPCAFControl_Writer();
+    writer.SetNameMode(true);
+    assert.ok(writer.Perform(doc,'/bar.step',new maker.Message_ProgressRange()));
+    const file=new TextEncoder().encode(new TextDecoder().decode(maker.FS.readFile('/bar.step')).replace("MANIFOLD_SOLID_BREP(''","MANIFOLD_SOLID_BREP('Bar'"));
+    assert.deepEqual([...readStepStructure(new TextDecoder('latin1').decode(file)).solids.keys()],['Bar']);
+    const wanted=[[50,'max'],[300,'max'],[-20,'max'],[50,'min'],[-20,'min']] as const;
+    const longer=wanted.map(([moreMm,end],i)=>({name:'Bar '+i,file:'bar',solid:'Bar',moreMm,leadMm:5,end,matrix:T(20*i,0,0),group:['Bars']}));
+    const sources=[{url:'mem://bar.step',id:'bar',folder:'',label:'Bar'}], rest={parts:[],extrusions:[],rails:[],belts:[]};
+    const {oc}=await instantiateKernel(compiled), {step,stats}=await assembleStep(oc,{name:'Bars',sources,...rest,longer:[...longer,{...at(longer,0),name:'Bar 0 again',matrix:T(0,50,0)}]},{fetchFile:async()=>file});
+    assert.deepEqual([stats.sources.map(({error})=>error),stats.generated.map(({kind,volumeMm3})=>[kind,Math.round(volumeMm3)])],[[undefined],[...wanted,at(wanted,0)].map(([more])=>['longer',6400-240-80+64*more])]);
+    oc.FS.writeFile('/made.step',step);
+    const reader=new oc.STEPControl_Reader();
+    reader.ReadFile('/made.step');reader.TransferRoots(new oc.Message_ProgressRange());
+    const within=(shape:TopoDS_Shape,kind:'TopAbs_SOLID'|'TopAbs_FACE')=>{ const out:TopoDS_Shape[]=[],explorer=new oc.TopExp_Explorer(shape,oc.TopAbs_ShapeEnum[kind]);while(explorer.More()){ out.push(explorer.Current());explorer.Next(); } return out; };
+    const around=(shape:TopoDS_Shape)=>{ const own=new oc.Bnd_Box();oc.BRepBndLib.AddOptimal(shape,own,false,false);return own; };
+    const made=within(reader.OneShape(),'TopAbs_SOLID').map(own=>{
+      const whole=around(own),levels=within(own,'TopAbs_FACE').map(around).filter(face=>face.GetZMax()-face.GetZMin()<0.1).map(face=>Math.round(face.GetZMin())+0);
+      assert.ok(new oc.BRepCheck_Analyzer(own,true,false).IsValid());
+      return [Math.round(whole.GetXMin())+0,Math.round(whole.GetYMin())+0,...[...new Set(levels)].sort((p,q)=>p-q)];
+    });
+    const levels=wanted.map(([more,end],i)=>[20*i,0,...(end==='max'?[0,10,95+more,100+more]:[-more,10-more,95,100])]);
+    assert.deepEqual(made.sort((a,b)=>at(a,1)-at(b,1)||at(a,0)-at(b,0)),[...levels,[0,50,0,10,145,150]],'the notch and the slot stand at their ends');
+    const lost=await assembleStep(oc,{name:'Bars',sources,...rest,longer:[{...at(longer,0),solid:'Rod'}]},{fetchFile:async()=>file});
+    assert.equal(at(lost.stats.sources,0).error,'it holds no solid Rod');
+  });
+
   // ── a file part that does not fit the mesh it stands for is left out and named, never drawn askew ──
   test('a file T-nut of another length fits no registration, is left out and is named unfitted',async()=>{
     const {oc}=await instantiateKernel(compiled);
