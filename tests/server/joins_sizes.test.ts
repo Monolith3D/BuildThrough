@@ -21,6 +21,7 @@ import { setMatrix } from '../../core/state-matrix.js';
 import { setModel } from '../../core/state-model.js';
 import { must } from '../../server/checked.ts';
 import { compileNow } from '../../server/joins/build.ts';
+import { checkGraph } from '../../server/joins/check.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { emptyGraph, type Graph, normalizeJoin, type Problem, type SizedDistance } from '../../server/joins/model.ts';
 import { loadProject, registryRow, sizeRanges, type Sample, sameSample, sizeRecipeFile } from '../../server/joins/project.ts';
@@ -380,6 +381,13 @@ test('a distance follows a size only for a loose part that goes straight in, alo
   assert.equal(refused(own({ how: place('-z', 40), leave: sized })), elsewhere('inputs[0].leave'));
   assert.equal(refused({ ...waits, how: sized }), elsewhere('how'));
   assert.equal(refused({ ...waits, how: [{ part: 'motor', how: sized }] }), elsewhere('how[0].how'));
+  // A shared direction is replaced by its value before the parts are laid out, so the check reads the joins as they were written.
+  const written = (dir: Json | string): Graph => { const graph = graphOf([own({})]); must(must(must(graph.joins[0], 'the join').inputs, 'its inputs')[0], 'the motor').how.dir = dir; graph.vars = { down: { type: 'direction', value: '-z', why: 'The motor goes in from below' } }; return graph; };
+  const shared = `SIZED_DISTANCE install: ${refused(own({ how: { ...sized, dir: { var: 'down' } } }))}`, errorsOf = (problems: readonly Problem[]): string[] => problems.filter(({ warning }) => !warning).map(({ code, join, message }) => `${code} ${join}: ${message}`);
+  for (const [dir, wanted] of [['-z', []], [{ var: 'down' }, [shared]], ['-z', []]] as [Json | string, string[]][]) {
+    assert.deepEqual(errorsOf(checkGraph(project, written(dir)).problems), wanted, `the check of ${JSON.stringify(dir)}`);
+    assert.deepEqual(errorsOf(compileNow(project, written(dir), {}, { sizes: true }).checked.errors), wanted, `the guide of ${JSON.stringify(dir)}`);
+  }
   const bolted = lift({ one: { build_z: 250 } }, { build_z: height });
   must(bolted.occ.get('motor'), 'the motor').fastener = { axis: [0, 0, -1], head: [0, 0, -1] } as never;
   assert.deepEqual(blocking(modelOf(bolted, [own({})])), ['SIZED_DISTANCE install'], 'a fastener turns on its way in');

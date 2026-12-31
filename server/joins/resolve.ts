@@ -2582,7 +2582,7 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
   return sharingParts(() => {
     const graph = resolveMechanics(authored).graph;
     const { uses, walk, chainStart, branchParent, chapterOf, problems: structural } = structureMechanics(graph);
-    const problems: Problem[] = authored.joins.flatMap(join => sizedDistanceProblems(join).map(message => ({ code: 'SIZED_DISTANCE', join: join.id, message })));
+    const problems: Problem[] = [];
     for (const join of graph.joins) {
       if (join.verb === 'smart' && join.descriptor && !smartDescriptor(project, join.descriptor)) problems.push({ code: 'UNKNOWN_SMART', join: join.id, message: `${join.id} declares a smart object of descriptor ${join.descriptor}, which the project's smart_objects.json does not register` });
     }
@@ -2685,7 +2685,8 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
 export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
   const mechanics = resolveMechanics(authored);
   const cameras = resolveCameras(base.model, mechanics.graph);
-  return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...base.expansion, ...cameras.problems] };
+  const sized = authored.joins.flatMap(join => sizedDistanceProblems(join).map(message => ({ code: 'SIZED_DISTANCE', join: join.id, message })));
+  return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...sized, ...base.expansion, ...cameras.problems] };
 }
 
 export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = project.samples, optionalRoot?: string | null): GraphModel => finishModel(buildMechanics(project, authored, samples, optionalRoot), authored);
