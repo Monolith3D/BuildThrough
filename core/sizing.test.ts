@@ -243,10 +243,10 @@ test('the guide and its size are opened for the same choices', () => {
 });
 
 test('only positive whole quantities enter the guide and a missing quantity stays one', async () => {
-  const { BuildGuide } = await import('./guide.js'), { guideOf } = await import('./guide.support.ts'), { partCount } = await import('./callout-name.js');
+  const { BuildGuide } = await import('./guide.js'), { guideOf } = await import('./guide.support.ts');
   const shows = ['zero', 'negative', 'infinite', 'nan', 'fractional', 'normal'];
   const quantities = new Map([0, -2, Infinity, NaN, 1.5].map((n, i) => [must(shows[i], 'part'), n]));
   const guide = new BuildGuide(guideOf([{ stage: 'One', id: 'one', shows }]), { config: {}, has: () => true, quantities });
   assert.deepEqual(guide.pages[0]?.moving, ['normal']);
-  assert.equal(partCount(guide, shows), 1);
+  assert.equal(guide.count(shows), 1);
 });

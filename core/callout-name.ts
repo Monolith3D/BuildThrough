@@ -21,35 +21,37 @@ const listed = (key: string) => bomItemForOccurrence(String(MODEL_STATE.registry
 
 export function partCount(guide: BuildGuide, keys: readonly string[]): number {
   const units = new Map<string, number>();
-  for (const key of keys) if (guide.quantity(key)) units.set(listed(key)?.unit ?? key, guide.quantity(key));
+  for (const key of keys) if (guide.quantity(key)) {
+    const unit = listed(key)?.unit ?? key;
+    units.set(unit, Math.max(units.get(unit) ?? 0, guide.quantity(key)));
+  }
   return [...units.values()].reduce((sum, n) => sum + n, 0);
 }
 
 function partName(key: string, sized: boolean): string {
   const { OPEN: open } = GUIDE_STATE, copy = isCopy(key) ? open?.guide.copies.find(({ id }) => COPY_PREFIX + id === key) : undefined, sources = copy && open ? open.parts(copy.of) : [];
   if (copy && open && sources.length) {
-    const stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = (stands.length ? stands : sources).filter(own => open.quantity(own)), count = partCount(open, real);
-    return sharedName(sources) || copy.title || (count === 1 ? rowName(real) || manualPartName(real[0] as string) : count + ' parts');
+    const stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = (stands.length ? stands : sources).filter(own => open.quantity(own)), count = open.count(real);
+    return sharedName(sources, sized) || copy.title || (count === 1 ? partName(real[0] as string, sized) : count + ' parts');
   }
   const entry = MODEL_STATE.registry.get(key), comp = (entry?.sceneAsset ? entry.name : entry?.comp) || String(partTypeName(key) || entry?.name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   return sized ? nameAtSize(comp, listed(key)) : manualNameForComp(comp);
 }
 export const manualPartName = (key: string): string => partName(key, true);
-const partNames = (keys: readonly string[], sized = false): string[] => [...new Set(keys.map(key => partName(key, sized)).filter(Boolean))];
-function sharedName(keys: readonly string[]): string {
-  const [plain = '', ...others] = partNames(keys), [name = plain, ...more] = partNames(keys, true);
-  return others.length ? '' : more.length ? plain : name;
-}
-function rowName(keys: readonly string[]): string {
-  const item = listed(keys[0] as string);
-  return item && keys.every(key => listed(key)?.item === item.item) ? listedName(item) : '';
+const partNames = (keys: readonly string[], sized: boolean): string[] => [...new Set(keys.map(key => partName(key, sized)).filter(Boolean))];
+function sharedName(keys: readonly string[], sized: boolean): string {
+  const plain = partNames(keys, false), atSize = partNames(keys, true);
+  return plain.length === 1 && atSize.length === 1 ? (sized ? atSize : plain)[0] as string : '';
 }
 
 export const calloutMultiplier = (name: string, count: number): string => count > 1 ? count + 'x ' + name : name;
+export interface Callout { label: string; counted: readonly string[] }
+const said = (label: string): Callout => ({ label, counted: [] });
+const countedCallout = (guide: BuildGuide, name: string, keys: readonly string[]): Callout => ({ label: calloutMultiplier(name, partCount(guide, keys)), counted: keys });
 const carried = (page: BuildPage, keys: readonly string[]): string[] => keys.filter(key => !isCopy(key) && !page.guide.drawsItself(key));
 
-function writtenName(page: BuildPage, keys: readonly string[]): string | null {
-  const types = partNames(keys), alike = types.length === 1 ? calloutMultiplier(sharedName(keys), partCount(page.guide, keys)) : null;
+function writtenCallout(page: BuildPage, keys: readonly string[]): Callout | null {
+  const types = partNames(keys, false), alike = sharedName(keys, true);
   const mains = new Map<string, Map<string, BuildMove>>();
   for (const move of page.moves) if (move.owner && move.cart && move.name !== undefined) mains.set(move.owner, (mains.get(move.owner) ?? new Map<string, BuildMove>()).set(JSON.stringify([move.cart, move.name]), move));
   const own = (move: BuildMove): BuildMove => {
@@ -57,28 +59,28 @@ function writtenName(page: BuildPage, keys: readonly string[]): string | null {
     return main?.size === 1 && only?.cart && only.name !== undefined ? { ...move, cart: only.cart, name: only.name } : move;
   };
   const moves = new Map(keys.map(key => [key, page.movesOf(key).map(own)] as const)), parts = carried(page, keys), owned = parts.length ? parts : [...keys];
-  const said = owned.map(key => moves.get(key)?.find(move => move.name !== undefined));
-  if (said.length && said.every(move => move?.name === '')) return '';
+  const spoken = owned.map(key => moves.get(key)?.find(move => move.name !== undefined));
+  if (spoken.length && spoken.every(move => move?.name === '')) return said('');
   const named = keys.map(key => moves.get(key)?.find(move => move.cart && move.name)), first = named[0], sets = page.sets;
-  if (first?.name && !sets.some(set => set.id === first.cart) && named.every(move => move?.cart === first.cart && move?.name === first.name)) return types.length === 1 && !/^\d+x\s/.test(first.name) ? calloutMultiplier(first.name, partCount(page.guide, keys)) : first.name;
-  if (alike) return alike;
+  if (first?.name && !sets.some(set => set.id === first.cart) && named.every(move => move?.cart === first.cart && move?.name === first.name)) return types.length === 1 && !/^\d+x\s/.test(first.name) ? countedCallout(page.guide, first.name, keys) : said(first.name);
+  if (alike) return countedCallout(page.guide, alike, keys);
   const smallest = sets.filter(set => owned.every(key => set.parts.includes(key))).sort((a, b) => a.parts.length - b.parts.length)[0];
-  if (smallest?.name) return smallest.name;
+  if (smallest?.name) return said(smallest.name);
   const holders = owned.map(key => {
     const set = sets.find(({ parts: inside }) => inside.includes(key)), move = set ? undefined : moves.get(key)?.find(({ cart }) => cart);
     return set ? { id: set.id, name: set.name } : move ? { id: move.cart as string, name: move.name ?? '' } : null;
   }), [holder] = holders;
-  return holder && holders.every(other => other && (other.id === holder.id || (holder.name && other.name === holder.name))) ? holder.name || null : null;
+  return holder && holders.every(other => other && (other.id === holder.id || (holder.name && other.name === holder.name))) && holder.name ? said(holder.name) : null;
 }
 
-export function builderCalloutName(page: BuildPage, keys: readonly string[], head: BuildPage = page): string {
+export function builderCallout(page: BuildPage, keys: readonly string[], head: BuildPage = page): Callout {
   if (page.guide.build.quantities) keys = keys.filter(key => page.guide.quantity(key));
-  if (!keys.length) return '';
-  const written = writtenName(head, keys) ?? (head === page ? null : writtenName(page, keys));
-  if (written) return written;
-  const real = carried(page, keys), parts = real.length ? real : keys, types = partNames(parts), count = partCount(page.guide, parts);
-  if (types.length === 1) return calloutMultiplier(sharedName(parts), count);
-  if (!real.length) return types.length <= 2 ? types.join(' + ') : types.slice(0, 2).join(' + ') + ' + ' + (types.length - 2) + ' more';
-  const row = rowName(parts);
-  return row ? calloutMultiplier(row, count) : count + ' parts';
+  if (!keys.length) return said('');
+  const written = writtenCallout(head, keys) ?? (head === page ? null : writtenCallout(page, keys));
+  if (written?.label) return written;
+  const real = carried(page, keys), parts = real.length ? real : keys, alike = sharedName(parts, true), types = partNames(parts, true);
+  if (alike) return countedCallout(page.guide, alike, parts);
+  if (!real.length) return said(types.length <= 2 ? types.join(' + ') : types.slice(0, 2).join(' + ') + ' + ' + (types.length - 2) + ' more');
+  return said(page.guide.count(parts) + ' parts');
 }
+export const builderCalloutName = (page: BuildPage, keys: readonly string[], head: BuildPage = page): string => builderCallout(page, keys, head).label;

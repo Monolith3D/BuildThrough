@@ -233,6 +233,7 @@ export class BuildGuide {
     const n = this.build.quantities?.get(key) ?? 1;
     return Number.isSafeInteger(n) && n > 0 ? n : 0;
   }
+  count(keys: readonly string[]): number { return keys.reduce((sum, key) => sum + this.quantity(key), 0); }
   holds(key: string): boolean {
     const own = this.guide.drawn.find(object => object.key === key);
     return own && own.role !== 'narration' ? this.present.includes(key) : (this.shown ??= this.onPages()).has(key);

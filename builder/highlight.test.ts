@@ -181,3 +181,91 @@ test('a step takes the names of the parts list when the list arrives after it, a
     setBuilderDocs('_deliv', null);
   }
 });
+
+interface Drawn { className: string; textContent: string; dataset: Record<string, string>; children: Drawn[]; marked: boolean; append: (...own: Drawn[]) => void }
+const drawnText = (el: Drawn): string => el.textContent || el.children.map(drawnText).join('');
+/** The rows the step shows, drawn by the real label, count and row code into elements that only remember what they hold. */
+function legend() {
+  let rows: Drawn[] = [];
+  const element = (textContent = ''): Drawn => {
+    const el: Drawn & Record<string, unknown> = { className: '', textContent, dataset: {}, children: [], marked: false, append: (...own) => { el.children.push(...own); }, setAttribute: () => {}, removeAttribute: () => {} };
+    return Object.assign(el, { classList: { add: () => {}, toggle: (name: string, on: boolean) => { if (name === 'named') el.marked = on; } } });
+  };
+  Object.assign(globalThis, { document: { createElement: () => element(), createTextNode: element } });
+  doubles['$'] = () => ({ style: { setProperty: () => {} }, classList: { toggle: () => {} }, replaceChildren: (...own: Drawn[]) => { rows = own; }, querySelectorAll: () => rows });
+  doubles['trackerIntroducedRows'] = () => [];
+  return {
+    rows: () => rows.map(row => row.children.slice(1).map(drawnText).join(' ')),
+    marked: () => rows.flatMap((row, i) => row.marked ? [i] : []),
+    close: () => { doubles['$'] = () => null; delete doubles['trackerIntroducedRows']; },
+  };
+}
+
+test('the row of the last parts stays marked while only some of them go on into the next step', async () => {
+  const s = await stage(), shown = legend(), seen: number[][] = [];
+  try {
+    s.go(0);
+    assert.deepEqual([shown.rows().length, shown.marked()], [2, [0]]);
+    setCursor('t', 0.7); s.frame(); seen.push(shown.marked());
+    setCursor('t', 1); s.frame(); seen.push(shown.marked());
+    setPlayer('camTween', {} as never); s.frame(); s.frame(200); seen.push(shown.marked());
+    assert.equal(lit.has('occ|clip'), false, 'the clip has gone dark');
+    setPlayer('camTween', null); setPlayer('pvTrans', {} as never); s.frame(); seen.push(shown.marked());
+    assert.deepEqual(seen, [[1], [1], [1], [1]]);
+    setPlayer('pvTrans', null);
+    s.go(1); assert.deepEqual(shown.marked(), [0], 'then the row of the next step');
+  } finally { shown.close(); }
+});
+
+test('the rows of a step count bought units once, named sets as they are said, and never less than one', async () => {
+  const { setMatrix } = await import('../core/state-matrix.js'), { setConfiguration } = await import('../core/state-configuration.js');
+  const bodies: Record<string, [comp: string, item: string, unit: string]> = {
+    motorA: ['Lift motor', 'lift', 'lift:1'], screwA: ['Lift motor', 'lift', 'lift:1'], motorB: ['Lift motor', 'lift', 'lift:2'], screwB: ['Lift motor', 'lift', 'lift:2'],
+    housingA: ['Fan housing', 'fan', 'fan:1'], rotorA: ['Fan rotor', 'fan', 'fan:1'], housingB: ['Fan housing', 'fan', 'fan:2'], rotorB: ['Fan rotor', 'fan', 'fan:2'],
+    railX: ['Rail_300mm__X', 'railX', ''], railY: ['Rail_300mm__Y', 'railY', ''],
+  };
+  const ids = Object.keys(bodies), entries = Object.entries(bodies), before = MODEL_STATE.registry;
+  const s = await stage(), shown = legend();
+  setModel('registry', new Map(entries.map(([id, [comp]]) => ['occ|' + id, { name: comp, comp, occId: id, meshes: [] }])) as never);
+  setModel('MANIFEST', { main: { parts: entries.map(([occId, [name, componentId]]) => ({ occId, name, componentId })) } });
+  setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: ids.map(id => 'occ|' + id) }] });
+  setConfiguration('treeCfg', {});
+  const rule = (more: number, name: string) => ({ mm: `height + ${String(more)}`, name: '{mm}mm ' + name });
+  const list = () => { setBuilderDocs('_deliv', { bom: {
+    schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', railX: 'Rail X', railY: 'Rail Y' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
+    occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, ...(unit ? { unit } : {}) }])),
+    rules: { sized: { at: { height: 200 }, bought: { 'Lift motor': rule(50, 'lift motor'), 'Rail X': rule(100, 'rail'), 'Rail Y': rule(200, 'rail') } } },
+  } }); };
+  const rowsOf = (windows: string[][], more: { set?: string[]; name?: string } = {}): string[] => {
+    const own = guideOf([{ id: 'fit', stage: 'S', shows: ids.map(id => 'occ|' + id), moving: windows.flat().map(id => 'occ|' + id) }]), page = at(own.pages, 0), of = (parts: string[]) => own.lists.push(parts.map(id => ids.indexOf(id))) - 1;
+    page.moves = windows.map((parts, i) => ({ of: of(parts), start: i * 500, ms: 500, from: [0, 0, 9], to: [0, 0, 0], ...(more.name ? { cart: 'own', name: more.name } : {}) }));
+    page.order = page.moves.map(move => move.of);
+    if (more.set) page.sets = [{ id: 'set', name: 'Fans', of: of(more.set) }];
+    openTestGuide(own);
+    s.go(0);
+    return shown.rows();
+  };
+  try {
+    list();
+    const fans = ['housingA', 'rotorA', 'housingB', 'rotorB'];
+    assert.deepEqual(rowsOf([['motorA'], ['screwA']]), ['1x 250mm lift motor'], 'one unit in two windows');
+    assert.deepEqual(rowsOf([['motorA', 'screwA'], ['motorB', 'screwB']]), ['2x 250mm lift motor']);
+    assert.deepEqual(rowsOf([['motorA', 'motorB'], ['screwA', 'screwB']]), ['2x 250mm lift motor'], 'two units that each move in both windows');
+    assert.deepEqual(rowsOf([['motorA'], ['motorB'], ['screwA'], ['screwB']]), ['2x 250mm lift motor']);
+    assert.deepEqual(rowsOf([['railX', 'railY']]), ['1x 2 parts'], 'two bought sizes of one CAD name');
+    assert.deepEqual(rowsOf([['railX'], ['railY']]), ['1x 300mm rail', '1x 400mm rail']);
+    assert.deepEqual(rowsOf([['housingA', 'rotorB'], ['rotorA', 'housingB']], { set: fans }), ['2x Fans'], 'a set in two windows, each with a body of both units');
+    assert.deepEqual(rowsOf([fans], { set: fans }), ['1x Fans']);
+    assert.deepEqual(rowsOf([['motorA'], ['screwA']], { name: 'Left motor' }), ['1x Left motor'], 'a name of the guide counts its units');
+    setBuilderDocs('_deliv', null);
+    assert.deepEqual(rowsOf([['motorA', 'screwA'], ['motorB']]), ['3x Lift motor'], 'without a parts list every body counts');
+    list();
+    bomArrived();
+    assert.deepEqual(shown.rows(), ['2x 250mm lift motor'], 'and the list that arrives late corrects the row');
+  } finally {
+    shown.close();
+    setModel('registry', before);
+    setBuilderDocs('_deliv', null);
+    openTestGuide(guide);
+  }
+});
