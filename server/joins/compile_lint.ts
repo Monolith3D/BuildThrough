@@ -54,6 +54,12 @@ export function continuationProblems(graph: Graph, rows: readonly ContinuedRow[]
   return { errors, warnings };
 }
 
+const TIGHTENS = /\b(?:tighten|lock)\b.*\b(?:screw|bolt|nut|collar|pulley)s?\b/i;
+export const stillTighteningProblems = (graph: Graph, played: ReadonlySet<string>): Problem[] => graph.joins.flatMap((join): Problem[] => {
+  const { title = '' } = presentationOf(graph, join.id);
+  return join.verb !== 'inspect' || join.operations?.length || !played.has(join.id) || !TIGHTENS.test(title) ? [] : [{ code: 'TIGHTENING_NOT_SHOWN', warning: true, join: join.id, message: `${join.id} ("${title}") says to tighten and nothing turns: an inspect only looks`, alternatives: ['put the screw in with held: true, and make this step a retighten of it with distance: 1, so it turns in the last millimetre', 'a set screw that is part of its collar or pulley in CAD needs a part of its own first'] }];
+});
+
 export function foldedHeadProblems(graph: Graph, join: Join, cls: number, folded: readonly number[]): Problem[] {
   const { heads } = presentationOf(graph, join.id), cameras = cameraOf(graph, join)?.heads;
   return folded.flatMap(head => [

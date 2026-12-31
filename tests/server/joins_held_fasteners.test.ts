@@ -9,7 +9,7 @@ import type { Operation } from '../../server/joins/operations.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { add, len, sub, transformDir, type Vec3 } from '../../server/joins/vec.ts';
 import { turnMatrix } from '../../server/joins/working.ts';
-import { blocking, box, codes, design, heaterParts, type Json, modelOf, mountE, mounts, type Part, pageOf, place, played, round, sampleOf, violations, went } from './joins_boxes.support.ts';
+import { blocking, box, codes, design, heaterParts, type Json, modelOf, mountE, mounts, pageOf, type Part, place, played, round, sampleOf, violations, went } from './joins_boxes.support.ts';
 
 const stand: Part = { id: 'stand', name: 'stand', at: [0, 0, -60], size: [200, 40, 20] };
 const base: Part = { id: 'base', name: 'base', at: [0, 0, -90], size: [220, 60, 20] };
@@ -182,4 +182,17 @@ test('an unscrew backs a fastener out along its own axis, turning, and a retight
   const guide = played(model), out = pageOf(guide, 'js_loosen'), back = pageOf(guide, 'js_again');
   assert.deepEqual([went(out, 'screw1'), went(back, 'screw1')], [[[0, 0, 0], [0, 0, -4]], [[0, 0, -4], [0, 0, 0]]]);
   assert.ok([out, back].every(page => page.movesOf('occ|screw1').every(move => move.how.screw)));
+});
+
+test('a step that says to tighten a set screw is told unless the screw turns in its last millimetre', () => {
+  const parts: Part[] = [box('shaft', 'shaft', 0, 0, [8, 8, 60]), box('collar', 'collar'), { id: 'set', name: 'set screw', at: [8, 0, 0], size: [4, 3, 3], head: [1, 0, 0] }];
+  const fit = (held: boolean): Json => ({ id: 'fit', chapter: 'Collars', base: { part: { occ: ['shaft'] } }, inputs: [{ part: { occ: ['collar'] }, how: place('+z', 60) }, { part: { occ: ['set'] }, how: place('+x', 20), ...(held ? { held: true } : {}) }] });
+  const told = (last: Json, title: string, held = false) => {
+    const model = modelOf(design(parts), [fit(held), { id: 'lock', chapter: 'Collars', base: { result: 'fit' }, parts: [{ occ: ['set'] }], ...last }], { fit: { title: 'Slide on the collar' }, lock: { title } });
+    return { model, codes: compileGraph(model).warnings.filter(({ code }) => code === 'TIGHTENING_NOT_SHOWN').map(({ join }) => join) };
+  };
+  for (const title of ['Lock the shaft collar', 'Set the gap, tighten the set screw']) assert.deepEqual(told({ verb: 'inspect' }, title).codes, ['lock'], title);
+  for (const title of ['Check rear access before tightening the set screw', 'Secure the wires with a zip tie', 'Lock the spool lever']) assert.deepEqual(told({ verb: 'inspect' }, title).codes, [], title);
+  const { model, codes } = told({ verb: 'retighten', distance: 1 }, 'Lock the shaft collar', true), page = pageOf(played(model), 'js_lock');
+  assert.deepEqual([codes, went(page, 'set')], [[], [[1, 0, 0], [0, 0, 0]]]);
 });

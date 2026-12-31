@@ -7,7 +7,7 @@ import { descriptorFields } from '../../core/smart-descriptor.js';
 import '../builder_contexts.ts';
 import { projectFolder } from '../dataset_documents.ts';
 import { BEAT_MS } from '../guide_file.ts';
-import { continuationProblems, foldedHeadProblems, focusProblems, repeatProblems, sceneProblems, siblingViewProblems, unknownHeadProblems } from './compile_lint.ts';
+import { continuationProblems, foldedHeadProblems, focusProblems, repeatProblems, sceneProblems, siblingViewProblems, stillTighteningProblems, unknownHeadProblems } from './compile_lint.ts';
 import { singularName } from './copy.ts';
 import { PartBook, inOneOrder, type FoldedBuild } from './fold.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
@@ -487,6 +487,7 @@ class Compiler {
     this.warnings.push(...continued.warnings);
     const lent = samples.map(sm => new Map([...sm.states.values()].flatMap(({ context }) => (context?.participants ?? []).flatMap(p => p.kind === 'occurrence' ? [[p.target, p.sources] as const] : []))));
     this.warnings.push(...sceneProblems(model, samples, rows.map(row => ({ join: row.step.join, stage: row.stage, shows: row.shows, goesOn: row.step.kind !== 'copies' && ['inspect', 'actuate'].includes(this.byId.get(row.step.join)?.verb ?? '') })), lent), ...repeatProblems(model), ...siblingViewProblems(model, rows.flatMap((row, i) => row.follows || row.step.kind === 'copies' ? [] : [{ join: row.step.join, stage: row.stage, view: looks[i]?.view, moving: row.moving.find(own => own), focus: row.focus, face: row.look.face }])));
+    this.warnings.push(...stillTighteningProblems(model.graph, new Set(report.map(({ join }) => join))));
     this.errors.push(...unknownHeadProblems(model.graph, report, this.heads, this.folded));
     const authored = new Set(Object.entries(model.graph.presentation.steps ?? {}).flatMap(([id, step]) => step.camera?.cover?.view !== undefined ? [id] : []));
     this.errors.push(...coverTileProblems(rows.flatMap((row, i) => looks[i]?.tile ? [{ id: row.id, join: row.step.join, stage: (this.stages[row.stage] as Stage).label, view: looks[i]?.cover ?? row.page.view }] : []), authored));
