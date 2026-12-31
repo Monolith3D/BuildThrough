@@ -14,7 +14,6 @@ export function manualNameForComp(comp: string): string {
 export const listedName = (item: BomOccurrenceItem): string => sizedBoughtName(item) || manualNameForComp(String(item.row.name || '')) || String(item.row.name || '');
 const listed = (key: string) => bomItemForOccurrence(String(MODEL_STATE.registry.get(key)?.occId || ''));
 
-/** How many the parts list has of these: the parts of one bought unit are one. */
 export function partCount(guide: BuildGuide, keys: readonly string[]): number {
   const units = new Map<string, number>();
   for (const key of keys) if (guide.quantity(key)) units.set(listed(key)?.unit ?? key, guide.quantity(key));

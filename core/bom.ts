@@ -212,7 +212,6 @@ export const bomLists = (occId: string, source: BomDocument | null | undefined =
   return !known || Object.hasOwn(known, stripOccTrim(occId));
 };
 export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null { return bomItemInSource(occId, bomSource()); }
-/** The name a part bought by length has in this build's parts list, else ''. */
 export function sizedBoughtName({ row }: BomOccurrenceItem): string {
   const sized = bomRulesOf(bomSource())?.sized, bought = sized?.bought?.[String(row.name || '')], mm = sized && bought ? sizeLawMm(bought, sized.at, currentBuild().size) : NaN;
   return bought && validCut(mm) ? itemDisplayName('', boughtName(bought, mm)) : '';
