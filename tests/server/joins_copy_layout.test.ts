@@ -9,7 +9,7 @@ import { gizmoView, viewTurn } from '../../core/gizmo-views.ts';
 import { must, numAt } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { builderCamera, fitExtent, screenShift, translatedFitDistance, viewBasis } from '../../server/joins/framing.ts';
-import { copyGridFor, copyGridStats, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
+import { copyGridFor, copyGridStats, longSide, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
 import { normalizeChapters, normalizeStepPresentation, type Problem } from '../../server/joins/model.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
@@ -81,6 +81,24 @@ test('compact parts take the grid whose outline frames them largest, every copy 
     assert.equal(chosen.left, 0, `${name} ${JSON.stringify(chosen)}`);
     assert.ok(onScreen(chosen, 7, q).every(([x]) => x > -1e-6), name);
   }
+});
+
+test('a pair of long units lies side by side and level across the screen, though the step before was seen from a corner', () => {
+  const holder: CopyLayout = { axes: [[1, 0, 0], [0, -1, 0]], steps: [24, 114], unit: [14, 104, 30], gap: 10, parts: [] };
+  for (const name of ['FRONT+RIGHT+TOP', 'BACK+LEFT+TOP', 'RIGHT+TOP']) assert.equal(copyAt(must(copyGridFor(holder, 1, view(name)), name), 1)[1], 0, `${name}: by the long side`);
+  for (const [count, unit] of [[4, [50, 100, 30]], [6, [50, 100, 30]], [8, [14, 104, 30]]] as const) {
+    const grid = must(copyGridFor({ ...holder, unit: [...unit] }, count - 1, view('FRONT+RIGHT+TOP')), 'grid');
+    for (let k = 1; k < count; k++) assert.equal(copyAt(grid, k)[1], 0, `${count} in one line, never end to end`);
+  }
+  const tall = { ...holder, unit: [28, 44, 45] as Vec3 };
+  assert.deepEqual([longSide(holder), longSide(tall), longSide({ ...holder, unit: [30, 30, 5] })], [1, null, null], 'only a unit that lies long has a long side');
+  const model = railsOf(2, 'FRONT+RIGHT+TOP'), copy = copyOf(model), seen = played(model).pages.map(page => viewTurn(must(page.view(), 'its view'))), { right, up } = viewBasis(seen[1] ?? null);
+  assert.deepEqual([copyAt(gridOf(copy), 1).map(Math.abs), Math.abs(dot([1, 0, 0], right)) > 0.99, Math.abs(dot([1, 0, 0], up)) < 0.02, seen[0]], [[0, 30, 0], true, true, view('FRONT+RIGHT+TOP')]);
+  const kept = railsOf(2, 'FRONT+RIGHT+TOP', { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 });
+  assert.deepEqual(viewTurn(must(played(kept).pages[1]?.view(), 'its view')), view('FRONT+RIGHT+TOP'), 'a layout its author wrote keeps its view');
+  const flat = railsOf(2, 'FRONT+RIGHT+TOP');
+  Object.assign(must(flat.graph.presentation.steps?.['drill']?.camera, 'its camera'), { projection: 'orthographic', approved: { said: 'Show the rails flat', on: '2026-12-31' } });
+  assert.deepEqual(played(flat).pages.map(page => viewTurn(must(page.view(), 'its view'))), [0, 1].map(() => view('FRONT+RIGHT+TOP')), 'a flat view is only the one that was approved');
 });
 
 test('the fit of a grid read from the unit\'s extent is the Builder fit of every placed point', () => {

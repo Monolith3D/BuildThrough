@@ -611,9 +611,9 @@ test('copies of a unit lie side by side: the grid columns run along its shorter 
     return { graph, project: design(parts) };
   };
   const grid = (g: { graph: Graph; project: Project }) => must(compileGraph(buildModel(g.project, g.graph)).guide.copies.find(copy => copy.columns), 'a copy grid');
-  // Long in X: the copies step along -Y by the rail's width and the gap. Long in Y: along X. Never end to end.
+  // Long in X: the copies step along -Y by the rail's width and the gap. Long in Y: the view turns, and they step along -X. Never end to end.
   assert.deepEqual(grid(rails(true)).offset, [0, -30, 0]);
-  assert.deepEqual(grid(rails(false)).offset, [30, 0, 0]);
+  assert.deepEqual(grid(rails(false)).offset, [-30, 0, 0]);
   // A step's spacing (a number or a shared spacing value) is the gap.
   const spaced = rails(true);
   spaced.graph.presentation.steps = { ...spaced.graph.presentation.steps, prep: { ...spaced.graph.presentation.steps?.['prep'], spacing: { var: 'copy.gap' } } };

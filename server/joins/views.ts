@@ -1,8 +1,10 @@
 import { approvedFlat, cameraOf, coverChoices, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
-import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, mirroredFace, mirroredView, nearestCoverViews, nearestGizmoViews, storedRotation, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
+import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, mirroredFace, mirroredView, nearestCoverViews, nearestGizmoViews, qangle, storedRotation, viewLevel, viewTurn, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
 import type { PageView } from '../../core/guide.ts';
 import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
+import { viewBasis } from './framing.ts';
 import { into } from './util.ts';
+import { dot, type Vec3 } from './vec.ts';
 
 type Json = Record<string, unknown>;
 type ViewHolder = { view?: unknown };
@@ -30,6 +32,15 @@ export function viewAlternatives(face: GizmoFace = 'BOTTOM'): string[] {
   const plain = names.filter(n => !n.includes(' '));
   const more = names.length - plain.length;
   return more ? [...plain, `and ${more} more with quarter turns (tip, spin, roll) that keep the work standing`] : plain;
+}
+
+const LEVEL_SIN = 0.02;
+export function sideAcross(view: PageView, side: Vec3, face: GizmoFace = 'BOTTOM'): PageView {
+  const slant = (q: readonly number[]): [number, number] => { const { right, up } = viewBasis(q); return [Math.abs(dot(side, right)), Math.abs(dot(side, up))]; };
+  if (Math.min(...slant(viewTurn(view))) < LEVEL_SIN) return view;
+  const from = viewTurn(view) as Quat, level = groundViews(face).map(name => gizmoView(name) ?? from).filter(q => { const [x, y] = slant(q); return x > 1 - LEVEL_SIN && y < LEVEL_SIN; });
+  const [near] = level.sort((a, b) => qangle(from, a) - qangle(from, b));
+  return near ? { ...view, r: near } : view;
 }
 
 export function normalizeCameraView(raw: Json, join: string | undefined, problems: Problem[]): { view?: CameraDirection } {

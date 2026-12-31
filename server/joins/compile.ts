@@ -11,7 +11,7 @@ import { continuationProblems, foldedHeadProblems, focusProblems, unknownHeadPro
 import { singularName } from './copy.ts';
 import { PartBook, inOneOrder, type FoldedBuild } from './fold.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
-import { type CopyPattern, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes } from './guide.ts';
+import { type CopyPattern, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes, longSide } from './guide.ts';
 import { type Join, type Problem, type Ref, type ResolvedCamera, benchInspection, borrowsScene, cameraOf, approvedFlat, presentationOf, resolvedCamera, teachingOf } from './model.ts';
 import { authoredTitle, branchLabel, neutralLabel, sizeNeutralNames, configurationWords } from './names.ts';
 import { type Beat, stepRowLayout } from './operations.ts';
@@ -21,7 +21,7 @@ import { BUILDER_ROOT, familyLabel } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { type Sizes, SizedPages } from './sizes.ts';
 import { addTo, into, isStandIn, occName, occurrenceTarget, realOf, smartDescriptor, smartDescriptors, smartTarget, standInPatternId } from './util.ts';
-import { type RowLook, type ViewRow, coverTileProblems, linkProblem, rowLooks, type CameraSource, type CameraSources } from './views.ts';
+import { type RowLook, type ViewRow, coverTileProblems, linkProblem, rowLooks, sideAcross, type CameraSource, type CameraSources } from './views.ts';
 
 const LEAD_MS = 500, COPY = 'tmpdup|', PREPARE_COLOR = '#ff2d20';
 
@@ -337,7 +337,12 @@ class Compiler {
     for (const p of problems) (p.warning ? this.warnings : this.errors).push(p);
     this.rows.forEach((row, i) => {
       const before = this.rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined;
-      if (row.keepsView && !row.follows && before?.z !== undefined) { const { z: _z, ...view } = before, look = looks[i] as RowLook; Object.assign(look, { view, own: true, from: { ...look.from, zoom: { from: 'copies', step: row.id } } }); const next = looks[i + 1]; if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; } }
+      if (!row.keepsView || row.follows || !before) return;
+      const { z, ...plain } = before, layout = this.copies.find(({ copy }) => copy.page === i)?.pattern?.layout, long = layout && !layout.authored && !approvedFlat(graph.presentation.steps?.[row.step.join]?.camera) ? longSide(layout) : null, look = looks[i] as RowLook, next = looks[i + 1], copies: CameraSource = { from: 'copies', step: row.id };
+      const view = layout && long !== null ? sideAcross(plain, layout.axes[long], row.look.face) : plain, turned = view !== plain;
+      if (z === undefined && !turned) return;
+      Object.assign(look, { view, own: true, from: { direction: turned ? copies : look.from.direction, zoom: z === undefined ? look.from.zoom : copies } });
+      if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; }
     });
     let carried: string[] | undefined, flat = false, aim: CameraSource = { from: 'everything', step: null };
     this.rows.forEach((row, i) => {
