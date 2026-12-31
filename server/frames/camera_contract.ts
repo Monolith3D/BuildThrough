@@ -11,6 +11,13 @@ export const START_HIDDEN_PART = 0.10;
 export const FINISH_HIDDEN_PART = 0.95;
 export const NEARLY_HIDDEN_PART = 0.9;
 export const OFF_CENTRE = 0.35;
+export const COVER_SEEN = 0.3;
+export const COVER_ADDED_SEEN = 0.2;
+export const COVER_ADDED_AREA = 0.1;
+export const COVER_FILL = 0.07;
+export const COVER_FILL_LOOSE = 0.15;
+export const COVER_OWN_AREA = 0.04;
+export const COVER_INSIDE_FILL = 0.85;
 export const RENDER_TTL_MS = 6 * 60 * 60 * 1000;
 export type CameraRelation = 'linked' | 'mirrored' | 'continued' | 'inherited';
 export interface AffectedCamera { join: string; relation: CameraRelation; via: string }
@@ -165,13 +172,16 @@ export interface CameraVerdictMeasure {
   nearlyHidden?: readonly { part: string; share: number; by: readonly string[] }[];
   cut: readonly VerdictCut[];
 }
+/** The share of these parts that nothing hides, null when the picture has none, the share of the picture they would fill alone, and what hides them. */
+export interface CoverLook { seen: number | null; area: number; by: readonly string[] }
+export interface CameraVerdictCover { configs: readonly string[]; stage: string; view: string | null; inside: string | null; work: 'builds' | 'prepares' | 'checks'; fill: number; own: CoverLook; added: CoverLook }
 export interface CameraVerdictStepInput {
   key: string;
   join: string;
   where?: 'bench' | 'hand' | 'machine';
   configs?: readonly string[];
   played: readonly CameraVerdictMeasure[];
-  covers?: readonly { configs: readonly string[]; view: string | null; inside: string | null; cut: readonly VerdictCut[] }[];
+  covers?: readonly CameraVerdictCover[];
   failed?: readonly { configs: readonly string[]; why: string }[];
 }
 export interface CameraVerdictExpected { key: string; join: string; configs?: readonly string[] }
@@ -179,6 +189,7 @@ export interface CameraVerdictIssue {
   kind: string;
   step: string;
   join: string;
+  stage?: string;
   configs: readonly string[];
   view?: string | null;
   part?: string;
@@ -253,10 +264,13 @@ export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected
       stepRows.push({ step: s.key, join: s.join, view, configs: p.configs, verdict: Object.keys(ownProblems).length ? 'fail' : 'pass', problems: ownProblems, lint: ownLint });
     }
     for (const c of s.covers ?? []) {
-      const problems: Record<string, number> = {}, lints: Record<string, number> = {}, own = { step: s.key, join: s.join, configs: c.configs, view: c.view };
-      if (c.inside) record(problems, problemCounts, examples, { kind: 'cover-inside', ...own, part: c.inside });
-      for (const { part, at, share } of c.cut) record(lints, lintCounts, lint, { kind: 'cover-cut', ...own, part, at, share });
-      if (c.inside || c.cut.length) stepRows.push({ step: s.key, join: s.join, view: c.view, configs: c.configs, verdict: c.inside ? 'fail' : 'pass', problems, lint: lints });
+      const problems: Record<string, number> = {}, own = { step: s.key, join: s.join, stage: c.stage, configs: c.configs, view: c.view }, ownFill = c.own.area * (c.own.seen ?? 0), under = (look: CoverLook, least: number): boolean => look.seen !== null && look.seen < least;
+      const lost = under(c.own, COVER_SEEN), unseen = lost ? c.own : c.added.area >= COVER_ADDED_AREA && under(c.added, COVER_ADDED_SEEN) ? c.added : null;
+      for (const config of c.configs) covered.add(config);
+      if (c.inside && (lost || (c.own.seen === null && c.work !== 'checks' && c.fill >= COVER_INSIDE_FILL))) record(problems, problemCounts, examples, { kind: 'cover-inside', ...own, part: c.inside });
+      else if (unseen) record(problems, problemCounts, examples, { kind: 'cover-hidden', ...own, share: Math.round((1 - (unseen.seen ?? 0)) * 100) / 100, by: unseen.by });
+      if (c.work === 'builds' && (c.fill < COVER_FILL || (c.fill < COVER_FILL_LOOSE && ownFill < COVER_OWN_AREA))) record(problems, problemCounts, examples, { kind: 'cover-too-small', ...own, share: Math.round(Math.min(c.fill, ownFill) * 1000) / 1000 });
+      if (Object.keys(problems).length) stepRows.push({ step: s.key, join: s.join, view: c.view, configs: c.configs, verdict: 'fail', problems, lint: {} });
     }
     for (const { configs, why } of s.failed ?? []) {
       const problems: Record<string, number> = {};
@@ -264,7 +278,7 @@ export function cameraVerdict(steps: readonly CameraVerdictStepInput[], expected
       record(problems, problemCounts, examples, { kind: 'unmeasured', step: s.key, join: s.join, configs, why });
       stepRows.push({ step: s.key, join: s.join, view: null, configs, verdict: 'fail', problems, lint: {} });
     }
-    checkMissing(s.key, s.join, s.configs, !s.played.length && !s.failed?.length);
+    checkMissing(s.key, s.join, s.configs, !s.played.length && !s.covers?.length && !s.failed?.length);
   }
   for (const exp of expected ?? []) checkMissing(exp.key, exp.join, exp.configs);
   return { verdict: Object.keys(problemCounts).length ? 'fail' : 'pass', steps: stepRows, problemCounts, lintCounts, examples, lint };

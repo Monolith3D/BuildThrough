@@ -11,7 +11,7 @@ import type { GeometryMeshes } from '../joins/mesh_library.ts';
 export const VISIBILITY_GRID = 5;
 export const VISIBILITY_HITS = 25;
 export const EXPOSED_END_ASPECT = 2;
-const VISIBILITY_GRID_MAX = 32, LEAF_TRIANGLES = 4;
+const VISIBILITY_GRID_MAX = 32, LEAF_TRIANGLES = 4, PICTURE_GRID = [32, 24] as const;
 const WORLD_OUTWARD: Vec3 = [...ISO];
 const WORLD_RIGHT = unit(cross([0, 1, 0], WORLD_OUTWARD));
 const WORLD_UP = cross(WORLD_OUTWARD, WORLD_RIGHT);
@@ -296,6 +296,41 @@ export function meshHiddenShare(camera: CameraFrame, subject: string | readonly 
   }
   if (attribute) for (const { who } of hits) if (who !== null) by[who] = (by[who] ?? 0) + 1;
   return rays >= MESH_RAY_SAMPLE_FLOOR ? { share: hidden / rays, rays, ...(attribute ? { by } : {}) } : null;
+}
+
+function rectInPicture(camera: CameraFrame, box: readonly [Vec3, Vec3]): ReturnType<typeof screenRect> {
+  const rect = screenRect(box, camera);
+  return rect && rect[0] < 1 && rect[1] < 1 && rect[2] > 0 && rect[3] > 0 ? rect : null;
+}
+export const inPicture = (camera: CameraFrame, box: readonly [Vec3, Vec3]): boolean => rectInPicture(camera, box) !== null;
+
+/** How much of the picture the scene fills, and for each group of parts how much it would fill alone, the share of that nothing hides, and what hides the rest. */
+export function pictureLooks(camera: CameraFrame, groups: readonly ReadonlySet<string>[], scene: MeshScene): { fill: number; looks: { area: number; seen: number | null; by: Record<string, number> }[] } {
+  const parts = [...scene.boxes].flatMap(([key, box]) => { const rect = rectInPicture(camera, box); return rect ? [{ key, box, rect }] : []; }).sort((a, b) => a.rect[4] - b.rect[4]);
+  const [across, down] = PICTURE_GRID, looks = groups.map((): { met: number; seen: number; by: Record<string, number> } => ({ met: 0, seen: 0, by: {} }));
+  let filled = 0;
+  for (let ix = 0; ix < across; ix++) for (let iy = 0; iy < down; iy++) {
+    const x = (ix + 0.5) / across, y = (iy + 0.5) / down, [origin, direction] = nearRay(camera, x, y);
+    const crossed = parts.filter(({ rect: [x0, y0, x1, y1] }) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+    const nearest = (own?: ReadonlySet<string>): { at: number; who: string | null } => {
+      let at = Infinity, who: string | null = null;
+      for (const { key, box } of crossed) {
+        const hit = (own && !own.has(key)) || !segmentHits(origin, direction, at, box) ? null : partHit(origin, direction, scene.meshes(key) ?? [], at);
+        if (hit !== null) { at = hit; who = key; }
+      }
+      return { at, who };
+    };
+    const front = nearest();
+    if (front.who === null) continue;
+    filled++;
+    for (const [i, look] of looks.entries()) {
+      const own = nearest(groups[i]);
+      if (own.who === null) continue;
+      look.met++;
+      if (front.at >= own.at - MESH_RAY_EPS_MM) look.seen++; else look.by[front.who] = (look.by[front.who] ?? 0) + 1;
+    }
+  }
+  return { fill: filled / (across * down), looks: looks.map(({ met, seen, by }) => ({ area: met / (across * down), seen: met ? seen / met : null, by })) };
 }
 
 function nearRay(camera: CameraFrame, x: number, y: number): [Vec3, Vec3] {

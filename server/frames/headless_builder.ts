@@ -119,7 +119,8 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
     applySizeKeys(reconciled.document, config, family ? recipe?.families[family]?.size : undefined);
     return [codeOf(config), config];
   }));
-  const opened = new Map<string, { spec: NonNullable<ReturnType<typeof buildSpecFromMatrix>>; open: BuildGuide | null; rev: number }>();
+  /** An opened build holds several MB, and a guide can have a thousand builds. */
+  const BUILDS_KEPT = 64, opened = new Map<string, { spec: NonNullable<ReturnType<typeof buildSpecFromMatrix>>; open: BuildGuide | null; rev: number }>();
   let revision = GUIDE_STATE.guideRev;
   const reopen = (): void => {
     setGuide('guideRev', revision);
@@ -146,6 +147,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
       if (!spec) throw new Error('no build spec for ' + code);
       setModel('BUILD', spec);
       reopen();
+      if (opened.size >= BUILDS_KEPT) opened.delete([...opened.keys()][0] as string);
       opened.set(code, own = { spec, open: GUIDE_STATE.OPEN, rev: revision });
       return spec;
     },

@@ -1,8 +1,8 @@
 import { GIZMO_CELLS, gizmoView, gizmoViewName, qangle, viewLevel, type GizmoFace } from '../../core/gizmo-views.ts';
-import type { CameraRig, CameraStop, MeshPlacements, Quat } from '../frames/camera_path.ts';
+import type { CameraRig, CameraStop, CoverParts, MeshPlacements, Quat } from '../frames/camera_path.ts';
 import { boundsOfPoints, type Vec3 } from '../frames/camera_frame.ts';
 import { pointInGrown, solidBoxes } from './framing.ts';
-import { NEARLY_HIDDEN_PART, OFF_CENTRE, cameraVerdict, cutSeverity, hiddenThreshold, type CutSeverity } from '../frames/camera_contract.ts';
+import { NEARLY_HIDDEN_PART, OFF_CENTRE, cameraVerdict, cutSeverity, hiddenThreshold, type CameraVerdictCover, type CoverLook, type CutSeverity } from '../frames/camera_contract.ts';
 import { BELOW_BENCH, MIRROR_TOL_MM, MIRROR_TOL_SHARE, benchUp, frameFill, mirrorWork, onMirrorPlane, rankStepCells, type RankedCameraCandidate } from '../frames/propose_cameras.ts';
 import { openPlaybackRig, type GeometryMeshes, type PlaybackRig } from './mesh_library.ts';
 import { Refused, continues, type Join } from './model.ts';
@@ -130,7 +130,7 @@ export interface Measure {
 }
 type Grouped<T> = T & { configs: string[] };
 type Played = { direction: CameraSource & { view: string | null }; zoom: CameraSource & { value: number }; aim: CameraSource & { parts: number; names: string[] }; newGround: boolean; newUnit: boolean; bare?: string[] } & Measure;
-type Cover = { view: string | null; zoom: number; inside: string | null; cut: Cut[] };
+type Cover = Omit<CameraVerdictCover, 'configs'> & { zoom: number };
 export interface CameraDataStep {
   key: string;
   join: string;
@@ -159,6 +159,7 @@ interface DataInput {
   receiversOf: (key: string) => string[];
   sourcesOf: (key: string) => CameraSources;
   playedOnly?: boolean;
+  coversOnly?: boolean;
 }
 export function groupConfigs<T extends object>(rows: readonly { code: string; value: T }[]): Grouped<T>[] {
   const out = new Map<string, Grouped<T>>();
@@ -230,6 +231,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     return null;
   };
 
+  const blockersOf = (by: Record<string, number> | undefined): string[] => [...new Set(Object.entries(by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3);
   const measure = (s: StepRead, stop: CameraStop): Measure => {
     const camera = visibility.stopCamera(stop), outward = unit(camera.outward), end = s.at(1), first = s.at(0);
     const framed = stop.focus.filter(k => end.placed.has(k) && rig.measurable(k));
@@ -242,7 +244,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
       const blockers = [...scene.placed.keys()].filter(blocks), shareOf = (within?: Box) => visibility.meshHiddenShare(camera, keys, blockers, scene, within, true), past = (read: ReturnType<typeof shareOf>, most: number): boolean => !!read && read.share >= most - 1e-9;
       const read = shareOf(), nearly = role === 'mover' && at === 'finish' && past(read, NEARLY_HIDDEN_PART);
       if (!read || !(nearly || past(read, limit))) return false;
-      const share = r2(read.share), by = [...new Set(Object.entries(read.by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3), whole = past(read, limit) && (!end || past(shareOf(end), limit));
+      const share = r2(read.share), by = blockersOf(read.by), whole = past(read, limit) && (!end || past(shareOf(end), limit));
       if (whole) hidden.push({ part, role, at, share, by }); else if (nearly) nearlyHidden.push({ part, share, by });
       return whole;
     };
@@ -334,24 +336,39 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     }
     return out;
   };
-  const coverOf = (code: string, stop: CameraStop): Cover => {
+  const coverOf = (code: string, stop: CameraStop, { work, own, added }: CoverParts): Cover => {
     const placed = rig.placements(code, stop.index, 1), scene = Object.assign(visibility.placedScene(library, placed), { placed }), camera = visibility.stopCamera(stop);
-    return { view: viewName(stop, faceOf(stop.key)), zoom: zoomOf(stop), inside: insideOf(stop, [scene]), cut: stop.focus.filter(k => placed.has(k)).flatMap(k => cutOf(camera, [k], scene, input.name(k), 'aim', 'finish')) };
+    const aimed = work === 'prepares' ? stop.focus.filter(k => placed.has(k)) : [], { fill, looks } = visibility.pictureLooks(camera, [aimed.length ? aimed : own, added].map(keys => new Set(keys)), scene);
+    const [ownLook, addedLook] = looks.map(({ area, seen, by }): CoverLook => ({ seen: seen && round(seen, 3), area: round(area, 3), by: blockersOf(by) })) as [CoverLook, CoverLook];
+    return { stage: steps[stop.index]?.stage ?? '', view: viewName(stop, faceOf(stop.key)), zoom: zoomOf(stop), inside: insideOf(stop, [scene]), work, fill: round(fill, 3), own: ownLook, added: addedLook };
+  };
+
+  const viewed = new Map<string, Map<string, boolean>>(), judged = new Map<string, Cover>();
+  /** Builds whose stage picture has the same camera, shows the same parts and is about the same parts share one answer. */
+  const judgedCover = (code: string, index: number, cover: ReturnType<DataRig['covers']>[number]): Cover => {
+    const stop = seen(cover.stop()), view = JSON.stringify(stop), inView = into(viewed, view, () => new Map()), shown = rig.scene(code, index).finish, unread = shown.filter(k => !inView.has(k));
+    if (unread.length) {
+      const placed = rig.placements(code, index, 1, unread), camera = visibility.stopCamera(stop);
+      for (const k of unread) { const own = placed.get(k); inView.set(k, !own || visibility.inPicture(camera, own.box)); }
+    }
+    return into(judged, JSON.stringify([view, cover.parts, shown.filter(k => inView.get(k))]), () => coverOf(code, stop, cover.parts));
   };
 
   interface Gathered { answers: { code: string; value: Answer }[]; covers: { code: string; value: Cover }[]; failed: { code: string; value: { why: string } }[]; previous: { code: string; value: { key: string | null; view: string | null; zoom: number | null } }[]; siblings: CameraDataStep['siblings'] }
   const gathered = new Map<string, Gathered>(), known = new Map<string, Answer>();
   const stopOf = (code: string, index: number): CameraStop | null => { try { return rig.stop(code, index); } catch { return null; } };
   for (const config of input.configs) {
-    const covers = new Map(rig.covers(config.rig).map(({ key, stop }) => [key, stop]));
+    const covers = new Map(rig.covers(config.rig).map(cover => [cover.key, cover]));
     for (const key of input.keys) {
       const index = indexOf.get(key), join = input.joinOf.get(key);
-      if (index === undefined || join === undefined || !config.plays(key) || !rig.admits(config.rig, index)) continue;
+      const cover = covers.get(key);
+      if (index === undefined || join === undefined || !config.plays(key) || !rig.admits(config.rig, index) || (input.coversOnly && !cover)) continue;
       const own = into(gathered, key, () => ({ answers: [], covers: [], failed: [], previous: [], siblings: [] })), { code } = config;
       try {
-        own.answers.push({ code, value: into(known, rig.picture(config.rig, index), () => answerOf(config.rig, index, key, join)) });
-        const cover = covers.get(key), before = rig.previous(config.rig, index), stop = before === null ? null : stopOf(config.rig, before), beforeKey = before === null ? null : steps[before]?.key ?? '';
-        if (cover) own.covers.push({ code, value: coverOf(config.rig, seen(cover())) });
+        if (!input.coversOnly) own.answers.push({ code, value: into(known, rig.picture(config.rig, index), () => answerOf(config.rig, index, key, join)) });
+        if (cover) own.covers.push({ code, value: judgedCover(config.rig, index, cover) });
+        if (input.coversOnly) continue;
+        const before = rig.previous(config.rig, index), stop = before === null ? null : stopOf(config.rig, before), beforeKey = before === null ? null : steps[before]?.key ?? '';
         own.previous.push({ code, value: { key: beforeKey, view: stop && beforeKey !== null ? viewName(stop, faceOf(beforeKey)) : null, zoom: stop ? zoomOf(stop) : null } });
         if (!input.playedOnly && own.previous.length === 1) own.siblings = siblingsOf(key, join, config.rig, index);
       } catch (error) { own.failed.push({ code, value: { why: errMsg(error) } }); }
@@ -361,7 +378,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     const own = gathered.get(key), join = input.joinOf.get(key);
     if (!own || join === undefined) return [];
     const { answers, covers, failed, previous, siblings } = own, facts = factsOf(key), step = steps[indexOf.get(key) ?? -1], prevKey = previous[0]?.value.key ?? null, cellRows = new Map<string, { code: string; value: { zoom: number } & Measure }[]>();
-    const where: CameraDataStep['where'] = facts?.hand ? 'hand' : facts?.bench || (!facts && step?.rests) ? 'bench' : 'machine', playing = [...new Set([...answers, ...failed].map(({ code }) => code))], before = groupConfigs(previous);
+    const where: CameraDataStep['where'] = facts?.hand ? 'hand' : facts?.bench || (!facts && step?.rests) ? 'bench' : 'machine', playing = [...new Set([...answers, ...covers, ...failed].map(({ code }) => code))], before = groupConfigs(previous);
     for (const { code, value } of answers) for (const cell of value.cells) pushMap(cellRows, cell.view, { code, value: cell.value });
     const groupedCells = [...cellRows].map(([view, rows]) => ({ view, measures: groupConfigs(rows).sort((a, b) => a.zoom - b.zoom) })), moversRead = answers.find(({ value }) => value.moversRead)?.value.moversRead;
     return [{
@@ -403,13 +420,13 @@ export async function cameraData({ project, graph, checked: { model }, made }: C
   });
 }
 
-export function checkGuide(project: Project, guide: Guide, wants: (builds: ReadonlyMap<string, BuildConfig>) => { codes: readonly string[]; keys?: ReadonlySet<string> }): Promise<{ codes: readonly string[]; steps: CameraDataStep[] }> {
+export function checkGuide(project: Project, guide: Guide, wants: (builds: ReadonlyMap<string, BuildConfig>) => { codes: readonly string[]; keys?: ReadonlySet<string> }, coversOnly = false): Promise<{ codes: readonly string[]; steps: CameraDataStep[] }> {
   return onRig(project, guide, ({ rig, library }, visibility) => {
     if (!library) throw new InputError(`${project.dataset} has no shapes to look at`);
     const { codes, keys } = wants(rig.builds), pages = guide.pages.map(({ id }) => id).filter(id => !keys || keys.has(id));
     return { codes, steps: readCameraData(rig, visibility, library, {
       keys: pages, configs: codes.map(code => ({ code, rig: code, plays: () => true })), joinOf: new Map(pages.map(id => [id, id])), facts: new Map(), joins: new Map(),
-      ...namesOf(project, rig), sourcesOf: () => ({ direction: HOME, zoom: HOME, aim: EVERYTHING }), playedOnly: true,
+      ...namesOf(project, rig), sourcesOf: () => ({ direction: HOME, zoom: HOME, aim: EVERYTHING }), playedOnly: true, coversOnly,
     }) };
   });
 }
