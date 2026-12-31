@@ -13,6 +13,8 @@ import { sceneOccurrences } from '../../core/placement.js';
 import type { Body } from '../../core/arrivals.ts';
 import { outlineBy, type Outline } from '../../core/outlines.ts';
 import { sceneTarget } from '../../core/scene-assets.ts';
+import type { MatrixDimension } from '../../core/build-lanes.ts';
+import { dimensionApplies, effectiveDimension } from '../../core/dimensions.js';
 import { recipeFamily, SIZE_RECIPE_FORMAT } from '../../core/size-recipe.ts';
 import { scenePlacementMatrix } from '../../core/project-plugins.js';
 import { componentBaseName } from '../studio_geometry_meshes.ts';
@@ -96,9 +98,11 @@ export interface ConfigSpace {
   dimensions: Dimension[]
 }
 export type Params = Record<string, string | number>;
+export interface SizeRange { written: number; lowest: number; highest: number; first: number; last: number; step: number }
 export interface Sample {
   key: string;
   params: Params;
+  sizes?: Readonly<Record<string, SizeRange>>;
   family: string;
   label: string;
   code: string;
@@ -110,6 +114,7 @@ export interface Sample {
   seat(occId: string): Seat | undefined;
   reference?: Sample
 }
+type BuildPoint = { params: Params; config: Record<string, string>; sizes: Record<string, SizeRange> };
 export const sameSample = (a: Sample, b: Sample): boolean => a === b || (a.key === b.key && (a.params === b.params
   || (Object.keys(a.params).length === Object.keys(b.params).length && Object.entries(a.params).every(([k, v]) => k in b.params && String(b.params[k]) === String(v)))));
 export const modelsAt = <T extends { sample: Sample }>(models: readonly T[], samples: Iterable<Sample>): T[] => {
@@ -419,11 +424,11 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   const staticSeat = (id: string): Seat | undefined => occ.get(id);
   const allIds = [...occ.keys()], sortedIds = [...allIds].sort();
   const seatText = new Map(sortedIds.map(id => [id, id + ':' + worldText(occ.get(id)?.world) + ';']));
-  const samples: Sample[] = points.flatMap(({ params, config }) => {
+  const samples: Sample[] = points.flatMap(({ params, config, sizes }) => {
     if (!lib.hasGuide(matrix, config)) return [];
     const excluded = Object.keys(config).length ? lib.partsLeftOut(matrix, config) : lib.duplicateParts(matrix), occIds = new Set(excluded.size ? allIds.filter(id => !excluded.has(id)) : allIds);
     return lazySeatsHash({
-      key: paramsKey(params), params, family: familyOf(space, params), label: pointLabel(space, params), code: [lib.configCode(matrix, config), ...space.dimensions.map(d => params[d.id])].filter(part => part !== '').join('-'),
+      key: paramsKey(params), params, sizes, family: familyOf(space, params), label: pointLabel(space, params), code: [lib.configCode(matrix, config), ...space.dimensions.map(d => params[d.id])].filter(part => part !== '').join('-'),
       evaluation: Object.keys(config).length ? Object.entries(config).map(([k, v]) => `${k}=${v}`).join(',') : 'manifest',
       occIds, without: new Set([...excluded].filter(name => name.includes('|'))), seatsHash: '', seat: staticSeat,
     }, () => sha(sortedIds.filter(id => occIds.has(id)).map(id => seatText.get(id)).join('')));
@@ -444,19 +449,26 @@ async function loadProjectNow(dataset: string, root: string): Promise<Project> {
   return project;
 }
 
-function configurationOf(matrix: unknown, recipe: unknown, lib: CoreModules): { space: ConfigSpace; samples: { params: Params; config: Record<string, string> }[] } {
+export function sizeRanges(dimensions: readonly MatrixDimension[], drawn: Json, config: Readonly<Record<string, string>>): Record<string, SizeRange> {
+  return Object.fromEntries(dimensions.flatMap((dimension): [string, SizeRange][] => {
+    const { id, min: first, max: last, step } = dimension, { min: lowest, max: highest } = effectiveDimension(dimension, config), written = Object.hasOwn(drawn, id) ? drawn[id] : undefined;
+    return typeof written === 'number' && highest > lowest && step > 0 && dimensionApplies(dimension, config) ? [[id, { written, lowest, highest, first, last, step }]] : [];
+  }));
+}
+function configurationOf(matrix: unknown, recipe: unknown, lib: CoreModules): { space: ConfigSpace; samples: BuildPoint[] } {
   const numbers = (raw: Json): Record<'min' | 'max' | 'step' | 'default', number> => ({ min: Number(raw['min']), max: Number(raw['max']), step: Number(raw['step']), default: Number(raw['default']) });
   const dimensions = arr(matrix, 'dimensions').filter(isRecord).flatMap((raw): Dimension[] => typeof raw['id'] === 'string' && Object.values(numbers(raw)).every(Number.isFinite) ? [{ id: raw['id'], ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : {}), ...numbers(raw) }] : []);
   const axes = arr(matrix, 'axes').filter(isRecord).filter(axis => !lib.sizeKeyed(axis)).map(a => ({ id: str(a['id']), values: arr(a, 'values').filter(isRecord).map(v => str(v['code'])) })).filter(a => a.id);
+  const ranged = arr(matrix, 'dimensions').filter(isRecord).flatMap((raw): MatrixDimension[] => dimensions.some(({ id }) => id === raw['id']) ? [{ ...raw, ...numbers(raw), id: str(raw['id']) }] : []);
   const sizes = { axis: str(rec(recipe)['axis']), families: rec(recipe, 'families') };
-  const samples = new Map<string, { params: Params; config: Record<string, string> }>();
+  const samples = new Map<string, BuildPoint>();
   const builds = lib.matrixBuildConfigs(matrix);
   for (const build of builds.length ? builds : [{}]) {
     const config: Record<string, string> = { ...build }, family = recipeFamily(sizes, config);
     const drawn = family ? rec(sizes.families[family], 'size') : {}, size = Object.fromEntries(dimensions.map(d => [d.id, Number(drawn[d.id] ?? d.default)]));
     lib.applySizeKeys(matrix, config, size);
     const params = { ...Object.fromEntries(axes.map(({ id }) => [id, config[id] ?? ''])), ...size };
-    into(samples, paramsKey(params), () => ({ params, config }));
+    into(samples, paramsKey(params), () => ({ params, config, sizes: sizeRanges(ranged, drawn, config) }));
   }
   return { space: { axes, dimensions }, samples: [...samples.values()] };
 }
