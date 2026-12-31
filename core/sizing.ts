@@ -90,13 +90,6 @@ export function spotAtSize({ registry }: BuildProject, sized: Sized | null): (pa
   };
 }
 
-export function grownAtSize({ registry }: BuildProject, sized: Sized | null): ((part: string) => Box3 | null) | undefined {
-  return sized?.key ? part => {
-    const entry = registry.get(part), was = entry && boxAsLoaded(entry) || { min: [0, 0, 0], max: [0, 0, 0] }, now = entry && sized.boxOf(part.replace(/^occ\|/, ''), was);
-    return now ? { min: now.min.map((v, i) => v - (was.min[i] as number)), max: now.max.map((v, i) => v - (was.max[i] as number)) } as Box3 : null;
-  } : undefined;
-}
-
 const drawn = new Map<string, { key: string; registry: BuildProject['registry']; doc: unknown; arrived: number | undefined; drawing: Drawing }>();
 let revision = 0, boxKey = '';
 export const sizesRevision = (): number => revision;

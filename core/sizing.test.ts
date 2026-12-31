@@ -250,16 +250,3 @@ test('only positive whole quantities enter the guide and a missing quantity stay
   assert.deepEqual(guide.pages[0]?.moving, ['normal']);
   assert.equal(guide.count(shows), 1);
 });
-
-test('a part that grows ahead of itself starts further out at that size, before its triangles are there too', () => {
-  const page = (id: string, from: Vec): NamedPage => ({ id, shows: ['occ|post'], moves: [{ parts: ['occ|post'], start: 0, ms: 500, from, to: HOME }] });
-  sized([page('up', [0, 0, -500]), page('down', [0, 0, 500])]);
-  const starts = () => (GUIDE_STATE.OPEN?.pages ?? []).map(own => own.start('occ|post').at[2]);
-  assert.deepEqual(starts(), [-500, 500]);
-  choose({ build_z: 437 });
-  assert.deepEqual(starts(), [-687, 500]);
-  must(must(MODEL_STATE.registry.get('occ|post'), 'post').shapes?.[0], 'its shape').deleteAttribute('position');
-  forgetOpenGuide();
-  openGuideOfBuild();
-  assert.deepEqual(starts(), [-687, 500]);
-});
