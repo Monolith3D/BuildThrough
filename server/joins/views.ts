@@ -1,4 +1,4 @@
-import { cameraOf, coverChoices, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
+import { approvedFlat, cameraOf, coverChoices, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
 import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, mirroredFace, mirroredView, nearestCoverViews, nearestGizmoViews, storedRotation, viewLevel, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
 import type { PageView } from '../../core/guide.ts';
 import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
@@ -144,7 +144,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
     if (step.teaching?.magazine !== false && step.teaching?.batches.some((b, k) => step.teaching?.concurrent?.some(g => g.includes(k)) && b.some(stackIn) && !b.every(stackIn))) problems.push({ code: 'BATCH_MIXES_MAGAZINE', join: id, message: `a teaching batch of ${id} played at once with another puts a stack magazine with other inputs: the Builder would play them at once while they are checked one after another`, alternatives: ['teach the stack in a batch of its own', 'teaching.magazine: false, so the batch plays its pieces as ordered slots', 'play the batch on its own, not concurrent'] });
     const camera = resolvedCamera(step.camera);
     if ((camera?.view !== undefined || camera?.zoom !== undefined || typeof camera?.cover?.view === 'object') && !camera?.reason && !camera?.protected) problems.push(cameraReasonMissing(id, `set-camera ${id}`, id));
-    if (camera?.projection === 'orthographic' && !camera.approved) problems.push({ code: 'ORTHOGRAPHIC_NOT_APPROVED', warning: true, join: id, message: `${id} asks for an orthographic view that nobody approved: it plays in perspective`, alternatives: [`set-camera ${id} without projection`, 'camera.approved {said, on}: the words that approved the flat view of this step, and the day'] });
+    if (camera?.projection === 'orthographic' && !approvedFlat(step.camera)) problems.push({ code: 'ORTHOGRAPHIC_NOT_APPROVED', warning: true, join: id, message: `${id} asks for an orthographic view that nobody approved: it plays in perspective`, alternatives: [`set-camera ${id} without projection`, 'camera.approved {said, on}: the words that approved the flat view of this step, and the day'] });
     for (const [where, leaf, cover] of cameraSlots(camera, 'camera')) {
       const view = leaf.view as CameraDirection | undefined;
       if (!view) continue;
@@ -159,6 +159,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
     }
   }
   for (const [chapter, { camera: c }] of chapters) {
+    if (c?.projection === 'orthographic') problems.push({ code: 'ORTHOGRAPHIC_NOT_APPROVED', warning: true, message: `stage ${chapter} asks for orthographic views: they are approved one step at a time, so its steps play in perspective`, alternatives: [`set-presentation chapters.${chapter}.camera without projection`] });
     if (c?.view !== undefined && !isVar(c.view) && !isGizmoView(c.view as CameraDirection)) problems.push(notGizmoProblem(`stage ${chapter} camera.view`, c.view));
     if (c && (c.view !== undefined || c.zoom !== undefined) && !c.reason && !c.protected) problems.push(cameraReasonMissing(`stage ${chapter}`, `set-presentation chapters.${chapter}.camera`));
   }

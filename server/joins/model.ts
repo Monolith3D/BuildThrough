@@ -608,7 +608,8 @@ export function continuationOwner(graph: Pick<Graph, 'presentation'>, id: string
   }
   return owner;
 }
-export const cameraOwnsView = (camera: Camera | undefined): boolean => !!(camera && (camera.view !== undefined || camera.zoom !== undefined || camera.orientationLink || Object.values(camera.heads ?? {}).some(h => h.view !== undefined || h.zoom !== undefined)));
+export const approvedFlat = (camera: Camera | undefined): boolean => camera?.projection === 'orthographic' && !!camera.approved?.said && !!camera.approved.on;
+export const cameraOwnsView = (camera: Camera | undefined): boolean => !!(camera && (camera.view !== undefined || camera.projection !== undefined || camera.zoom !== undefined || camera.orientationLink || Object.values(camera.heads ?? {}).some(h => h.view !== undefined || h.zoom !== undefined)));
 export function dimensionValues(space: { dimensions: readonly { min: number; max: number; step: number }[] } | undefined): number[] {
   const out = new Set<number>();
   for (const d of space?.dimensions ?? []) for (let v = d.min; d.step > 0 && v <= d.max; v += d.step) out.add(v);

@@ -14,7 +14,7 @@ import type { Graph, Join, How, Teaching } from '../../server/joins/model.ts';
 import { must } from '../../server/checked.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import type { BuildPage } from '../../core/guide.ts';
-import { rowLooks, type ViewRow } from '../../server/joins/views.ts';
+import { presentationProblems, rowLooks, type ViewRow } from '../../server/joins/views.ts';
 import { openGuide } from './opened_guide.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-views-'));
@@ -370,6 +370,18 @@ test('an orthographic view plays only on the step it was approved for and its co
   const { pages } = await compile(), report = await handle({ op: 'compile', dataset: 'enclosure', sizes: false, write: false, report: 'full' }), told = (report['warnings'] as Json[]).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED');
   assert.deepEqual(new Set(pages.filter(page => page.view()?.projection).map(({ id }) => id.replace(/_copies$/, ''))), new Set(['js_prep_rear']), 'not where it is carried on, linked or only asked for');
   assert.deepEqual(told.map(({ join }) => join), ['top']);
+  assert.deepEqual(pages.filter(page => page.view(true)?.projection).map(({ id }) => id), [], 'a stage picture is never flat');
+  const stored = structuredClone((await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph);
+  Object.assign(must(stored.presentation.steps?.['prep_rear']?.camera, 'its camera'), { approved: {} });
+  stored.presentation.chapters = { Assemble: { camera: { projection: 'orthographic' } } };
+  assert.deepEqual(presentationProblems(stored).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED').map(({ join }) => join), ['prep_rear', 'top', undefined], 'a file with an empty approval, or a flat stage');
+});
+
+test('a step approved flat is flat from the view its stage gives it', async () => {
+  scenario('flat-stage-view');
+  await add(corners('prep_rear', '*_Back'), { projection: 'orthographic', approved: { said: 'Show this gap flat', on: '2026-12-31' } });
+  await write({ op: 'set-presentation', presentation: { chapters: { Prepare: { camera: { view: 'FRONT', reason: 'Every corner from the front' } } } } });
+  assert.deepEqual((await compile()).page('prep_rear').view(), { r: g.gizmoView('FRONT'), projection: 'orthographic' });
 });
 
 test('a chapter opening on a side face without an authored camera opens from the home view', async () => {

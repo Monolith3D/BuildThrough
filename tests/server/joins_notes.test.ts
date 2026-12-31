@@ -41,6 +41,7 @@ const NOTES = {
   chapterProtected: 'Synthetic chapter protection: keep the opening view.',
   chapterReason: 'Synthetic chapter reason: one deliberate view for the whole chapter.',
   stepReason: 'Synthetic step reason: the shipped view of this step.',
+  approved: 'Synthetic approval: show this gap flat.',
   acceptance: 'Synthetic acceptance reason: the plate presses on by design.',
   acceptanceAgain: 'Synthetic second reason for the same finding: the liner gives.',
 };
@@ -61,7 +62,7 @@ function combined(dataset: string): Graph {
     presentation: {
       title: 'Synthetic guide', home: 'HOME',
       chapters: { 'Rear / ~frame': { camera: { view: 'BACK', protected: NOTES.chapterProtected, reason: NOTES.chapterReason } } },
-      steps: { frame: { title: 'Reader copy stays in the graph' }, 'plate/a~1': { camera: { view: 'BACK', protected: NOTES.protected, reason: NOTES.stepReason, cover: { view: 'LEFT' } } } },
+      steps: { frame: { title: 'Reader copy stays in the graph' }, 'plate/a~1': { camera: { view: 'BACK', protected: NOTES.protected, reason: NOTES.stepReason, projection: 'orthographic', approved: { said: NOTES.approved, on: '2026-12-31' }, cover: { view: 'LEFT' } } } },
     },
   } as unknown as Graph;
 }
@@ -96,7 +97,7 @@ test('without the notes file (a fresh clone) the graph loads and every note read
   chapter.protected = MISSING_NOTE; chapter.reason = MISSING_NOTE;
   intentOf(expected, 0).reason = MISSING_NOTE; intentOf(expected, 0).notes = MISSING_NOTE;
   for (const a of intentOf(expected, 0).acceptances?.slice(1) ?? []) a.reason = MISSING_NOTE;
-  cameraOf(expected, 'plate/a~1').protected = MISSING_NOTE; cameraOf(expected, 'plate/a~1').reason = MISSING_NOTE;
+  cameraOf(expected, 'plate/a~1').protected = MISSING_NOTE; cameraOf(expected, 'plate/a~1').reason = MISSING_NOTE; must(cameraOf(expected, 'plate/a~1').approved, 'its approval').said = MISSING_NOTE;
   must(joinOf(expected, 1).rests, 'plate rests').reason = MISSING_NOTE;
   intentOf(expected, 2).reason = MISSING_NOTE;
   assert.equal(JSON.stringify(graph), JSON.stringify(expected));
