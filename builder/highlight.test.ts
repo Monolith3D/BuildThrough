@@ -190,6 +190,7 @@ test('the rows of a step count bought units once, named sets as they are said, a
   const bodies: Record<string, [comp: string, item: string, unit: string]> = {
     motorA: ['Lift motor', 'lift', 'lift:1'], screwA: ['Lift motor', 'lift', 'lift:1'], motorB: ['Lift motor', 'lift', 'lift:2'], screwB: ['Lift motor', 'lift', 'lift:2'],
     housingA: ['Fan housing', 'fan', 'fan:1'], rotorA: ['Fan rotor', 'fan', 'fan:1'], housingB: ['Fan housing', 'fan', 'fan:2'], rotorB: ['Fan rotor', 'fan', 'fan:2'],
+    railX: ['Rail_300mm__X', 'railX', 'railX:1'], railY: ['Rail_300mm__Y', 'railY', 'railY:1'],
   };
   const ids = Object.keys(bodies), entries = Object.entries(bodies), before = MODEL_STATE.registry;
   const s = await stage(), shown = legend();
@@ -197,9 +198,11 @@ test('the rows of a step count bought units once, named sets as they are said, a
   setModel('MANIFEST', { main: { parts: entries.map(([occId, [name, componentId]]) => ({ occId, name, componentId })) } });
   setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: ids.map(id => 'occ|' + id) }] });
   setConfiguration('treeCfg', {});
+  const rule = (more: number, name: string) => ({ mm: `height + ${String(more)}`, name: '{mm}mm ' + name });
   const list = () => { setBuilderDocs('_deliv', { bom: {
-    schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
+    schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', railX: 'Rail X', railY: 'Rail Y' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
     occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, unit }])),
+    rules: { sized: { at: { height: 200 }, bought: { 'Lift motor': rule(50, 'lift motor'), 'Rail X': rule(100, 'rail'), 'Rail Y': rule(200, 'rail') } } },
   } }); };
   const rowsOf = (windows: string[][], more: { set?: string[]; name?: string } = {}): string[] => {
     const own = guideOf([{ id: 'fit', stage: 'S', shows: ids.map(id => 'occ|' + id), moving: windows.flat().map(id => 'occ|' + id) }]), page = at(own.pages, 0), of = (parts: string[]) => own.lists.push(parts.map(id => ids.indexOf(id))) - 1;
@@ -213,12 +216,14 @@ test('the rows of a step count bought units once, named sets as they are said, a
   try {
     list();
     const fans = ['housingA', 'rotorA', 'housingB', 'rotorB'], crossed = [['housingA', 'rotorB'], ['rotorA', 'housingB']];
-    assert.deepEqual(rowsOf([['motorA'], ['screwA']]), ['1x Lift motor'], 'one unit in two windows');
-    assert.deepEqual(rowsOf([['motorA', 'screwA'], ['motorB', 'screwB']]), ['2x Lift motor']);
-    assert.deepEqual(rowsOf([['motorA', 'motorB'], ['screwA', 'screwB']]), ['2x Lift motor'], 'two units that each move in both windows');
-    assert.deepEqual(rowsOf([['motorA'], ['motorB'], ['screwA'], ['screwB']]), ['2x Lift motor']);
+    assert.deepEqual(rowsOf([['motorA'], ['screwA']]), ['1x 250mm lift motor'], 'one unit in two windows');
+    assert.deepEqual(rowsOf([['motorA', 'screwA'], ['motorB', 'screwB']]), ['2x 250mm lift motor']);
+    assert.deepEqual(rowsOf([['motorA', 'motorB'], ['screwA', 'screwB']]), ['2x 250mm lift motor'], 'two units that each move in both windows');
+    assert.deepEqual(rowsOf([['motorA'], ['motorB'], ['screwA'], ['screwB']]), ['2x 250mm lift motor']);
     assert.deepEqual(rowsOf([['housingA', 'rotorA'], ['housingB', 'rotorB']]), ['2x Cooling fan'], 'units of different bodies');
     assert.deepEqual(rowsOf(crossed), ['2x Cooling fan'], 'also when each window has a body of both');
+    assert.deepEqual(rowsOf([['railX', 'railY']]), ['1x 2 parts'], 'two bought sizes of one CAD name');
+    assert.deepEqual(rowsOf([['railX'], ['railY']]), ['1x 300mm rail', '1x 400mm rail']);
     assert.deepEqual(rowsOf(crossed, { set: fans }), ['2x Fans'], 'a set in two windows, each with a body of both units');
     assert.deepEqual(rowsOf([fans], { set: fans }), ['1x Fans']);
     assert.deepEqual(rowsOf([['motorA'], ['screwA']], { name: 'Left motor' }), ['1x Left motor'], 'a name of the guide counts its units');
@@ -229,7 +234,7 @@ test('the rows of a step count bought units once, named sets as they are said, a
     setPlayer('manualJobs', [{ step: 0, keys: unit?.keys, highlightKeys: unit?.keys, win: unit?.win, name: unit?.name }] as never);
     list();
     bomArrived();
-    assert.deepEqual(shown.rows(), ['2x Lift motor'], 'and the list that arrives late corrects the row');
+    assert.deepEqual(shown.rows(), ['2x 250mm lift motor'], 'and the list that arrives late corrects the row');
     s.frame();
     assert.deepEqual(shown.marked(), [0], 'which stays marked for the part that is being moved');
   } finally {

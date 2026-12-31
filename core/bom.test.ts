@@ -312,7 +312,7 @@ test('sized BOM rules compute sheet cut dimensions, released per-size print STLs
 test('a bought part keeps its count and only its reference length keeps the CAD identity', () => {
   const row = { name: 'Rail', quantity: 2, componentId: 'rail', geomId: 'geo', cadNames: ['Rail 300'], mergedFrom: ['copy'] };
   const sized = { at: { length: 300 }, bought: { Rail: { mm: 'length', name: 'Rail {mm} mm' } } };
-  const links = { prints: new Map<string, string>(), supplies: new Map<string, string>() };
+  const links = { prints: new Map<string, string>(), supplies: new Map<string, string>(), bought: new Map<string, string>() };
   const rail = (length: number) => at(sizedBomRows([row], sized, { length }, undefined, links).rows, 0);
   assert.deepEqual(rail(300), { name: 'Rail 300 mm', quantity: 2, componentId: 'rail', geomId: 'geo', mergedFrom: ['copy'] });
   assert.equal(links.supplies.get('rail'), 'rail');

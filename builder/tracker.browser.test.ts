@@ -83,10 +83,11 @@ const BOOT = `
     const expanded = [...assembly.querySelectorAll('.pvtrack-subrow')].map(details);
     const contents = () => tracker.trackerKeysContents(rails).map(({ name, count }) => [name, count]);
     const motor = () => { const el = row(['occ|s5']); return [el.dataset.partName, details(el)[0]]; };
+    const motorName = () => tracker.trackerKeysContents(['occ|s5']).map(row => row.name), sizedMotor = motorName();
     const roll = details(cuts), mixed = contents(), isAssembly = tracker.trackerIsAssembly(rails), longer = motor();
     conf.setConfiguration('cfgSize', { width: 200, depth: 200 });
     guides.setGuide('OPEN', new scene.BuildGuide(guide, { config: {}, has: () => true }));
-    return { expanded, mixed, isAssembly, cutSource, joinedDetails, expandable, roll, longer, reference: motor(), same: contents(), together: details(row(rails)) };
+    return { motors: [...sizedMotor, ...motorName()], expanded, mixed, isAssembly, cutSource, joinedDetails, expandable, roll, longer, reference: motor(), same: contents(), together: details(row(rails)) };
   };
   document.body.dataset.ready = '1';`;
 const at = browserTests(() => ({ '/builder.html': moduleDocument('', '<div id="pvIsland"><div id="pvTracker"><ul id="pvTrackList"></ul></div></div>', BOOT) }));
@@ -120,6 +121,7 @@ test('selected prints open their own files and grouped cuts from one roll open t
   const page = await openTracker();
   const seen = await page.evaluate(own => (window as unknown as { sized(guide: unknown): unknown }).sized(own), guide);
   assert.deepEqual(seen, {
+    motors: ['Motor 300 mm', 'Motor 200 mm'],
     expanded: [
       ['Rail 300 mm', '1 in this build', 'Part of the Rail kit', 'https://example.org/rail', 'https://example.org/long.stl'],
       ['Rail 200 mm', '1 in this build', 'Parts', 'https://example.org/short.stl'],
