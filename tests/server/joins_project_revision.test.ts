@@ -367,3 +367,40 @@ test('a restored store from before the rule is renumbered without its later rece
   assert.deepEqual(readReceipts(`${storePaths('restored-fork', builder).history}.before-103`).map(l => l.receipt?.rev), [1, 2, 3, 4]);
   readsBack('restored-fork');
 });
+
+test('a restored plan from before the rule takes no receipt of the shared numbering away', () => {
+  const { graph, history } = storePaths('upgraded', builder), read = (): string => fs.readFileSync(graph, 'utf8');
+  write('upgraded'); write('upgraded');
+  const second = read();
+  legacy('upgraded', 4);
+  const sixth = read();
+  fs.writeFileSync(graph, second);
+  assert.equal(write('upgraded'), 7);
+  const seventh = read();
+  for (const [i, older] of [sixth, second, sixth].entries()) {
+    fs.writeFileSync(graph, older);
+    assert.equal(write('upgraded'), 8 + i);
+    assert.deepEqual(revs('upgraded'), Array.from({ length: 8 + i }, (_, n) => n + 1));
+  }
+  serve('upgraded', 100);
+  fs.writeFileSync(graph, sixth);
+  assert.equal(write('upgraded'), 101, 'nor when the project has moved on elsewhere');
+  assert.deepEqual(revs('upgraded'), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 101]);
+  fs.writeFileSync(graph, seventh);
+  for (const rev of [1, 2, 7]) assert.ok(graphAt('upgraded', readGraph('upgraded', builder), rev, builder), `revision ${rev} reads back`);
+  assert.deepEqual(fs.readdirSync(path.dirname(history)).filter(name => name.includes('upgraded') && name.includes('.before-')), [], 'nothing was renumbered');
+});
+
+test('a plan file from before a renumbering, put back, leaves the renumbered receipts where they are', () => {
+  write('put-back');
+  legacy('put-back', 2);
+  const graph = storePaths('put-back', builder).graph, older = fs.readFileSync(graph, 'utf8');
+  serve('put-back', 100);
+  const first = write('put-back'), kept = revs('put-back'), newest = fs.readFileSync(graph, 'utf8');
+  fs.writeFileSync(graph, older);
+  const next = write('put-back');
+  assert.ok(next > first);
+  assert.deepEqual(revs('put-back').slice(0, kept.length), kept);
+  fs.writeFileSync(graph, newest);
+  for (const rev of kept) assert.ok(graphAt('put-back', readGraph('put-back', builder), Number(rev), builder), `revision ${rev} reads back`);
+});

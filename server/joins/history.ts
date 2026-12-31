@@ -214,6 +214,4 @@ function walkTail<T>(file: string, step: (receipt: Record<string, unknown>, rev:
 }
 
 export const newestRevision = (file: string): number => walkTail(file, (_, value) => ({ done: true, value }), 0);
-export function receiptRecordAt(file: string, rev: number): Record<string, unknown> | null {
-  return walkTail<Record<string, unknown> | null>(file, (value, at) => at > rev ? { done: false } : { done: true, value: at === rev ? value : null }, null);
-}
+export const reservedFrom = (file: string, rev: number): boolean => walkTail(file, (value, at) => at < rev ? { done: true, value: false } : value['reserved'] === true ? { done: true, value: true } : { done: false }, false);

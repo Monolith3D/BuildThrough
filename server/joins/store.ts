@@ -4,7 +4,7 @@ import path from 'node:path';
 import { resolvePath, samePath, withFileLock } from '../files.ts';
 import { projectFile, projectFileRel, projectFolders } from '../project_files.ts';
 import { defaultStateRoot, machineStateFolders } from '../studio_local_state.ts';
-import { type Receipt, appendHistory, isReceipt, newestRevision, readReceipts, receiptRecordAt, reportsFile, shiftReportReceipts } from './history.ts';
+import { type Receipt, appendHistory, isReceipt, newestRevision, readReceipts, reportsFile, reservedFrom, shiftReportReceipts } from './history.ts';
 import { type Graph, GRAPH_FORMAT, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
 import { BUILDER_ROOT, fileStamp } from './project.ts';
 import { atomicWriteFile, countByCode, forEachLineSync, isRecord, sha256 } from './util.ts';
@@ -524,7 +524,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     const { graph: stored, write: base, notes: previousDoc } = readStored(dataset, root, true);
     if (stored.rev !== expected) throw new StaleRevision(stored.rev, expected);
     const floor = projectRevisionFloor(dataset, root);
-    const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && receiptRecordAt(paths.history, stored.rev)?.['reserved'] !== true;
+    const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && !reservedFrom(paths.history, stored.rev);
     if (options.onlyBelowFloor && stored.rev >= floor.rev) return stored;
     const next = { ...make(stored) };
     preserveIntent(stored, next, record['replaceIntent'] === true);
