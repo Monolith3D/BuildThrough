@@ -195,28 +195,49 @@ test('an unnamed copy counts the parts it represents at this size', async () => 
 
 test('a step names and counts a bought unit as the parts list of the same build does, at its size', async () => {
   const [{ setBuilderDocs }, { setConfiguration }, { currentBomRows }, { setMatrix }] = await Promise.all([import('./state-builder-docs.js'), import('./state-configuration.js'), import('./bom.js'), import('./state-matrix.js')]);
-  const bodies: Record<string, [comp: string, item: string, unit: string]> = { body: ['200mm lift motor', 'lift', 'lift:1'], screw: ['200mm lift motor', 'lift', 'lift:1'], housing: ['Fan housing', 'fan', 'fan:1'], rotor: ['Fan rotor', 'fan', 'fan:1'], bolt: ['M3x8 SHCS', 'bolt', ''] };
-  const ids = Object.keys(bodies), keys = ids.map(id => 'occ|' + id), entries = Object.entries(bodies);
+  const bodies: Record<string, [comp: string, item: string, unit: string]> = {
+    body: ['200mm lift motor', 'lift', 'lift:1'], screw: ['200mm lift motor', 'lift', 'lift:1'], body2: ['200mm lift motor', 'lift', 'lift:2'], housing: ['Fan housing', 'fan', 'fan:1'], rotor: ['Fan rotor', 'fan', 'fan:1'],
+    stage: ['Slide body', 'slide', 'slide:1'], block: ['Slide block', 'slide', 'slide:1'], rail: ['Rail12_300mm__SOLID', 'rail', ''], bolt: ['M3x8 SHCS', 'bolt', ''],
+  };
+  const ids = Object.keys(bodies), keys = ids.map(id => 'occ|' + id), entries = Object.entries(bodies), of = (...own: string[]) => own.map(id => 'occ|' + id);
   setModel('registry', new Map(entries.map(([id, [comp]]) => ['occ|' + id, { name: comp, comp, occId: id, meshes: [] }])));
   setModel('MANIFEST', { main: { parts: entries.map(([occId, [name, componentId]]) => ({ occId, name, componentId })) } });
   setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: keys }] });
   setConfiguration('treeCfg', {});
-  setBuilderDocs('_deliv', { bom: {
-    schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', bolt: 'M3x8 SHCS' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
-    occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, ...(unit ? { unit } : {}) }])),
-    rules: { sized: { at: { height: 200 }, bought: { 'Lift motor': { mm: 'height + 50', name: '{mm}mm lift motor' } } } },
-  } });
-  openTestGuide(guideOf([{ id: 'fit', stage: 'S', shows: keys }]));
-  const page = at(pages(), 0), lift = ['occ|body', 'occ|screw'], fan = ['occ|housing', 'occ|rotor'];
+  const longer = (name: string) => ({ mm: 'height + 50', name: '{mm}mm ' + name }), list = (more: object = {}) => {
+    setBuilderDocs('_deliv', { bom: {
+      schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', slide: 'Slide', rail: 'Rail', bolt: 'M3x8 SHCS' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
+      occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, ...(unit ? { unit } : {}) }])),
+      rules: { sized: { at: { height: 200 }, bought: { 'Lift motor': longer('lift motor'), Slide: longer('slide'), Rail: longer('rail') }, ...more } },
+    } });
+  };
+  const guide = guideOf([{ id: 'fit', stage: 'S', shows: keys }]), named = (parts: string[]) => builderCalloutName(at(pages(), 0), parts), lift = of('body', 'screw');
+  const copy = { id: 'fans', of: guide.lists.push(of('housing', 'rotor').map(key => guide.parts.indexOf(key))) - 1, page: 0, copies: 1, offset: [0, 0, 9] as [number, number, number] };
   try {
     for (const [height, name] of [[200, '250mm lift motor'], [387, '437mm lift motor']] as const) {
+      list();
       setConfiguration('cfgSize', { height });
-      assert.equal(builderCalloutName(page, lift), name, 'the motor and its screw are one bought motor');
-      assert.deepEqual(currentBomRows().filter(row => row.name?.includes('lift')).map(row => [row.name, row.quantity]), [[name, 1]]);
+      openTestGuide(guide);
+      assert.equal(named(lift), name, 'the motor and its screw are one bought motor');
+      assert.equal(named([...lift, 'occ|body2']), '2x ' + name);
+      assert.deepEqual(currentBomRows().filter(row => row.name?.includes('lift')).map(row => [row.name, row.quantity]), [[name, 2]]);
     }
-    assert.equal(builderCalloutName(page, fan), 'Cooling fan', 'one unit of different bodies has the name of its row');
-    assert.equal(builderCalloutName(page, keys), '3 parts');
+    assert.deepEqual([named(of('housing', 'rotor')), named(of('housing', 'rotor', 'bolt')), named(of('stage', 'block'))], ['Cooling fan', '2 parts', '437mm slide'], 'one unit of different bodies has the name of its row');
+    assert.equal(named(['occ|rail']), '437mm rail');
+    setPartNames(SAMPLE_CALLOUTS);
+    assert.equal(named(['occ|rail']), 'X rail', 'a callout the project wrote stays');
+    setPartNames(null);
+    at(guide.pages, 0).sets = [{ id: 'slide', name: 'Loaded slide', of: guide.lists.push(of('stage', 'block').map(key => guide.parts.indexOf(key))) - 1 }];
+    openTestGuide({ ...guide, copies: [copy] });
+    assert.equal(named(of('stage', 'block')), 'Loaded slide', 'so does the name of a set');
+    assert.equal(manualPartName('tmpdup|fans'), 'Cooling fan', 'an unnamed copy of one unit is that unit');
+    openTestGuide({ ...guide, copies: [{ ...copy, title: 'Second fan' }] });
+    assert.equal(manualPartName('tmpdup|fans'), 'Second fan');
+    list({ counts: { 'Lift motor': 'an unknown supply' } });
+    openTestGuide(guide);
+    assert.deepEqual([named(lift), currentBomRows().find(row => row.componentId === 'lift')?.name], ['200mm lift motor', 'Lift motor'], 'a row the parts list does not size is not sized here');
   } finally {
+    setPartNames(null);
     setBuilderDocs('_deliv', null);
     setConfiguration('cfgSize', null);
     openTestGuide(null);

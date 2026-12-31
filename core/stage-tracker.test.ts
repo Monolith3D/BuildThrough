@@ -118,6 +118,8 @@ test('a magazine of identical hardware is one counted legend row, and a part bet
   const rows = trackerLegendRows([unit('Upright'), ...Array.from({ length: 6 }, () => unit('M3 square nut'))]);
   assert.deepEqual(rows.map(row => [row.name, row.count, row.units]), [['Upright', 1, [0]], ['M3 square nut', 6, [1, 2, 3, 4, 5, 6]]]);
   assert.deepEqual(trackerLegendRows([unit('Screw', 2), unit('Washer'), unit('Screw'), unit('Screw')]).map(row => [row.name, row.count]), [['Screw', 2], ['Washer', 1], ['Screw', 2]]);
+  const motors = (...bodies: string[]) => trackerLegendRows(bodies.map(key => ({ name: 'Motor', count: 1, keys: [key], assembly: false })), keys => new Set(keys.map(key => key.split(':')[0])).size).map(row => [row.count, row.units]);
+  assert.deepEqual([motors('m1:body', 'm1:screw'), motors('m1:body', 'm1:screw', 'm2:body', 'm2:screw')], [[[1, [0, 1]]], [[2, [0, 1, 2, 3]]]], 'a unit whose bodies move one after another is counted once and lights up in each window');
   assert.equal(trackerLegendRows([unit('Tensioner', 1, true), unit('Tensioner', 1, true)]).length, 2, 'sub-assemblies never merge: each opens to its own contents');
 });
 

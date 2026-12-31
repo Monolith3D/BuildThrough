@@ -81,13 +81,13 @@ export function stageTrackerState(steps: readonly number[], keysForStep: (i: num
   return { rows, before, deltas, contents };
 }
 
-export function trackerLegendRows<K>(units: readonly { name: string; count: number; keys: readonly K[]; assembly: boolean }[]) {
+export function trackerLegendRows<K>(units: readonly { name: string; count: number; keys: readonly K[]; assembly: boolean }[], count: (keys: readonly K[]) => number = keys => keys.length) {
   const rows: { name: string; count: number; units: number[]; keys: K[]; assembly: boolean }[] = [];
   units.forEach((u, i) => {
     if (!u.name) return;
     const last = rows[rows.length - 1];
     if (last && !last.assembly && !u.assembly && last.name === u.name) {
-      last.count += u.count;
+      last.count += u.count - (count(last.keys) + count(u.keys) - count([...last.keys, ...u.keys]));
       last.units.push(i);
       last.keys.push(...u.keys);
       return;

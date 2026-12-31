@@ -150,14 +150,34 @@ test('an omitted occurrence has no playback stop or held highlight', async () =>
   } finally { openTestGuide(guide); }
 });
 
-test('a step takes the names of the parts list when the list arrives after it', async () => {
-  const s = await stage(), entry = MODEL_STATE.registry.get('occ|panel');
+test('a step takes the names of the parts list when the list arrives after it, and a part being moved stays marked', async () => {
+  const s = await stage(), entry = MODEL_STATE.registry.get('occ|panel'), { setMatrix } = await import('../core/state-matrix.js'), { setConfiguration } = await import('../core/state-configuration.js');
   assert.ok(entry);
   Object.assign(entry, { comp: 'Panel body', occId: 'panel' });
+  setModel('MANIFEST', { main: { parts: [{ occId: 'panel', name: 'Panel body', componentId: 'panel' }] } });
+  setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: ['occ|panel'] }] });
+  setConfiguration('treeCfg', {});
   s.go(2);
-  assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel body']);
+  const [unit] = PLAYER_STATE.hlUnits, marked: unknown[] = [];
+  assert.equal(unit?.name, 'Panel body');
+  const row = { dataset: { unit: '0' }, classList: { toggle: (_name: string, on: boolean) => { marked.push(on); } }, setAttribute: () => {}, removeAttribute: () => {} };
+  doubles['$'] = () => ({ style: { setProperty: () => {} }, classList: { toggle: () => {} }, replaceChildren: () => {}, querySelectorAll: () => [row] });
+  doubles['trackerIntroducedRows'] = () => [];
+  Object.assign(globalThis, { document: { createElement: () => ({ style: {}, dataset: {}, classList: { add: () => {} }, setAttribute: () => {}, append: () => {} }), createTextNode: () => ({}) } });
+  doubles['manualJobsActive'] = () => true;
+  setPlayer('manualJobs', [{ step: 2, keys: ['occ|panel'], highlightKeys: ['occ|panel'], win: unit.win, name: unit.name }] as never);
   setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Panel', componentId: 'panel', category: 'Parts' }], occurrences: { panel: { item: 'panel' } }, rules: { sized: { at: { width: 200 }, bought: { Panel: { mm: 'width', name: 'Panel {mm} mm' } } } } } });
-  bomArrived();
-  assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel 200 mm']);
-  setBuilderDocs('_deliv', null);
+  try {
+    s.frame();
+    bomArrived();
+    assert.deepEqual(PLAYER_STATE.hlUnits.map(({ name }) => name), ['Panel 200 mm']);
+    marked.length = 0;
+    s.frame();
+    assert.deepEqual(marked, [true], 'the row of the part being moved');
+  } finally {
+    Object.assign(doubles, { $: () => null, manualJobsActive: () => false });
+    delete doubles['trackerIntroducedRows'];
+    setPlayer('manualJobs', []);
+    setBuilderDocs('_deliv', null);
+  }
 });

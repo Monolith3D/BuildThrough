@@ -212,10 +212,7 @@ export const bomLists = (occId: string, source: BomDocument | null | undefined =
   return !known || Object.hasOwn(known, stripOccTrim(occId));
 };
 export function bomItemForOccurrence(occId: string): BomOccurrenceItem | null { return bomItemInSource(occId, bomSource()); }
-export function sizedBoughtName({ row }: BomOccurrenceItem): string {
-  const sized = bomRulesOf(bomSource())?.sized, bought = sized?.bought?.[String(row.name || '')], mm = sized && bought ? sizeLawMm(bought, sized.at, currentBuild().size) : NaN;
-  return bought && validCut(mm) ? itemDisplayName('', boughtName(bought, mm)) : '';
-}
+export const boughtNameAtSize = ({ item }: BomOccurrenceItem): string => bomRulesOf(bomSource())?.sized?.bought ? itemDisplayName('', listOf(currentBuild()).bought.get(item) ?? '') : '';
 
 export const manifestParts = (manifest: ManifestDocument | null | undefined = MODEL_STATE.MANIFEST): ManifestPart[] =>
   Object.values(manifest && typeof manifest === 'object' ? manifest : {})
@@ -401,7 +398,7 @@ export function sizeLawMm(law: BomSizeLaw, at: Record<string, number>, size: Rea
   }
   return mm;
 }
-interface SizedLinks { prints: Map<string, string>; supplies: Map<string, string> }
+interface SizedLinks { prints: Map<string, string>; supplies: Map<string, string>; bought: Map<string, string> }
 interface PrintGroup { line: BomItem; ids: string[] }
 function printedStraights(prints: BomPrints, at: Record<string, number>, size: Readonly<Record<string, unknown>> | null | undefined, view: BomOccurrenceView): Map<string, PrintGroup[]> {
   const groups = new Map<string, Map<string, { type: string; mm: number; ids: string[] }>>();
@@ -447,7 +444,6 @@ function withPrintCount(row: BomItem, line: BomItem, split = false): BomItem {
 }
 
 const validCut = (mm: number) => mm >= 1 && mm <= 1e6;
-const boughtName = (bought: { name: string }, mm: number): string => bought.name.replace(/\{mm\}/g, String(round3(mm)));
 export const NO_CUT_SIZE = 'Its size rule gives no cut length from 1 to 1,000,000 mm for this build.';
 export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | undefined, size: Readonly<Record<string, unknown>> | null | undefined, view?: BomOccurrenceView, links?: SizedLinks, answer: (name: string) => SupplyAnswer = () => ({})): { rows: BomItem[]; lengths: Map<string, number> } {
   const lengths = new Map<string, number>();
@@ -499,7 +495,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       const length = String(round3(mm));
       const { cadNames: _c, ...rest } = item;
       const changed = !validCut(refMm) || Math.abs(mm - refMm) >= 0.01;
-      rest.name = boughtName(bought, mm);
+      rest.name = bought.name.replace(/\{mm\}/g, length);
       if (changed) {
         delete rest.mergedFrom;
         if (item.componentId) rest.componentId = rest.geomId = `${item.componentId}@${length}`;
@@ -507,6 +503,7 @@ export function sizedBomRows(rows: BomItem[], sized: BomSizedRules | null | unde
       const described = bought.descriptionFrom ? answer(bought.descriptionFrom).description : undefined;
       if (described) rest.description = described;
       links?.supplies.set(bomIdentity(item), bomIdentity(rest));
+      for (const componentId of [bomIdentity(item), ...(item.mergedFrom ?? [])]) links?.bought.set(bomIdentity({ componentId }), rest.name);
       out.push(rest);
       continue;
     }
@@ -580,6 +577,7 @@ export function partnerBomMember(id: string): { member: BomMember; build: Build;
   return project ? { member: memberOf(build, project), build, project } : null;
 }
 
+const sizedLinks = (): SizedLinks => ({ prints: new Map(), supplies: new Map(), bought: new Map() });
 export function memberBomRows(member: BomMember, links?: SizedLinks): BomItem[] {
   const nothingListed = member.optional && ![...member.occurrences].length;
   const configured: BomOccurrenceResult = nothingListed ? { applied: true, matchedOccurrences: 0, rows: [] } : bomRowsForOccurrences(member.source, member.manifest, member.occurrences, member.geometryMeta, member.material);
@@ -599,7 +597,7 @@ export const bomOrdering = (row: BomItem): PartOrdering | null => row.kit || row
 export const hasShopLinks = (categories: ReadonlyArray<readonly [string, readonly BomItem[]]>): boolean => categories.some(([, rows]) => rows.some(row => !!bomOrdering(row)?.url || !!row.kit?.items.some(item => !!bomOrdering(item)?.url)));
 
 const buildParts = (): BuildPart[] | null => selectorBuildParts(String(PROJECT_STATE.projKey || ''), CONFIGURATION_STATE.treeCfg || {});
-interface BuildList { of: readonly unknown[]; rows: BomItem[]; issue: typeof ST._bomNativeIssue; files?: GeneratedPackageFile[] }
+interface BuildList { of: readonly unknown[]; rows: BomItem[]; bought: ReadonlyMap<string, string>; issue: typeof ST._bomNativeIssue; files?: GeneratedPackageFile[] }
 const listed = new WeakMap<Build, BuildList>();
 function listOf(build: Build): BuildList {
   const of = [standsOf(build), MODEL_STATE.arrivals, ...build.projects.map(({ registry }) => registry?.size)], known = listed.get(build);
@@ -607,16 +605,16 @@ function listOf(build: Build): BuildList {
     ST._bomNativeIssue = known.issue;
     return known;
   }
-  const parts = buildParts(), rows = listedProjects(build).flatMap(project => {
+  const parts = buildParts(), links = sizedLinks(), rows = listedProjects(build).flatMap(project => {
     const { id, ds, role, partNames } = project, section = parts?.find(p => p.project === id)?.label;
     const generated = generatorBomLines({ build, project }).map(line => {
       const row: BomItem = { name:line.name, quantity:line.quantity, category:line.category || 'self-sourced', componentId:line.componentId };
       return role === 'guide' ? row : { ...row, project:id, orderingFiles:orderingFileLinks(row, partNames) };
     });
-    const own = ds?.generated && !ds.derived?.bom ? [] : memberBomRows(memberOf(build, project));
+    const own = ds?.generated && !ds.derived?.bom ? [] : memberBomRows(memberOf(build, project), role === 'guide' ? links : undefined);
     return [...own,...generated].map(row => section ? {...row,section} : row);
   });
-  const list: BuildList = { of, rows, issue: ST._bomNativeIssue };
+  const list: BuildList = { of, rows, bought: links.bought, issue: ST._bomNativeIssue };
   listed.set(build, list);
   return list;
 }
@@ -780,7 +778,7 @@ export function bomUnitSources(cfg: Record<string, unknown> | null | undefined =
   const table = partNamesDocument();
   const map = new Map<string, Map<string, number>>(), details = new Map<string, BomItem | null>();
   const occurrences = bomOccurrences(source);
-  const links: SizedLinks = { prints: new Map(), supplies: new Map() };
+  const links = sizedLinks();
   const plain = aggregateBom(memberBomRows(member, links));
   if (occurrences && (links.prints.size || links.supplies.size)) {
     const rows = new Map(plain.flatMap(([, items]) => items.map(row => [bomIdentity(row), row] as const)));
