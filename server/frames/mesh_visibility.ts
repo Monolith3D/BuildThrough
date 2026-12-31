@@ -302,9 +302,9 @@ function rectInPicture(camera: CameraFrame, box: readonly [Vec3, Vec3]): ReturnT
   const rect = screenRect(box, camera);
   return rect && rect[0] < 1 && rect[1] < 1 && rect[2] > 0 && rect[3] > 0 ? rect : null;
 }
+export const encloses = (at: Vec3, part: readonly PlacedMesh[]): boolean => ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const).every(way => partHit(at, [...way], part, Infinity, true) !== null);
 export const inPicture = (camera: CameraFrame, box: readonly [Vec3, Vec3]): boolean => rectInPicture(camera, box) !== null;
 
-/** How much of the picture the scene fills, and for each group of parts how much it would fill alone, the share of that nothing hides, and what hides the rest. */
 export function pictureLooks(camera: CameraFrame, groups: readonly ReadonlySet<string>[], scene: MeshScene): { fill: number; looks: { area: number; seen: number | null; by: Record<string, number> }[] } {
   const parts = [...scene.boxes].flatMap(([key, box]) => { const rect = rectInPicture(camera, box); return rect ? [{ key, box, rect }] : []; }).sort((a, b) => a.rect[4] - b.rect[4]);
   const [across, down] = PICTURE_GRID, looks = groups.map((): { met: number; seen: number; by: Record<string, number> } => ({ met: 0, seen: 0, by: {} }));

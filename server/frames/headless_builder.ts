@@ -17,6 +17,7 @@ import { setProject } from '../../core/state-project.js';
 import { buildShared } from '../../core/loader.js';
 import { reconcileMatrixWithManifest } from '../../core/matrix-seed.js';
 import { openGuideOfBuild } from '../../core/open-guide.js';
+import { lruSet } from '../../core/consumer-fit.js';
 import { registerSmartObjectDriver, syncSmartObjectRegistry, type SmartObjectDriver } from '../../core/smart-objects.js';
 import { applySizeKeys } from '../../core/dimensions.js';
 import { codePositions, configCode, matrixBuildConfigs, singleBuildMatrix, type BuildConfig } from '../../core/build-lanes.js';
@@ -119,7 +120,6 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
     applySizeKeys(reconciled.document, config, family ? recipe?.families[family]?.size : undefined);
     return [codeOf(config), config];
   }));
-  /** An opened build holds several MB, and a guide can have a thousand builds. */
   const BUILDS_KEPT = 64, opened = new Map<string, { spec: NonNullable<ReturnType<typeof buildSpecFromMatrix>>; open: BuildGuide | null; rev: number }>();
   let revision = GUIDE_STATE.guideRev;
   const reopen = (): void => {
@@ -136,8 +136,9 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
     applyCode(code: string) {
       const config = codeIndex().get(code);
       if (!config) throw new Error('configuration ' + code + ' is not an allowed build');
-      let own = opened.get(code);
+      const own = opened.get(code);
       if (own) {
+        lruSet(opened, code, own, BUILDS_KEPT);
         setGuide('OPEN', own.open);
         setGuide('guideRev', own.rev);
         setModel('BUILD', own.spec);
@@ -147,8 +148,7 @@ export function bootHeadlessBuilder(project: string, options: { guide?: Guide; r
       if (!spec) throw new Error('no build spec for ' + code);
       setModel('BUILD', spec);
       reopen();
-      if (opened.size >= BUILDS_KEPT) opened.delete([...opened.keys()][0] as string);
-      opened.set(code, own = { spec, open: GUIDE_STATE.OPEN, rev: revision });
+      lruSet(opened, code, { spec, open: GUIDE_STATE.OPEN, rev: revision }, BUILDS_KEPT);
       return spec;
     },
     seatBuild(code: string) {

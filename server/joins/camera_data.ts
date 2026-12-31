@@ -143,6 +143,7 @@ export interface CameraDataStep {
   ranked: RankedCameraCandidate[];
   played: Grouped<Played>[];
   covers?: Grouped<Cover>[];
+  coversOnly?: boolean;
   failed?: Grouped<{ why: string }>[];
   previous: Grouped<{ key: string | null; view: string | null; zoom: number | null }>[];
   siblings: { key: string; join: string; view: string | null; zoom: number }[];
@@ -225,11 +226,8 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     const inFrame = visibility.framed(camera, keys, scene)?.share ?? 0;
     return inFrame < FRAMED_WHOLE ? [{ part, role, at, share: r2(1 - inFrame), severity: cutSeverity(role) }] : [];
   };
-  const insideOf = (stop: CameraStop, scenes: readonly Scene[]): string | null => {
-    if (stop.projection === 'orthographic') return null;
-    for (const { placed } of scenes) for (const [key, { box: [min, max], solids }] of placed) if (/^(occ|tmpdup)\|/.test(key) && pointInGrown(...stop.eye, { min, max }) && solidBoxes(solids.flat()).some(box => pointInGrown(...stop.eye, box))) return input.name(key);
-    return null;
-  };
+  const aroundEye = (stop: CameraStop, scenes: readonly Scene[]): string[] => stop.projection === 'orthographic' ? [] : scenes.flatMap(({ placed }) => [...placed].flatMap(([key, { box: [min, max], solids }]) =>
+    /^(occ|tmpdup)\|/.test(key) && pointInGrown(...stop.eye, { min, max }) && solidBoxes(solids.flat()).some(box => pointInGrown(...stop.eye, box)) ? [key] : []));
 
   const blockersOf = (by: Record<string, number> | undefined): string[] => [...new Set(Object.entries(by ?? {}).sort((a, b) => b[1] - a[1]).map(([o]) => input.name(o)))].slice(0, 3);
   const measure = (s: StepRead, stop: CameraStop): Measure => {
@@ -272,7 +270,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
         const along = dot(outward, unit(travel));
         return [{ part: name, offAxisDeg: Math.round(Math.acos(Math.min(1, Math.abs(along))) * 180 / Math.PI), fromEntrySide: along < -1e-6 }];
       }).sort(order),
-      movers: moverCorners.length ? frameShare(moverCorners, camera) : null, belowBench: dot(outward, benchUp(s.face)) < BELOW_BENCH, inside: insideOf(stop, [first, s.at(0.5), end]), frameMm: Math.round(camera.frameHeightMm), onYZPlane: onMirrorPlane(outward), symmetric: s.symmetric,
+      movers: moverCorners.length ? frameShare(moverCorners, camera) : null, belowBench: dot(outward, benchUp(s.face)) < BELOW_BENCH, inside: aroundEye(stop, [first, s.at(0.5), end]).slice(0, 1).map(input.name)[0] ?? null, frameMm: Math.round(camera.frameHeightMm), onYZPlane: onMirrorPlane(outward), symmetric: s.symmetric,
     };
   };
 
@@ -338,20 +336,17 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
   };
   const coverOf = (code: string, stop: CameraStop, { work, own, added }: CoverParts): Cover => {
     const placed = rig.placements(code, stop.index, 1), scene = Object.assign(visibility.placedScene(library, placed), { placed }), camera = visibility.stopCamera(stop);
-    const aimed = work === 'prepares' ? stop.focus.filter(k => placed.has(k)) : [], { fill, looks } = visibility.pictureLooks(camera, [aimed.length ? aimed : own, added].map(keys => new Set(keys)), scene);
+    const aimed = work === 'prepares' ? own.filter(k => stop.focus.includes(k)) : [], { fill, looks } = visibility.pictureLooks(camera, [aimed.length ? aimed : own, added].map(keys => new Set(keys)), scene);
+    const near = aroundEye(stop, [scene]), around = near.find(k => visibility.encloses(stop.eye, scene.meshes(k) ?? [])), inside = around ?? near[0];
     const [ownLook, addedLook] = looks.map(({ area, seen, by }): CoverLook => ({ seen: seen && round(seen, 3), area: round(area, 3), by: blockersOf(by) })) as [CoverLook, CoverLook];
-    return { stage: steps[stop.index]?.stage ?? '', view: viewName(stop, faceOf(stop.key)), zoom: zoomOf(stop), inside: insideOf(stop, [scene]), work, fill: round(fill, 3), own: ownLook, added: addedLook };
+    if (work !== 'checks' && !own.some(k => placed.has(k) && visibility.inPicture(camera, (placed.get(k) as MeshPlacements).box))) ownLook.seen = 0;
+    return { stage: steps[stop.index]?.stage ?? '', view: viewName(stop, faceOf(stop.key)), zoom: zoomOf(stop), inside: inside === undefined ? null : input.name(inside), enclosed: around !== undefined, work, fill: round(fill, 3), own: ownLook, added: addedLook };
   };
 
-  const viewed = new Map<string, Map<string, boolean>>(), judged = new Map<string, Cover>();
-  /** Builds whose stage picture has the same camera, shows the same parts and is about the same parts share one answer. */
-  const judgedCover = (code: string, index: number, cover: ReturnType<DataRig['covers']>[number]): Cover => {
-    const stop = seen(cover.stop()), view = JSON.stringify(stop), inView = into(viewed, view, () => new Map()), shown = rig.scene(code, index).finish, unread = shown.filter(k => !inView.has(k));
-    if (unread.length) {
-      const placed = rig.placements(code, index, 1, unread), camera = visibility.stopCamera(stop);
-      for (const k of unread) { const own = placed.get(k); inView.set(k, !own || visibility.inPicture(camera, own.box)); }
-    }
-    return into(judged, JSON.stringify([view, cover.parts, shown.filter(k => inView.get(k))]), () => coverOf(code, stop, cover.parts));
+  const judged = new Map<string, Cover>();
+  const judgedCover = (code: string, index: number, { stop, parts }: ReturnType<DataRig['covers']>[number]): Cover => {
+    const own = seen(stop());
+    return into(judged, JSON.stringify([rig.picture(code, index), own, parts]), () => coverOf(code, own, parts));
   };
 
   interface Gathered { answers: { code: string; value: Answer }[]; covers: { code: string; value: Cover }[]; failed: { code: string; value: { why: string } }[]; previous: { code: string; value: { key: string | null; view: string | null; zoom: number | null } }[]; siblings: CameraDataStep['siblings'] }
@@ -382,7 +377,7 @@ export function readCameraData(rig: DataRig, visibility: Visibility, library: Ge
     for (const { code, value } of answers) for (const cell of value.cells) pushMap(cellRows, cell.view, { code, value: cell.value });
     const groupedCells = [...cellRows].map(([view, rows]) => ({ view, measures: groupConfigs(rows).sort((a, b) => a.zoom - b.zoom) })), moversRead = answers.find(({ value }) => value.moversRead)?.value.moversRead;
     return [{
-      key, join, title: step?.title ?? '', ground: faceOf(key), where, configs: playing, ...(moversRead ? { moversRead } : {}),
+      key, join, ...(input.coversOnly ? { coversOnly: true } : {}), title: step?.title ?? '', ground: faceOf(key), where, configs: playing, ...(moversRead ? { moversRead } : {}),
       cells: groupedCells, ranked: input.playedOnly ? [] : rankStepCells(groupedCells, before[0] ?? null, { bench: where === 'bench', expectedConfigs: playing, resolveView: gizmoView }),
       played: groupConfigs(answers.flatMap(({ code, value }) => value.played ? [{ code, value: value.played }] : [])), ...(covers.length ? { covers: groupConfigs(covers) } : {}), ...(failed.length ? { failed: groupConfigs(failed) } : {}),
       previous: before, siblings, loadsLikePrevious: prevKey !== null && loadsLike(input.joins.get(input.joinOf.get(prevKey) ?? ''), input.joins.get(join)),
