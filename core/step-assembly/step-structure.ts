@@ -195,7 +195,9 @@ export function readStepStructure(text: string): StepStructure {
   const solids = new Map<string, number[]>();
   for (const { type, rank, args } of table.values()) {
     const name = SOLIDS.includes(type) ? textOf(args?.[0]) : null;
-    if (name) solids.set(name, [...solids.get(name) ?? [], rank]);
+    if (!name) continue;
+    const same = solids.get(name);
+    if (same) same.push(rank); else solids.set(name, [rank]);
   }
   return { leaves, unitMm, entities, colors: itemColors(table, faceRanks, representation), solids };
 }

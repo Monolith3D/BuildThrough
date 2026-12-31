@@ -2,7 +2,7 @@ import type { Oc } from './kernel.js';
 import type { TopAbs_ShapeEnumValues, TopoDS_Shape } from './occt-types.js';
 import { at } from '../checked.js';
 
-const MOST_MM = 250, SEW_MM = 0.01, CLEAR_MM = 0.02, JOINT_PLACES = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9];
+const MOST_MM = 250, LEAST_STRETCH_MM = 0.1, MOST_JOINTS = 40, SEW_MM = 0.01, CLEAR_MM = 0.02, JOINT_PLACES = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9];
 
 export interface Lengthening { moreMm: number; leadMm: number; axis: readonly [number, number]; repeats: readonly [number, number]; end: 'min' | 'max' }
 
@@ -53,10 +53,12 @@ export function lengthen(oc: Oc, o: <T>(value: T) => T, solid: TopoDS_Shape, { n
   let bar = solid, low = from, high = to, left = rest(moreMm);
   if (left) {
     if (from < whole.GetZMin() || to > whole.GetZMax()) refuse('the stretch that repeats is not on it');
-    if (room(from, to) <= Math.max(0, -left)) refuse('the stretch that repeats is too short');
+    if (room(from, to) <= Math.max(LEAST_STRETCH_MM, -left)) refuse('the stretch that repeats is too short');
+    if (Math.abs(left) > MOST_JOINTS * MOST_MM) refuse('it takes too many joints');
   }
-  while (left) {
+  for (let joints = 1; left; joints++) {
     const most = Math.min(MOST_MM, room(low, high)), wholeTurns = Math.floor(most / leadMm) * leadMm, more = Math.abs(left) <= most ? left : Math.sign(left) * (wholeTurns || most);
+    if (joints > MOST_JOINTS || !(Math.abs(left - more) < Math.abs(left))) refuse('it takes too many joints');
     const spare = Math.min(leadMm, (room(low, high) - Math.abs(more)) / 2);
     let next: TopoDS_Shape | null = null;
     for (const off of spare > CLEAR_MM ? JOINT_PLACES : [0]) if ((next = joined(bar, (low + high) / 2 + off * spare, more))) break;

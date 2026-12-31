@@ -399,7 +399,7 @@ export async function assembleStep(oc: Oc, input: AssemblyInput, io: AssemblyIO)
         bytes = await fetchOnce(source.url);
         stat.bytes = bytes.length;
       } catch (error) {
-        stat.error = error instanceof Error ? error.message : String(error);
+        stat.error = (error instanceof Error ? error.message : String(error)) || 'it could not be downloaded';
       } finally {
         io.progress?.({ phase: 'files', done: ++fetched, total: (input.sources || []).length, bytes: fetchedBytes, label: source.label });
       }

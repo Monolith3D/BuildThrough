@@ -412,6 +412,8 @@ if(!missing.length){
     assert.deepEqual((await read(100,{moreMm:13})).walls,[113,126],'2.6 turns: 216 degrees on');
     assert.deepEqual((await read(100,{moreMm:-13})).walls,[87,54],'and as much back');
     assert.deepEqual((await read(100,{moreMm:213})).walls,[313,126],'in several joints too');
+    for(const [more,top,turn] of [[{moreMm:50,repeats:[30,30.2]},150,270],[{moreMm:0.005},100,270],[{moreMm:250.00001},350,270]] as [Parameters<typeof one>[0],number,number][])
+      assert.deepEqual((await read(100,more)).walls,[top,turn],'the shortest stretch and the smallest rest come to an end: '+JSON.stringify(more));
     const slow=await read(400,{moreMm:300,leadMm:300,repeats:[10,390]});
     assert.deepEqual([slow.walls,slow.joints>1],[[700,270],true],'a turn longer than a joint may be takes several of them');
   });
@@ -423,7 +425,7 @@ if(!missing.length){
     assert.deepEqual([await volumes({}),await volumes({moreMm:70,repeats:[30,95]})],[[6400-64],[6400-64+64*70]],'the hole at 20 mm is there once');
     for(const [more,why] of [
       [{moreMm:12,leadMm:-5},/longer than 0 mm/],[{moreMm:12,leadMm:0},/longer than 0 mm/],[{moreMm:12,leadMm:NaN},/not a number/],[{moreMm:Infinity},/not a number/],[{moreMm:5,axis:[0,NaN]},/not a number/],
-      [{moreMm:5,repeats:[50,50]},/too short/],[{moreMm:-90},/too short/],[{moreMm:5,repeats:[50,130]},/not on it/],[{moreMm:5,repeats:[-20,50]},/not on it/],[{moreMm:7},/do not close/],
+      [{moreMm:5,repeats:[50,50]},/too short/],[{moreMm:-90},/too short/],[{moreMm:50,repeats:[1,1.04]},/too short/],[{moreMm:50,repeats:[1,1.04],end:'min'},/too short/],[{moreMm:50,repeats:[30,30.13]},/too short/],[{moreMm:50,repeats:[30,30.2]},/do not close/],[{moreMm:1e6},/too many joints/],[{moreMm:1e300},/too many joints/],[{moreMm:12,leadMm:1e-320},/too many joints|do not close/],[{moreMm:5,repeats:[50,130]},/not on it/],[{moreMm:5,repeats:[-20,50]},/not on it/],[{moreMm:7},/do not close/],
     ] as [Parameters<typeof one>[0],RegExp][])await assert.rejects(make(drilled,more),why,JSON.stringify(more));
     // The same bar without one of its faces, as a solid and as a surface.
     const text=new TextDecoder('latin1').decode(drilled),shell=must(/CLOSED_SHELL\('',\(#\d+,/.exec(text)?.[0],'the shell'),open=text.replace(shell,"CLOSED_SHELL('',("),bytes=(of:string)=>new TextEncoder().encode(of);
@@ -432,7 +434,8 @@ if(!missing.length){
     // In a whole build nothing is left out in silence, whatever else is in it.
     const square={extrusions:[{name:'Beam',profile:{units:'mm',curves:[{t:'circle',c:[0,0],r:2}]},lengthMm:10,matrix:T(0,0,0)}]}, build={name:'Bars',...plain,...square,longer:[one({solid:'Rod'})]} as unknown as import('./step-assembly/assembler.js').AssemblyInput;
     const lost=await assembleStep(oc,build,{fetchFile:async()=>drilled,whole:true}),gone=await assembleStep(oc,build,{fetchFile:()=>Promise.reject(new Error('HTTP 404')),whole:true});
-    assert.deepEqual([lost,gone].map(({step,stats})=>[step.length,at(stats.sources,0).error,lacksParts(build,stats)]),[[0,'it holds no solid Rod',true],[0,'HTTP 404',true]]);
+    const silent=await Promise.all([new Error(),new Error('')].map(why=>assembleStep(oc,build,{fetchFile:()=>Promise.reject(why),whole:true})));
+    assert.deepEqual([lost,gone,...silent].map(({step,stats})=>[step.length,at(stats.sources,0).error,lacksParts(build,stats)]),[[0,'it holds no solid Rod',true],[0,'HTTP 404',true],[0,'it could not be downloaded',true],[0,'it could not be downloaded',true]]);
     await assert.rejects(make(drilled,{file:'rod'},square),/Long bar is made from rod, which is no file of this build/);
   });
 
