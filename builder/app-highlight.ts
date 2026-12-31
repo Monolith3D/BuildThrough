@@ -8,7 +8,7 @@ import { at } from '../core/checked.js';
 import type { BuildPage } from '../core/guide.js';
 import { REACHED } from '../core/motion.js';
 import { heldUnit, spanOf, unitAt, unitsOf } from '../core/page-player.js';
-import { builderCallout, manualPartName, partCount } from '../core/callout-name.js';
+import { manualPartName, partCount, stepCallouts } from '../core/callout-name.js';
 import { copiesRevision, copyRows } from '../core/copies.js';
 import { setPartHighlight } from '../core/appearance.js';
 import { returnToSharedFinish, takeOwnFinish } from '../core/part-mesh.js';
@@ -30,10 +30,8 @@ const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? curren
 
 export function rebuildUnits(): void {
   const page = shownPage(), next = page ? pages()[page.index + 1] : undefined;
-  const units = page ? unitsOf(page, namedParts(page)).map((unit): HighlightUnit => {
-    const { label, counted } = builderCallout(page, unit.keys, pages()[displayedStep(page.index)]);
-    return { ...unit, name: label, counted };
-  }) : [];
+  const windows = page ? unitsOf(page, namedParts(page)) : [], callouts = page ? stepCallouts(page, windows.map(({ keys }) => keys), pages()[displayedStep(page.index)]) : [];
+  const units = windows.map((unit, i): HighlightUnit => ({ ...unit, name: at(callouts, i).label, counted: at(callouts, i).counted }));
   setPlayer('hlUnits', units);
   if (units.length) setPlayer('annoSpan', spanOf(page));
   _hlHold = next && next.stage === page?.stage ? heldUnit(units, unitsOf(next, namedParts(next)), PLAYER_STATE.annoSpan || 1, REACHED) : null;

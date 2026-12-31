@@ -1,7 +1,8 @@
 import { MODEL_STATE } from './state-model.js';
 import { GUIDE_STATE } from './state-guide.js';
 import type { BuildGuide, BuildMove, BuildPage } from './guide.js';
-import { bomItemForOccurrence, boughtNameAtSize, stripOccTrim, type BomOccurrenceItem } from './bom.js';
+import { at } from './checked.js';
+import { bomItemForOccurrence, boughtNameAtSize, boughtUnit, type BomOccurrenceItem } from './bom.js';
 import { COPY_PREFIX, isCopy } from './copies.js';
 import { calloutPartName, tablePartName } from './part-names.js';
 import { partTypeName } from './util.js';
@@ -17,13 +18,18 @@ function nameAtSize(comp: string, item: BomOccurrenceItem | null): string {
 }
 export const listedName = (item: BomOccurrenceItem): string => nameAtSize(String(item.row.name || ''), item) || String(item.row.name || '');
 
-const occurrenceOf = (key: string): string => stripOccTrim(MODEL_STATE.registry.get(key)?.occId);
+const occurrenceOf = (key: string): string => MODEL_STATE.registry.get(key)?.occId || '';
 const listed = (key: string): BomOccurrenceItem | null => bomItemForOccurrence(occurrenceOf(key));
+const unitOf = (key: string): string | null => boughtUnit(key, occurrenceOf(key));
+function boughtBodies(keys: readonly string[]): readonly string[] {
+  const bought = keys.filter(unitOf);
+  return bought.length ? bought : keys;
+}
 
 export function partCount(guide: BuildGuide, keys: readonly string[]): number {
   const units = new Map<string, number>();
-  for (const key of keys) if (guide.quantity(key)) {
-    const unit = listed(key)?.unit ?? key;
+  for (const key of boughtBodies(keys.filter(own => guide.quantity(own)))) {
+    const unit = unitOf(key) ?? key;
     units.set(unit, Math.max(units.get(unit) ?? 0, guide.quantity(key)));
   }
   return [...units.values()].reduce((sum, n) => sum + n, 0);
@@ -36,14 +42,14 @@ function sharedName(keys: readonly string[], sized: boolean): string {
 }
 function boughtName(keys: readonly string[]): string {
   const rows = keys.map(listed), [first] = rows;
-  return first && rows.every((own, i) => own?.item === first.item && own.unit !== occurrenceOf(keys[i] as string)) ? listedName(first) : '';
+  return first && rows.every(own => own?.joined && own.item === first.item) ? listedName(first) || manualPartName(at(keys, 0)) : '';
 }
 
 function partName(key: string, sized: boolean): string {
   const { OPEN: open } = GUIDE_STATE, copy = isCopy(key) ? open?.guide.copies.find(({ id }) => COPY_PREFIX + id === key) : undefined, sources = copy && open ? open.parts(copy.of) : [];
   if (copy && open && sources.length) {
-    const stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = (stands.length ? stands : sources).filter(own => open.quantity(own)), count = partCount(open, real);
-    return sharedName(sources, sized) || copy.title || (count === 1 ? sharedName(real, sized) || boughtName(real) : '') || count + ' parts';
+    const stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = (stands.length ? stands : sources).filter(own => open.quantity(own)), count = partCount(open, real), bought = boughtBodies(real);
+    return sharedName(sources, sized) || copy.title || (count === 1 ? sharedName(bought, sized) || boughtName(bought) : '') || count + ' parts';
   }
   const entry = MODEL_STATE.registry.get(key), comp = (entry?.sceneAsset ? entry.name : entry?.comp) || String(partTypeName(key) || entry?.name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   return sized ? nameAtSize(comp, listed(key)) : manualNameForComp(comp);
@@ -69,7 +75,7 @@ function writtenCallout(page: BuildPage, keys: readonly string[]): Callout | nul
   if (spoken.length && spoken.every(move => move?.name === '')) return said('');
   const named = keys.map(key => moves.get(key)?.find(move => move.cart && move.name)), first = named[0], sets = page.sets;
   if (first?.name && !sets.some(set => set.id === first.cart) && named.every(move => move?.cart === first.cart && move?.name === first.name)) return types.length === 1 && !/^\d+x\s/.test(first.name) ? countedCallout(page.guide, first.name, keys) : said(first.name);
-  if (alike) return countedCallout(page.guide, alike, keys);
+  if (alike) return said('');
   const smallest = sets.filter(set => owned.every(key => set.parts.includes(key))).sort((a, b) => a.parts.length - b.parts.length)[0];
   if (smallest?.name) return said(smallest.name);
   const holders = owned.map(key => {
@@ -79,14 +85,18 @@ function writtenCallout(page: BuildPage, keys: readonly string[]): Callout | nul
   return holder && holders.every(other => other && (other.id === holder.id || (holder.name && other.name === holder.name))) && holder.name ? said(holder.name) : null;
 }
 
-export function builderCallout(page: BuildPage, keys: readonly string[], head: BuildPage = page): Callout {
-  if (page.guide.build.quantities) keys = keys.filter(key => page.guide.quantity(key));
-  if (!keys.length) return said('');
-  const written = writtenCallout(head, keys) ?? (head === page ? null : writtenCallout(page, keys));
-  if (written?.label) return written;
-  const real = carried(page, keys), parts = real.length ? real : keys, types = partNames(parts, true), alike = sharedName(parts, true) || boughtName(parts);
+function generatedCallout(page: BuildPage, keys: readonly string[], step: readonly string[]): Callout {
+  const real = carried(page, keys), parts = boughtBodies(!real.length || sharedName(keys, true) ? keys : real), units = new Set(parts.map(unitOf));
+  const types = partNames(parts, true), alike = sharedName([...parts, ...step.filter(key => unitOf(key) && units.has(unitOf(key)))], true) || boughtName(parts);
   if (alike) return countedCallout(page.guide, alike, parts);
   if (!real.length) return said(types.length <= 2 ? types.join(' + ') : types.slice(0, 2).join(' + ') + ' + ' + (types.length - 2) + ' more');
   return said(partCount(page.guide, parts) + ' parts');
 }
-export const builderCalloutName = (page: BuildPage, keys: readonly string[], head: BuildPage = page): string => builderCallout(page, keys, head).label;
+
+export function stepCallouts(page: BuildPage, windows: readonly (readonly string[])[], head: BuildPage = page): Callout[] {
+  const shown = page.guide.build.quantities ? windows.map(keys => keys.filter(key => page.guide.quantity(key))) : windows;
+  const written = shown.map(keys => writtenCallout(head, keys) ?? (head === page ? null : writtenCallout(page, keys)) ?? said(''));
+  const step = shown.filter((_, i) => !at(written, i).label).flat();
+  return shown.map((keys, i) => at(written, i).label ? at(written, i) : generatedCallout(page, keys, step));
+}
+export const builderCalloutName = (page: BuildPage, keys: readonly string[], head: BuildPage = page): string => at(stepCallouts(page, [keys], head), 0).label;

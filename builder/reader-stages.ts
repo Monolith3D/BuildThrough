@@ -9,7 +9,7 @@ import { GUIDE_STATE, pages } from '../core/state-guide.js';
 import { MODEL_STATE } from '../core/state-model.js';
 import { PROJECT_STATE } from '../core/state-project.js';
 import { at, must } from '../core/checked.js';
-import { bomItemInSource, bomNativeIssue, configuredBom, generatedPackageFiles, hasShopLinks, type BomDocument } from '../core/bom.js';
+import { bomNativeIssue, boughtUnit, configuredBom, generatedPackageFiles, hasShopLinks, type BomDocument } from '../core/bom.js';
 import { currentBuildId } from '../core/config-resolve.js';
 import { configChoiceRows, meaningfulConfigValue } from '../core/config-summary.js';
 import { copyText } from '../core/builder-copy.js';
@@ -332,15 +332,15 @@ export function createStagesScreen(R: ReaderContext) {
     return keys;
   }
   function stageFacts(run: StageRun, partner?: PartnerGuide): string | null {
-    const { start: i } = run, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomDocument | undefined, bomed = !!(bom as { occurrences?: unknown } | undefined)?.occurrences;
+    const { start: i } = run, shown = partner?.open.pages ?? pages(), registry = partner?.own.registry ?? MODEL_STATE.registry, bom = (partner ? deliverables() && partner.own.bom : BUILDER_DOCS_STATE._deliv?.bom) as BomDocument | undefined;
     if (!partner && PROJECT_STATE.DS?.derivedPaths?.bom && !bom) return null;
     const before = (partner?.runs ?? stageRuns()).filter(r => r.end < i).map(r => showsIn(shown, r));
     const { descriptors } = (partner?.own.smartObjects ?? {}) as { descriptors?: Parameters<typeof narrates>[1] };
     const units = new Map<string, number>(), guide = partner?.open ?? GUIDE_STATE.OPEN;
     for (const key of showsIn(shown, run)) {
-      const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0], bought = entry?.occId ? bomItemInSource(entry.occId, bom) : null;
-      if (!entry || entry.narrationOnly || before.some(keys => keys.has(key)) || (bomed && entry.occId && !bought)) continue;
-      units.set(bought?.unit ?? key, guide?.quantity(key) ?? 1);
+      const entry = registry.get(key) ?? partner?.open.guide.drawn.flatMap(thing => thing.key === key ? [{ narrationOnly: narrates(thing, descriptors), occId: '' }] : [])[0], unit = entry && boughtUnit(key, entry.occId, bom);
+      if (!unit || entry.narrationOnly || before.some(keys => keys.has(key))) continue;
+      units.set(unit, guide?.quantity(key) ?? 1);
     }
     const parts = [...units.values()].reduce((sum, n) => sum + n, 0);
     return parts ? parts + ' part' + (parts === 1 ? '' : 's') : null;
