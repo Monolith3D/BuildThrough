@@ -195,7 +195,6 @@ function lastLine(fd: number, end: number): { start: number; text: string } | nu
   return stop > 0 ? { start: 0, text: Buffer.concat(parts).toString('utf8') } : null;
 }
 
-/** Walks the whole receipts from the newest on. A last line without its end was cut off while it was written. */
 function walkTail<T>(file: string, step: (receipt: Record<string, unknown>, rev: number) => { done: true; value: T } | { done: false }, fallback: T): T {
   if (!fs.existsSync(file)) return fallback;
   const fd = fs.openSync(file, 'r');
