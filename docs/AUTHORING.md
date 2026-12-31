@@ -67,14 +67,14 @@ follow leads in Configure and alone shows what it settles.
 A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
 partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in), or
 without one in every step off the bench. `assembly` limits it to one by its CAD path. It is never a step, and the
-camera frames the guide's own parts. No other project is drawn.
+camera frames the guide's own parts.
 
 To work on the partner's own parts, add `assets/<id>/asset.json` with
 `{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it
 from the smart objects document (`registration` maps the partner's frame onto the guide's, in mm). Load both project
 folders to author. A join takes `occ_narr_<descriptor>_<occurrence>`, and `supplied` names the other members with
 `in: "<descriptor>"`, so the unit moves as one piece. The parts are never listed or counted here. The partner leaves
-them out, in all their variants, so none is drawn twice.
+them out, so none is drawn twice.
 
 `alone` is one build code of the partner, at the size of the guide's model. Opened without it, the guide plays
 beside that build, which stays out of Configure, the parts list and the downloads.
@@ -83,6 +83,8 @@ beside that build, which stays out of Configure, the parts list and the download
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
 - **Join:** removes `inputs` outward (`how.dir`) from `base` (`rest`, part, or unit) to form `result`.
+- **Twins:** units built alike are one join a side, all in `base` and `origin`.
+- **Scene:** `inspect` and `actuate` on a `result` keep its parts.
 - **Unit:** removed whole, built on one bench face (`rests`, its camera floor), and installed whole.
 - **Stage:** joins played together in `walk` order. A join names its stage in the field `chapter`.
 
@@ -126,7 +128,7 @@ Backticked ops are commands: `bt check <project> <join>`. `bt ops` lists them, `
 ## Physical rules
 
 - Fasten nuts straight away. Never carry, turn, or swing loose hardware, and keep loose parts on an upward face.
-- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. They take the time of any other move, and the screen shows only the turns that fit into it. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
+- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
 - Fit spacers and inserts into printed parts during preparation.
 - Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and mark modelling helpers in the matrix.
 
@@ -148,4 +150,4 @@ A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg 
 ## Collaboration and faults
 
 - One writer per store. Others prove batches on a copy (`JOINS_STORE_DIR`) and hand them over.
-- Authoring edits project data only. Report engine, source, or binding faults with a repro, fix them in their own PR ([.github/CONTRIBUTING.md](../.github/CONTRIBUTING.md)), and author around them.
+- Authoring edits project data only. Report engine, source, or binding faults with a repro, fix them in their own PR ([rules](../.github/CONTRIBUTING.md)), and author around them.

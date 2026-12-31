@@ -1078,10 +1078,6 @@ function takeInstances(ctx: Ctx, join: Join, result: string, choice: { count?: n
   }
   const { in: within, origin } = choice;
   const scoped = within ? node.instances.filter(inst => inst.origin.some(id => matches(ctx, { in: within }, id))) : origin ? node.instances.filter(inst => inst.origin.some(id => matches(ctx, origin, id))) : node.instances;
-  if (origin && scoped.length > 1) {
-    fail(ctx, join, 'AMBIGUOUS_INSTANCE', `${where}: origin ${selectorText(origin)} names parts that started ${scoped.length} instances of ${result} (${scoped.map(inst => describeInstance(ctx, inst)).join(', ')}): it binds one whole instance, so which one is not decided`, { alternatives: ['name the one part its instance started from', 'take several instances with count or in'] });
-    return [];
-  }
   const free: Instance[] = [];
   for (const inst of scoped) {
     const prior = ctx.look(read.taken(`${result}|${inst.id}`));
@@ -2252,8 +2248,8 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
       bad('CYCLE', join.id, `${join.id} cannot use its own result`);
       continue;
     }
-    if (borrowsScene(byId.get(use.result), byId) && !(join.verb === 'actuate' && use.role === 'base')) {
-      bad('INSPECTION_HAS_NO_RESULT', join.id, benchInspection(byId.get(use.result)) ? `${use.result} is an inspection on the bench (shown, never built), so ${join.id} cannot continue or install it` : `${use.result} moves parts of a scene on the bench (shown, never built), so ${join.id} cannot continue or install it: only a further actuate continues it`, ['name the parts again in the join that builds them', `to work on a unit in its chain, move ${use.result} after the join whose unit it works on (it takes base: {result: <that join>}), then ${join.id} continues it`]);
+    if (borrowsScene(byId.get(use.result), byId) && !((join.verb === 'actuate' || inspectsUnit(join)) && use.role === 'base')) {
+      bad('INSPECTION_HAS_NO_RESULT', join.id, benchInspection(byId.get(use.result)) ? `${use.result} is an inspection on the bench (shown, never built), so ${join.id} cannot continue or install it` : `${use.result} moves parts of a scene on the bench (shown, never built), so ${join.id} cannot continue or install it: only a further actuate or inspect continues it`, ['name the parts again in the join that builds them', `to work on a unit in its chain, move ${use.result} after the join whose unit it works on (it takes base: {result: <that join>}), then ${join.id} continues it`]);
       continue;
     }
     const unfiltered = (uses.get(use.result) ?? []).find(prior => prior.join !== join.id);
