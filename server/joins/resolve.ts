@@ -5,7 +5,7 @@ import { moved } from '../../core/outlines.ts';
 import { narrationContextId, narrationDuplicateTarget } from '../../core/narration-identity.js';
 import type { ScrewThread } from '../../core/motion-progress.js';
 import { faceLibrary, receiverEnclosure, seatedWithin, type PartMesh } from './faces.ts';
-import { AXES, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame } from './model.ts';
+import { type SizedDistance, AXES, SUPPLIED_TOUCH_MM, benchInspection, borrowsScene, buildsUnit, continues, globMatch, inspectsUnit, isRest, literalOf, presentationOf, presentationReferences, restJoinOf, resultUses, statesUnit, teachingOf, withRest, type Approach, type Axis, type ForwardIdentity, type Graph, type How, type Input, type Join, type Motion, type Pivot, type Problem, type Rock, type Selector, type Teaching, type WorkingFrame, sizedDistanceProblems } from './model.ts';
 import { resolveCameras, resolveMechanics } from './vars.ts';
 import { add, asVec3, boxCenter, boxCorners, boxDistance, boxOf, boxVolume, boxesOverlap, cross, dot, extentAlong, growBoxBy, invertRigid, len, orthoBasis, parseDirection, round, roundVec, scale, sub, transformBox, transformDir, transformPoint, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
@@ -198,7 +198,7 @@ const read = {
   join: (id: string) => ({ joins }: At) => joins.get(id), node: (id: string) => ({ nodes }: At) => nodes.get(id), hasTool: ({ hasTool }: At) => hasTool, taken: (key: string) => ({ consumedBy }: At) => consumedBy.get(key),
   short: (id: string) => ({ short, waits }: At) => short.get(id) ?? waits.get(id), past: (id: string) => ({ past }: At) => past.get(id), page: (id: string) => ({ graph }: At) => presentationOf(graph, id).continues,
   labels: (id: string) => ({ graph }: At) => JSON.stringify(presentationOf(graph, id).labels ?? {}), parts: (project: Project, selector: Selector) => ({ graph, sample }: At) => resolveIds(project, graph, sample, selector),
-  position: (name: string) => ({ graph: { positions } }: At) => positions[name] ? '' : Object.keys(positions).slice(0, 8).map(n => '@' + n).join(' ') || 'none', drawn: (project: Project, join: Join) => ({ sample }: At) => smartExists(project, join, sample),
+  sized: (distance: SizedDistance) => ({ sample }: At) => sizedDistance(distance, sample), position: (name: string) => ({ graph: { positions } }: At) => positions[name] ? '' : Object.keys(positions).slice(0, 8).map(n => '@' + n).join(' ') || 'none', drawn: (project: Project, join: Join) => ({ sample }: At) => smartExists(project, join, sample),
 };
 const pick = ({ project, look }: Ctx, selector: Selector): readonly string[] => look(read.parts(project, selector));
 export const resolveSelector = (project: Project, graph: Graph, sample: Sample, selector: Selector, depth = 0): string[] => [...resolveIds(project, graph, sample, selector, depth)];
@@ -920,10 +920,27 @@ const isRelative = (dir: unknown): dir is string => typeof dir === 'string' && (
 const relativeDir = (ctx: Ctx, token: string, moving: readonly string[], baseParts: readonly string[], origin: readonly string[] = baseParts): Vec3 | null =>
   relativeDirection(token, { seat: ctx.seat(moving[0] ?? ''), base: ctx.seat(origin[0] ?? ''), moving, baseParts, seatOf: ctx.seat });
 
+function sizedDistance({ size, times = 1, plus = 0, least = -Infinity }: SizedDistance, { sizes = {}, params }: Sample): number | string {
+  const range = Object.hasOwn(sizes, size) ? sizes[size] : undefined, at = Number(params[size] ?? range?.written);
+  if (!range || !Number.isFinite(at)) return `how.distance follows "${size}", which is no size this build is offered in. ${Object.keys(sizes).length ? `It can follow ${Object.keys(sizes).join(', ')}` : 'It is offered in one size only, so give the distance in mm'}`;
+  const { written, lowest, highest, first, last, step } = range, bend = (least - plus) / times, onStep = (value: number): boolean => value > first - 1e-6 && value < last + 1e-6 && Math.abs(value - first - Math.round((value - first) / step) * step) < 1e-6;
+  const off = ([[written, 'the size the CAD is drawn at'], [lowest, 'the lowest size'], [highest, 'the highest size'], [bend > lowest && bend < highest ? bend : first, 'where least begins']] as const).find(([value]) => !onStep(value));
+  if (off) return `how.distance follows "${size}", which the guide knows from ${first} in steps of ${step}. ${round(off[0], 3)}, ${off[1]}, is not on a step, so the start would be wrong near it. Put it on a step, or give the distance in mm`;
+  const start = (value: number): number => Math.max(least, plus + times * value), bad = [lowest, highest].find(value => !(start(value) > 0 && start(value) < Infinity));
+  return bad === undefined ? start(Math.min(highest, Math.max(lowest, at))) : `how.distance comes to ${start(bad)} at ${size} ${bad}. It must be a positive number of millimetres at every size`;
+}
+function distanceOf(ctx: Ctx, join: Join, { distance }: Pick<How, 'distance'>): number {
+  const own = literalOf(distance) ?? 0, mm = typeof own === 'number' ? own : ctx.look(read.sized(own));
+  if (typeof mm === 'number') return mm;
+  if (!ctx.problems.some(known => known.join === join.id && known.message === mm)) failJoin(ctx, join, 'SIZED_DISTANCE', mm);
+  return NaN;
+}
+
 function resolveDirection(ctx: Ctx, join: Join, how: How, moving: readonly string[], where: string, baseParts: readonly string[] = [], fastenerCheck = true, origin: readonly string[] = baseParts): Vec3 | null {
   if (how.kind === 'screw' || how.kind === 'stack' || how.kind === 'path') return null;
-  if (how.distance !== undefined && !((literalOf(how.distance) ?? 0) > 0)) {
-    failJoin(ctx, join, 'ZERO_MOVE', `${where}: distance ${literalOf(how.distance) ?? 0} moves nothing. Give a positive distance in mm`);
+  const distance = distanceOf(ctx, join, how);
+  if (how.distance !== undefined && !(distance > 0)) {
+    if (!Number.isNaN(distance)) failJoin(ctx, join, 'ZERO_MOVE', `${where}: distance ${distance} moves nothing. Give a positive distance in mm`);
     return null;
   }
   const d = isRelative(how.dir) ? relativeDir(ctx, how.dir, moving, baseParts, origin) : parseDirection(how.dir);
@@ -933,6 +950,10 @@ function resolveDirection(ctx: Ctx, join: Join, how: How, moving: readonly strin
   }
   if (fastenerCheck) for (const id of moving) {
     const head = headSide(ctx.seat(id));
+    if (head && typeof literalOf(how.distance) === 'object') {
+      failJoin(ctx, join, 'SIZED_DISTANCE', `${where}.how.distance follows a size, and ${ctx.project.occ.get(id)?.name} is a fastener, which turns on its way in. Give the distance in mm`);
+      break;
+    }
     if (head && angleDeg(d, head) > FASTENER_AXIS_TOL_DEG) {
       fail(ctx, join, 'FASTENER_OFF_AXIS', `${where}: ${ctx.project.occ.get(id)?.name} is a fastener and arrives along its own axis from its head side (${dirText(head)}), not ${dirText(d)}`, { alternatives: ['how: {kind: "screw"}', `how: {kind: "${how.kind}", dir: "${dirText(head)}"}`] });
       break;
@@ -1348,7 +1369,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         const path = input.how.kind === 'path' ? pathLegs(ctx, join, input.how, where, [real], target.partsAfter, target.origin) : null;
         if (input.how.kind === 'path' && !path) continue;
         const dir = path ? null : resolveDirection(ctx, join, input.how, [real], where, target.partsAfter, isRelative(input.how.dir), target.origin);
-        const distance = path ? len(path[0] ?? [0, 0, 0]) : literalOf(input.how.distance) ?? 0;
+        const distance = path ? len(path[0] ?? [0, 0, 0]) : distanceOf(ctx, join, input.how);
         target.arrivals.push(arrival({ input: k, kind: path ? 'path' : input.how.kind, occ: [standInId(real, join.id)], dir, distance, legs: path ?? (dir ? [scale(dir, distance)] : []), order: into(window, target.id, () => bump(target, 1)), authoredDistance: input.how.distance !== undefined, ...(input.short ? { short: input.short } : {}) }));
       }
       if (side) sideHits(ctx, join, where + '.part', reals.length, sided);
@@ -1427,7 +1448,7 @@ function pushOut(ctx: Ctx, instances: Instance[]): void {
       if (!intoArr || !out || !tool) continue;
       const leave = tool.join.inputs?.[intoArr.input]?.leave;
       const dir = leave ? resolveDirection(ctx, tool.join, leave, [real], `inputs[${intoArr.input}].leave`, inst.baseParts, isRelative(leave.dir), inst.origin) : intoArr.dir;
-      const distance = leave ? literalOf(leave.distance) ?? 0 : intoArr.distance;
+      const distance = leave ? distanceOf(ctx, tool.join, leave) : intoArr.distance;
       left.add(s);
       inst.arrivals.push(arrival({ input: a.input, kind: 'leave', occ: [s], dir, distance, legs: leave && dir ? [scale(dir, distance)] : [out], order: a.order }));
     }
@@ -1490,7 +1511,7 @@ function waitsOf(ctx: Ctx, join: Join, approaches: How | Approach[], inst: Insta
     const rock = rockOf(how);
     const rocking = rock ? turnOf(ctx, join, rock, body) : null;
     if (rock && !rocking) continue;
-    const approach = legs ?? (d ? [scale(d, literalOf(how.distance) ?? 0)] : []);
+    const approach = legs ?? (d ? [scale(d, distanceOf(ctx, join, how))] : []);
     out.push(arrival({ kind: how.kind, occ: [...body], dir: d, distance: len(approach[0] ?? [0, 0, 0]), legs: approach, ...rockFields(rock, rocking) }));
   }
   return out;
@@ -1832,7 +1853,7 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
       const rock = rockOf(input.how);
       const rocking = rock ? turnOf(ctx, join, rock, unitInst.partsAfter) : null;
       if (rock && !rocking) continue;
-      if (rock?.slideIn && !(legs ?? []).length && !(d && (literalOf(input.how.distance) ?? 0) > 0)) {
+      if (rock?.slideIn && !(legs ?? []).length && !(d && distanceOf(ctx, join, input.how) > 0)) {
         fail(ctx, join, 'BAD_DIRECTION', `${where}: a unit levelled before it slides in needs an approach to level at: a path, or a direction and distance`);
         continue;
       }
@@ -1844,7 +1865,7 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
         continue;
       }
       for (const p of unitInst.origin) warnLeadingSide(ctx, join, sample, where, p, legs ? legs[legs.length - 1] : d, target.partsAfter);
-      bucket.get(target.id)?.push(arrival({ ...shared, blind: !!input.blind, kind: 'unit', occ: unitInst.partsAfter, dir: d, distance: literalOf(input.how.distance) ?? 0, legs: legs ?? [], ...(startLegs ? { startLegs } : {}), unit: unitInst.id, hinge, ...rockFields(rock, rocking), ...(turned ? { ...turned, dir: legs ? d : turned.dir, screw: true } : {}) }));
+      bucket.get(target.id)?.push(arrival({ ...shared, blind: !!input.blind, kind: 'unit', occ: unitInst.partsAfter, dir: d, distance: distanceOf(ctx, join, input.how), legs: legs ?? [], ...(startLegs ? { startLegs } : {}), unit: unitInst.id, hinge, ...rockFields(rock, rocking), ...(turned ? { ...turned, dir: legs ? d : turned.dir, screw: true } : {}) }));
     }
   } else if (input.part) {
     if ((input.how.via ?? []).some(isRecord)) {
@@ -1901,11 +1922,11 @@ function expandInput(ctx: Ctx, join: Join, instances: Instance[], input: Input, 
       }
       if (input.held && !head) fail(ctx, join, 'NOT_A_FASTENER', `${where}: ${occName(ctx.project, id)} has no fastener axis and head side, so it arrives as written and is not held`, { warning: true, alternatives: ['remove held: true'] });
       const cargo = preinstalled(ctx, join, input.part, id, `${where}.part`, 'input');
-      bucket.get(target.id)?.push(arrival({ ...shared, kind: input.how.kind, occ: [id, ...cargo], dir, distance: literalOf(input.how.distance) ?? 0, legs: own ?? [], screw: screwed && (!input.held || input.held === 'threaded'), ...(declaredMate && declaredAxis ? { threadedOnto: declaredMate, threadAxis: declaredAxis } : {}), blind: !!input.blind, ...(input.held && head ? { held: true } : {}), ...rockFields(rock, rocking, [id]), ...(alignment && input.how.align ? { alignment: true, hinge: { axis: alignment.axis, origin: alignment.pivot, angle: input.how.align.angle, through: [id] } } : {}) }));
+      bucket.get(target.id)?.push(arrival({ ...shared, kind: input.how.kind, occ: [id, ...cargo], dir, distance: distanceOf(ctx, join, input.how), legs: own ?? [], screw: screwed && (!input.held || input.held === 'threaded'), ...(declaredMate && declaredAxis ? { threadedOnto: declaredMate, threadAxis: declaredAxis } : {}), blind: !!input.blind, ...(input.held && head ? { held: true } : {}), ...rockFields(rock, rocking, [id]), ...(alignment && input.how.align ? { alignment: true, hinge: { axis: alignment.axis, origin: alignment.pivot, angle: input.how.align.angle, through: [id] } } : {}) }));
     }
     if (input.part.count !== undefined && ids.length && ids.length !== input.part.count) fail(ctx, join, 'COUNT_MISMATCH', `${where}: ${selectorText(input.part)} names ${ids.length} parts in ${ctx.label}, the join says ${input.part.count}`, { alternatives: [`count: ${ids.length}`, 'remove count'] });
   } else if (input.stack) {
-    const distance = literalOf(input.how.distance) ?? 0;
+    const distance = distanceOf(ctx, join, input.how);
     const emitStack = (targetId: string, stackScrew: string, dir: Vec3, placed: readonly string[], terminal: readonly string[], lead = false): void => {
       const list = bucket.get(targetId);
       const spread = literalOf(input.how.spread) ?? GAP_MM;
@@ -2660,7 +2681,8 @@ export function buildMechanics(project: Project, authored: Graph, samples: reado
 export function finishModel(base: MechanicsModel, authored: Graph): GraphModel {
   const mechanics = resolveMechanics(authored);
   const cameras = resolveCameras(base.model, mechanics.graph);
-  return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...base.expansion, ...cameras.problems] };
+  const sized = authored.joins.flatMap(join => sizedDistanceProblems(join).map(message => ({ code: 'SIZED_DISTANCE', join: join.id, message })));
+  return { ...base.model, graph: cameras.graph, problems: [...presentationReferenceProblems(mechanics.graph), ...base.structural, ...mechanics.problems, ...sized, ...base.expansion, ...cameras.problems] };
 }
 
 export const buildModel = (project: Project, authored: Graph, samples: readonly Sample[] = project.samples, optionalRoot?: string | null): GraphModel => finishModel(buildMechanics(project, authored, samples, optionalRoot), authored);
@@ -2978,7 +3000,7 @@ function layParts(project: Project, { nodes, sample }: Laying, walk: readonly st
 function unstatedMoves({ nodes }: Pick<At, 'nodes'>, walk: readonly string[]): Problem[] {
   const told = new Set<string>();
   return walk.flatMap(id => (nodes.get(id)?.lifetime === 'step' ? [] : nodes.get(id)?.instances ?? []).flatMap(inst => inst.arrivals.flatMap(a => {
-    if (!a.dir || stateMove(a) || a.legs.length || a.kind === 'path' || a.kind === 'leave' || told.has(`${id}|${a.input}`)) return [];
+    if (!a.dir || stateMove(a) || a.legs.length || a.kind === 'path' || a.kind === 'leave' || Number.isNaN(a.distance) || told.has(`${id}|${a.input}`)) return [];
     told.add(`${id}|${a.input}`);
     return [{ code: 'ZERO_MOVE', join: id, message: `inputs[${a.input}]: how.distance is not given, so nothing moves and its parts appear in place. Give the distance in mm from the seat out to where the approach starts` }];
   })));

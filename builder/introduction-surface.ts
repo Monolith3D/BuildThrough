@@ -292,7 +292,7 @@ function wireIntroEvents(panel: HTMLElement, h: { step: (d: number) => void; goT
     target.addEventListener(type, fn, opts);
     list.push({ target, type, fn, opts });
   };
-  const bodyOf = (t: EventTarget | null): HTMLElement | null => (t as HTMLElement | null)?.closest?.('.intro-slide.on .intro-body') as HTMLElement | null;
+  const bodyOf = (t: EventTarget | null): HTMLElement | null => (t as HTMLElement | null)?.closest?.('.intro-slide.on .intro-body, .flagnote') as HTMLElement | null;
   const scrolls = (t: EventTarget | null, dy: number): boolean => {
     const b = bodyOf(t);
     return !!b && (dy > 0 ? b.scrollTop + b.clientHeight < b.scrollHeight - 1 : b.scrollTop > 0);

@@ -19,7 +19,7 @@ import { hiddenParts, type ConfigureHidden } from '../configure-hidden.js';
 import { standsOf, type DatumSpanShift } from '../build-scene.js';
 import { stepAdapterFor } from './adapters/index.js';
 import { RECIPE_LINK, type HiddenPart, type ManifestPart, type MissingSource, type ResolvedStepBuild, type StepAdapter, type StepManifest } from './adapter.js';
-import { lacksParts, sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type BuildPart, type ExtrusionPart, type RailPart, type StepSource } from './assembler.js';
+import { lacksParts, sourceId, type AssemblyInput, type AssemblyProgress, type AssemblyStats, type BeltPart, type LongerPart, type BuildPart, type ExtrusionPart, type RailPart, type StepSource } from './assembler.js';
 import { IDENTITY16, multiply, type Matrix16 } from '../matrix.js';
 import { toRowMajorClean } from './step-structure.js';
 import type { KernelProgress, KernelTimings } from './kernel.js';
@@ -259,7 +259,7 @@ const applySpanMatrix = (span: DatumSpanShift | undefined, move: number, m: Matr
   return out;
 };
 function mergeMemberManifests(entries: readonly { context: StepAssemblyContext; poses: readonly Matrix16[]; datumSpan?: DatumSpanShift; manifest: StepManifest }[]): StepManifest {
-  const sources: StepSource[] = [], parts: BuildPart[] = [], extrusions: ExtrusionPart[] = [], rails: RailPart[] = [], belts: BeltPart[] = [], missing: MissingSource[] = [], hidden: HiddenPart[] = [], groupNames: Record<string, string> = {}, usedIds = new Set<string>();
+  const sources: StepSource[] = [], parts: BuildPart[] = [], extrusions: ExtrusionPart[] = [], rails: RailPart[] = [], belts: BeltPart[] = [], longer: LongerPart[] = [], missing: MissingSource[] = [], hidden: HiddenPart[] = [], groupNames: Record<string, string> = {}, usedIds = new Set<string>();
   let groups: AssemblyInput['groups'], size: { x: number; y: number } | null = null;
   for (const { context: mc, poses: rawPoses, datumSpan, manifest } of entries) {
     const poses = rawPoses.length ? rawPoses : [IDENTITY16], first = at(poses, 0), prefix = mc.project + '\u0000', idMap = new Map<string, string>(), fg = manifest.input.groups?.frame ? [manifest.input.groups.frame] : undefined;
@@ -278,10 +278,11 @@ function mergeMemberManifests(entries: readonly { context: StepAssemblyContext; 
     }
     const placeGen = <T extends { matrix: Matrix16; group?: readonly string[] }>(list: readonly T[]) => list.flatMap(i => poses.map(p => ({ ...i, matrix: applyPose(p, shiftMat(i.matrix)), ...(i.group || !fg ? {} : { group: fg }) })));
     extrusions.push(...placeGen(manifest.input.extrusions)); rails.push(...placeGen(manifest.input.rails));
+    longer.push(...placeGen(manifest.input.longer ?? []).map(part => ({ ...part, file: idMap.get(part.file) ?? part.file })));
     belts.push(...manifest.input.belts.flatMap(b => poses.map(p => ({ ...b, matrix: applyPose(p, shiftMat(b.matrix)) }))));
     missing.push(...manifest.missing); hidden.push(...manifest.hidden);
   }
-  const input: AssemblyInput = { name: entries.map(e => e.context.label).join(' + ') + (size ? ` ${String(size.x)} x ${String(size.y)}` : ''), sources, parts, extrusions, rails, belts, ...(groups ? { groups } : {}), ...(Object.keys(groupNames).length ? { groupNames } : {}) };
+  const input: AssemblyInput = { name: entries.map(e => e.context.label).join(' + ') + (size ? ` ${String(size.x)} x ${String(size.y)}` : ''), sources, parts, extrusions, rails, belts, ...(longer.length ? { longer } : {}), ...(groups ? { groups } : {}), ...(Object.keys(groupNames).length ? { groupNames } : {}) };
   return { input, config: Object.assign({}, ...entries.map(e => e.manifest.config)) as Record<string, unknown>, missing, hidden, size };
 }
 export function captureStepAssemblyContext(options: { fileName?: string | undefined } = {}): StepAssemblyContext | null {
