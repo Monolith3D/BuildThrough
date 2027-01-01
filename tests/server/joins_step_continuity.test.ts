@@ -62,6 +62,31 @@ test('whatever the order of moves and looks, a scene keeps its parts, the lent o
   }
 });
 
+test('a step that lends another part adds it to what the scene has, in the builds that have it, and lends nothing twice', () => {
+  const ready = jig('ready'), lend = (...ids: string[]): Json => ({ context: { participants: ids.map(id => ({ id, source: { part: occ(id) } })), reason: 'What it works on' } });
+  const parts: Part[] = [{ id: 'bar', type: 'bar', at: [0, 0, 0] }, { id: 'stop', type: 'stop', at: [0, 0, 90] }, ready];
+  for (let n = 2; n < 32; n++) {
+    const verbs = [...n.toString(2)].slice(1).map(bit => bit === '1' ? 'actuate' : 'inspect');
+    verbs.forEach((_, later) => { for (const again of [['stop'], ['bar', 'stop'], ['stop', 'bar']]) {
+      const name = `${verbs.join(', ')}, ${again.join(' and ')} at ${String(later + 1)}`, { model, guide, codes } = compiled(parts, [{ id: 'step0', verb: 'inspect', parts: [occ(ready.id)], ...lend('bar') },
+        ...verbs.map((verb, i) => ({ ...(verb === 'actuate' ? slideOn(`step${i}`, [occ(ready.id)]) : { verb, base: { result: `step${i}` }, parts: [occ(ready.id)] }), id: `step${i + 1}`, ...(i === later ? lend(...again) : {}) }))], [['bar', 'stop'], ['bar']]);
+      assert.deepEqual([codes, guide.pages.length], [[], verbs.length + 1], name);
+      const lent = model.samples.map(sm => guide.pages.map(page => sm.states.get(page.id)?.context?.participants.flatMap(member => member.kind === 'occurrence' ? member.sources : [])));
+      assert.deepEqual(lent, [guide.pages.map((_page, i) => i > later ? ['bar', 'stop'] : ['bar']), guide.pages.map(() => ['bar'])], name);
+      const own = model.samples.map(sm => new Set(guide.pages.map(page => sm.states.get(page.id)?.context?.participants[0]?.id)).size);
+      assert.deepEqual(own, [1, 1], `${name}: the bar stays the same thing on screen`);
+    } });
+  }
+});
+
+test('a part that is lent again somewhere else moves there, and the others stay', () => {
+  const ready = jig('ready'), lend = (...lent: [id: string, offset?: Vec3][]): Json => ({ context: { participants: lent.map(([id, offset]) => ({ id, source: { part: occ(id) }, ...(offset ? { offset } : {}) })), reason: 'What it works on' } });
+  const { model, codes } = compiled([{ id: 'bar', type: 'bar', at: [0, 0, 0] }, { id: 'stop', type: 'stop', at: [0, 0, 90] }, ready], [
+    { id: 'lay_out', verb: 'inspect', parts: [occ(ready.id)], ...lend(['bar'], ['stop']) }, { id: 'look', verb: 'inspect', base: { result: 'lay_out' }, parts: [occ(ready.id)], ...lend(['stop', [0, 0, 20]]) }, slideOn('look', [occ(ready.id)])]);
+  const lent = ['js_lay_out', 'js_look', 'js_slide_on'].map(key => model.samples[0]?.states.get(key)?.context?.participants.map(member => member.kind === 'occurrence' ? [...member.sources, member.offset[2]] : []));
+  assert.deepEqual([codes, lent], [[], [[['bar', 0], ['stop', 0]], [['bar', 0], ['stop', 20]], [['bar', 0], ['stop', 20]]]]);
+});
+
 test('a build that has nothing to look at in one step of a scene keeps what was lent to it', () => {
   const ready = jig('ready'), { model } = compiled([{ id: 'bar', type: 'bar', at: [0, 0, 0] }, { id: 'stop', type: 'stop', at: [0, 0, 90] }, ready], [
     { id: 'lay_out', verb: 'inspect', parts: [occ(ready.id), occ('stop')], context: { participants: [{ id: 'bar', source: { part: occ('bar') } }], reason: 'What it slides onto' } },
