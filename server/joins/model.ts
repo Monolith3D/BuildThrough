@@ -4,6 +4,7 @@ import { isPhaseName, type PhaseName } from '../../core/primitives.js';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
+export const MISSING_NOTE = 'no note recorded here';
 export const GRAPH_FORMAT = 'monolith-join-graph-v2';
 export const SUPPLIED_TOUCH_MM = 0.1;
 export const AXES = ['x', 'y', 'z'] as const;
@@ -173,6 +174,7 @@ export interface Camera {
   orientationLink?: { join: string; transform: typeof LINK_TRANSFORMS[number] };
   cover?: Pick<Camera, 'view' | 'zoom' | 'focus'>;
   projection?: 'orthographic' | 'perspective';
+  approved?: { said: string; on: string };
   protected?: string;
   reason?: string;
   heads?: Record<string, HeadCamera>
@@ -299,7 +301,7 @@ const FIELDS = {
   selector: ['name', 'in', 'parent', 'position', 'occ', 'count', 'side', 'seatedIn', 'along', 'with', 'supplied'],
   input: ['part', 'result', 'count', 'in', 'origin', 'stack', 'carrier', 'axis', 'screw', 'how', 'leave', 'together', 'blind', 'held', 'short', 'threadedOnto', 'threadedInto', 'fit'],
   how: ['kind', 'dir', 'distance', 'spread', 'via', 'open', 'align', 'rock', 'thread'],
-  camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
+  camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection', 'approved'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
   stepPres: ['title', 'heads', 'classes', 'copies', 'body', 'camera', 'teaching', 'labels', 'phase', 'continues', 'spacing', 'layout'],
   context: ['participants', 'reason'],
@@ -326,7 +328,7 @@ export const statesUnit = (join: Pick<Join, 'verb' | 'base'> | undefined): boole
 export function borrowsScene(join: Pick<Join, 'id' | 'verb' | 'base'> | undefined, byId: Pick<ReadonlyMap<string, Pick<Join, 'id' | 'verb' | 'base'>>, 'get'>): boolean {
   for (let at = join, seen = new Set<string>(); at && !seen.has(at.id); at = at.base && 'result' in at.base ? byId.get(at.base.result) : undefined) {
     if (benchInspection(at)) return true;
-    if (at.verb !== 'actuate' && !inspectsUnit(at)) return false;
+    if (at.verb !== 'actuate') return false;
     seen.add(at.id);
   }
   return false;
@@ -463,7 +465,8 @@ export function normalizeCamera(value: unknown, join: string | undefined, proble
       return link;
     }],
     ['cover', v => normalizeCamera(v, join, problems, true)],
-    ['projection', v => v !== 'orthographic' && v !== 'perspective' ? shape(problems, join, 'camera.projection is orthographic or perspective') : rec['orientationLink'] !== undefined ? shape(problems, join, 'a linked camera plays its source\'s projection, edit its explicit source') : v],
+    ['projection', v => v !== 'orthographic' && v !== 'perspective' ? shape(problems, join, 'camera.projection is orthographic or perspective') : v],
+    ['approved', () => flatApproval(rec) ?? shape(problems, join, 'camera.approved is {said, on} beside projection "orthographic": the words that approved it for this step, and the day (YYYY-MM-DD)')],
     ['protected', nonEmptyString, 'camera.protected needs the reason for retaining this choice'],
     ['reason', nonEmptyString, 'camera.reason says why this step sets its own camera'],
     ['heads', v => {
@@ -505,6 +508,7 @@ export function normalizeChapters(value: unknown, problems: Problem[]): Record<s
     unknownFields(pref, ['camera', 'cover'], `stage ${name}`, problems);
     const camera = pref['camera'] === undefined ? undefined : normalizeCamera(pref['camera'], undefined, problems);
     if (camera?.cover) shape(problems, undefined, 'choose a stage cover by join id, not a default camera leaf');
+    if (camera?.projection) shape(problems, undefined, 'a projection belongs to one step, not to a stage');
     let cover: ChapterCamera['cover'];
     if (pref['cover'] !== undefined) {
       const raw = pref['cover'], choices: CoverChoice[] = [];
@@ -622,7 +626,13 @@ export function continuationOwner(graph: Pick<Graph, 'presentation'>, id: string
   }
   return owner;
 }
-export const cameraOwnsView = (camera: Camera | undefined): boolean => !!(camera && (camera.view !== undefined || camera.zoom !== undefined || camera.orientationLink || Object.values(camera.heads ?? {}).some(h => h.view !== undefined || h.zoom !== undefined)));
+export function flatApproval(camera: unknown): NonNullable<Camera['approved']> | null {
+  const { projection, approved } = isRecord(camera) ? camera : {};
+  if (projection !== 'orthographic' || !isRecord(approved) || !hasOnlyKeys(approved, ['said', 'on'])) return null;
+  const said = nonEmptyString(approved['said']), on = nonEmptyString(approved['on']), day = new Date(on ?? '');
+  return said && said !== MISSING_NOTE && on && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === on ? { said, on } : null;
+}
+export const cameraOwnsView = (camera: Camera | undefined): boolean => !!(camera && (camera.view !== undefined || camera.projection !== undefined || camera.zoom !== undefined || camera.orientationLink || Object.values(camera.heads ?? {}).some(h => h.view !== undefined || h.zoom !== undefined)));
 export function dimensionValues(space: { dimensions: readonly { min: number; max: number; step: number }[] } | undefined): number[] {
   const out = new Set<number>();
   for (const d of space?.dimensions ?? []) for (let v = d.min; d.step > 0 && v <= d.max; v += d.step) out.add(v);
@@ -649,7 +659,6 @@ export function cameraOf(graph: Pick<Graph, 'presentation'>, join: Pick<Join, 'i
   if (own?.orientationLink) {
     delete merged.view;
     delete merged.zoom;
-    delete merged.projection;
   }
   return merged;
 }
@@ -747,7 +756,7 @@ function instanceChoice(value: Json, where: string, problems: Problem[], join?: 
     ['origin', v => normalizeSelector(v, `${where}.origin`, problems, join)],
   ], problems, join);
   checkRules(problems, join, [
-    [value['origin'] !== undefined && (value['count'] !== undefined || value['in'] !== undefined), `${where}.origin binds the instances that started from the parts it names, count and in choose among all: use one or the other`],
+    [value['origin'] !== undefined && (value['count'] !== undefined || value['in'] !== undefined), `${where}.origin binds the one instance that started from the part it names, count and in choose among several: use one or the other`],
     [value['filter'] !== undefined, `${where}.filter is retired: a result is taken by whole instances, with count (which ones is derived from the geometry) or in (the CAD subassemblies they sit in), never by occurrence ids`],
   ]);
   return out;
@@ -758,7 +767,7 @@ function normalizeRef(value: unknown, where: string, problems: Problem[], join?:
     if (!isNonEmptyStr(value['result'])) return shape(problems, join, `${where}.result must be a join id or a branch name`);
     if (value['merge'] !== undefined) shape(problems, join, `${where}.merge is retired: a base is one part or one unit, the others arrive into it as inputs with their own how`);
     unknownFields(value, ['result', 'count', 'in', 'origin', 'filter', 'merge'], where, problems, join);
-    if (value['origin'] !== undefined && !binds) shape(problems, join, `${where}.origin binds the instances a base or a result input takes, a camera or context reference does not take instances`);
+    if (value['origin'] !== undefined && !binds) shape(problems, join, `${where}.origin binds the one instance a base or a result input takes, a camera or context reference does not take instances`);
     return { result: value['result'], ...instanceChoice(value, where, problems, join) };
   }
   const wrapped = isRecord(value) && 'part' in value;

@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import type { BuildGuide } from '../../core/guide.ts';
 import { must } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
+import { stillTighteningProblems } from '../../server/joins/compile_lint.ts';
 import type { Operation } from '../../server/joins/operations.ts';
+import { BitBuilder, type PartSet, PartTable } from '../../server/joins/part_set.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import { add, len, sub, transformDir, type Vec3 } from '../../server/joins/vec.ts';
 import { turnMatrix } from '../../server/joins/working.ts';
@@ -182,4 +184,30 @@ test('an unscrew backs a fastener out along its own axis, turning, and a retight
   const guide = played(model), out = pageOf(guide, 'js_loosen'), back = pageOf(guide, 'js_again');
   assert.deepEqual([went(out, 'screw1'), went(back, 'screw1')], [[[0, 0, 0], [0, 0, -4]], [[0, 0, -4], [0, 0, 0]]]);
   assert.ok([out, back].every(page => page.movesOf('occ|screw1').every(move => move.how.screw)));
+});
+
+test('a step that says to tighten a set screw is told unless the screw turns in its last millimetre', () => {
+  const parts: Part[] = [box('shaft', 'shaft', 0, 0, [8, 8, 60]), box('collar', 'collar'), { id: 'set', name: 'set screw', at: [8, 0, 0], size: [4, 3, 3], head: [1, 0, 0] }];
+  const fit = (held: boolean): Json => ({ id: 'fit', chapter: 'Collars', base: { part: { occ: ['shaft'] } }, inputs: [{ part: { occ: ['collar'] }, how: place('+z', 60) }, { part: { occ: ['set'] }, how: place('+x', 20), ...(held ? { held: true } : {}) }] });
+  const step = (id: string, last: Json, base = 'fit'): Json => ({ id, chapter: 'Collars', base: { result: base }, parts: [{ occ: ['set'] }], ...last }), turn: Json = { verb: 'retighten', distance: 1 };
+  const told = (steps: Json[], titles: Json, held = false) => {
+    const model = modelOf(design(parts), [fit(held), ...steps], { fit: { title: 'Slide on the collar' }, ...titles });
+    return { model, codes: compileGraph(model).warnings.filter(({ code }) => code === 'TIGHTENING_NOT_SHOWN').map(({ join }) => join) };
+  };
+  const looks = (title: string) => told([step('lock', { verb: 'inspect' })], { lock: { title } }).codes;
+  for (const title of ['Lock the shaft collar', 'Set the gap, tighten the set screw', 'Lock both pulleys']) assert.deepEqual(looks(title), ['lock'], title);
+  for (const title of ['Check rear access before tightening the set screw', 'Secure the wires with a zip tie', 'Lock the spool lever', 'Look at the lock nut', 'Set the gap, do not tighten the screw yet', 'Turn it over to tighten the screw', 'Tighten the belt around the pulley']) assert.deepEqual(looks(title), [], title);
+  const { model, codes } = told([step('lock', turn)], { lock: { title: 'Lock the shaft collar' } }, true), page = pageOf(played(model), 'js_lock');
+  assert.deepEqual([codes, went(page, 'set')], [[], [[1, 0, 0], [0, 0, 0]]]);
+  const look = step('look', { verb: 'inspect' }), lock = step('lock', turn, 'look'), title = 'Hold the gap and tighten the set screw';
+  assert.deepEqual(told([look, lock], { look: { title }, lock: { continues: 'look' } }, true).codes, [], 'the screw turns later in the same step');
+  assert.deepEqual(told([look, lock], { look: { title }, lock: { title: 'Lock the shaft collar' } }, true).codes, ['look'], 'the screw turns in a step of its own');
+});
+
+test('a step that says to tighten is told when nothing moves in one of its builds', () => {
+  const table = new PartTable(['set']), set = (...ids: string[]) => new BitBuilder(ids, table).freeze(), title = 'Tighten the set screw';
+  const told = (...rows: [follows: boolean, moving: (PartSet | undefined)[]][]): number => stillTighteningProblems(rows.map(([follows, moving]) => ({ join: 'lock', title, follows, moving }))).length;
+  assert.deepEqual([told([false, [set('set'), set('set')]]), told([false, [set('set'), set()]]), told([false, [set('set'), undefined]])], [0, 1, 0]);
+  assert.deepEqual([told([false, [set(), set()]], [true, [set('set'), set('set')]]), told([false, [set(), set()]], [true, [set('set'), undefined]])], [0, 1]);
+  assert.equal(told([false, [set()]], [false, [set()]]), 1, 'copies of a step are told with it');
 });

@@ -49,6 +49,19 @@ export function continuationProblems(graph: Graph, rows: readonly ContinuedRow[]
   return { errors, warnings };
 }
 
+const TIGHTENS = /(?<!\b(?:not|never|to|you|can) )\b(?:tighten\b.*\b(?:screw|bolt|nut|collar)|lock (?:the|its|both|each|all|one|two)\b.*\b(?:screw|bolt|nut|collar|pulley))s?\b/i;
+interface PlayedRow { join: string; title: string; follows: boolean; moving: readonly (PartSet | undefined)[] }
+export function stillTighteningProblems(rows: readonly PlayedRow[]): Problem[] {
+  const steps: [PlayedRow, ...PlayedRow[]][] = [], told = new Set<string>();
+  for (const row of rows) if (row.follows && steps.length) steps.at(-1)?.push(row); else steps.push([row]);
+  return steps.flatMap((step): Problem[] => {
+    const [{ join, title }] = step, still = TIGHTENS.test(title) && step.some(({ moving }) => moving.some((own, build) => own && step.every(row => !row.moving[build]?.size)));
+    if (!still || told.has(join)) return [];
+    told.add(join);
+    return [{ code: 'TIGHTENING_NOT_SHOWN', warning: true, join, message: `${join} ("${title}") says to tighten and nothing moves`, alternatives: ['put the screw in with held: true, and make this step a retighten of it with distance: 1, so it turns in the last millimetre', 'a set screw that is part of its collar or pulley in CAD needs a part of its own first'] }];
+  });
+}
+
 export function foldedHeadProblems(graph: Graph, join: Join, cls: number, folded: readonly number[]): Problem[] {
   const { heads } = presentationOf(graph, join.id), cameras = cameraOf(graph, join)?.heads;
   return folded.flatMap(head => [

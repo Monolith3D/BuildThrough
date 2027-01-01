@@ -1099,6 +1099,10 @@ function takeInstances(ctx: Ctx, join: Join, result: string, choice: { count?: n
   }
   const { in: within, origin } = choice;
   const scoped = within ? node.instances.filter(inst => inst.origin.some(id => matches(ctx, { in: within }, id))) : origin ? node.instances.filter(inst => inst.origin.some(id => matches(ctx, origin, id))) : node.instances;
+  if (origin && scoped.length > 1) {
+    fail(ctx, join, 'AMBIGUOUS_INSTANCE', `${where}: origin ${selectorText(origin)} names parts that started ${scoped.length} instances of ${result} (${scoped.map(inst => describeInstance(ctx, inst)).join(', ')}): it binds one whole instance, so which one is not decided`, { alternatives: ['name the one part its instance started from', 'take several instances with count or in'] });
+    return [];
+  }
   const free: Instance[] = [];
   for (const inst of scoped) {
     const prior = ctx.look(read.taken(`${result}|${inst.id}`));
@@ -1163,23 +1167,11 @@ function inspectionContext(ctx: Ctx, join: Join): ContextAt | undefined {
   }
   return participants.length ? { participants } : undefined;
 }
-const sceneContext = (ctx: Ctx, { base }: Join): ContextAt | undefined => {
-  const before = base && 'result' in base ? nodeOf(ctx, base.result) : undefined;
-  return before && (before.context ?? sceneContext(ctx, before.join));
-};
-const lentParts = (member: ContextMemberAt): string[] => member.kind === 'smart' ? [member.source] : member.sources;
-const lentWithout = (members: ContextMemberAt[], leaves: (member: ContextMemberAt, source: string) => boolean): ContextMemberAt[] => members.flatMap((member): ContextMemberAt[] => {
-  const sources = lentParts(member).filter(source => !leaves(member, source));
-  return !sources.length ? [] : member.kind === 'smart' ? [member] : [{ ...member, sources }];
-});
-function sceneWith(scene: ContextMemberAt[], own: ContextMemberAt[]): ContextMemberAt[] {
-  const placed = (member: ContextMemberAt, source: string): string => `${source}|${member.kind === 'smart' ? '' : member.offset.join()}`, shown = new Set(scene.flatMap(member => lentParts(member).map(source => placed(member, source))));
-  const added = lentWithout(own, (member, source) => shown.has(placed(member, source))), again = new Set(added.flatMap(lentParts));
-  return [...lentWithout(scene, (_, source) => again.has(source)), ...added];
-}
 const attachContext = (ctx: Ctx, join: Join, node: NodeModel, when = true): void => {
-  const participants = when ? sceneWith((node.lifetime === 'step' ? sceneContext(ctx, join)?.participants : undefined) ?? [], inspectionContext(ctx, join)?.participants ?? []) : [];
-  if (participants.length) node.context = { participants };
+  if (join.context && when) {
+    const c = inspectionContext(ctx, join);
+    if (c) node.context = c;
+  }
 };
 
 function expandJoin(ctx: Ctx, join: Join): NodeModel {
@@ -1352,6 +1344,8 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
       }
     }
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
+    const scene = node.lifetime === 'step' && !node.context && join.base && 'result' in join.base ? nodeOf(ctx, join.base.result)?.context : undefined;
+    if (scene) node.context = scene;
     return node;
   }
   if (join.verb === 'tool') {
@@ -2279,8 +2273,8 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
       bad('CYCLE', join.id, `${join.id} cannot use its own result`);
       continue;
     }
-    if (borrowsScene(byId.get(use.result), byId) && !((join.verb === 'actuate' || inspectsUnit(join)) && use.role === 'base')) {
-      bad('INSPECTION_HAS_NO_RESULT', join.id, benchInspection(byId.get(use.result)) ? `${use.result} is an inspection on the bench (shown, never built), so ${join.id} cannot continue or install it` : `${use.result} moves parts of a scene on the bench (shown, never built), so ${join.id} cannot continue or install it: only a further actuate or inspect continues it`, ['name the parts again in the join that builds them', `to work on a unit in its chain, move ${use.result} after the join whose unit it works on (it takes base: {result: <that join>}), then ${join.id} continues it`]);
+    if (borrowsScene(byId.get(use.result), byId) && !(join.verb === 'actuate' && use.role === 'base')) {
+      bad('INSPECTION_HAS_NO_RESULT', join.id, benchInspection(byId.get(use.result)) ? `${use.result} is an inspection on the bench (shown, never built), so ${join.id} cannot continue or install it` : `${use.result} moves parts of a scene on the bench (shown, never built), so ${join.id} cannot continue or install it: only a further actuate continues it`, ['name the parts again in the join that builds them', `to work on a unit in its chain, move ${use.result} after the join whose unit it works on (it takes base: {result: <that join>}), then ${join.id} continues it`]);
       continue;
     }
     const unfiltered = (uses.get(use.result) ?? []).find(prior => prior.join !== join.id);

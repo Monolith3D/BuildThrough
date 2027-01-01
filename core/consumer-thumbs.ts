@@ -149,7 +149,7 @@ function captureJob(session: ThumbnailSession, { page }: ThumbnailJob) {
   const cover = !!page.page.tile, previousCover = !!ST.coverRender;
   const giveBack = borrowView(session.W / session.H);
   let framed = page.index;
-  while (!cover && pages()[framed]?.follows && !pages()[framed]?.page.keyed) framed--;
+  while (!cover && pages()[framed]?.continues) framed--;
   setCursor('cur', framed);
   ST.coverRender = cover;
   try {
