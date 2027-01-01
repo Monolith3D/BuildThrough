@@ -15,9 +15,12 @@ export const BOX_MARGIN_MM = 0.05;
 const ACROSS_MM = 1;
 const PINCH_MM3 = 0.1;
 const START_STEP_MM = 0.1;
-type Common = { volume: number; small: number; area?: number };
+type Common = { volume: number; small: number; area?: number; fits?: boolean };
 const contradicted = (common: Common | undefined, depth: number): boolean => !!common && common.small > 0 && common.volume >= 0.999 * common.small && depth >= 0 && depth < 1e-6;
 const contradiction = (phase: string, [m, c]: [string, string]): string => `${phase}: the common solid of ${m} and ${c} says that one is wholly inside the other, and their surfaces do not overlap at all: not resolved, so not cleared`;
+const made = (c: Common | undefined): c is Common => !!c && c.volume >= 0 && c.small > 0 && (c.area ?? 0) >= 0;
+const thicknessOf = (c: Common): number => c.volume <= 0 ? 0 : (c.area ?? 0) > 0 ? 2 * c.volume / (c.area as number) : Infinity;
+const boxesPartWithin = (a: Box, b: Box, mm: number): boolean => a.max.some((max, i) => max - (b.min[i] as number) <= mm || (b.max[i] as number) - (a.min[i] as number) <= mm);
 export const BOUND_CAP_MM = 5;
 const FINDING_GRACE_MS = 0;
 const TRACE_SWEEP = !!process.env['JOINS_SWEEP_TRACE'];
@@ -69,7 +72,7 @@ export interface Probe {
   bound?(poses: Map<string, Pose>, pairs: [string, string][], within?: number, decide?: boolean): Promise<Map<string, number | DistanceBound>>
   advance?(from: Map<string, Pose>, to: Map<string, Pose>, pairs: [string, string][], starts: number[], continues: (Json | null)[], turn?: { axis: Vec3; origin: Vec3; angle: number; travel: Vec3 }): Promise<{ events: Map<string, AdvanceEvent>; calls: number }>
   depth?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, number>>
-  common?(poses: Map<string, Pose>, pairs: [string, string][]): Promise<Map<string, Common>>
+  common?(poses: Map<string, Pose>, pairs: [string, string][], within?: number): Promise<Map<string, Common>>
   others?: () => readonly Probe[];
   warm?(): void
 }
@@ -276,14 +279,13 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
     const graze = async (pr: [string, string], u0: number): Promise<Graze> => {
       if (!probe.depth || !probe.common) return { kind: 'entry', at: u0 };
       const k = pairKey(...pr), step = followOf(pr);
-      const entered = (c: Common): boolean => (c.volume <= 0 ? 0 : (c.area ?? 0) > 0 ? 2 * c.volume / (c.area as number) : Infinity) > TOUCH_MM || c.volume > ENTRY_FRACTION * c.small;
-      const unmade = (c: Common | undefined): boolean => !c || c.volume < 0 || c.small <= 0 || (c.area ?? 0) < 0;
+      const entered = (c: Common): boolean => thicknessOf(c) > TOUCH_MM || c.volume > ENTRY_FRACTION * c.small;
       const look = async (p: Probe, u: number): Promise<{ depth: number; c?: Common | undefined; b?: Map<string, number | DistanceBound> }> => {
         const posed = atU(u);
         const depth = (await (p.depth as NonNullable<Probe['depth']>)(posed, [pr])).get(k) ?? -1;
         if (depth < 0 || depth > TOUCH_MM) return { depth };
         const c = (await (p.common as NonNullable<Probe['common']>)(posed, [pr])).get(k);
-        return unmade(c) || entered(c as Common) || !(u > u0) || !p.bound ? { depth, c } : { depth, c, b: await p.bound(posed, [pr], TOUCH_MM) };
+        return !made(c) || entered(c) || !(u > u0) || !p.bound ? { depth, c } : { depth, c, b: await p.bound(posed, [pr], TOUCH_MM) };
       };
       let out: Graze = { kind: 'end' };
       const stop = (res: Graze): false => {
@@ -300,9 +302,9 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
         const c = seen.c;
         probes++;
         if (TRACE_SWEEP) traceSweep({ what: 'graze', phase: phase.label, pair: pr, u, depth, common: c ?? null });
-        if (unmade(c)) return stop({ kind: 'unchecked', why: `${phase.label}: the common volume of ${pr[0]} and ${pr[1]} could not be made` });
+        if (!made(c)) return stop({ kind: 'unchecked', why: `${phase.label}: the common volume of ${pr[0]} and ${pr[1]} could not be made` });
         if (contradicted(c, depth)) return stop({ kind: 'unchecked', why: contradiction(phase.label, pr) });
-        if (entered(c as Common)) return stop({ kind: 'entry', at: u0, overlap: `${round((c as Common).volume, 3)} mm3 of common material` });
+        if (entered(c)) return stop({ kind: 'entry', at: u0, overlap: `${round(c.volume, 3)} mm3 of common material` });
         if (u > u0) {
           const r = (await settle(atU(u), [pr], TOUCH_MM, seen.b)).get(k);
           if (r && !r.within) return stop({ kind: 'left', at: u, d: r.d });
@@ -354,6 +356,16 @@ export async function sweepWith(spec: SweepSpec, probe: Probe): Promise<SweepAns
             if (depth > maxMm + 1e-9) {
               found({ mover: m, partner: c, phase: pi, at: phaseUnit(phase, u), reason: `exceeding declared deflection: ${round(depth, 3)} mm overlap exceeds maxMm ${maxMm} mm` });
               break;
+            }
+            const moving = spec.box(m), other = partnerBox(spec, c);
+            if (!moving || !other || !boxesPartWithin(poseBox(moving, spec.hinge, poseAt(u)), other, maxMm)) {
+              const common = (await probe.common?.(atU(u), [[m, c]], maxMm + 1e-9))?.get(k);
+              if (TRACE_SWEEP) traceSweep({ what: 'bounded', phase: phase.label, pair: [m, c], u, depth, common: common ?? null });
+              probes++;
+              if (!made(common)) unchecked = `${phase.label}: the common volume of ${m} and ${c} could not be made`;
+              else if (contradicted(common, depth)) unchecked = contradiction(phase.label, [m, c]);
+              else if (!common.fits || thicknessOf(common) > maxMm + 1e-9) unchecked = `${phase.label}: ${m} and ${c} share ${round(common.volume, 3)} mm3 of material that is not shown to stay within maxMm ${maxMm} mm: not resolved, so not cleared`;
+              if (unchecked) break;
             }
             if (u >= span) {
               deflected.set(k, [m, c]);

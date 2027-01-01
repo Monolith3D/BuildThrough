@@ -203,3 +203,23 @@ test('author gaps 7 and 14: answers are kept per sweep, and a declaration that o
   writeAnswer('enclosure', removed.bare, { status: 'collision', probes: 1, findings: [{ m: 0, p: 0, phase: 0, at: 1 }], seat: [], deflection: [], thread: [], excusedNames: [] });
   assert.equal(testing.keptAnswer('enclosure', { key: 'nothing-kept-here', order: '', bare: removed.bare }), null, 'a collision under no declarations is never borrowed');
 });
+
+test('an allowance moved to another moving part, or freed of its limit, asks for another answer', async () => {
+  const { testing } = await import('../../server/joins/geometry.ts'), { buildModel } = await import('../../server/joins/resolve.ts');
+  scenario('allowance');
+  assert.equal((await write({ op: 'add', join: { id: 'frame', verb: 'reference', parts: [{ name: '*-2020-*', in: '*_Frame' }] } })).ok, true);
+  assert.equal((await write({ op: 'add', join: { id: 'unit', verb: 'given', parts: ['*_back_sheet', '*_seal_tape_back'] } })).ok, true);
+  assert.equal((await write({ op: 'add', join: { id: 'install', base: { result: 'frame' }, inputs: [{ result: 'unit', how: { kind: 'place', dir: '-y', distance: 400 } }] } })).ok, true);
+  const project = await loadProject('enclosure'), sm = buildModel(project, readGraph('enclosure')).samples.find(m => m.sample.label === 'FI 250x250x250'), op = sm?.operations.get('install')?.[0];
+  assert.ok(sm && op && op.movers.length > 1, 'a unit of several parts moves');
+  const movers = op.movers.map(id => project.occ.get(id)), names = [...new Set([...op.present].map(id => project.occ.get(id)?.name ?? ''))];
+  const keyWith = (n: number | null, limit?: number) => {
+    const part = n === null ? undefined : movers[n], was = part?.deflection;
+    if (part) part.deflection = { kind: 'flexure', into: names, ...(limit !== undefined ? { maxMm: limit } : {}) } as never;
+    try { return testing.keyOf(project, sm, seatCatalog(sm, project) as never, op, op.movers) as { key: string; bare: string }; }
+    finally { if (part) part.deflection = was ?? null; }
+  };
+  const [none, first, second, bounded] = [keyWith(null), keyWith(0), keyWith(1), keyWith(0, 1)];
+  assert.equal(new Set([none, first, second, bounded].map(k => k.key)).size, 4);
+  assert.deepEqual([first.bare, second.bare], [none.bare, none.bare], 'a clear that excused nothing still serves all of them');
+});

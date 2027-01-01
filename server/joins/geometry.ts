@@ -288,7 +288,7 @@ function sweepKeyOf(project: Project, sm: SampleModel, catalog: Catalog, piece: 
   const movers = [...piece.movers].sort(order);
   const partnerList = [...partners].sort(order);
   const sweptOrder = JSON.stringify({ movers: piece.movers.map(id => movers.indexOf(id)), partners: spec.present.filter(id => partners.has(id)).map(id => partnerList.indexOf(id)) });
-  const flags = partnerList.map(c => `${spec.turnsInto.has(c) ? 't' : ''}${movers.some(m => spec.deflects(m, c)) ? 'd' : ''}`);
+  const flags = partnerList.map(c => `${spec.turnsInto.has(c) ? 't' : ''}${movers.map((m, i) => spec.deflects(m, c) ? `d${i}` : '').join('')}`);
   const dir = (v: Vec3): Vec3 => roundVec(transformDir(inv, v), 4), op = piece.op;
   const axis = op.threadAxis ?? (op.screw ? sm.sample.seat(op.movers[0] ?? '')?.fastener?.axis : undefined);
   const screwAxis = axis ? transformDir(op.rotations?.get(op.movers[0] ?? '')?.matrix ?? IDENTITY, axis) : null;
@@ -306,7 +306,7 @@ function sweepKeyOf(project: Project, sm: SampleModel, catalog: Catalog, piece: 
     screw: screwAxis ? dir(screwAxis) : null, end: spec.end ? [dir(spec.end.offset), round(spec.end.angle, 6)] : null,
   }));
   const key = hashOf(flags);
-  return { key, order: sweptOrder, ordered: sha256(`${key}|${sweptOrder}`), bare: hashOf(flags.map(f => f.replace('d', ''))), movers, partners: partnerList };
+  return { key, order: sweptOrder, ordered: sha256(`${key}|${sweptOrder}`), bare: hashOf(flags.map(f => f.replace(/d\d+/g, ''))), movers, partners: partnerList };
 }
 
 const ABSENT_MARGIN_MM = 1;
@@ -592,7 +592,7 @@ function meshProbe(project: Project, sm: SampleModel, g: BuildGeometry, sourcePo
   return {
     bound: async (poses, pairs, within, decide) => byPair(pairs, await run(() => distanceBounds(project, sm.sample, g, pairs, sourcePoses(poses), BOUND_CAP_MM, timeout(), within, decide))),
     depth: async (poses, pairs) => byPair(pairs, (await run(() => distanceDepth(project, sm.sample, g, pairs, sourcePoses(poses), timeout()))).map(v => v ?? -1)),
-    common: async (poses, pairs) => byPair(pairs, (await run(() => distanceCommon(project, sm.sample, g, pairs, sourcePoses(poses), timeout()))).map(v => v ?? { volume: -1, small: -1 })),
+    common: async (poses, pairs, within) => byPair(pairs, (await run(() => distanceCommon(project, sm.sample, g, pairs, sourcePoses(poses), timeout(), within))).map(v => v ?? { volume: -1, small: -1 })),
     advance: async (from, to, pairs, starts, continues, turn) => {
       const inSource = turn ? { axis: toSource(g, turn.axis), center: pointToSource(g, turn.origin), angle: turn.angle, travel: toSource(g, turn.travel) } : undefined;
       const { events, calls } = await run(() => distanceAdvance(project, sm.sample, g, pairs, starts, continues, sourcePoses(from), sourcePoses(to), TOUCH_MM, BOUND_CAP_MM, inSource, timeout()));

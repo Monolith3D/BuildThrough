@@ -346,18 +346,23 @@ def winding(mesh, points):
     return out
 
 
-def point_mesh_distance(mesh, p):
-    best = lambda tris: float(np.sqrt(point_triangle_d2(np.broadcast_to(p, (len(tris), 3)), tris[:, 0], tris[:, 1], tris[:, 2]).min()))
+def nearest_triangle(mesh, p):
+    def best(tris):
+        d2 = point_triangle_d2(np.broadcast_to(p, (len(tris), 3)), tris[:, 0], tris[:, 1], tris[:, 2])
+        return float(np.sqrt(d2.min())), int(d2.argmin())
     if mesh.centre_tree is not None and len(mesh.order):
         lim = float(mesh.centre_tree.query(p, k=1)[0]) + MARGIN
         idx = mesh.padded[np.nonzero(_gap(mesh.block_lo, mesh.block_hi, p[None, :], p[None, :]) <= lim)[0]].reshape(-1)
         idx = idx[idx >= 0]
         idx = idx[_gap(mesh.lo[idx], mesh.hi[idx], p[None, :], p[None, :]) <= lim]
         if len(idx):
-            d = best(mesh.tris[idx])
+            d, n = best(mesh.tris[idx])
             if d <= lim:
-                return d
+                return d, int(idx[n])
     return best(mesh.tris)
+
+
+def point_mesh_distance(mesh, p): return nearest_triangle(mesh, p)[0]
 
 
 def _inside_distances(A, pts, tries=8, deadline=None):
