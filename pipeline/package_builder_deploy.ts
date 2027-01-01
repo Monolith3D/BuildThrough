@@ -513,7 +513,8 @@ interface CopyOptions {
   bundleSettings?: Dict | null;
   settings?: Dict | null;
   flags?: Record<string, boolean> | null;
-  everyStage?: boolean
+  everyStage?: boolean;
+  sizerOf?: (file: string | undefined) => ShapeSizer | null
 }
 
 export function checkPartAppearances(root: string, source: string, bundled: string): void {
@@ -566,7 +567,10 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     for (const id of shipped.stages) say(`  stage left out: ${datasetId}: ${id} not released`);
     const state = deployScope.surfaceState(datasetId, settings, flags);
     const surfaceFiles = deployScope.surfaceProjectFiles(state).map(name => path.join(paths.root, name)).filter(item => fs.existsSync(item));
-    profilesNeeded ||= isFilled(row.sizes) || (surfaceFiles.length > 0 && state['builder.step-download'] === true) || fs.existsSync(path.join(paths.root, folderName('members')));
+    const stepDownload = state['builder.step-download'] === true;
+    const hardwareOutsideModel = options.sizerOf?.(row.sizes as string | undefined)?.calculatesShapes === true;
+    partStepsNeeded ||= stepDownload && hardwareOutsideModel;
+    profilesNeeded ||= isFilled(row.sizes) || (surfaceFiles.length > 0 && stepDownload) || fs.existsSync(path.join(paths.root, folderName('members')));
     const faceGroups = path.join(paths.root, folderName('faceGroups'));
     if (sourceHashes?.has(faceGroups) && fs.existsSync(faceGroups) !== (sourceHashes.get(faceGroups) !== null)) throw new OperationError('source changed after provenance validation: face_groups.json presence');
     const smartObjects = path.join(paths.root, folderName('smartObjects'));
@@ -589,14 +593,14 @@ export async function copyProjectData(outDir: string, registry: Registry, option
         if (!generated) continue;
         if (kind === 'frameHardware') {
           required.push(file, ...profileFiles(packagerConfig.ROOT));
-          partStepsNeeded ||= state['builder.step-download'] === true;
+          partStepsNeeded ||= stepDownload;
         }
         else if (fs.existsSync(file)) required.push(file);
       } else if (typeof ships !== 'string' && surfaceFiles.includes(file)) required.push(file);
       if (kind === 'smartObjects') required.push(...sceneAssets.files);
     }
     if (isFilled(row.sizes)) required.push(path.join(paths.root, String(row.sizes)));
-    if (state['builder.step-download'] === true) {
+    if (stepDownload) {
       const partLibrary = row.stepAdapter === 'part-library';
       const cadFile = dsreg.datasetFile(paths, 'cadSources');
       if (partLibrary && (!cadFile || !fs.existsSync(cadFile))) throw new OperationError(`${datasetId}: part-library STEP download requires cad_sources.json`);
@@ -1998,7 +2002,7 @@ async function buildBundleImpl(outDir: string, datasets: string[] | null, option
       for (const name of HTML_PAGES) fs.writeFileSync(path.join(outDir, name), pluginsPage(fs.readFileSync(path.join(outDir, name), 'utf8'), plugins));
     }
     writeJson(registryFile(outDir), registry);
-    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry, sizerFor), bundleSettings, settings, flags, everyStage: includeDisabled });
+    let data = await copyProjectData(outDir, registry, { removedFields, sourceHashes: validateSourceProvenance(registry, sizerFor), bundleSettings, settings, flags, everyStage: includeDisabled, sizerOf: sizerFor });
     data.push(...copyPairs(outDir, projects, await buildsOf(registry), undefined, assembliesOf(registry)));
     if (options.pages) data.push(...copyDownloadPages(outDir, options.pages));
     if (options.cardFilms) data.push(...copyCardFilms(outDir, options.cardFilms, bundleSettings.cardFilms as Record<string, CardFilm>));

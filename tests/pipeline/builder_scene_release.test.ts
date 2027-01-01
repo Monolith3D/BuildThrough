@@ -10,6 +10,7 @@ import * as packager from '../../pipeline/package_builder_deploy.ts';
 import type { Guide, GuideCart, GuidePage } from '../../core/guide.ts';
 import { guideOf as named } from '../../core/guide.support.ts';
 import { projectSceneAssets } from '../../server/scene_assets.ts';
+import { PART_STEP_DIR, STANDARD_COMPONENTS_ENV } from '../../server/standard_components.ts';
 import { parse } from '../../server/storage_json.ts';
 
 const { playedScenes, projectSceneDescriptors } = packager;
@@ -201,6 +202,22 @@ test('a real copy carries the scene its pages play and the sizes the project nam
     write(path.join(base, 'size_recipe.json'), {});
     await pack();
     assert.deepEqual(['thickness.json', 'size_recipe.json'].map(name => fs.existsSync(path.join(bundle, 'variants/projects/sample', name))), [true, false]);
+    // Hardware of calculated shapes is in no STEP of the project: its download gets the packs, and no other project brings them.
+    const standard = path.join(root, 'standard-components'), named = process.env[STANDARD_COMPONENTS_ENV], index = path.join(bundle, PART_STEP_DIR, 'nuts.json');
+    write(path.join(standard, 'catalogue.json'), { parts: {} });
+    write(path.join(standard, 'packs/nuts.json'), { toleranceMm: 0.1, parts: {} });
+    process.env[STANDARD_COMPONENTS_ENV] = standard;
+    try {
+      for (const [calculatesShapes, offered] of [[false, true], [true, false], [true, true]] as const) {
+        await packager.copyProjectData(bundle, sized, {
+          settings: { phaseSurfaces: { sample: { 'builder.step-download': offered } } }, flags: { deliverables: true }, bundleSettings: {}, everyStage: true,
+          sizerOf: file => file === 'thickness.json' ? { calculatesShapes, problems: () => [] } : null,
+        });
+        assert.equal(fs.existsSync(index), calculatesShapes && offered, `calculated ${calculatesShapes}, download ${offered}`);
+      }
+    } finally {
+      if (named === undefined) delete process.env[STANDARD_COMPONENTS_ENV]; else process.env[STANDARD_COMPONENTS_ENV] = named;
+    }
     fs.rmSync(path.join(base, 'thickness.json'));
     await assert.rejects(pack, /declared file missing: .*thickness\.json/);
   } finally {
