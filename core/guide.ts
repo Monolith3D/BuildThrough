@@ -200,6 +200,8 @@ export class BuildPage {
     return this.memo[name] ??= (here => new Set(this.guide.parts(own).filter(part => here.has(part))))(new Set([...this.shows, ...this.opens]));
   }
   view(cover = false): PageView | null { return (cover && this.page.cover ? this.page.cover.view : this.page.view) ?? null; }
+  keepsCameraOf(shown: BuildPage | null | undefined): boolean { return !!shown && !this.page.keyed && this.view()?.projection === shown.view()?.projection; }
+  get continues(): boolean { return this.follows && this.keepsCameraOf(this.guide.pages[this.index - 1]); }
 }
 
 export class BuildGuide {
