@@ -184,7 +184,7 @@ test('a copies step is laid out for the view it shows, which is that of the step
   assert.ok(onScreen(gridOf(copyOf(railsOf(3, 'RIGHT+TOP'))), 2, view('RIGHT+TOP')).every(([x]) => x > 0), 'to the right, where the default grid ran left');
 });
 
-const authored = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
+const authored: NonNullable<CopyLayout['authored']> = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
 test('a grid or a single row its author wrote is kept as written, whatever the view', () => {
   for (const seen of ['TOP', 'RIGHT+TOP']) {
     assert.deepEqual(gridOf(copyOf(railsOf(4, seen, authored))), authored);

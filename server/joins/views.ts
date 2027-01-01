@@ -36,7 +36,7 @@ export function viewAlternatives(face: GizmoFace = 'BOTTOM'): string[] {
 
 const LEVEL_SIN = 0.02;
 export function sideAcross(view: PageView, long: Vec3, side: Vec3, face: GizmoFace = 'BOTTOM'): PageView {
-  const from = viewTurn(view) as Quat, seen = (q: readonly number[], axis: Vec3): [number, number] => { const { right, up } = viewBasis(q); return [Math.abs(dot(axis, right)), Math.abs(dot(axis, up))]; };
+  const from = viewTurn(view), seen = (q: readonly number[], axis: Vec3): [number, number] => { const { right, up } = viewBasis(q); return [Math.abs(dot(axis, right)), Math.abs(dot(axis, up))]; };
   const apart = (q: readonly number[]): boolean => Math.hypot(...seen(q, side)) > LEVEL_SIN;
   if (Math.min(...seen(from, long)) < LEVEL_SIN && apart(from)) return view;
   const level = groundViews(face).map(name => gizmoView(name) ?? from).filter(q => { const [x, y] = seen(q, long); return x > 1 - LEVEL_SIN && y < LEVEL_SIN && apart(q) && !fromBelowBench(q, benchUp(face)); });
