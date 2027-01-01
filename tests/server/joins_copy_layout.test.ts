@@ -122,7 +122,7 @@ test('from every view above the bench, on every face, long units lie side by sid
 test('a page turns for its long side only when every unit on it has the same one, and a written gap stays as written', () => {
   const lies = (unit: Vec3, more: Partial<CopyLayout> = {}): CopyLayout => ({ axes: [[1, 0, 0], [0, -1, 0]], steps: [numAt(unit, 0) + 10, numAt(unit, 1) + 10], unit, gap: 10, parts: [], ...more });
   const along = lies([14, 104, 30]), across = lies([104, 14, 30]);
-  assert.deepEqual([[along], [along, along], [along, across], [along, lies([30, 30, 5])], [along, { ...along, authored }], []].map(own => commonSides(own)?.[0] ?? null), [[0, -1, 0], [0, -1, 0], null, null, null, null]);
+  assert.deepEqual([[along], [along, along], [along, across], [along, lies([30, 30, 5])], [along, lies([14, 104, 30], { authored: { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 } })], []].map(own => commonSides(own)?.[0] ?? null), [[0, -1, 0], [0, -1, 0], null, null, null, null]);
   const corner = view('RIGHT+TOP'), gaps = (layout: CopyLayout): number[] => copyAt(must(copyGridFor(layout, 1, corner), 'grid'), 1).flatMap((n, i) => n ? [Math.abs(n) - numAt(layout.unit, i)] : []);
   assert.ok(numAt(gaps(along), 0) > 10, 'the next one is moved further until both are seen');
   assert.deepEqual(gaps({ ...along, spaced: true }), [10]);
@@ -184,7 +184,7 @@ test('a copies step is laid out for the view it shows, which is that of the step
   assert.ok(onScreen(gridOf(copyOf(railsOf(3, 'RIGHT+TOP'))), 2, view('RIGHT+TOP')).every(([x]) => x > 0), 'to the right, where the default grid ran left');
 });
 
-const authored: NonNullable<CopyLayout['authored']> = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
+const authored = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
 test('a grid or a single row its author wrote is kept as written, whatever the view', () => {
   for (const seen of ['TOP', 'RIGHT+TOP']) {
     assert.deepEqual(gridOf(copyOf(railsOf(4, seen, authored))), authored);
