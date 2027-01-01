@@ -31,7 +31,7 @@ const fileSize = (b: number): string => b < 1024 ? b + ' B' : b < 1048576 ? Math
 const fileStem = (t: string): string => t.trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 const fileBase = (filePath: string): string => filePath.slice(filePath.lastIndexOf('/') + 1);
 const pageCrumbs = (label: string) => [{ label: 'All projects', onClick: () => leaveForProjects(), href: safeProjectsHomeAddress() }, { label }];
-const fileFlag = (name: string, link = '', archive = ''): string => flagHTML({ surface: 'download_file', spot: 'file:' + (archive && archive + '/') + name, label: name, about: { file: name, link } }, { room: '.pkgrow' });
+const fileFlag = (name: string, link = '', download = ''): string => flagHTML({ surface: 'download_file', spot: 'file:' + (download && download + '/') + name, label: name, about: { file: name, link } }, { room: '.pkgrow' });
 const linkRowHTML = (link: { label: string; href: string; note?: string }): string =>
   '<div class="pkgrow pkgitem">' + (EXTERNAL_HREF.test(link.href) ? externalLinkHTML(link.href, link.label) : '<a href="' + esc(link.href) + '">' + esc(link.label) + '</a>')
   + (link.note ? '<div class="delivnote">' + esc(link.note) + '</div>' : '') + fileFlag(link.label, link.href) + '</div>';
@@ -46,7 +46,7 @@ function triggerFileDownload(file: DownloadFile): void {
 }
 
 const fileMetaRowsHTML = (file: DownloadFile): string =>
-  '<div class="pkgrow pkgmeta">Archive<span>' + esc(fileBase(file.path)) + fileFlag(fileBase(file.path)) + '</span></div>'
+  '<div class="pkgrow pkgmeta">File<span>' + esc(fileBase(file.path)) + fileFlag(fileBase(file.path)) + '</span></div>'
   + '<div class="pkgrow pkgmeta">Size<span>' + esc(fileSize(file.bytes)) + '</span></div>'
   + '<div class="pkgrow pkgsum">SHA-256<code>' + esc(file.sha256) + '</code></div>';
 
@@ -105,7 +105,7 @@ function populateFileDeliverables(page: DownloadPage): void {
   const first = files[0];
   if (first && pkgSec && pkgList && dlPkg) {
     if (pkgHeading) pkgHeading.innerHTML = esc(files.length === 1 ? 'Download package' : first.name) + ' <span id="pkgCount" class="delivc">' + esc(fileSize(first.bytes)) + '</span>';
-    if (pkgNote) pkgNote.textContent = first.note || 'Verified archive ready to download.';
+    if (pkgNote) pkgNote.textContent = first.note || 'Verified file ready to download.';
     pkgList.classList.add('pkglist');
     pkgList.replaceChildren(htmlFragmentEl(fileMetaRowsHTML(first)));
     dlPkg.disabled = false;
@@ -116,22 +116,22 @@ function populateFileDeliverables(page: DownloadPage): void {
     sideCol.hidden = true;
   }
 
-  const archivesWithContents = files.filter(file => file.contents?.length);
+  const withContents = files.filter(file => file.contents?.length);
   if (bomSec) bomSec.hidden = !files.length;
   if (bomSec && bomHeading && bomNote && bomTable) {
-    if (archivesWithContents.length === 1 && archivesWithContents[0]?.contents) {
-      const entries = archivesWithContents[0].contents;
-      bomHeading.innerHTML = 'In the archive <span id="bomCount" class="delivc">' + esc(plural(entries.length, 'file')) + '</span>';
-      bomNote.textContent = 'Extract the archive and keep these files together in one folder.';
+    if (withContents.length === 1 && withContents[0]?.contents) {
+      const entries = withContents[0].contents;
+      bomHeading.innerHTML = 'In the download <span id="bomCount" class="delivc">' + esc(plural(entries.length, 'file')) + '</span>';
+      bomNote.textContent = 'Extract the download and keep these files together in one folder.';
       bomTable.classList.add('pkglist');
       bomTable.replaceChildren(htmlFragmentEl(entries.map(entry =>
         '<div class="pkgrow pkgitem"><code>' + esc(entry.name) + '</code>' + (entry.note ? '<div class="delivnote">' + esc(entry.note) + '</div>' : '') + fileFlag(entry.name) + '</div>',
       ).join('')));
-    } else if (archivesWithContents.length > 1) {
-      const total = archivesWithContents.reduce((sum, file) => sum + (file.contents?.length || 0), 0);
-      bomHeading.innerHTML = 'In the archives <span id="bomCount" class="delivc">' + esc(plural(total, 'file')) + '</span>';
-      bomNote.textContent = 'Contents listed for each downloadable archive.';
-      bomTable.replaceChildren(htmlFragmentEl(archivesWithContents.map(file => {
+    } else if (withContents.length > 1) {
+      const total = withContents.reduce((sum, file) => sum + (file.contents?.length || 0), 0);
+      bomHeading.innerHTML = 'In the downloads <span id="bomCount" class="delivc">' + esc(plural(total, 'file')) + '</span>';
+      bomNote.textContent = 'Contents listed for each download.';
+      bomTable.replaceChildren(htmlFragmentEl(withContents.map(file => {
         const entries = file.contents || [];
         return '<details class="bomcat" open><summary><span class="bcname">' + esc(fileBase(file.path)) + '</span><span class="bccount">' + esc(plural(entries.length, 'file')) + '</span></summary>'
           + '<div class="pkglist">' + entries.map(entry => '<div class="pkgrow pkgitem"><code>' + esc(entry.name) + '</code>' + (entry.note ? '<div class="delivnote">' + esc(entry.note) + '</div>' : '') + fileFlag(entry.name, '', fileBase(file.path)) + '</div>').join('') + '</div></details>';
