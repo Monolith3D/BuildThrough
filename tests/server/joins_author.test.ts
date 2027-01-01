@@ -53,6 +53,17 @@ test('author gap 1: an early branch continued twice is walked in order, every jo
   assert.equal(walk.length, 5);
 });
 
+test('a look that adds borrowed parts to a scene is refused when it is written, and nothing is saved', async () => {
+  scenario('scene-context');
+  const lent = (name: string): Json => ({ participants: [{ id: 'lent', source: { part: { name } } }], reason: 'What it stands on' });
+  assert.equal((await write({ op: 'add', join: { id: 'lay_out', verb: 'inspect', chapter: 'Walls', parts: [{ name: '*_seal_tape_back' }], context: lent('*_back_sheet') } })).ok, true);
+  const look = { id: 'look', verb: 'inspect', base: { result: 'lay_out' }, parts: [{ name: '*_seal_tape_back' }] }, refused = await write({ op: 'add', join: { ...look, context: lent('*_wall_sheet_L') } });
+  assert.deepEqual([refused.ok, codes(refused)], [false, ['CONTEXT_OF_A_SCENE']], why(refused));
+  assert.deepEqual(readGraph('enclosure').joins.map(({ id }) => id), ['lay_out']);
+  const kept = await write({ op: 'add', join: look });
+  assert.equal(kept.ok, true, why(kept));
+});
+
 test('a bench inspection moved after a join becomes stationary work in that unit\'s chain, and the refusals point there', async () => {
   scenario('stationary');
   const add = async (join: Json) => { const r = await write({ op: 'add', join }); assert.equal(r.ok, true, why(r)); };
