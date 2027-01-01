@@ -83,8 +83,7 @@ beside that build, which stays out of Configure, the parts list and the download
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
 - **Join:** removes `inputs` outward (`how.dir`) from `base` (`rest`, part, or unit) to form `result`.
-- **Twins:** alike units are one join a side, all in `base` and `origin`.
-- **Scene:** `inspect`/`actuate` on a `result` keep its parts.
+- **Scene:** `inspect`/`actuate` on a `result` keep its parts. Alike units share one join.
 - **Unit:** removed whole, built on one bench face (`rests`, its camera floor), and installed whole.
 - **Stage:** joins played together in `walk` order. A join names its stage in the field `chapter`.
 
@@ -128,7 +127,7 @@ Backticked ops are commands: `bt check <project> <join>`. `bt ops` lists them, `
 ## Physical rules
 
 - Fasten nuts straight away. Never carry, turn, or swing loose hardware, and keep loose parts on an upward face.
-- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
+- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. The screen shows the turns that fit one move. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
 - Fit spacers and inserts into printed parts during preparation.
 - Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and mark modelling helpers in the matrix.
 

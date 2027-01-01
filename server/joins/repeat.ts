@@ -1,4 +1,4 @@
-import type { Arrival, GraphModel, Instance, NodeModel, SampleModel } from './resolve.ts';
+import type { Arrival, Instance, NodeModel, SampleModel } from './resolve.ts';
 import { registryRow, type Project, type Sample, type Seat } from './project.ts';
 import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
@@ -19,6 +19,7 @@ const POSITION_MM = 0.1;
 const ANGLE_RAD = Math.PI / 180;
 const CONTACT_MM = 0.05;
 const SIDEWAYS = 0.15;
+const MAX_ROUND = 8000;
 const IDENTITY: Mat = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
 const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const symmetryLibs = new WeakMap<Project, { mesh: GeometryMeshes | null; matches: Map<string, boolean> }>();
@@ -78,7 +79,8 @@ const facesOnly = (raw: Float64Array): Float64Array => raw.filter((_, i, all) =>
   const n = i - i % 9, p = (k: number): Vec3 => [all[n + k] ?? NaN, all[n + k + 1] ?? NaN, all[n + k + 2] ?? NaN];
   return !(len(cross(sub(p(3), p(0)), sub(p(6), p(0)))) <= 1e-10);
 });
-function sameReach(points: Float64Array, left: Mat, right: Mat): boolean {
+function sameReach(raw: Float64Array, left: Mat, right: Mat, within: number): boolean {
+  const points = memoWeak(facedPoints, raw, () => facesOnly(raw));
   const reach = (row: number[]): [number, number] => {
     const [a = 0, b = 0, c = 0, d = 0] = row;
     let min = Infinity, max = -Infinity;
@@ -91,12 +93,12 @@ function sameReach(points: Float64Array, left: Mat, right: Mat): boolean {
   };
   return [0, 1, 2].every(axis => {
     const [min, max] = reach(at(left, axis)), [low, high] = reach(at(right, axis));
-    return Math.abs(min - low) <= PRECISION_MM && Math.abs(max - high) <= PRECISION_MM;
+    return Math.abs(min - low) <= within && Math.abs(max - high) <= within;
   });
 }
 
 function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
-  if (!raw.length || raw.length % 9 || !sameReach(memoWeak(facedPoints, raw, () => facesOnly(raw)), left, right)) return false;
+  if (!raw.length || raw.length % 9 || !sameReach(raw, left, right, PRECISION_MM)) return false;
   const a = placedTriangles(raw, left), b = placedTriangles(raw, right);
   if (!a.length || !b.length) return false;
   let work = 0;
@@ -120,20 +122,25 @@ function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
   return covers(a, b) && covers(b, a);
 }
 
-function turnAxis(turn: Mat): { axis: Vec3; centre: Vec3 } | null {
+function turnLine(turn: Mat): { axis: Vec3; centre: Vec3 } | null {
   const [[a = 0, b = 0, c = 0, x = 0] = [], [d = 0, e = 0, f = 0, y = 0] = [], [g = 0, h = 0, i = 0, z = 0] = []] = turn, skew: Vec3 = [h - f, c - g, d - b], twist = len(skew), trace = a + e + i, move: Vec3 = [x, y, z];
   if (dot(cross([a, d, g], [b, e, h]), [c, f, i]) < 0 || (twist <= 1e-3 && trace > 1)) return null;
   const axis = twist > 1e-3 ? unit(skew) : unit(([[a + 1, d, g], [b, e + 1, h], [c, f, i + 1]] as Vec3[]).reduce((most, column) => len(column) > len(most) ? column : most));
-  const across = cross(axis, move), cot = twist > 1e-3 ? (1 + trace) / twist : 0;
-  return Math.abs(dot(axis, move)) > POSITION_MM ? null : { axis, centre: scale(add(sub(move, scale(axis, dot(axis, move))), scale(across, cot)), 0.5) };
+  return { axis, centre: scale(add(sub(move, scale(axis, dot(axis, move))), scale(cross(axis, move), twist > 1e-3 ? (1 + trace) / twist : 0)), 0.5) };
 }
 
-function turnedAboutItself(raw: Float64Array, turn: Mat): boolean {
-  const about = raw.length ? turnAxis(turn) : null;
-  return !!about && placedTriangles(raw, IDENTITY).every(({ points, normal }) => points.every(point => {
-    const sideways = cross(about.axis, sub(point, about.centre)), radius = len(sideways);
+function turnedOntoItself(raw: Float64Array, turn: Mat): boolean {
+  const line = raw.length <= 9 * MAX_ROUND && sameReach(raw, IDENTITY, turn, POSITION_MM) ? turnLine(turn) : null, triangles = line ? placedTriangles(raw, IDENTITY) : [];
+  if (!line || !triangles.length || !triangles.every(({ points, normal }) => points.every(point => {
+    const sideways = cross(line.axis, sub(point, line.centre)), radius = len(sideways);
     return radius < POSITION_MM || Math.abs(dot(normal, sideways)) <= SIDEWAYS * radius;
-  }));
+  }))) return false;
+  const corners = new Map(triangles.flatMap(({ points }) => points.map(point => [point.join(), point] as const))), heightOf = (point: Vec3): number => dot(line.axis, point);
+  const flats = triangles.map(({ points }) => ({ flat: Float64Array.from(points.flat()), low: Math.min(...points.map(heightOf)) - POSITION_MM, high: Math.max(...points.map(heightOf)) + POSITION_MM }));
+  return [...corners.values()].every(corner => {
+    const point = transformPoint(turn, corner), height = heightOf(point);
+    return flats.some(({ flat, low, high }) => height >= low && height <= high && triangleSquared(point, flat, 0) <= POSITION_MM ** 2);
+  });
 }
 
 export function sameGeometryPlacement(project: Project, geometry: string, left: Mat, right: Mat): boolean {
@@ -150,7 +157,7 @@ export function sameGeometryPlacement(project: Project, geometry: string, left: 
   const known = library.matches.get(key);
   if (known !== undefined) return known;
   const mesh = library.mesh(geometry);
-  const same = !!mesh && (turnedAboutItself(mesh.tris, turn) || surfaceEquivalent(mesh.tris, left, right));
+  const same = !!mesh && (turnedOntoItself(mesh.tris, turn) || surfaceEquivalent(mesh.tris, left, right));
   if (library.matches.size >= MAX_MEMOS) {
     const first = library.matches.keys().next().value;
     if (first !== undefined) library.matches.delete(first);
@@ -418,27 +425,3 @@ function readCopies(model: Typed, node: NodeModel, movable: PartSet, now: Copies
 }
 
 export const isCopy = (copies: Copies | undefined, join: string, instance: string, order: number): boolean => !!copies && (copies.instances.has(instanceKey(join, instance)) || copies.windows.has(windowKey(join, instance, order)));
-
-export function repeatedUnits({ project, samples, chapterOf }: Pick<GraphModel, 'project' | 'samples' | 'chapterOf'>): string[][] {
-  const checked = new Set([...project.checkSamples.values()].map(({ key }) => key)), groupOf = new Map<string, string[]>(), baseOf = new Map<string, string>(), apart = new Set<string>(), typesOf = (parts: readonly string[]): string => parts.map(part => repeatPartType({ project }, part)).sort().join();
-  for (const { sample, walk, nodes, frames } of samples) {
-    if (!checked.has(sample.key)) continue;
-    const last = new Map<string, Arrival>(), built = new Map<string, { join: string; inst: Instance }[]>(), seat: SeatOf = part => sample.seat(part);
-    for (const join of walk) {
-      const node = nodes.get(join), inst = node?.instances[0];
-      noteArrivals(last, node);
-      if (node?.join.verb !== 'join' || !inst?.arrivals.length || node.instances.some(({ id }) => frames.get(id)?.kind !== 'bench')) continue;
-      const main = inst.origin[0] ?? '', same = into(built, JSON.stringify([chapterOf.get(join), ...[inst.baseParts, inst.startParts, inst.partsAfter].map(typesOf)]), () => []);
-      if (node.join.base && 'result' in node.join.base) baseOf.set(join, node.join.base.result);
-      const known = groupOf.get(join), first = same.find(({ join: other, inst: { origin: [from = ''], partsAfter }, inst: rep }) => {
-        const pair = `${other}|${join}`, one = !!known && groupOf.get(other) === known;
-        if (one || apart.has(pair)) return one;
-        return !unitMotionsDiffer(seat, rep, inst, from, main) && !differences({ project }, seat, partsAfter, inst.partsAfter, from, main, last).differs.length || !apart.add(pair);
-      });
-      if (!first) { same.push({ join, inst }); continue; }
-      const group = [...new Set([...groupOf.get(first.join) ?? [first.join], ...known ?? [join]])];
-      for (const id of group) groupOf.set(id, group);
-    }
-  }
-  return [...new Set(groupOf.values())].filter(group => !group.every(join => { const base = groupOf.get(baseOf.get(join) ?? ''); return !!base && base !== group; }));
-}

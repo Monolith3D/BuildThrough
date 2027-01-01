@@ -1163,11 +1163,13 @@ function inspectionContext(ctx: Ctx, join: Join): ContextAt | undefined {
   }
   return participants.length ? { participants } : undefined;
 }
+const sceneContext = (ctx: Ctx, { base }: Join): ContextAt | undefined => {
+  const before = base && 'result' in base ? nodeOf(ctx, base.result) : undefined;
+  return before && (before.context ?? sceneContext(ctx, before.join));
+};
 const attachContext = (ctx: Ctx, join: Join, node: NodeModel, when = true): void => {
-  if (join.context && when) {
-    const c = inspectionContext(ctx, join);
-    if (c) node.context = c;
-  }
+  const context = when ? inspectionContext(ctx, join) ?? (node.lifetime === 'step' ? sceneContext(ctx, join) : undefined) : undefined;
+  if (context) node.context = context;
 };
 
 function expandJoin(ctx: Ctx, join: Join): NodeModel {
@@ -1340,8 +1342,6 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
       }
     }
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
-    const scene = node.lifetime === 'step' && !node.context && join.base && 'result' in join.base ? nodeOf(ctx, join.base.result)?.context : undefined;
-    if (scene) node.context = scene;
     return node;
   }
   if (join.verb === 'tool') {

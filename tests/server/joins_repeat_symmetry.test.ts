@@ -9,7 +9,7 @@ import {emptyGraph,normalizeJoin} from '../../server/joins/model.ts';
 import type {Problem} from '../../server/joins/model.ts';
 import type {Occurrence,Project,Sample} from '../../server/joins/project.ts';
 import {buildModel} from '../../server/joins/resolve.ts';
-import {arrivalsUpTo,differences} from '../../server/joins/repeat.ts';
+import {arrivalsUpTo,differences,sameGeometryPlacement} from '../../server/joins/repeat.ts';
 import {transformPoint,triangleSquared} from '../../server/joins/vec.ts';
 import type {Vec3} from '../../server/joins/vec.ts';
 import {configureProjects} from '../../server/project_files.ts';
@@ -27,10 +27,10 @@ function tube(holeOffset=0):Mesh {
   }
   return{vertices,faces};
 }
-/** A washer of so many flat pieces about the axis of the tube. */
-function ring(sides:number,outer=3):Mesh {
+/** A washer of so many flat pieces about the axis of the tube, `wide` across the other way when it is not round. */
+function ring(sides:number,outer=3,wide=outer):Mesh {
   const vertices:number[][]=[],faces:number[][]=[],spot=(i:number)=>(i%sides)*2*Math.PI/sides;
-  for(const z of [-4,4])for(const radius of [outer,1])for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(spot(i)),radius*Math.sin(spot(i)),z]);
+  for(const z of [-4,4])for(const radius of [outer,1])for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(spot(i)),(radius===outer?wide:radius)*Math.sin(spot(i)),z]);
   for(let i=0;i<sides;i++){const j=(i+1)%sides,at=(row:number,k:number)=>row*sides+k;for(const [a,b] of [[0,1],[1,3],[3,2],[2,0]] as const)faces.push([at(a,i),at(a,j),at(b,j)],[at(a,i),at(b,j),at(b,i)]);}
   return{vertices,faces};
 }
@@ -55,7 +55,7 @@ function fixture(holeOffset=0,shift=0,meshPresent=true,{mesh=tube(holeOffset),de
   const graph=emptyGraph('fixture'),problems:Problem[]=[];
   const join=normalizeJoin({id:'fit',base:{part:{occ:['bodyA','bodyB']}},inputs:[{part:{occ:['tubeA','tubeB']},how:{kind:'place',dir:'+z',distance:20}}]},problems);assert.ok(join);assert.deepEqual(problems,[]);graph.joins=[join];graph.presentation={steps:{fit:{title:'Fit the tube',copies:'Build the other unit'}}};
   const model=buildModel(project,graph),sm=model.samples[0];assert.ok(sm);
-  return{root,model,sm};
+  return{root,project,model,sm};
 }
 
 test('full mesh symmetry proves one repeated unit despite distinct imported origins and cap diagonals',()=>{
@@ -74,8 +74,27 @@ for(const [name,shift,mesh] of [['displaced geometry',.01,true],['unavailable ge
   const f=fixture(0,shift,mesh);try{assert.equal(f.sm.copies.classes.get('fit')?.length,2);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
 
-for(const [name,mesh,degrees,classes] of [['a round part turned about its own axis is the same fit',ring(31),40,1],['a round part turned half way round is the same fit',ring(31),180,1],['a round part of 31 pieces and 80 mm across is the same fit',ring(31,40),180,1],['a hexagon turned a little is another fit',ring(6),40,2],['a part with twelve flats turned half a flat is another fit',ring(12),15,2]] as const)test(name,()=>{
-  const f=fixture(0,0,true,{mesh,degrees});try{assert.equal(f.sm.copies.classes.get('fit')?.length,classes);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+for(const [name,mesh,degrees,shift,classes] of [['a round part turned about its own axis is the same fit',ring(31),40,0,1],['a round part turned half way round is the same fit',ring(31),180,0,1],['a round part of 80 mm across is the same fit',ring(90,40),181,0,1],['a hexagon turned a little is another fit',ring(6),40,0,2],['a part with twelve flats turned half a flat is another fit',ring(12),15,0,2],
+  ['a round part turned about another line than its axis is another fit',ring(64),180,.18,2],['an oval part turned a quarter is another fit',ring(128,11,10),90,0,2],['a mesh without a face proves no fit',{vertices:[[2,0,0],[5,0,0],[8,0,0]],faces:[[0,1,2]]},40,0,2]] as [string,Mesh,number,number,number][])test(name,()=>{
+  const f=fixture(0,shift,true,{mesh,degrees});try{assert.equal(f.sm.copies.classes.get('fit')?.length,classes);}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+/** Whether a washer lies where it lay after it was turned about its axis and moved sideways. */
+function turnedSame(mesh:Mesh,turns:readonly {degrees:number;shift:number}[]):boolean[] {
+  const f=fixture(0,0,true,{mesh});
+  try{return turns.map(({degrees,shift})=>{
+    const [cos,sin]=[Math.cos(degrees*Math.PI/180),Math.sin(degrees*Math.PI/180)];
+    return sameGeometryPlacement(f.project,'tube',[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],[[cos,-sin,0,5-5*cos+shift],[sin,cos,0,-5*sin],[0,0,1,0],[0,0,0,1]]);
+  });}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+}
+test('a round part turned about its axis is the same fit, and one that ends up beside it is not, whatever its size, its flats and the turn',()=>{
+  for(const radius of [3,11,40])for(const sides of [24,31,64,128]){
+    const round=radius*(1-Math.cos(Math.PI/sides))<.05,turns=[7,40,90,133,180].flatMap(degrees=>[...round?[0,.002]:[],.12,.18,.5].map(shift=>({degrees,shift})));
+    assert.deepEqual(turnedSame(ring(sides,radius),turns),turns.map(({shift})=>shift<.1),`${String(sides)} flats, radius ${String(radius)}`);
+  }
+});
+test('an oval part is the same fit only after half a turn',()=>{
+  for(const [long,short] of [[11,10],[40.5,40],[3.3,3]] as const)assert.deepEqual(turnedSame(ring(128,long,short),[40,90,133,180].map(degrees=>({degrees,shift:0}))),[false,false,false,true],`${String(long)} by ${String(short)}`);
 });
 
 for(const [name,lift,up] of [['moved along its axis',.5,1],['mirrored',0,-1]] as const)test('a turned round part that is also '+name+' is another fit',()=>{
