@@ -369,7 +369,7 @@ test('an orthographic view plays only on the step it was approved for and its co
   assert.deepEqual(codes(await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { ...flat, approved, reason: 'Every step flat' } } } } })), ['BAD_SHAPE'], 'a stage cannot be flat');
   const { pages } = await compile(), report = await handle({ op: 'compile', dataset: 'enclosure', sizes: false, write: false, report: 'full' }), told = (report['warnings'] as Json[]).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED');
   assert.deepEqual(new Set(pages.filter(page => page.view()?.projection).map(({ id }) => id.replace(/_copies$/, ''))), new Set(['js_prep_rear']), 'not where it is carried on, linked or only asked for');
-  assert.deepEqual(told.map(({ join }) => join), ['top']);
+  assert.deepEqual(told.map(({ join }): unknown => join), ['top']);
   assert.deepEqual(pages.filter(page => page.view(true)?.projection).map(({ id }) => id), [], 'a stage picture is never flat');
   const stored = structuredClone((await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph);
   Object.assign(must(stored.presentation.steps?.['prep_rear']?.camera, 'its camera'), { approved: {} });
