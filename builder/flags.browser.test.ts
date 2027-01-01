@@ -99,6 +99,33 @@ test('a flag taken back in another tab closes its panel', () => open(async page 
   assert.deepEqual([await panel(page).count(), await on(page)], [0, 0]);
 }));
 
+test('a long note grows over several lines, Shift+Enter starts a new one and Enter sends it whole', () => open(async page => {
+  await page.locator('#a .flagbtn').click();
+  const note = page.locator('.flagnote'), height = async () => must(await note.boundingBox(), 'note').height;
+  const before = await height();
+  assert.equal(before, must(await page.locator('.flagsend').boundingBox(), 'send').height);
+  await note.fill('first');
+  await note.press('Shift+Enter');
+  await note.pressSequentially('second');
+  assert.ok(await height() > before);
+  await note.press('Enter');
+  assert.deepEqual(await page.evaluate(() => (window as unknown as Hooks).added), [{ note: 'first\nsecond' }]);
+  assert.equal(await note.inputValue(), '');
+}));
+
+test('a note over the limit stays whole, says its length and waits until it is shorter', () => open(async page => {
+  await page.locator('#a .flagbtn').click();
+  const note = page.locator('.flagnote'), count = page.locator('.flagcount'), added = () => page.evaluate(() => (window as unknown as Hooks).added);
+  await note.fill('x'.repeat(41));
+  assert.deepEqual([(await note.inputValue()).length, await count.textContent(), await page.locator('.flagsend').isDisabled()], [41, '41 / 40', true]);
+  await note.press('Enter');
+  assert.deepEqual([(await note.inputValue()).length, await added()], [41, []]);
+  await note.fill('x'.repeat(40));
+  assert.equal(await count.textContent(), '');
+  await note.press('Enter');
+  assert.deepEqual(await added(), [{ note: 'x'.repeat(40) }]);
+}));
+
 test('a note or a reason for a flag that can no longer change is not called added', () => open(async page => {
   for (const act of [() => page.locator('.flagnote').press('Enter'), () => page.locator('.flagchip').click()]) {
     await page.locator('#a .flagbtn').click();
