@@ -101,7 +101,7 @@ export function camerasInside(guide: Guide, project: Pick<Project, 'occ'>, build
       const page = build.own.find(id);
       if (!page) continue;
       const name = `${build.id}|${copied.has(id) ? build.label : ''}|${parts.map(at => build.own.part(at) === null ? 0 : 1).join('')}`, places = into(pages, name, () => new PagePlaces(page, build.seat)), covers = tile && build.tiles.includes(page);
-      const look = page.follows && !page.page.keyed && build.held ? build.held : into(looks, name, () => ({ ...places.look(false), from: `${id}|${name}` }));
+      const look = page.continues && build.held ? build.held : into(looks, name, () => ({ ...places.look(false), from: `${id}|${name}` }));
       build.held = look;
       const inside = !asked ? null : into(answers, `${name}|${look.from}`, () => places.inside(look, [0, 1, 2])) ?? (covers ? into(answers, `${name}|cover`, () => places.inside(places.look(true), [2])) : null);
       if (!inside) continue;

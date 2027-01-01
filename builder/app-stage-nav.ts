@@ -147,7 +147,7 @@ export function continueChain(dir = 1, speed = 1): boolean {
   if (!SURFACES_STATE.builderPreview) return false;
   const forward = dir > 0, next = forward ? chainNext(CURSOR_STATE.cur) : chainPrev(CURSOR_STATE.cur);
   if (next == null) return false;
-  const fit = pages()[next]?.page.keyed === true;
+  const fit = pages()[next]?.keepsCameraOf(currentPage()) === false;
   if (!PLAYER_STATE.animOn) {
     go(next, forward ? 1 : 0, { fit });
     return true;
