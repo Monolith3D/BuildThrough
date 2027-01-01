@@ -8,7 +8,7 @@ import { at } from '../core/checked.js';
 import type { BuildPage } from '../core/guide.js';
 import { REACHED } from '../core/motion.js';
 import { heldUnit, spanOf, unitAt, unitsOf } from '../core/page-player.js';
-import { manualPartName, partCount, stepCallouts } from '../core/callout-name.js';
+import { type StepPart, manualPartName, stepParts } from '../core/callout-name.js';
 import { copiesRevision, copyRows } from '../core/copies.js';
 import { setPartHighlight } from '../core/appearance.js';
 import { returnToSharedFinish, takeOwnFinish } from '../core/part-mesh.js';
@@ -20,8 +20,9 @@ import { type ManualMotionJob, manualJobsActive, rewinding } from './app-playbac
 import { displayedStep } from './app-stage-nav.js';
 import { followInstructions, showInstruction } from './app-island.js';
 
-export interface HighlightUnit { keys: string[]; win: [number, number]; name: string; counted?: readonly string[] }
+export interface HighlightUnit { keys: string[]; win: [number, number]; name: string }
 let _hlHold: HighlightUnit | null = null;
+let _stepParts: StepPart[] = [];
 let _installsBomHooked = false;
 let _installsMarked = -1;
 let _litCopies = -1;
@@ -30,8 +31,9 @@ const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? curren
 
 export function rebuildUnits(): void {
   const page = shownPage(), next = page ? pages()[page.index + 1] : undefined;
-  const windows = page ? unitsOf(page, namedParts(page)) : [], callouts = page ? stepCallouts(page, windows.map(({ keys }) => keys), pages()[displayedStep(page.index)]) : [];
-  const units = windows.map((unit, i): HighlightUnit => ({ ...unit, name: at(callouts, i).label, counted: at(callouts, i).counted }));
+  const windows = page ? unitsOf(page, namedParts(page)) : [];
+  _stepParts = page ? stepParts(page, windows.map(({ keys }) => keys), pages()[displayedStep(page.index)]) : [];
+  const units = windows.map((unit, i): HighlightUnit => ({ ...unit, name: _stepParts.filter(part => part.windows.includes(i)).map(({ name }) => name).join(' + ') }));
   setPlayer('hlUnits', units);
   if (units.length) setPlayer('annoSpan', spanOf(page));
   _hlHold = next && next.stage === page?.stage ? heldUnit(units, unitsOf(next, namedParts(next)), PLAYER_STATE.annoSpan || 1, REACHED) : null;
@@ -47,13 +49,8 @@ function paintInstalls(): void {
   }
   const installs = $('pvInstalls');
   if (!installs) return;
-  const rows = renderInstalls(installs, PLAYER_STATE.hlUnits);
+  const rows = renderInstalls(installs, _stepParts);
   installs.classList.toggle('on', SURFACES_STATE.builderPreview && rows > 0);
-}
-
-function legendParts(label: string): { count: string; name: string } {
-  const m = /^(\d+x)\s+(.+)$/.exec(label || '');
-  return m ? { count: at(m, 1), name: at(m, 2) } : { count: '', name: label || '' };
 }
 
 function installsRowEl(count: string, label: string, keys: readonly string[], contentsId = ''): HTMLElement {
@@ -67,7 +64,7 @@ function installsRowEl(count: string, label: string, keys: readonly string[], co
   return el;
 }
 
-function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): number {
+function renderInstalls(host: HTMLElement, parts: readonly StepPart[]): number {
   trackerForgetDecorated();
   const rows: HTMLElement[] = [], page = shownPage();
   trackerIntroducedRows(CURSOR_STATE.cur).forEach(row => {
@@ -76,10 +73,7 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
     el.classList.add('pvInstalls-intro');
     rows.push(el);
   });
-  const legend = trackerLegendRows(units.map(u => {
-    const p = legendParts(u.name);
-    return { name: p.name, count: p.count ? Number.parseInt(p.count, 10) : 1, keys: u.keys, assembly: trackerIsAssembly(u.keys), counted: u.counted ?? [] };
-  }), page ? keys => partCount(page.guide, keys) : undefined);
+  const legend = trackerLegendRows(parts.map(part => ({ ...part, assembly: trackerIsAssembly(part.keys) })));
   trackerLegendCopies(page ? copyRows(page, manualPartName) : [], legend).forEach(row => {
     const el = installsRowEl(row.count, row.name, row.keys);
     el.classList.add('pvInstalls-intro');
@@ -87,7 +81,7 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
   });
   legend.forEach(row => {
     const el = installsRowEl(row.count + 'x', row.name, row.keys, row.assembly ? 'legend:' + CURSOR_STATE.cur + ':' + row.units[0] : '');
-    el.dataset.unit = row.units.join(' ');
+    el.dataset.unit = [...new Set(row.units.flatMap(i => at(parts, i).windows))].join(' ');
     rows.push(el);
   });
   host.replaceChildren(...rows);

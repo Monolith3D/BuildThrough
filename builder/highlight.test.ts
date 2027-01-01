@@ -191,7 +191,7 @@ test('the rows of a step count bought units once, named sets as they are said, a
     motorA: ['Lift motor', 'lift', 'lift:1'], screwA: ['Lift motor', 'lift', 'lift:1'], motorB: ['Lift motor', 'lift', 'lift:2'], screwB: ['Lift motor', 'lift', 'lift:2'],
     housingA: ['Fan housing', 'fan', 'fan:1'], rotorA: ['Fan rotor', 'fan', 'fan:1'], housingB: ['Fan housing', 'fan', 'fan:2'], rotorB: ['Fan rotor', 'fan', 'fan:2'],
     railX: ['Rail_300mm__X', 'railX', 'railX:1'], railY: ['Rail_300mm__Y', 'railY', 'railY:1'],
-    bolt: ['M3x8 SHCS', 'bolt', 'bolt:1'],
+    bolt: ['M3x8 SHCS', 'bolt', 'bolt:1'], jig: ['Drill jig', '', ''],
   };
   const ids = Object.keys(bodies), entries = Object.entries(bodies), before = MODEL_STATE.registry;
   const s = await stage(), shown = legend();
@@ -202,7 +202,7 @@ test('the rows of a step count bought units once, named sets as they are said, a
   const rule = (more: number, name: string) => ({ mm: `height + ${String(more)}`, name: '{mm}mm ' + name });
   const list = () => { setBuilderDocs('_deliv', { bom: {
     schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', fan: 'Cooling fan', bolt: 'M3x8 SHCS', railX: 'Rail X', railY: 'Rail Y' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
-    occurrences: Object.fromEntries(entries.map(([id, [, item, unit]]) => [id, { item, unit }])),
+    occurrences: Object.fromEntries(entries.flatMap(([id, [, item, unit]]) => item ? [[id, { item, unit }]] : [])),
     rules: { sized: { at: { height: 200 }, bought: { 'Lift motor': rule(50, 'lift motor'), 'Rail X': rule(100, 'rail'), 'Rail Y': rule(200, 'rail') } } },
   } }); };
   const rowsOf = (windows: string[][], more: { set?: string[]; name?: string; names?: string[] } = {}): string[] => {
@@ -231,9 +231,20 @@ test('the rows of a step count bought units once, named sets as they are said, a
     assert.deepEqual(rowsOf([['housingA'], ['housingB'], ['rotorA'], ['rotorB']]), ['2x Cooling fan']);
     assert.deepEqual(rowsOf([['housingA'], ['bolt'], ['rotorA']]), ['1x Cooling fan', '1x M3x8 SHCS'], 'also with another part in between');
     assert.deepEqual(rowsOf([['motorA'], ['bolt'], ['screwA'], ['motorB']]), ['1x 250mm lift motor', '1x M3x8 SHCS', '1x 250mm lift motor'], 'and a second unit after it starts its own row');
-    assert.deepEqual(rowsOf([['housingA'], ['rotorA']], { names: ['Left housing', 'Left rotor'] }), ['1x Left housing', '1x Left rotor'], 'names of the guide stay');
-    assert.deepEqual(rowsOf([['housingA'], ['rotorA']], { names: ['Left housing', ''] }), ['1x Left housing', '1x Fan rotor']);
-    assert.deepEqual(rowsOf(crossed, { set: fans }), ['2x Fans'], 'a set in two windows, each with a body of both units');
+    const marks = (windows: string[][]): number[][] => windows.map((_, i) => { setCursor('t', (i + 0.5) / windows.length); s.frame(); return shown.marked(); });
+    const mixedUp = [['housingA'], ['bolt'], ['housingB'], ['rotorA'], ['rotorB']], together = [['housingA'], ['bolt'], ['housingB'], ['rotorA', 'rotorB']];
+    assert.deepEqual([rowsOf(mixedUp), marks(mixedUp)], [['1x Cooling fan', '1x M3x8 SHCS', '1x Cooling fan'], [[0], [1], [2], [0], [2]]], 'each rotor belongs to the row of its own fan');
+    assert.deepEqual([rowsOf(together), marks(together)], [['1x Cooling fan', '1x M3x8 SHCS', '1x Cooling fan'], [[0], [1], [2], [0, 2]]], 'and one move with both rotors marks both rows');
+    assert.deepEqual([rowsOf([['bolt', 'jig']]), rowsOf([['bolt'], ['jig']]), rowsOf([['jig'], ['bolt']]), rowsOf([['jig']])], [['1x M3x8 SHCS'], ['1x M3x8 SHCS'], ['1x M3x8 SHCS'], ['1x Drill jig']], 'a body the list leaves out has a row only in a step without bought parts');
+    assert.deepEqual([rowsOf([['housingA', 'bolt'], ['rotorA']]), marks([['housingA', 'bolt'], ['rotorA']])], [['1x 2 parts'], [[0], [0]]], 'a unit that is already counted among others is not counted again');
+    assert.deepEqual([rowsOf([['bolt'], ['jig']], { name: 'Bolt and jig' }), marks([['bolt'], ['jig']])], [['1x Bolt and jig'], [[0], [0]]], 'a left-out body whose move has the name of a row marks that row');
+    const fixture = [['bolt'], ['jig'], ['housingA']];
+    assert.deepEqual([rowsOf(fixture, { names: ['', 'Hold with the jig', ''] }), marks(fixture)], [['1x M3x8 SHCS', '1x Hold with the jig', '1x Fan housing'], [[0], [1], [2]]], 'and has its own row when only the guide says that name');
+    assert.deepEqual([rowsOf(fixture, { names: ['', 'M3x8 SHCS', ''] }), marks(fixture)], [['1x M3x8 SHCS', '1x Fan housing'], [[0], [0], [1]]]);
+    assert.deepEqual(rowsOf([['housingA'], ['rotorA']], { names: ['Left housing', 'Left rotor'] }), ['1x Left housing + Left rotor'], 'two names the guide wrote for one unit stay, in one row');
+    assert.deepEqual(rowsOf([['housingA'], ['rotorA']], { names: ['Left housing', ''] }), ['1x Left housing'], 'a body without a name goes with its unit');
+    assert.deepEqual(rowsOf([['rotorA', 'bolt'], ['housingA']], { names: ['', 'Left fan'] }), ['1x Left fan', '1x M3x8 SHCS']);
+    assert.deepEqual(rowsOf(crossed, { set: fans }), ['1x Fans'], 'a set in two windows, each with a body of both units, is one set');
     assert.deepEqual(rowsOf([fans], { set: fans }), ['1x Fans']);
     assert.deepEqual(rowsOf([['motorA'], ['screwA']], { name: 'Left motor' }), ['1x Left motor'], 'a name of the guide counts its units');
     setBuilderDocs('_deliv', null);
