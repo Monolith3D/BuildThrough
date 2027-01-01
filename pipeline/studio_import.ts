@@ -5,6 +5,7 @@ import path from 'node:path';
 import { displayMaterialName, materialSigFromName } from '../core/material-identity.ts';
 import * as assetIdentity from './asset_identity.ts';
 import * as buildBuilderAssets from './build_studio_assets.ts';
+import { readComponentMeshes } from './component_meshes.ts';
 import * as conformance from './check_dataset_conformance.ts';
 import * as dsreg from './dataset_registry.ts';
 import { glbMaterials } from './glb_materials.ts';
@@ -334,8 +335,8 @@ function loadRebuildDocs(workDir: string): [Dict[], Dict] {
 }
 
 export function runGate0Stage(workDir: string): Dict {
-  const [occurrences, objMap] = loadRebuildDocs(workDir);
-  const identities = assetIdentity.computeIdentities(objMap, path.join(workDir, 'components'));
+  const [occurrences] = loadRebuildDocs(workDir);
+  const identities = assetIdentity.computeIdentities(readComponentMeshes(workDir));
   const report = assetIdentity.detectAnomalies(occurrences, identities);
   writeJson(path.join(workDir, 'identities.json'), identities);
   writeJson(path.join(workDir, 'anomalies.json'), report);
@@ -346,9 +347,9 @@ const projectDirOf = (job: Dict): string => storedText((job.opts as Dict).projec
 const inProjectDir = (projectDir: string, kind: ProjectFileKind): string => projectTarget(projectDir, must(folderFile(kind), `project folder file for ${kind}`));
 export function runBuildStage(workDir: string, dataset: string, projectDir: string): Dict {
   const liveManifest = inProjectDir(projectDir, 'manifest');
-  const [, objMap] = loadRebuildDocs(workDir);
+  loadRebuildDocs(workDir);
   const appearancePath = path.join(workDir, 'appearances.json');
-  buildBuilderAssets.buildGeometry(objMap as Record<string, string>, fs.existsSync(appearancePath) ? appearancePath : null, { root: workDir, log: () => undefined });
+  buildBuilderAssets.buildGeometry(readComponentMeshes(workDir), fs.existsSync(appearancePath) ? appearancePath : null, { root: workDir, log: () => undefined });
   const report = projectManifest.writeProjectManifest(workDir, dataset, { oldManifestPath: fs.existsSync(liveManifest) ? liveManifest : null });
   if (!fs.existsSync(appearancePath)) writeText(appearancePath, '{}\n');
   return { ok: true, summary: `built shared.glb + manifest.json; ${storedText(report.parts)} occurrences`, identityReport: report };

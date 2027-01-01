@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
 import { test } from 'node:test';
-import { loadObjMesh } from '../../pipeline/obj_mesh_reader.ts';
+import { componentMeshes, joinedMesh, MESHES_FILE, nineDigits, objTextHash, readComponentMeshes, writeComponentMeshes, type ComponentMeshes } from '../../pipeline/component_meshes.ts';
 import * as bom from '../../pipeline/bom_items.ts';
 import * as manifestModule from '../../pipeline/project_manifest.ts';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
@@ -35,19 +36,6 @@ type Vec3 = [number, number, number];
 interface SourceContract { inputs: { step: { sha256: string } }; occurrences: { product_entry?: unknown }[]; components: Record<string, unknown> }
 
 const readJson = (target: string): unknown => parse(fs.readFileSync(target, 'utf8'));
-
-/** A component OBJ's vertex and normal rows, each triangle's corners and the material it uses. */
-function objRows(target: string): { v: number[][]; vn: number[][]; faces: number[][]; materials: string[] } {
-  const out = { v: [] as number[][], vn: [] as number[][], faces: [] as number[][], materials: [] as string[] };
-  let material = '';
-  for (const line of fs.readFileSync(target, 'utf8').split('\n')) {
-    const [kind, ...rest] = line.trim().split(/\s+/);
-    if (kind === 'v' || kind === 'vn') out[kind].push(rest.map(Number));
-    else if (kind === 'usemtl') material = rest.join(' ');
-    else if (kind === 'f') { out.faces.push(rest.map(corner => Number(corner.split('/')[0]) - 1)); out.materials.push(material); }
-  }
-  return out;
-}
 
 /** A shape written as a one-product STEP by the kernel. */
 async function writeShapeStep(target: string, make: (oc: Oc) => TopoDS_Shape): Promise<void> {
@@ -147,7 +135,10 @@ test('a STEP-only import writes the rebuild contract', { skip }, () => withTemp(
   const source = path.join(root, 'sample.step');
   const output = path.join(root, 'output');
   await writeBoxStep(source);
-  const meta = await stepImport.importStep(source, output);
+  fs.mkdirSync(output, { recursive: true });
+  fs.writeFileSync(path.join(output, MESHES_FILE), 'an earlier import');
+  const { meta, meshes } = await stepImport.importStep(source, output);
+  assert.ok(!fs.existsSync(path.join(output, MESHES_FILE)), 'the meshes of an earlier import are gone');
   assert.equal(meta.mode, 'step');
   assert.equal(meta.mesh_rule, MESH_METHOD);
   assert.ok((meta.occurrences as number) >= 1);
@@ -157,12 +148,12 @@ test('a STEP-only import writes the rebuild contract', { skip }, () => withTemp(
   const componentMap = readJson(path.join(output, 'comp_obj_map.json')) as Record<string, string>;
   assert.equal(occurrences.length, meta.occurrences);
   assert.equal(Object.keys(componentMap).length, meta.unique_components);
-  for (const relative of Object.values(componentMap)) {
-    const loaded = loadObjMesh(path.join(output, 'components', relative));
-    assert.ok(loaded.vertices.length > 0 && loaded.faces.length > 0);
-    const { v, vn } = objRows(path.join(output, 'components', relative));
-    assert.equal(vn.length, v.length, 'every vertex has its normal');
+  assert.deepEqual([...meshes.keys()], Object.keys(componentMap));
+  for (const parts of meshes.values()) for (const mesh of parts) {
+    assert.ok(mesh.vertices.length > 0 && mesh.faces.length > 0);
+    assert.equal(mesh.normals?.length, mesh.vertices.length, 'every vertex has its normal');
   }
+  assert.ok(!fs.readdirSync(output, { recursive: true }).some(name => /\.(obj|mtl)$/i.test(String(name))), 'no mesh is written as text');
   assert.equal((readJson(path.join(output, 'export_meta.json')) as Dict).master, 'sample.step');
   const contract = readJson(path.join(output, 'source_contract.json')) as SourceContract;
   assert.equal(contract.inputs.step.sha256, fidelity.sha256(source));
@@ -187,28 +178,55 @@ function body(faceMaterials: string[], transform: number[][] | null = null): Bod
   };
 }
 
-test('a part with an unbound face stops intake before the OBJ is written', () => withTemp('builder-step-materials-', root => {
-  const out = path.join(root, 'Hybrid.obj');
-  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Steel']), body(['_unmapped'])], out, new Map(), null, null), /Hybrid body 1 face 1: unbound appearance/);
-  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body([''])], out, new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
-  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Material_1'])], out, new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
-  assert.throws(() => stepImport.writeObjComponent('Hybrid', [body(['Steel', 'Copper'])], out, new Map(), null, null), /1 faces but 2 appearance assignments/);
-  assert.equal(fs.existsSync(out), false);
-}));
+test('a part with an unbound face stops intake', () => {
+  assert.throws(() => stepImport.objComponent('Hybrid', [body(['Steel']), body(['_unmapped'])], new Map(), null, null), /Hybrid body 1 face 1: unbound appearance/);
+  assert.throws(() => stepImport.objComponent('Hybrid', [body([''])], new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
+  assert.throws(() => stepImport.objComponent('Hybrid', [body(['Material_1'])], new Map(), null, null), /Hybrid body 0 face 1: unbound appearance/);
+  assert.throws(() => stepImport.objComponent('Hybrid', [body(['Steel', 'Copper'])], new Map(), null, null), /1 faces but 2 appearance assignments/);
+});
 
-test('a component without a colour in the STEP takes the material most of its bodies have', { skip }, () => withTemp('builder-step-materials-', root => {
-  const out = path.join(root, 'Hybrid.obj');
-  const [, record, , fallback] = stepImport.writeObjComponent('Hybrid', [
+test('a component without a colour in the STEP takes the material most of its bodies have', () => {
+  const { record, material: fallback, bodies, colours } = stepImport.objComponent('Hybrid', [
     body(['Stainless_Steel_-_Satin']),
     body(['Stainless_Steel_-_Satin']),
     body(['Resin_86FR']),
-  ], out, new Map(), null, null);
-  assert.ok(fs.existsSync(out), 'OBJ was not written');
-  assert.ok(fs.existsSync(out.replace(/\.obj$/, '.mtl')), 'MTL was not written');
+  ], new Map(), null, null);
+  assert.deepEqual(componentMeshes(bodies, colours).map(mesh => [mesh.appearance, mesh.faces.length / 3]), [['Resin 86FR', 1], ['Stainless Steel - Satin', 2]]);
   assert.equal(fallback, 'Stainless Steel - Satin');
   assert.equal(record.fallback_appearance, 'Stainless Steel - Satin');
   assert.equal(record.fallback_source, 'obj_material');
   assert.deepEqual(record.materials, ['Resin 86FR', 'Stainless Steel - Satin']);
+});
+
+test('meshes keep the order, the rounding and the identity they had as OBJ text', () => withTemp('builder-component-meshes-', root => {
+  assert.deepEqual([513 / 512, 515 / 512, 1 / 3, -1 / 3, 7, 1234567.125].map(nineDigits), [1.00195312, 1.00585938, 0.333333333, -0.333333333, 7, 1234567.12], 'a tie goes to the even digit');
+  for (const value of [-0, Infinity, -Infinity, NaN]) assert.ok(Object.is(nineDigits(value), value));
+  const verts = Float64Array.from([5, 5, 5, 0, 0, 0, 1, 0, 0, 0, 1 / 3, 0, 9, 9, 9]), normals = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0]);
+  const plate = { verts, normals, tris: Int32Array.from([3, 1, 2, 0, 1, 2]), looks: ['Steel', 'Brass'] }, bare = { ...plate, normals: new Float64Array(0), tris: Int32Array.from([1, 2, 3]), looks: ['Steel'] };
+  const meshes = componentMeshes([plate, bare], new Map([['Steel', [1 / 3, 0, 1]], ['Brass', [1, 1, 0]]]));
+  const third = 0.333333333;
+  assert.deepEqual(meshes, [
+    { appearance: 'Brass', rgb: [1, 1, 0], vertices: Float64Array.from([5, 5, 5, 0, 0, 0, 1, 0, 0]), normals: Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 1]), faces: Int32Array.from([0, 1, 2]) },
+    { appearance: 'Steel', rgb: [0.333333, 0, 1], vertices: Float64Array.from([0, 0, 0, 1, 0, 0, 0, third, 0, 0, 0, 0, 1, 0, 0, 0, third, 0]), normals: null, faces: Int32Array.from([2, 0, 1, 3, 4, 5]) },
+  ], 'the last finish first, only the corners it uses, and normals only where every face has them');
+  assert.deepEqual([...joinedMesh(meshes).faces], [0, 1, 2, 5, 3, 4, 6, 7, 8]);
+  assert.equal(objTextHash([plate, bare], 'Plate (1)', 'Plate_1'), crypto.createHash('sha256').update([
+    'mtllib Plate_1.mtl', 'o Plate_1', 'g Plate_1__b0', 'v 5 5 5', 'v 0 0 0', 'v 1 0 0', 'v 0 0.333333333 0', 'v 9 9 9', 'vn 1 0 0', 'vn 0 0 1', 'vn 0 0 1', 'vn 0 0 1', 'vn 1 0 0',
+    'usemtl Steel', 'f 4//4 2//2 3//3', 'usemtl Brass', 'f 1//1 2//2 3//3', 'g Plate_1__b1', 'v 5 5 5', 'v 0 0 0', 'v 1 0 0', 'v 0 0.333333333 0', 'v 9 9 9', 'usemtl Steel', 'f 7 8 9', '',
+  ].join('\n')).digest('hex'));
+  const stored: ComponentMeshes = new Map([['Plate', meshes]]);
+  assert.throws(() => readComponentMeshes(root), /missing component meshes/);
+  writeComponentMeshes(root, stored);
+  assert.deepEqual(readComponentMeshes(root), stored);
+  const file = path.join(root, MESHES_FILE), whole = fs.readFileSync(file);
+  for (const bytes of [Buffer.alloc(0), whole.subarray(0, whole.length / 2)]) {
+    fs.writeFileSync(file, bytes);
+    assert.throws(() => readComponentMeshes(root), /component_meshes\.bin: cannot be read/);
+  }
+  for (const value of [null, { format: 'component-meshes-v0', meshes: stored }, { format: 'component-meshes-v1' }, { format: 'component-meshes-v1', meshes: { Plate: [] } }]) {
+    fs.writeFileSync(file, v8.serialize(value));
+    assert.throws(() => readComponentMeshes(root), /format must be component-meshes-v1/);
+  }
 }));
 
 // Component keys. The runtime library is keyed by source_fidelity.componentKey of each component name, so two
@@ -463,11 +481,12 @@ test('a body meshes at its own box diagonal / 6400, at most 0.01 mm, wherever it
 test('curved faces shade smoothly, edges between faces stay sharp, and every surface lies within the rule', { skip }, () => withTemp('builder-step-normals-', async root => {
   const source = path.join(root, 'washer.step');
   await writeShapeStep(source, oc => new oc.BRepPrimAPI_MakeCylinder(5, 2).Shape());
-  await stepImport.importStep(source, path.join(root, 'out'));
-  const objName = Object.values(readJson(path.join(root, 'out', 'comp_obj_map.json')) as Record<string, string>)[0] as string;
-  const { v, vn, faces } = objRows(path.join(root, 'out', 'components', objName));
+  const { meshes } = await stepImport.importStep(source, path.join(root, 'out'));
+  const { vertices, normals, faces } = must(must([...meshes.values()][0], 'the washer')[0], 'its only finish');
+  const rows = (values: Float64Array) => Array.from({ length: values.length / 3 }, (_, i) => [...values.subarray(3 * i, 3 * i + 3)]);
+  const v = rows(vertices), vn = rows(must(normals, 'its normals'));
   // The rim of the disc is the released meshes' F695 check: radial normals to a degree, no chord over six degrees.
-  const band = must(cylinderBandQuality(Float64Array.from(v.flat()), Float64Array.from(vn.flat()), Float64Array.from(faces.flat())), 'the side band');
+  const band = must(cylinderBandQuality(vertices, must(normals, 'its normals'), Float64Array.from(faces)), 'the side band');
   assert.ok(band.maxRadialNormalErrorDegrees <= MAX_RADIAL_NORMAL_ERROR_DEGREES, `radial normal error ${band.maxRadialNormalErrorDegrees}`);
   assert.ok(band.maxChordDegrees <= MAX_CHORD_DEGREES, `chord ${band.maxChordDegrees}`);
   // The rim is two faces' vertices: the cap's axial normal and the side's radial one, a hard edge.
@@ -657,8 +676,8 @@ test('every body and face keeps its STEP colour, and the finish the file names',
   const worn = async (grey: string, red: string): Promise<Record<string, number>> => {
     const out = path.join(root, crypto.randomUUID()), step = path.join(root, 'two-tone.step');
     fs.writeFileSync(step, written.replace(/COLOUR_RGB\('',([\d.]+)/g, (_, r: string) => `COLOUR_RGB('${Number(r) > 0.5 ? red : grey}',${r}`), 'latin1');
-    const meta = await stepImport.importStep(step, out), counts = new Map<string, number>();
-    for (const name of objRows(path.join(out, 'components', 'Two_tone.obj')).materials) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const { meta, meshes } = await stepImport.importStep(step, out), counts = new Map<string, number>();
+    for (const mesh of got(meshes, 'Two tone')) counts.set(mesh.appearance, mesh.faces.length / 3);
     assert.deepEqual(((meta.product_materials as Dict)['Two tone'] as Dict).materials, [...counts.keys()].sort());
     return Object.fromEntries(counts);
   };
@@ -707,7 +726,7 @@ test('a part its source names by library id or Fusion lineage is the library par
   const meta = async (row: Dict | null): Promise<Dict> => {
     if (row) fs.writeFileSync(sidecar, JSON.stringify({ occurrences: [{ path: 'M5 2020 drop-in T-nut:1', component: 'M5 2020 drop-in T-nut', ...row }] }));
     const out = path.join(root, `out-${crypto.randomUUID()}`);
-    return (await stepImport.importStep(step, out, row ? { occurrencesPath: sidecar } : {})).product_materials as Dict;
+    return (await stepImport.importStep(step, out, row ? { occurrencesPath: sidecar } : {})).meta.product_materials as Dict;
   };
   const byLineage = must((await meta({ lineage: String(record.source?.lineage) }))['M5 2020 drop-in T-nut'], 'the nut') as Dict;
   assert.equal(byLineage.source, 'library');
@@ -740,7 +759,7 @@ for (const cleared of [false, true]) test(cleared ? 'a library GLB without mater
   try {
     const intake = stepImport.importStep(step, path.join(root, 'out'), { occurrencesPath });
     if (cleared) await assert.rejects(intake, /cube: unbound library appearance at face 1/);
-    else assert.equal((((await intake).product_materials as Dict).Box as Dict).source, 'step');
+    else assert.equal((((await intake).meta.product_materials as Dict).Box as Dict).source, 'step');
   } finally {
     if (old === undefined) delete process.env.BUILDER_STANDARD_COMPONENTS;
     else process.env.BUILDER_STANDARD_COMPONENTS = old;
@@ -756,18 +775,17 @@ test('an earlier Steel - Satin STEP part leaves the linked M3x8 SHCS in steel-sa
   const step = path.join(root, 'assembly.step'), occurrencesPath = path.join(root, 'links.json'), out = path.join(root, 'out');
   await linkedAssembly(step, must(screw, 'screw'), 'M3x8 SHCS', true);
   fs.writeFileSync(occurrencesPath, JSON.stringify({ occurrences: [{ path: 'M3x8 SHCS:1', library: 'm3x8-shcs' }] }));
-  const meta = await stepImport.importStep(step, out, { occurrencesPath });
-  const map = readJson(path.join(out, 'comp_obj_map.json')) as Record<string, string>;
-  const names = (part: string) => new Set(objRows(path.join(out, 'components', must(map[part], part))).materials);
+  const { meta, meshes } = await stepImport.importStep(step, out, { occurrencesPath });
+  const names = (part: string) => new Set(got(meshes, part).map(mesh => mesh.appearance));
   assert.equal(((meta.product_materials as Dict)['M3x8 SHCS'] as Dict).library, 'm3x8-shcs');
   assert.deepEqual(names('Cap'), new Set(['Steel - Satin']));
   assert.deepEqual(names('M3x8 SHCS'), new Set(['steel-satin']));
-  const { output } = buildGeometry(map, null, { root: out });
+  const { output } = buildGeometry(meshes, null, { root: out });
   fs.copyFileSync(path.join(out, 'export_meta.json'), path.join(out, 'import_meta.json'));
   checkPartAppearances(out, output, output);
 }));
 
-test('a linked screw keeps decimal glTF colours in the MTL and the GLB', { skip: screwSkip }, () => withTemp('builder-colour-', async root => {
+test('a linked screw keeps decimal glTF colours in its meshes and the GLB', { skip: screwSkip }, () => withTemp('builder-colour-', async root => {
   const { readGlbBytes, writeGlb } = await import('../../pipeline/quantize_glb.ts');
   const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
   const step = path.join(root, 'assembly.step'), out = path.join(root, 'out');
@@ -780,9 +798,9 @@ test('a linked screw keeps decimal glTF colours in the MTL and the GLB', { skip:
   const old = process.env.BUILDER_STANDARD_COMPONENTS;
   process.env.BUILDER_STANDARD_COMPONENTS = root;
   try {
-    await stepImport.importStep(step, out);
-    assert.match(fs.readFileSync(path.join(out, 'components', 'm3x8_shcs.mtl'), 'utf8'), /Kd 1.000000 0.200000 0.000000/);
-    const { output } = buildGeometry(readJson(path.join(out, 'comp_obj_map.json')) as Record<string, string>, null, { root: out });
+    const { meshes } = await stepImport.importStep(step, out);
+    assert.deepEqual(got(meshes, 'm3x8-shcs').map(mesh => mesh.rgb), [[1, 0.2, 0]]);
+    const { output } = buildGeometry(meshes, null, { root: out });
     assert.deepEqual((pbr(fidelity.readGlb(output)[0]).baseColorFactor as unknown[]).map(numberValueOf), [1, 0.2, 0, 1]);
   } finally {
     if (old === undefined) delete process.env.BUILDER_STANDARD_COMPONENTS;

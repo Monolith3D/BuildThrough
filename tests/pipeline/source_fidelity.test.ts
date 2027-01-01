@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as assetIdentity from '../../pipeline/asset_identity.ts';
+import { componentMeshes, type ComponentMeshes } from '../../pipeline/component_meshes.ts';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
 import type { LibMesh, Library } from '../../pipeline/source_fidelity.ts';
 import { freshKernel } from '../../pipeline/step_kernel.ts';
@@ -291,24 +292,16 @@ test('OBJ equivalence needs the same native product and frame', { skip }, () => 
 });
 
 test('intake keeps the source truth when the generated mesh is shifted', { skip }, () => withTemp('builder-fidelity-shift-', async root => {
-  const original = importer.importHooks.writeStepFallbackComponent;
-  importer.importHooks.writeStepFallbackComponent = (document, comp, product, target) => {
-    const [vertices, record, count, material] = original(document, comp, product, target);
-    const content = fs.readFileSync(target, 'utf8').split('\n');
-    const lines = content.map(line => {
-      if (!line.startsWith('v ')) return line;
-      const coords = line.split(/\s+/);
-      coords[1] = String(Number(coords[1]) + 0.02);
-      return coords.join(' ');
-    });
-    fs.writeFileSync(target, lines.join('\n'));
-    return [vertices.map((value, index) => (index % 3 === 0 ? value + 0.02 : value)), record, count, material];
+  const original = importer.importHooks.stepComponent;
+  importer.importHooks.stepComponent = (document, comp, product) => {
+    const part = original(document, comp, product), shift = (values: Float64Array) => values.map((value, index) => (index % 3 === 0 ? value + 0.02 : value));
+    return { ...part, vertices: shift(part.vertices), bodies: part.bodies.map(body => ({ ...body, verts: shift(body.verts) })) };
   };
   try {
     await writeBoxStep(path.join(root, 'source.step'));
     await assert.rejects(importer.importStep(path.join(root, 'source.step'), path.join(root, 'candidate')), /source fidelity failed/);
   } finally {
-    importer.importHooks.writeStepFallbackComponent = original;
+    importer.importHooks.stepComponent = original;
   }
   const contract = readJson(path.join(root, 'candidate', fidelity.CONTRACT_FILE)) as WrittenContract;
   assert.deepEqual(at(contract.occurrences, 0).c.map(numberValueOf), [10, 15, 5]);
@@ -352,7 +345,7 @@ test('a STEP and OBJ round trip keeps material and frame', { skip }, () => withT
   const obj = ['mtllib source.mtl', 'usemtl Test_Metal', ...corners.map(v => `v ${v.join(' ')}`), ...faces.map(f => `f ${f.join(' ')}`)].join('\n') + '\n';
   fs.writeFileSync(path.join(root, 'source.obj'), obj);
   fs.writeFileSync(path.join(root, 'source.mtl'), 'newmtl Test_Metal\nKd 0.2 0.3 0.4\n');
-  const result = await importer.importStep(path.join(root, 'source.step'), path.join(root, 'out'), { objPath: path.join(root, 'source.obj') });
+  const { meta: result } = await importer.importStep(path.join(root, 'source.step'), path.join(root, 'out'), { objPath: path.join(root, 'source.obj') });
   assert.equal(result.mode, 'step+obj');
   assert.equal((result.obj_import as Dict).assigned_units, 1);
   const records = Object.values(result.product_materials as Dict) as Dict[];
@@ -390,6 +383,7 @@ test('hardware is in the identity anomaly scope', { skip }, () => {
   const [, rows] = fixture('_M3x8 SHCS');
   const report = assetIdentity.detectAnomalies(rows, {});
   assert.deepEqual((report.hard as Dict).missingGeom, ['_M3x8 SHCS']);
+  assert.deepEqual((assetIdentity.detectAnomalies(rows, assetIdentity.computeIdentities(new Map([['_M3x8 SHCS', []]]))).hard as Dict).missingGeom, ['_M3x8 SHCS'], 'a part without triangles has no geometry');
 });
 
 test('a component meshed from its STEP shape is allowed its tessellation deflection, and no more', { skip }, () => {
@@ -414,14 +408,9 @@ test('a promoted two-tone part can be packed after quantization but both face as
   const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
   const { quantizeFile, readGlb, writeGlb } = await import('../../pipeline/quantize_glb.ts');
   const { checkPartAppearances } = await import('../../pipeline/package_builder_deploy.ts');
-  const dir = path.join(root, 'components'), map = { Motor: 'Motor.obj' };
-  fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'Motor.mtl'), 'newmtl Brass\nKd 0.9 0.6 0.4\nnewmtl Steel\nKd 0.6 0.6 0.6\n');
-  fs.writeFileSync(path.join(dir, map.Motor), [
-    'mtllib Motor.mtl', 'o Motor', 'v 0 0 0', 'v 0.135 1 0', 'v 1 0 0', 'v 1 0.44 1',
-    'usemtl Brass', 'f 1 2 3', 'usemtl Steel', 'f 2 3 4', ''
-  ].join('\n'));
-  const appearances = fidelity.faceAppearances(got(fidelity.objLibrary(root, map), 'Motor'));
+  const bodies = [{ verts: Float64Array.from([0, 0, 0, 0.135, 1, 0, 1, 0, 0, 1, 0.44, 1]), normals: new Float64Array(0), tris: Int32Array.from([0, 1, 2, 1, 2, 3]), looks: ['Brass', 'Steel'] }];
+  const map: ComponentMeshes = new Map([['Motor', componentMeshes(bodies, new Map([['Brass', [0.9, 0.6, 0.4]], ['Steel', [0.6, 0.6, 0.6]]]))]]);
+  const appearances = fidelity.faceAppearances(got(fidelity.meshLibrary(map), 'Motor'));
   fs.writeFileSync(path.join(root, fidelity.CONTRACT_FILE), JSON.stringify({ components: { Motor: { appearances } } }));
   buildGeometry(map, null, { root, log: () => undefined });
   const original = path.join(root, 'shared.glb'), live = path.join(root, 'live.glb');
@@ -454,11 +443,9 @@ test('a missing finish names the unassigned faces', () => {
 
 test('project aliases and PBR values apply only to project parts', () => withTemp('builder-finish-', async root => {
   const { buildGeometry } = await import('../../pipeline/build_studio_assets.ts');
-  fs.mkdirSync(path.join(root, 'components'));
-  fs.writeFileSync(path.join(root, 'components', 'cap.obj'), 'mtllib cap.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Steel\nf 1 2 3\n');
-  fs.writeFileSync(path.join(root, 'components', 'cap.mtl'), 'newmtl Steel\nKd 0.6 0.6 0.6\n');
   fs.writeFileSync(path.join(root, 'export_meta.json'), JSON.stringify({ product_materials: { Nut: { source: 'library', library: 'nut' } } }));
-  const map = { Nut: 'cap.obj', Cap: 'cap.obj' }, options = { root, log: () => undefined };
+  const cap = componentMeshes([{ verts: Float64Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]), normals: new Float64Array(0), tris: Int32Array.from([0, 1, 2]), looks: ['Steel'] }], new Map([['Steel', [0.6, 0.6, 0.6]]]));
+  const map = new Map([['Nut', cap], ['Cap', cap]]), options = { root, log: () => undefined };
   const materials = () => (fidelity.readGlb(path.join(root, 'shared.glb'))[0].materials as Dict[]);
   buildGeometry(map, null, options);
   const original = at(materials(), 0);

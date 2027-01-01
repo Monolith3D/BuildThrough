@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { importStep } from './step_obj_import.ts';
-import { buildGeometry, loadComponent } from './build_studio_assets.ts';
+import { buildGeometry } from './build_studio_assets.ts';
+import { joinedMesh } from './component_meshes.ts';
 import { readSceneAsset, sceneAssetDescriptors } from '../core/scene-assets.ts';
 import type { SceneAsset, SceneAssetDescriptor } from '../core/scene-assets.ts';
 import { applyFiles, fingerprint } from '../server/studio_file_transaction.ts';
@@ -19,32 +20,28 @@ async function produceSceneAsset(input:SceneIntake):Promise<SceneAsset>{
   const before=hash(fs.readFileSync(input.step));
   const work=path.join(input.scratch,input.id);
   fs.mkdirSync(work,{recursive:true});
-  await importStep(input.step,work);
-  const map=JSON.parse(fs.readFileSync(path.join(work,'comp_obj_map.json'),'utf8')) as Record<string,string>;
+  const {meshes:components,objHashes}=await importStep(input.step,work,{objHashes:true});
   const occurrences=JSON.parse(fs.readFileSync(path.join(work,'occurrences.json'),'utf8')) as {comp:string;path:string;m:number[]}[];
-  const names=new Map(Object.keys(map).map(comp=>[comp,input.id+'__'+comp]));
+  const names=new Map([...components.keys()].map(comp=>[comp,input.id+'__'+comp]));
   const bounds=new Map<string,SceneAsset['parts'][number]['bounds']>();
   const fasteners=new Map<string,NonNullable<SceneAsset['parts'][number]['fastener']>>(),said=new Set([...libraryFasteners(path.join(work,'export_meta.json')),...input.fasteners??[]]);
-  for(const [comp,obj] of Object.entries(map)){
-    const meshes=loadComponent(comp,obj,{root:work});
+  for(const [comp,meshes] of components){
     const lo:[number,number,number]=[Infinity,Infinity,Infinity],hi:[number,number,number]=[-Infinity,-Infinity,-Infinity];
-    for(const [,mesh] of meshes) for(let i=0;i<mesh.vertices.length;i++){
+    for(const mesh of meshes) for(let i=0;i<mesh.vertices.length;i++){
       const axis=i%3,value=present(mesh.vertices[i],'required scene asset value')*10;lo[axis]=Math.min(present(lo[axis],'required scene asset value'),value);hi[axis]=Math.max(present(hi[axis],'required scene asset value'),value);
     }
     bounds.set(comp,[lo,hi]);
     if(said.has(comp)){
-      const vertices=Float64Array.from(meshes.flatMap(([,mesh])=>Array.from(mesh.vertices,value=>value*10)));
-      let offset=0;
-      const faces=meshes.flatMap(([,mesh])=>{const base=offset;offset+=mesh.vertices.length/3;return Array.from(mesh.faces,i=>i+base);});
-      const fact=fastenerFact(vertices,Int32Array.from(faces));
+      const {vertices,faces}=joinedMesh(meshes);
+      const fact=fastenerFact(vertices.map(value=>value*10),faces);
       if(fact) fasteners.set(comp,fact);
     }
   }
-  buildGeometry(map,null,{root:work,names,log:()=>{}});
+  buildGeometry(components,null,{root:work,names,log:()=>{}});
   if(hash(fs.readFileSync(input.step))!==before) throw new Error('STEP changed during library intake');
   const folder=`${BUILDER_FILES.library}${input.id}`;
   const geometry=fs.readFileSync(path.join(work,'shared.glb'));
-  const asset:SceneAsset={format:'monolith-scene-asset-v1',id:input.id,label:input.label,credit:input.credit,source:{file:path.basename(input.step),sha256:before},library:folder+'/shared.'+hash(geometry)+'.glb',parts:occurrences.map(p=>({id:'occ_'+hash(input.id+'|'+p.path).slice(0,20),geomId:'geo_'+hash(fs.readFileSync(path.join(work,'components',present(map[p.comp],'required scene asset value')))).slice(0,16),comp:present(names.get(p.comp),'required scene asset value'),name:p.comp.replace(/(?::\d+|#\d+)+$/,''),path:p.path,m:p.m,bounds:present(bounds.get(p.comp),'required scene asset value'),...(fasteners.has(p.comp)?{fastener:present(fasteners.get(p.comp),'required scene asset value')}:{})}))};
+  const asset:SceneAsset={format:'monolith-scene-asset-v1',id:input.id,label:input.label,credit:input.credit,source:{file:path.basename(input.step),sha256:before},library:folder+'/shared.'+hash(geometry)+'.glb',parts:occurrences.map(p=>({id:'occ_'+hash(input.id+'|'+p.path).slice(0,20),geomId:'geo_'+present(objHashes.get(p.comp),'required scene asset value').slice(0,16),comp:present(names.get(p.comp),'required scene asset value'),name:p.comp.replace(/(?::\d+|#\d+)+$/,''),path:p.path,m:p.m,bounds:present(bounds.get(p.comp),'required scene asset value'),...(fasteners.has(p.comp)?{fastener:present(fasteners.get(p.comp),'required scene asset value')}:{})}))};
   readSceneAsset(asset);
   const destination=path.join(input.root,folder);
   fs.mkdirSync(destination,{recursive:true});

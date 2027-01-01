@@ -1,6 +1,4 @@
 import { geomHash } from '../server/geometry_hash.ts';
-import fs from 'node:fs';
-import path from 'node:path';
 import { numAt } from '../server/checked.ts';
 import { invertRigid, multiply } from '../core/matrix.ts';
 import { rowsOf } from '../server/joins/vec.ts';
@@ -8,11 +6,9 @@ import { det3 } from '../server/numeric.ts';
 import { compareCodePoints, compareJson, numberValueOf } from '../server/json_value.ts';
 import { roundHalfEven } from '../server/rounding.ts';
 import { objectKeys, toFloat } from '../server/storage_json.ts';
-import { sani } from '../server/text.ts';
-import { concatMeshes, globBodies, loadObjMesh } from './obj_mesh_reader.ts';
+import { joinedMesh, type ComponentMeshes } from './component_meshes.ts';
 
 export { geomHash };
-export interface Mesh { vertices: Float64Array; faces: Int32Array }
 
 type Dict = Record<string, unknown>;
 const NONRIGID_EPS = 1e-4;
@@ -22,35 +18,11 @@ const head = (text: string, count: number): string => {
   return pts.length <= count ? text : pts.slice(0, count).join('');
 };
 
-function compBodies(comp: string, objmap: Dict, dir: string): string[] {
-  const objfn = objmap[comp];
-  const first = typeof objfn === 'string' && objfn ? path.join(dir, objfn) : '';
-  return [...new Set([...(first && fs.existsSync(first) ? [first] : []), ...globBodies(dir, sani(comp))])];
-}
-
-function compMesh(comp: string, objmap: Dict, componentsDir: string): Mesh | null {
-  const parts: Mesh[] = [];
-  for (const body of compBodies(comp, objmap, componentsDir)) {
-    try {
-      const m = loadObjMesh(body);
-      if (m.vertices.length) parts.push(m);
-    } catch {}
-  }
-  if (!parts.length) return null;
-  const merged = concatMeshes(parts);
-  return { vertices: merged.vertices, faces: merged.faces };
-}
-
-export function computeIdentities(map: Dict, componentsDir: string): Dict {
-  const out: Dict = {};
-  for (const comp of objectKeys(map)) {
-    const bodies = compBodies(comp, map, componentsDir);
-    const mesh = compMesh(comp, map, componentsDir);
-    out[comp] = mesh === null
-      ? { geomHash: null, vCount: 0, fCount: 0, bodyCount: bodies.length }
-      : { geomHash: geomHash(mesh.vertices, mesh.faces), vCount: mesh.vertices.length / 3, fCount: mesh.faces.length / 3, bodyCount: bodies.length };
-  }
-  return out;
+export function computeIdentities(meshes: ComponentMeshes): Dict {
+  return Object.fromEntries([...meshes].map(([comp, parts]) => {
+    const { vertices, faces } = joinedMesh(parts);
+    return [comp, { geomHash: faces.length ? geomHash(vertices, faces) : null, vCount: vertices.length / 3, fCount: faces.length / 3, bodyCount: 1 }];
+  }));
 }
 
 export function detectAnomalies(occ: Dict[], ident: Dict): Dict {

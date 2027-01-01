@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { readComponentMeshes, writeComponentMeshes, type ComponentMesh } from '../../pipeline/component_meshes.ts';
 import * as fidelity from '../../pipeline/source_fidelity.ts';
 import { mergeIntakes } from '../../pipeline/step_union.ts';
 import { parse } from '../../server/storage_json.ts';
@@ -13,17 +14,17 @@ type Dict = Record<string, unknown>;
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const moved = (x: number): number[] => [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-/** An intake directory holding `rows` ([path, comp, matrix]) and one OBJ per component with the given mesh hash. */
+/** A mesh that carries where it came from. */
+const meshOf = (appearance: string): ComponentMesh[] => [{ appearance, rgb: [0, 0, 0], vertices: Float64Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]), normals: null, faces: Int32Array.from([0, 1, 2]) }];
+
+/** An intake directory holding `rows` ([path, comp, matrix]) and one mesh per component with the given mesh hash. */
 function intake(root: string, name: string, rows: [string, string, number[]][], hashes: Record<string, string>): string {
   const dir = path.join(root, name);
-  fs.mkdirSync(path.join(dir, 'components'), { recursive: true });
+  fs.mkdirSync(dir, { recursive: true });
   const occurrences = rows.map(([p, comp, m]) => ({ doc: name, path: p, comp, m, c: [m[3], 0, 0] }));
   const objMap: Dict = {};
-  for (const comp of Object.keys(hashes)) {
-    objMap[comp] = `${comp}.obj`;
-    fs.writeFileSync(path.join(dir, 'components', `${comp}.obj`), `# ${comp} ${hashes[comp]}\n`);
-    fs.writeFileSync(path.join(dir, 'components', `${comp}.mtl`), `# ${comp}\n`);
-  }
+  for (const comp of Object.keys(hashes)) objMap[comp] = `${comp}.obj`;
+  writeComponentMeshes(dir, new Map(Object.keys(hashes).map(comp => [comp, meshOf(`${name} ${comp}`)])));
   const contract = {
     schemaVersion: fidelity.VERSION, kind: 'studio-source-contract', inputs: { step: { name: `${name}.step`, sha256: name } },
     occurrences: occurrences.map(row => ({ ...row, source_path: row.path, bbox: [[0, 0, 0], [1, 1, 1]] })),
@@ -57,7 +58,7 @@ test('configurations merge into one intake, a part shared by both kept once', ()
   assert.equal((contract.occurrences as Dict[]).length, 3);
   assert.deepEqual(Object.keys(contract.inputs as Dict).sort(), ['step:mount_a.step', 'step:mount_b.step']);
   assert.deepEqual(Object.keys(contract.tessellationMm as Dict).sort(), ['A', 'B', 'Shared']);
-  for (const comp of ['A', 'B', 'Shared']) assert.ok(fs.existsSync(path.join(out, 'components', `${comp}.obj`)));
+  assert.deepEqual(readComponentMeshes(out), new Map([['A', meshOf('mount_a A')], ['B', meshOf('mount_b B')], ['Shared', meshOf('mount_a Shared')]]));
   const meta = read(path.join(out, 'export_meta.json')) as Dict;
   assert.equal(meta.source_contract_sha256, fidelity.sha256(path.join(out, fidelity.CONTRACT_FILE)));
   assert.equal(meta.palette, undefined);
@@ -112,9 +113,5 @@ test('names of two exports whose runtime keys collide take their mesh hashes, ev
   assert.deepEqual(objMap, { [nut]: 'M3_nut_geo_aaaaaaaaaaaa.obj', [dash]: 'M3_nut_geo_bbbbbbbbbbbb.obj', Plate: 'Plate.obj' });
   const keys = Object.keys(objMap).map(comp => fidelity.componentKey(comp).toLowerCase());
   assert.equal(new Set(keys).size, keys.length);
-  for (const file of Object.values(objMap)) {
-    assert.ok(fs.existsSync(path.join(out, 'components', file)), file);
-    assert.ok(fs.existsSync(path.join(out, 'components', file.replace(/\.obj$/, '.mtl'))), file);
-  }
-  assert.equal(fs.readFileSync(path.join(out, 'components', 'M3_nut_geo_bbbbbbbbbbbb.obj'), 'utf8'), '# M3-nut bbbbbbbbbbbb2222\n');
+  assert.deepEqual(readComponentMeshes(out), new Map([[nut, meshOf('mount_a M3 nut')], [dash, meshOf('mount_b M3-nut')], ['Plate', meshOf('mount_a Plate')]]));
 }));
