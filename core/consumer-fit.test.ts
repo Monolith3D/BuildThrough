@@ -215,7 +215,7 @@ test('a scene larger than what stays is only seen upright: the model has turned 
   const pair = ['left', 'right'];
   open([{ id: 'left', shows: pair, focus: ['left'] }, { id: 'right', shows: [...pair, 'near'], focus: ['right'] }, { id: 'right in the machine', shows: [...pair, 'far', 'farther'], focus: ['right'] }]);
   const [near = 0, far = 0] = [1, 2].map(to => leave(0, to).dur);
-  assert.ok(near > 500 && far === near, 'where nothing turns, the camera keeps the time of its way');
+  assert.deepEqual([near, far], [500, 500], 'the size of the arriving scene does not change the step time');
 });
 
 test('a stage that plays again slides its last page out and its first one in, also what both show', () => {
