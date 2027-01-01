@@ -18,7 +18,7 @@ function design(parts: Part[]): Project {
   const occ = new Map(parts.map(({ id, type, at, size = [10, 10, 10], flipped, standIn }): [string, Occurrence] => {
     const half = size.map(v => v / 2) as Vec3, s = flipped ? -1 : 1, world = [[1, 0, 0, at[0]], [0, s, 0, at[1]], [0, 0, s, at[2]], [0, 0, 0, 1]];
     return [id, { key: `occ|${id}`, occId: id, geomId: type, name: type, path: [id], scope: [], world, box: { min: at.map((v, i) => v - (half[i] ?? 0)) as Vec3, max: at.map((v, i) => v + (half[i] ?? 0)) as Vec3 }, local: { min: half.map(v => -v) as Vec3, max: half }, center: at, fastener: null, deflection: null,
-      ...(standIn ? { narration: { descriptor: standIn, source: { file: `${standIn}.step`, sha256: '0'.repeat(64) }, path: type, transform: world.flat() } } : {}) } as Occurrence];
+      ...(standIn ? { narration: { descriptor: standIn, source: { file: `${standIn}.step`, sha256: '0'.repeat(64) }, path: type, transform: world.flat() } } : {}) }];
   }));
   const lent = new Map([...occ].filter(([, { narration }]) => narration)), own = new Set([...occ.keys()].filter(id => !lent.has(id)));
   const sample = { key: 'one', params: {}, family: 'one', label: 'one', code: 'one', evaluation: 'one', occIds: own, narration: lent, seatsHash: 'one', seat: (id: string) => occ.get(id) } as unknown as Sample;
@@ -28,7 +28,7 @@ function compiled(parts: Part[], joins: Json[], cameras: Record<string, Json> = 
   const graph: Graph = emptyGraph('continuity'), problems: Problem[] = [];
   graph.joins = joins.flatMap(join => normalizeJoin({ chapter: 'Prepare', ...join }, problems) ?? []);
   assert.deepEqual(problems, []);
-  graph.presentation = { steps: Object.fromEntries(joins.map(({ id }) => [String(id), { title: String(id), copies: 'Do the others', ...(cameras[String(id)] ? { camera: { reason: 'The corner', ...cameras[String(id)] } } : {}) }])) } as Graph['presentation'];
+  graph.presentation = { steps: Object.fromEntries(joins.map(({ id }) => [String(id), { title: String(id), copies: 'Do the others', ...(cameras[String(id)] ? { camera: { reason: 'The corner', ...cameras[String(id)] } } : {}) }])) };
   const model = buildModel(design(parts), graph), { guide, warnings } = compileGraph(model);
   return { model, guide, codes: model.samples.flatMap(sm => sm.problems).filter(p => !p.warning).map(p => p.code), told: warnings.filter(({ code }) => /^(SCENE_REPLACED|UNIT_REPEATED|SIBLING_VIEW_DIFFERS)$/.test(code)).map(({ code, join, message }) => ({ code, join, message })) };
 }
