@@ -248,15 +248,15 @@ test('a flat page is seen flat, and a transition to or from it plays in perspect
   assert.ok(Math.abs(flat.top - away * Math.tan(THREE.MathUtils.degToRad(ST.cameraP.fov) / 2)) < 1e-9, 'as large as in perspective');
 });
 
-test('from one corner to another the view draws back until both are in the picture, and takes longer the farther it goes', () => {
+test('from one corner to another the view draws back to show both corners within the step time', () => {
   const corners = { left: [-90, 0, 0] as Vec, right: [90, 0, 0] as Vec }, { left, right } = model({ floor: HOME, ...corners }), shows = ['floor', 'left', 'right'];
-  open([{ id: 'left', shows, focus: ['left'], view: view(45) }, { id: 'right', shows, focus: ['right'], view: view(-45) }, { id: 'right again', shows, focus: ['right'], view: view(-45) }]);
+  open([{ id: 'left', shows, focus: ['left'], view: view(45) }, { id: 'right', shows, focus: ['right'], view: view(-45) }]);
   const T = leave(0, 1), edge = Math.tan(35 / 2 * Math.PI / 180), inView = (mesh: THREE.Mesh): boolean => { const [x, y, depth] = onScreen(mesh); return depth > 0 && Math.hypot(x, y) < edge; };
   const seenAt = Array.from({ length: 41 }, (_, step) => { renderTransition(T, step / 40); return [inView(left), inView(right)]; });
   assert.ok(seenAt.every(corner => corner.some(Boolean)), 'one of the two is always in the picture');
   assert.ok(seenAt.some(corner => corner.every(Boolean)), 'and on the way both are');
   assert.deepEqual([seenAt[0], seenAt.at(-1)], [[true, false], [false, true]]);
-  assert.ok(T.dur > 1.4 * leave(1, 2).dur, 'a view that stays has nothing to show on the way');
+  assert.equal(T.dur, 500, 'a long pan and turn must fit the step lead');
 });
 
 test('a part that another stand-in draws on the next page stays where it is, and only what is new comes in', () => {
