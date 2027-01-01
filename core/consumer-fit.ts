@@ -238,6 +238,7 @@ function captureTransition(fromPage: number, toPage: number, rewind: boolean, ag
   if (!again) keepInPlace(rows, from, to);
   const crossSlide = again || !rows.some(row => row.from && row.to), travel = cameraTravel(crossSlide ? 0 : aimFrom.distanceTo(aimTo), camFrom.pos.distanceTo(camFrom.target), camTo.pos.distanceTo(camTo.target));
   return {
+    turns: !crossSlide && qFrom.angleTo(qTo) > COINCIDENT_RAD ? turnWindow(rows, new Map([...from, ...to]), cell.matrixWorld.clone().invert()) : undefined,
     fromPage, toPage, dur: Math.max(1, pages()[toPage]?.lead ?? 0), camFrom, camTo, qFrom, qTo, rows, slideD: size * 3 * Math.max(2.5, canvas.clientWidth / Math.max(1, canvas.clientHeight)),
     crossSlide, cellBasePosition: cell.position.clone(), aimFrom, aimTo, travel,
   };
@@ -286,6 +287,15 @@ export function tickPreviewTransition(): void {
   if (p < 1) return;
   setPlayer('pvTrans', null);
   T.commit();
+}
+
+function turnWindow(rows: readonly TransitionRow[], stands: ReadonlyMap<THREE.Object3D, Stand>, toModel: THREE.Matrix4): readonly [number, number] {
+  const span = (some: (row: TransitionRow) => unknown): number => {
+    const room = new THREE.Box3();
+    for (const row of rows) if (some(row)) room.union(stands.get(row.mesh)?.room() ?? scratch.setFromObject(row.mesh).applyMatrix4(toModel));
+    return room.isEmpty() ? 0 : room.getSize(corner).length();
+  }, stays = span(row => row.from && row.to);
+  return [span(row => !row.to) > stays ? LEFT_BY : 0, span(row => !row.from) > stays ? FADE_FROM : 1];
 }
 
 export function dropTransition(): void {
