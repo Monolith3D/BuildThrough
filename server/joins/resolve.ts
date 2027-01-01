@@ -1167,9 +1167,19 @@ const sceneContext = (ctx: Ctx, { base }: Join): ContextAt | undefined => {
   const before = base && 'result' in base ? nodeOf(ctx, base.result) : undefined;
   return before && (before.context ?? sceneContext(ctx, before.join));
 };
+const lentParts = (member: ContextMemberAt): string[] => member.kind === 'smart' ? [member.source] : member.sources;
+const lentWithout = (members: ContextMemberAt[], leaves: (member: ContextMemberAt, source: string) => boolean): ContextMemberAt[] => members.flatMap((member): ContextMemberAt[] => {
+  const sources = lentParts(member).filter(source => !leaves(member, source));
+  return !sources.length ? [] : member.kind === 'smart' ? [member] : [{ ...member, sources }];
+});
+function sceneWith(scene: ContextMemberAt[], own: ContextMemberAt[]): ContextMemberAt[] {
+  const placed = (member: ContextMemberAt, source: string): string => `${source}|${member.kind === 'smart' ? '' : member.offset.join()}`, shown = new Set(scene.flatMap(member => lentParts(member).map(source => placed(member, source))));
+  const added = lentWithout(own, (member, source) => shown.has(placed(member, source))), again = new Set(added.flatMap(lentParts));
+  return [...lentWithout(scene, (_, source) => again.has(source)), ...added];
+}
 const attachContext = (ctx: Ctx, join: Join, node: NodeModel, when = true): void => {
-  const context = when ? inspectionContext(ctx, join) ?? (node.lifetime === 'step' ? sceneContext(ctx, join) : undefined) : undefined;
-  if (context) node.context = context;
+  const participants = when ? sceneWith((node.lifetime === 'step' ? sceneContext(ctx, join)?.participants : undefined) ?? [], inspectionContext(ctx, join)?.participants ?? []) : [];
+  if (participants.length) node.context = { participants };
 };
 
 function expandJoin(ctx: Ctx, join: Join): NodeModel {

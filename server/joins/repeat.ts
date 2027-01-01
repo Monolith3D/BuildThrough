@@ -2,7 +2,7 @@ import type { Arrival, Instance, NodeModel, SampleModel } from './resolve.ts';
 import { registryRow, type Project, type Sample, type Seat } from './project.ts';
 import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
-import { add, boxDistance, boxVolume, cross, dot, invertRigid, len, mul, scale, sub, transformDir, transformPoint, triangleSquared, unit, type Box, type Vec3 } from './vec.ts';
+import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, triangleSquared, unit, type Box, type Vec3 } from './vec.ts';
 import { at, must, numAt } from '../checked.ts';
 import { into, isStandIn, keepNew, memoWeak, occName, pushTo, realOf, sha256, toolOf } from './util.ts';
 import { type Graph, inspectsUnit, presentationOf } from './model.ts';
@@ -18,9 +18,6 @@ const MAX_MEMOS = 2048;
 const POSITION_MM = 0.1;
 const ANGLE_RAD = Math.PI / 180;
 const CONTACT_MM = 0.05;
-const SIDEWAYS = 0.15;
-const MAX_ROUND = 8000;
-const IDENTITY: Mat = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
 const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const symmetryLibs = new WeakMap<Project, { mesh: GeometryMeshes | null; matches: Map<string, boolean> }>();
 
@@ -79,8 +76,7 @@ const facesOnly = (raw: Float64Array): Float64Array => raw.filter((_, i, all) =>
   const n = i - i % 9, p = (k: number): Vec3 => [all[n + k] ?? NaN, all[n + k + 1] ?? NaN, all[n + k + 2] ?? NaN];
   return !(len(cross(sub(p(3), p(0)), sub(p(6), p(0)))) <= 1e-10);
 });
-function sameReach(raw: Float64Array, left: Mat, right: Mat, within: number): boolean {
-  const points = memoWeak(facedPoints, raw, () => facesOnly(raw));
+function sameReach(points: Float64Array, left: Mat, right: Mat): boolean {
   const reach = (row: number[]): [number, number] => {
     const [a = 0, b = 0, c = 0, d = 0] = row;
     let min = Infinity, max = -Infinity;
@@ -93,12 +89,12 @@ function sameReach(raw: Float64Array, left: Mat, right: Mat, within: number): bo
   };
   return [0, 1, 2].every(axis => {
     const [min, max] = reach(at(left, axis)), [low, high] = reach(at(right, axis));
-    return Math.abs(min - low) <= within && Math.abs(max - high) <= within;
+    return Math.abs(min - low) <= PRECISION_MM && Math.abs(max - high) <= PRECISION_MM;
   });
 }
 
 function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
-  if (!raw.length || raw.length % 9 || !sameReach(raw, left, right, PRECISION_MM)) return false;
+  if (!raw.length || raw.length % 9 || !sameReach(memoWeak(facedPoints, raw, () => facesOnly(raw)), left, right)) return false;
   const a = placedTriangles(raw, left), b = placedTriangles(raw, right);
   if (!a.length || !b.length) return false;
   let work = 0;
@@ -122,27 +118,6 @@ function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
   return covers(a, b) && covers(b, a);
 }
 
-function turnLine(turn: Mat): { axis: Vec3; centre: Vec3 } | null {
-  const [[a = 0, b = 0, c = 0, x = 0] = [], [d = 0, e = 0, f = 0, y = 0] = [], [g = 0, h = 0, i = 0, z = 0] = []] = turn, skew: Vec3 = [h - f, c - g, d - b], twist = len(skew), trace = a + e + i, move: Vec3 = [x, y, z];
-  if (dot(cross([a, d, g], [b, e, h]), [c, f, i]) < 0 || (twist <= 1e-3 && trace > 1)) return null;
-  const axis = twist > 1e-3 ? unit(skew) : unit(([[a + 1, d, g], [b, e + 1, h], [c, f, i + 1]] as Vec3[]).reduce((most, column) => len(column) > len(most) ? column : most));
-  return { axis, centre: scale(add(sub(move, scale(axis, dot(axis, move))), scale(cross(axis, move), twist > 1e-3 ? (1 + trace) / twist : 0)), 0.5) };
-}
-
-function turnedOntoItself(raw: Float64Array, turn: Mat): boolean {
-  const line = raw.length <= 9 * MAX_ROUND && sameReach(raw, IDENTITY, turn, POSITION_MM) ? turnLine(turn) : null, triangles = line ? placedTriangles(raw, IDENTITY) : [];
-  if (!line || !triangles.length || !triangles.every(({ points, normal }) => points.every(point => {
-    const sideways = cross(line.axis, sub(point, line.centre)), radius = len(sideways);
-    return radius < POSITION_MM || Math.abs(dot(normal, sideways)) <= SIDEWAYS * radius;
-  }))) return false;
-  const corners = new Map(triangles.flatMap(({ points }) => points.map(point => [point.join(), point] as const))), heightOf = (point: Vec3): number => dot(line.axis, point);
-  const flats = triangles.map(({ points }) => ({ flat: Float64Array.from(points.flat()), low: Math.min(...points.map(heightOf)) - POSITION_MM, high: Math.max(...points.map(heightOf)) + POSITION_MM }));
-  return [...corners.values()].every(corner => {
-    const point = transformPoint(turn, corner), height = heightOf(point);
-    return flats.some(({ flat, low, high }) => height >= low && height <= high && triangleSquared(point, flat, 0) <= POSITION_MM ** 2);
-  });
-}
-
 export function sameGeometryPlacement(project: Project, geometry: string, left: Mat, right: Mat): boolean {
   const library = memoWeak(symmetryLibs, project, () => {
     let mesh: GeometryMeshes | null = null;
@@ -153,11 +128,11 @@ export function sameGeometryPlacement(project: Project, geometry: string, left: 
     return { mesh, matches: new Map() };
   });
   if (!library.mesh) return false;
-  const turn = mul(invertRigid(left), right), key = geometry + '|' + JSON.stringify(turn);
+  const key = geometry + '|' + JSON.stringify(mul(invertRigid(left), right));
   const known = library.matches.get(key);
   if (known !== undefined) return known;
   const mesh = library.mesh(geometry);
-  const same = !!mesh && (turnedOntoItself(mesh.tris, turn) || surfaceEquivalent(mesh.tris, left, right));
+  const same = !!mesh && surfaceEquivalent(mesh.tris, left, right);
   if (library.matches.size >= MAX_MEMOS) {
     const first = library.matches.keys().next().value;
     if (first !== undefined) library.matches.delete(first);

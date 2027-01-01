@@ -67,7 +67,7 @@ follow leads in Configure and alone shows what it settles.
 A pair file may list `assemble: [{ "project": "<guide>", "partner": "<project>" }]`. While that guide plays, the
 partner is drawn, at its chosen size and place, only in steps that show a guide part the pair hides (its stand-in), or
 without one in every step off the bench. `assembly` limits it to one by its CAD path. It is never a step, and the
-camera frames the guide's own parts.
+camera frames the guide's own parts. No other project is drawn.
 
 To work on the partner's own parts, add `assets/<id>/asset.json` with
 `{ "format": "monolith-scene-asset-v1", "id", "label", "project": "<partner>", "occurrences": ["occ_..."] }` and place it
@@ -83,7 +83,6 @@ beside that build, which stays out of Configure, the parts list and the download
 
 - **Rest:** the assembled machine (unjoined parts) and opening base. No chain starts from loose parts.
 - **Join:** removes `inputs` outward (`how.dir`) from `base` (`rest`, part, or unit) to form `result`.
-- **Scene:** `inspect`/`actuate` on a `result` keep its parts. Alike units share one join.
 - **Unit:** removed whole, built on one bench face (`rests`, its camera floor), and installed whole.
 - **Stage:** joins played together in `walk` order. A join names its stage in the field `chapter`.
 
@@ -127,7 +126,7 @@ Backticked ops are commands: `bt check <project> <join>`. `bt ops` lists them, `
 ## Physical rules
 
 - Fasten nuts straight away. Never carry, turn, or swing loose hardware, and keep loose parts on an upward face.
-- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. The screen shows the turns that fit one move. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
+- Screws, nuts and units turn at the pitch of their metric name, as far as the CAD threads meet. They take the time of any other move, and the screen shows only the turns that fit into it. A unit names its thread (`threadedInto`, `threadedOnto`). `how.thread` states only what name or CAD cannot.
 - Fit spacers and inserts into printed parts during preparation.
 - Keep supplied assemblies whole (`supplied`), pre-fitted parts with their parent (`with`), and mark modelling helpers in the matrix.
 
@@ -149,4 +148,4 @@ A camera sets `view` (e.g. `FRONT+RIGHT+TOP`), `focus`, and `zoom` (4:3, 35 deg 
 ## Collaboration and faults
 
 - One writer per store. Others prove batches on a copy (`JOINS_STORE_DIR`) and hand them over.
-- Authoring edits project data only. Report engine, source, or binding faults with a repro, fix them in their own PR ([rules](../.github/CONTRIBUTING.md)), and author around them.
+- Authoring edits project data only. Report engine, source, or binding faults with a repro, fix them in their own PR ([.github/CONTRIBUTING.md](../.github/CONTRIBUTING.md)), and author around them.
