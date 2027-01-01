@@ -211,12 +211,14 @@ async function readStepState(page: Page): Promise<WalkthroughSnapshot['step1']> 
   return { ...dom, visibleParts: await visiblePartCount(page) };
 }
 
-export async function runThemeWalkthrough(browser: Browser, projectDir: string, theme: string | null): Promise<WalkthroughSnapshot> {
+export async function runThemeWalkthrough(browser: Browser, projectDir: string, theme: string | null, mark?: (page: Page, point: 'start' | 'open' | 'choice' | 'page') => Promise<void>): Promise<WalkthroughSnapshot> {
   const server = await startPreviewServer({ projectDir, theme });
   let context: BrowserContext | null = null;
   try {
     context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    // Keep Configure still while timing the renderer in the benchmark.
+    if (mark) await page.emulateMedia({ reducedMotion: 'reduce' })
     page.setDefaultTimeout(30_000);
     const pageErrors: string[] = [];
     const httpErrors: string[] = [];
@@ -240,13 +242,16 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     const topLeftTitle = (await page.locator('#buildTop .lockup').innerText()).trim();
     const pickerTiles = await page.locator('#buildTiles .projtile .gname').allInnerTexts();
 
+    await mark?.(page, 'start')
     await page.locator('#buildTiles .projtile').first().click();
     await page.locator('body.booted').waitFor({ state: 'attached' });
-    await page.locator('#loadOverlay').waitFor({ state: 'hidden' });
     // The project page of this project offers one single way on, so its card opens Configure.
     await page.locator('#cfgDone').waitFor({ state: 'visible' });
     await page.locator('#cfgSel [data-detail-key="family"] button.on').waitFor({ state: 'visible' });
     addresses.push(relativeUrl());
+    // Only the new document shows Configure. Wait for its own overlay to clear.
+    await page.locator('#loadOverlay').waitFor({ state: 'hidden' })
+    await mark?.(page, 'open')
     const readConfig = async (): Promise<WalkthroughSnapshot['configureBefore']> => {
       const dom = await page.evaluate(() => {
         const selected: Record<string, string> = {};
@@ -261,9 +266,11 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     };
     const configureBefore = await readConfig();
 
+    await mark?.(page, 'start')
     await page.locator('#cfgSel [data-detail-key="family"] button[data-val="FI"]').click();
     await page.waitForFunction(() => document.querySelector('#cfgSel [data-detail-key="family"] button.on')?.getAttribute('data-val') === 'FI');
     addresses.push(relativeUrl());
+    await mark?.(page, 'choice')
     const configureAfter = await readConfig();
 
     await page.locator('#cfgDone').click();
@@ -287,12 +294,18 @@ export async function runThemeWalkthrough(browser: Browser, projectDir: string, 
     addresses.push(relativeUrl());
     const step1 = await readStepState(page);
 
+    if (mark && step1.toggles['animTgl'] === 'true') {
+      await page.keyboard.press('m')
+      await page.locator('#animTgl[aria-pressed="false"]').waitFor({ state: 'attached' })
+    }
+    await mark?.(page, 'start')
     await advanceAssemblyStep(page, step1.title);
     await page.waitForFunction(() => {
       const label = document.getElementById('playLbl')?.textContent?.trim();
       return label === 'Play' || label === 'Replay';
     });
     addresses.push(relativeUrl());
+    await mark?.(page, 'page')
     const step2 = await readStepState(page);
 
     assert.deepEqual(pageErrors, [], 'no browser page errors');
