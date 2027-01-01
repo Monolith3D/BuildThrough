@@ -85,8 +85,9 @@ function partTitle(page: BuildPage, keys: readonly string[], count: number): { n
 
 export function stepParts(page: BuildPage, windows: readonly (readonly string[])[], head: BuildPage = page): StepPart[] {
   const { guide } = page, shown = guide.build.quantities ? windows.map(keys => keys.filter(key => guide.quantity(key))) : windows, drawn = !carried(page, shown.flat()).some(unitOf);
+  const speaks = (keys: readonly string[]): Written | null => writtenCallout(head, keys) ?? (head === page ? null : writtenCallout(page, keys));
   const moves = shown.map(all => {
-    const bought = drawn ? all : all.filter(unitOf), leftOut = !bought.length, keys = leftOut ? all : bought, found = writtenCallout(head, keys) ?? (head === page ? null : writtenCallout(page, keys));
+    const bought = drawn ? all : all.filter(unitOf), leftOut = !bought.length, keys = leftOut ? all : bought, found = speaks(all) ?? speaks(keys);
     const real = carried(page, keys), bodies = leftOut && !found?.name ? [] : !real.length || partNames(keys).length === 1 ? keys : real;
     return { written: found?.name ? found : undefined, leftOut, bodies: bodies.map(key => ({ key, unit: unitOf(key) ?? key })), riders: bodies.length ? keys.filter(key => !bodies.includes(key)) : [] };
   });
