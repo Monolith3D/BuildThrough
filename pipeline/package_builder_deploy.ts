@@ -568,8 +568,8 @@ export async function copyProjectData(outDir: string, registry: Registry, option
     const state = deployScope.surfaceState(datasetId, settings, flags);
     const surfaceFiles = deployScope.surfaceProjectFiles(state).map(name => path.join(paths.root, name)).filter(item => fs.existsSync(item));
     const stepDownload = state['builder.step-download'] === true;
-    // The model holds no STEP of hardware whose shapes are calculated, so its download takes them from the packs.
-    partStepsNeeded ||= stepDownload && !!options.sizerOf?.(row.sizes as string | undefined)?.calculatesShapes;
+    const hardwareOutsideModel = options.sizerOf?.(row.sizes as string | undefined)?.calculatesShapes === true;
+    partStepsNeeded ||= stepDownload && hardwareOutsideModel;
     profilesNeeded ||= isFilled(row.sizes) || (surfaceFiles.length > 0 && stepDownload) || fs.existsSync(path.join(paths.root, folderName('members')));
     const faceGroups = path.join(paths.root, folderName('faceGroups'));
     if (sourceHashes?.has(faceGroups) && fs.existsSync(faceGroups) !== (sourceHashes.get(faceGroups) !== null)) throw new OperationError('source changed after provenance validation: face_groups.json presence');
