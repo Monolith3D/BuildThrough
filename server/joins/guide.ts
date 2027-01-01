@@ -491,7 +491,8 @@ export interface CopyGridChoice extends CopyGrid {
   overlapping: number;
   crossing: number;
   left: number;
-  above: number
+  above: number;
+  beside: boolean
 }
 
 type Point2 = [number, number];
@@ -532,9 +533,9 @@ export function longSide({ axes, unit }: CopyLayout): 0 | 1 | null {
   return at >= 0 && most >= second * LONG_SIDE_RATIO ? at as 0 | 1 : null;
 }
 
-export function commonSides(layouts: readonly CopyLayout[]): [long: Vec3, side: Vec3] | null {
-  const pairs = layouts.map((layout): [Vec3, Vec3] | null => { const at = layout.authored ? null : longSide(layout); return at === null ? null : [layout.axes[at], layout.axes[at === 0 ? 1 : 0]]; }), [first] = pairs;
-  return first && pairs.every(pair => pair && axisIndex(pair[0]) === axisIndex(first[0])) ? first : null;
+export function commonLongSide(layouts: readonly CopyLayout[]): Vec3 | null {
+  const all = layouts.map(layout => { const at = layout.authored ? null : longSide(layout); return at === null ? null : layout.axes[at]; }), [first] = all;
+  return first && all.every(axis => axis && axisIndex(axis) === axisIndex(first)) ? first : null;
 }
 
 type CopyShape = Omit<CopyGridChoice, 'offset' | 'rowOffset'> & { along: 0 | 1; sc: number; sr: number; room: [number, number] };
@@ -618,10 +619,10 @@ function chooseCopyShape(layout: CopyLayout, copies: number, q: readonly number[
     }
     leastCovering = Math.min(leastCovering, overlapping);
     for (let p = 1; p < total; p++) if ((flat[p] as Point2)[1] > SCREEN_EPS_MM) above++;
-    laid.push({ along, sc, sr, room, columns, rows, dist, overlapping, crossing: 0, left: 0, above, flat });
+    laid.push({ along, sc, sr, room, columns, rows, dist, overlapping, crossing: 0, left: 0, above, beside: long !== null && !overlapping && (along === long ? columns : rows) === 1, flat });
   }
   if (!laid.length) return null;
-  const clear = minFilter(laid, c => c.overlapping), beside = clear.filter(c => long === null || (c.along === long ? c.columns : c.rows) === 1);
+  const clear = minFilter(laid, c => c.overlapping), beside = clear.filter(c => c.beside);
   let kept = minFilter(beside.length ? beside : clear, c => c.dist, COPY_SIDE_SLACK);
   let fewest = Infinity;
   for (const c of [...kept].sort((a, b) => a.dist - b.dist)) {

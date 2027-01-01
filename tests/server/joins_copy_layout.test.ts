@@ -10,11 +10,11 @@ import { benchUp, fromBelowBench } from '../../server/frames/propose_cameras.ts'
 import { must, numAt } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { builderCamera, fitExtent, screenShift, translatedFitDistance, viewBasis } from '../../server/joins/framing.ts';
-import { commonSides, copyGridFor, copyGridStats, longSide, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
+import { commonLongSide, copyGridFor, copyGridStats, longSide, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
 import { normalizeChapters, normalizeStepPresentation, type Problem } from '../../server/joins/model.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
-import { sideAcross } from '../../server/joins/views.ts';
+import { besideView } from '../../server/joins/views.ts';
 import { bare, box, design, type Json, modelOf, type Part, place, played, projectFile } from './joins_boxes.support.ts';
 
 const view = (name: string): number[] => must(gizmoView(name), name);
@@ -110,11 +110,12 @@ test('from every view above the bench, on every face, long units lie side by sid
     const up = benchUp(face), high = up.findIndex(v => Math.abs(v) > 0.5), [first = 0, second = 1] = [0, 1, 2].filter(i => i !== high);
     for (const [n, { name, r }] of gizmoViews().entries()) {
       if (fromBelowBench(r, up)) continue;
-      const [wide, long, tall] = must(units[(n + f) % units.length], 'unit'), copies = numAt([1, 3, 7], n % 3), unit: Vec3 = [0, 0, 0]; unit[first] = wide; unit[second] = long; unit[high] = tall;
-      const layout: CopyLayout = { axes: [must(basis[first], 'axis'), must(basis[second], 'axis')], steps: [wide + 10, long + 10], unit, gap: 10, parts: [] };
-      const sides = must(commonSides([layout]), 'its long side'), seen = viewTurn(sideAcross({ r }, ...sides, face)), grid = must(copyGridFor(layout, copies, seen), name), told = `${face} ${name} ${unit.join('x')} ${copies}`;
-      assert.ok(Array.from({ length: copies }, (_, k) => dot(copyAt(grid, k + 1), sides[0])).every(along => along === 0), `${told}: end to end`);
-      assert.deepEqual([grid.overlapping, fromBelowBench(seen, up)], [0, false], told);
+      const [wide, long, tall] = must(units[(n + f) % units.length], 'unit'), copies = numAt([1, 3, 7], n % 3), unit: Vec3 = [0, 0, 0], [gap, spaced] = must(([[10, false], [10, true], [0, true], [60, true]] as const)[(n >> 2) % 4], 'gap'); unit[first] = wide; unit[second] = long; unit[high] = tall;
+      const layout: CopyLayout = { axes: [must(basis[first], 'axis'), must(basis[second], 'axis')], steps: [wide + gap, long + gap], unit, gap, ...(spaced ? { spaced } : {}), parts: [] };
+      const seen = viewTurn(besideView({ r }, [{ layout, copies }], face)), grid = must(copyGridFor(layout, copies, seen), name), told = `${face} ${name} ${unit.join('x')} ${copies} at ${spaced ? 'a written ' : ''}${gap}`;
+      assertLevelRow(grid, copies, unit, seen, told);
+      assert.deepEqual([grid.beside, grid.overlapping, fromBelowBench(seen, up)], [true, 0, false], told);
+      if (spaced) assert.equal(Math.max(...copyAt(grid, 1).map(Math.abs)), Math.min(wide, long) + gap, told);
     }
   }
 });
@@ -122,7 +123,7 @@ test('from every view above the bench, on every face, long units lie side by sid
 test('a page turns for its long side only when every unit on it has the same one, and a written gap stays as written', () => {
   const lies = (unit: Vec3, more: Partial<CopyLayout> = {}): CopyLayout => ({ axes: [[1, 0, 0], [0, -1, 0]], steps: [numAt(unit, 0) + 10, numAt(unit, 1) + 10], unit, gap: 10, parts: [], ...more });
   const along = lies([14, 104, 30]), across = lies([104, 14, 30]);
-  assert.deepEqual([[along], [along, along], [along, across], [along, lies([30, 30, 5])], [along, lies([14, 104, 30], { authored: { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 } })], []].map(own => commonSides(own)?.[0] ?? null), [[0, -1, 0], [0, -1, 0], null, null, null, null]);
+  assert.deepEqual([[along], [along, along], [along, across], [along, lies([30, 30, 5])], [along, lies([14, 104, 30], { authored: { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 } })], []].map(own => commonLongSide(own)), [[0, -1, 0], [0, -1, 0], null, null, null, null]);
   const corner = view('RIGHT+TOP'), gaps = (layout: CopyLayout): number[] => copyAt(must(copyGridFor(layout, 1, corner), 'grid'), 1).flatMap((n, i) => n ? [Math.abs(n) - numAt(layout.unit, i)] : []);
   assert.ok(numAt(gaps(along), 0) > 10, 'the next one is moved further until both are seen');
   assert.deepEqual(gaps({ ...along, spaced: true }), [10]);
@@ -165,9 +166,9 @@ test('a large copies step searches with bounded crossing work and every size reu
 
 // Rails lying along CAD X on the floor, each drilled: the first is taught, the others are shown done.
 projectFile('face_groups.json', { format: 'monolith-face-groups-v1', groups: { fg_top: { geometry: 'geo_rail', mesh: 0, ranges: [[0, 4]] } } });
-function railsOf(count: number, seen: string, layout?: Json, cover?: unknown): GraphModel {
-  const parts = Array.from({ length: count }, (_, i): Part => ({ id: `rail${i}`, name: 'rail', at: [0, i * 100, 10], size: [300, 20, 20] })), problems: Problem[] = [];
-  const drill = normalizeStepPresentation({ camera: { view: seen, reason: 'The rail lies across the frame' }, ...(layout ? { layout } : {}) }, 'drill', problems);
+function railsOf(count: number, seen: string, layout?: Json, cover?: unknown, { size = [300, 20, 20], ...step }: Json & { size?: Vec3 } = {}): GraphModel {
+  const parts = Array.from({ length: count }, (_, i): Part => ({ id: `rail${i}`, name: 'rail', at: [0, i * 100, 10], size })), problems: Problem[] = [];
+  const drill = normalizeStepPresentation({ camera: { view: seen, reason: 'The rail lies across the frame' }, ...(layout ? { layout } : {}), ...step }, 'drill', problems);
   const model = modelOf(design(parts), [{ id: 'drill', verb: 'prepare', chapter: 'Drill the rails', base: { part: { name: 'rail' } }, operations: [{ id: 'top', faces: [{ part: { name: 'rail' }, groups: ['fg_top'] }] }] }], { drill });
   if (cover) model.graph.presentation.chapters = normalizeChapters({ 'Drill the rails': { cover } }, problems);
   assert.deepEqual(problems, []);
@@ -181,7 +182,45 @@ test('a copies step is laid out for the view it shows, which is that of the step
   assert.deepEqual([copy.copies, viewTurn(must(page.view(), 'its view'))], [7, view('FRONT+TOP')]);
   assert.ok(onScreen(grid, 7, view('FRONT+TOP')).every(([x, y]) => Math.abs(x) < 1e-3 && y < 0), 'one line below the first');
   assert.deepEqual(Array.from({ length: 7 }, (_, i) => copyAt(grid, i + 1).map(Math.abs)), Array.from({ length: 7 }, (_, i) => [0, 30 * (i + 1), 0]), 'the width of a rail and the 10 mm gap apart');
-  assert.ok(onScreen(gridOf(copyOf(railsOf(3, 'RIGHT+TOP'))), 2, view('RIGHT+TOP')).every(([x]) => x > 0), 'to the right, where the default grid ran left');
+});
+
+/** How a copies row lands on the screen: its long side level and in full length, and each unit straight above or below the one before it, clear of most of it. */
+function assertLevelRow(grid: CopyGrid, copies: number, unit: Vec3, q: number[], told: string): void {
+  const { right, up } = viewBasis(q), at = unit.indexOf(Math.max(...unit)), tall = unit.reduce((sum, mm, i) => sum + mm * Math.abs(numAt(up, i)), 0), spots = [[0, 0], ...onScreen(grid, copies, q)];
+  assert.ok(Math.abs(numAt(right, at)) > 0.98 && Math.abs(numAt(up, at)) < 0.02, `${told}: the long side runs across the screen`);
+  for (let k = 1; k <= copies; k++) {
+    const [x, y] = [0, 1].map(i => numAt(must(spots[k], 'spot'), i) - numAt(must(spots[k - 1], 'spot'), i));
+    assert.ok(Math.abs(must(x, 'x')) < 0.02 * Math.abs(must(y, 'y')) + 0.01 && Math.abs(must(y, 'y')) > 0.75 * tall - 0.01, `${told}: copy ${k} is ${x} across and ${y} along the screen from the one before it, each ${tall} high`);
+  }
+}
+const pageView = (model: GraphModel, page: number): number[] => viewTurn(must(must(played(model).pages[page], 'page').view(), 'its view'));
+
+test('rails seen from their end or from a low corner turn until they lie level and apart on the screen', () => {
+  for (const seen of ['RIGHT', 'FRONT+RIGHT', 'FRONT', 'RIGHT+TOP', 'TOP']) for (const count of [2, 5]) {
+    const model = railsOf(count, seen);
+    assertLevelRow(gridOf(copyOf(model)), count - 1, [300, 20, 20], pageView(model, 1), `${seen} ${count}`);
+    assert.deepEqual(pageView(model, 0), view(seen), 'the step that teaches the first one keeps its view');
+  }
+});
+
+test('a gap its author wrote is kept by looking from where it shows, never by laying the units end to end', () => {
+  for (const [gap, seen] of [[10, 'FRONT+RIGHT+TOP'], [0, 'FRONT+RIGHT+TOP'], [10, 'RIGHT'], [60, 'HOME']] as const) {
+    const model = railsOf(2, seen, undefined, undefined, { size: [104, 14, 30], spacing: gap }), grid = gridOf(copyOf(model));
+    assert.deepEqual(copyAt(grid, 1).map(Math.abs), [0, 14 + gap, 0], `${seen}: the written ${gap} mm`);
+    assertLevelRow(grid, 1, [104, 14, 30], pageView(model, 1), `${seen} ${gap} mm`);
+  }
+});
+
+test('a picture of the copies with only a zoom is taken from where the copies are finally seen, a written direction stays', () => {
+  const coverOf = (cover: Json): [unknown, unknown] => {
+    const page = must(played(railsOf(2, 'FRONT', undefined, { join: 'drill', scene: 'copies' }, { camera: { view: 'FRONT', reason: 'The rail lies across the frame', cover } })).pages[1], 'the copies step');
+    assert.equal(page.page.tile, true);
+    return [page.view(true), page.view()];
+  };
+  const [zoomed, seen] = coverOf({ zoom: 0.9 }), turn = viewTurn(must(seen as { r: never }, 'its view'));
+  assert.notDeepEqual(turn, view('FRONT'), 'the rails are behind each other from the front');
+  assert.deepEqual(zoomed, { r: turn, z: 0.9 });
+  assert.deepEqual(coverOf({ view: 'FRONT', zoom: 0.9 })[0], { r: view('FRONT'), z: 0.9 });
 });
 
 const authored = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };

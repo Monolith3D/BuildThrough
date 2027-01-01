@@ -3,8 +3,9 @@ import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoVi
 import type { PageView } from '../../core/guide.ts';
 import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
 import { viewBasis } from './framing.ts';
+import { commonLongSide, copyGridFor, type CopyLayout } from './guide.ts';
 import { into } from './util.ts';
-import { dot, type Vec3 } from './vec.ts';
+import { dot } from './vec.ts';
 
 type Json = Record<string, unknown>;
 type ViewHolder = { view?: unknown };
@@ -35,13 +36,12 @@ export function viewAlternatives(face: GizmoFace = 'BOTTOM'): string[] {
 }
 
 const LEVEL_SIN = 0.02;
-export function sideAcross(view: PageView, long: Vec3, side: Vec3, face: GizmoFace = 'BOTTOM'): PageView {
-  const from = viewTurn(view), seen = (q: readonly number[], axis: Vec3): [number, number] => { const { right, up } = viewBasis(q); return [Math.abs(dot(axis, right)), Math.abs(dot(axis, up))]; };
-  const apart = (q: readonly number[]): boolean => Math.hypot(...seen(q, side)) > LEVEL_SIN;
-  if (Math.min(...seen(from, long)) < LEVEL_SIN && apart(from)) return view;
-  const level = groundViews(face).map(name => gizmoView(name) ?? from).filter(q => { const [x, y] = seen(q, long); return x > 1 - LEVEL_SIN && y < LEVEL_SIN && apart(q) && !fromBelowBench(q, benchUp(face)); });
-  const [near] = level.sort((a, b) => qangle(from, a) - qangle(from, b));
-  return near ? { ...view, r: near } : view;
+export function besideView(view: PageView, laid: readonly { layout: CopyLayout; copies: number }[], face: GizmoFace = 'BOTTOM'): PageView {
+  const long = commonLongSide(laid.map(({ layout }) => layout)), from = viewTurn(view);
+  if (!long) return view;
+  const shows = (q: readonly number[]): boolean => { const { right, up } = viewBasis(q); return Math.abs(dot(long, right)) > 1 - LEVEL_SIN && Math.abs(dot(long, up)) < LEVEL_SIN && laid.every(({ layout, copies }) => copyGridFor(layout, copies, q)?.beside); };
+  const near = shows(from) ? from : groundViews(face).map(name => gizmoView(name) ?? from).filter(q => !fromBelowBench(q, benchUp(face))).sort((a, b) => qangle(from, a) - qangle(from, b)).find(shows);
+  return near && near !== from ? { ...view, r: near } : view;
 }
 
 export function normalizeCameraView(raw: Json, join: string | undefined, problems: Problem[]): { view?: CameraDirection } {
@@ -119,7 +119,8 @@ export interface RowLook { view?: PageView; own?: true; tile?: true | 'else'; co
 
 export interface ViewPreferences {
   chapters?: Record<string, ChapterCamera> | undefined;
-  admission?: { key: string; samples: string[] }[]
+  admission?: { key: string; samples: string[] }[];
+  settle?: (looks: readonly RowLook[]) => void
 }
 
 const groundPhrase = (join: Pick<Join, 'rests'>, face: GizmoFace): string =>
@@ -268,6 +269,7 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
     else if (camera?.zoom !== undefined) write(current, camera.zoom);
     else if (before) look.view = before;
   });
+  preferences.settle?.(looks);
   rows.forEach(({ join, face }, i) => {
     const { view, from } = looks[i] as RowLook;
     if (!view || (from.direction.from === 'carried' && rows[i - 1]?.face === face)) return;
