@@ -66,6 +66,10 @@ test('the enclosure is one parametric design: families and sizes, one sample per
   const near = await handle({ op: 'catalog', dataset: 'enclosure', config: { family: 'FI', build_x: 250, build_y: 250, build_z: 250 }, name: '*back_sheet' }) as Json;
   assert.equal(near['ok'], true);
   assert.equal(near['sample'], 'FI 250x250x250');
+  assert.equal(near['matches'], 1)
+  const rows = near['rows'] as { part: string, count: number }[]
+  assert.deepEqual(rows.map(row => row.count), [1])
+  assert.match(must(rows[0], 'back sheet').part, /^FI_250_back_sheet\b/)
 });
 
 test('the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration', async () => {

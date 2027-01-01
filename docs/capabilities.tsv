@@ -1,0 +1,117 @@
+Where	What you can do	Shipped use	Test file	Test name or gap
+Project picker	Open a guide, choose a configuration and start the first stage.	Unknown	tests/pipeline/theme_parity.test.ts	a theme changes nothing but looks across project picker, Configure, stage and step playback
+Introduction	Read the questions with the parts shown so far.	Unknown	core/introduction.test.ts	a page shows its group and everything before it
+Configure	See why a choice conflicts with another project.	Unknown	core/config-ui.test.ts	a choice another project rules out is shown, and a press on it says why instead of choosing it
+Configure	Change a size in the steps the other choices allow.	Unknown	core/config-ui.test.ts	a size goes by its own step within the range the other choices leave, and says when no size like it is kept
+Configure	Keep independent choices through a saved multi-project build.	Unknown	core/pairs.test.ts	independent axes with the same name survive a saved build and pair restrictions
+Guide	Share an address for a particular size, stage and step.	Unknown	core/dimensions.test.ts	an address keeps the sizes with the code, and the stage and the step after it
+Guide	See which stages are available and which are coming later.	Unknown	core/stage-release.test.ts	the pure rule: released stages stay, unreleased ones are hidden behind one coming soon
+Guide	Return to saved progress.	Unknown	core/guide-progress.test.ts	guide progress restores
+Guide	Clear saved progress and start again.	Unknown	core/guide-progress.test.ts	reset clears the progress
+Playback	Play the whole row of hardware with Next.	Unknown	builder/playback.test.ts	Next plays the complete 500 ms magazine span and stops before the independent lesson
+Playback	Go back to the previous completed lesson.	Unknown	builder/playback.test.ts	Previous rewinds once and returns to the preceding completed lesson
+Playback	Replay a group of moves.	Unknown	builder/playback.test.ts	Replay rewinds the whole batch at 2x then plays forward at the original span
+Playback	Move the camera with a six-axis controller.	Unknown	core/spacemouse.test.ts	six-axis input drives the camera the way Fusion object mode does
+Playback	See identical pieces in a row counted together in the legend.	Unknown	core/stage-tracker.test.ts	a magazine of identical hardware is one counted legend row, and a part between starts a new one
+Parts list	Count the parts needed for the chosen build, including bought assemblies.	Unknown	core/bom.test.ts	a build counts the parts its choices bring, each bought assembly once
+Parts list	Turn a part in the preview to inspect it.	Unknown	builder/bom-details.test.ts	a picture turns one whole piece of the chosen build, and only what is loaded
+Parts list	Collapse a shop group and keep it closed as the list updates.	Unknown	builder/pages.browser.test.ts	a parts list has one group per shop after the rows of no shop, and keeps what the reader shut when it is drawn again
+Parts list	Mark a part already on hand while following the guide.	Unknown	builder/tracker.browser.test.ts	a part the reader has from an old machine is marked while the guide plays, and the mark follows the machine that is chosen
+Downloads	Get the files for the build selected when the download began.	Unknown	builder/pages.browser.test.ts	a download is the build it was asked for, whatever the reader changes meanwhile, and its sheet has nothing that only works here
+Downloads	See which files could not be included.	Unknown	builder/pages.browser.test.ts	a download says what did not arrive: in the folder it belongs to, and in the STEP file of the whole build
+Downloads	Get the assembled STEP file with the parts where Configure shows them.	Unknown	core/step-assembly-combined.test.ts	a STEP file holds every part where Configure draws it, whichever guide is open
+Offline sheet	Follow local file links from the sheet or CSV after unpacking the ZIP.	Unknown	builder/pages.browser.test.ts	the offline sheet and its CSV find each local file under the name it has in the zip
+Offline sheet	Tick off matching parts on separate lines independently.	Unknown	builder/pages.browser.test.ts	two lines with the same category, name and count keep independent checks in the downloaded sheet
+Project setup	Import a STEP assembly and check part identities with the native engine.	Unknown	tests/server/studio_import_pipeline.test.ts	the STEP intake and the identity gate run on the TypeScript pipeline
+Project setup	Declare option families and size ranges in the decision matrix.	Unknown	tests/server/joins.test.ts	the enclosure is one parametric design: families and sizes, one sample per family
+Project setup	Resize the model from a reference size with a size recipe.	Unknown	core/size-recipe.test.ts	the box grows with the build size from the reference tree's own, which plays as stored
+Project setup	Give one part two material finishes.	Unknown	core/materials.test.ts	a part with two finishes wears two entries
+Project setup	Use cached geometry for generated members.	Unknown	tests/pipeline/check_dataset.test.ts	generated members resolve through their cache
+Project setup	Offer a preassembled stage for particular builds.	Unknown	core/stage-release.test.ts	a stage comes pre-assembled only in the builds its project names
+Project setup	Declare how one project fits another at several attachment points.	Unknown	core/pairs.test.ts	repeated placement subtracts the chosen origin at each attachment point
+bt guide	Find the project notes before authoring.	Unknown	tests/server/bt.test.ts	a guide command names the notes of a project, and one that cannot be read
+bt ops	List the available operations.	Unknown	Unproven	needs a comparison against the printed command list
+bt schema	Look up required fields and examples for a command.	Unknown	tests/server/bt.test.ts	every operation has a summary and a type, and its example has the fields the engine asks for
+bt daemon	Check whether the authoring process is running.	Unknown	tests/server/bt.test.ts	the client loads nothing of the engine
+bt status	Check whether the current checkout can be written.	Unknown	tests/server/bt.test.ts	a write needs the checkout, and one that loses it says so
+bt find	Search the plan for words in a title.	Unknown	tests/server/bt.test.ts	an edit says where it landed, and a wrong one says what to send
+bt show	Read the stored title of a join.	Unknown	tests/server/bt.test.ts	an edit says where it landed, and a wrong one says what to send
+bt diff	Compare step titles between revisions.	Unknown	tests/server/bt.test.ts	an edit says where it landed, and a wrong one says what to send
+bt import	Preview changes from a STEP import.	Unknown	Unproven	needs a command preview comparison
+bt apply	Install an approved import into the project.	Unknown	Unproven	needs a successful promotion through the command
+bt sync	Refresh the matrix and derived files after a model change.	Unknown	Unproven	needs a command readback of refreshed files
+bt configuration	List build families and size ranges.	Unknown	tests/server/joins.test.ts	the enclosure is one parametric design: families and sizes, one sample per family
+bt catalog	Find parts in a selected build.	Unknown	tests/server/joins.test.ts	the enclosure is one parametric design: families and sizes, one sample per family
+bt facts	Read the declared deflections for this project.	Unknown	tests/server/joins.test.ts	deflection facts are declared through the API by name pattern, refused when a pattern names nothing
+bt inventory	Count parts by subassembly and build.	Unknown	Unproven	needs a count comparison
+bt graph	See which joins still need physical proof.	Unknown	tests/server/joins_proof.test.ts	background proof precomputes evidence, and a read shows where each unmeasured fixture stands
+bt part	Look up a CAD name across configurations.	Unknown	Unproven	needs a part query with checked occurrence counts
+bt brief	Inspect the shared values a join uses.	Unknown	tests/server/joins_vars.test.ts	through the API: set-var, references, refusals for slips, reach, intent and discovery
+bt uses	Find which joins depend on a shared value.	Unknown	tests/server/joins_vars.test.ts	through the API: set-var, references, refusals for slips, reach, intent and discovery
+bt motions	Compare the paths of parts across builds.	Unknown	Unproven	needs a comparison of the returned moves
+bt walk	Read step order and the builds each step applies to.	Unknown	tests/server/joins.test.ts	the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration
+bt report	Find a mismatch between expected and actual part counts.	Unknown	tests/server/joins_review3.test.ts	N1: a graph with a standing problem compiles and is adopted with the problem named
+bt invariants	Check the rules that every guide must follow.	Unknown	Unproven	needs a query with a known violation
+bt gate	Get a full report and a receipt of its verdict.	Unknown	tests/server/joins_revision_reports.test.ts	a full gate writes its lists once under the ephemeral root and keeps a summary receipt
+bt geometry-status	See which joins have a current measurement.	Unknown	Unproven	needs a standalone query proof
+bt camera	Compare ranked views for a step.	Unknown	tests/server/joins_camera_data.test.ts	camera-data on the enclosure fixture: two corners prepared alike are siblings, and every step answers every cell
+bt look	Render a picture of a step for inspection.	Unknown	Unproven	needs an image check through the command
+bt check	See which contacts block a move and which are accepted.	Unknown	tests/server/joins_project_acceptances.test.ts	a covered contact reads accepted with the project-wide reason, and another contact of the same join stays open
+bt measure	Ask several geometry questions in one request.	Unknown	Unproven	needs a batch result comparison
+bt distance	Measure a gap between parts.	Unknown	Unproven	needs a checked measurement through the command
+bt neighbours	Locate a temporary tool near a part at a join.	Unknown	tests/server/joins_hardening.test.ts	reads at a join with a tool in the scene know the tool: as the part that moves, as a neighbour and as what is in the way
+bt obstruction	Find the first tool that blocks a path.	Unknown	tests/server/joins_hardening.test.ts	reads at a join with a tool in the scene know the tool: as the part that moves, as a neighbour and as what is in the way
+bt free-directions	See which directions a tool blocks.	Unknown	tests/server/joins_hardening.test.ts	reads at a join with a tool in the scene know the tool: as the part that moves, as a neighbour and as what is in the way
+bt features	Find bosses and axes on a part.	Unknown	Unproven	needs a known feature query
+bt section	Inspect a cut through the build.	Unknown	Unproven	needs a known cross section
+bt brep	Inspect the faces and edges of a part.	Unknown	Unproven	needs a known boundary query
+bt rest-faces	Find stable orientations for bench work.	Unknown	Unproven	needs a ranked query result
+bt faces	Find holes and their clearance fits for a preparation step.	Unknown	tests/server/joins_faces.test.ts	a part of another dataset reads the same way: walls split into several groups are one hole each
+bt add	Create a join to install a prepared unit.	Unknown	tests/server/joins.test.ts	the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration
+bt edit	See which files a successful edit changed.	Unknown	tests/server/bt.test.ts	an edit says where it landed, and a wrong one says what to send
+bt batch	Refer to a branch extended earlier in the same batch.	Unknown	tests/server/joins_review2.test.ts	M5: inside one batch a branch name means the branch as the batch has made it so far
+bt move	Move an inspection to follow another join.	Unknown	tests/server/joins_author.test.ts	a bench inspection moved after a join becomes stationary work in that unit's chain, and the refusals point there
+bt delete	Remove a join after its users are gone.	Unknown	tests/server/joins_reverse_only.test.ts	a forward graph still reads, and can be migrated in one write
+bt set-position	Give a CAD selection a name and use it in a join.	Unknown	tests/server/joins.test.ts	the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration
+bt set-acceptance	Accept a specific contact across a project with a reason.	Unknown	tests/server/joins_project_acceptances.test.ts	a covered contact reads accepted with the project-wide reason, and another contact of the same join stays open
+bt set-var	Change a shared distance and identify the affected joins.	Unknown	tests/server/joins_vars.test.ts	through the API: set-var, references, refusals for slips, reach, intent and discovery
+bt set-text	Give a step a new title.	Unknown	tests/server/bt.test.ts	an edit says where it landed, and a wrong one says what to send
+bt set-camera	Set the camera and zoom for a step.	Unknown	tests/server/joins_vars.test.ts	through the API: set-var, references, refusals for slips, reach, intent and discovery
+bt set-teaching	Group inputs into ordered batches.	Unknown	tests/server/joins_build.test.ts	a guide whose pieces go in wrong is refused with the join, the page and the way out, and the guide in place stays
+bt set-label	Name an input in a callout.	Unknown	tests/server/joins_landing.test.ts	practice 19: a moving unit is called as it stands where it is used, or by its input's own label
+bt set-narration	End a continuation so a step can have its own camera.	Unknown	tests/server/joins_continuation_camera.test.ts	ending the continuation allows a real independent camera without requiring a body
+bt set-presentation	Set a chapter zoom that steps can inherit.	Unknown	tests/server/joins_vars.test.ts	through the API: set-var, references, refusals for slips, reach, intent and discovery
+bt declare-deflection	Record a part that flexes against a specified partner.	Unknown	tests/server/joins.test.ts	deflection facts are declared through the API by name pattern, refused when a pattern names nothing
+bt remove-deflection	Withdraw a declaration that a part can flex.	Unknown	tests/server/joins.test.ts	deflection facts are declared through the API by name pattern, refused when a pattern names nothing
+bt seed	Read the previous revision from a served guide.	Unknown	tests/server/joins_project_revision.test.ts	seeding raises a mark from a served sequence file, and what a server serves seeds every project, never lowering one
+bt renumber	Raise a plan above a newer served revision.	Unknown	tests/server/joins_build.test.ts	a build of another revision, and one over a newer guide, write nothing until the graph is renumbered above it
+bt compile	Compile one guide across configurations and see invalid edits refused.	Unknown	tests/server/joins.test.ts	the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration
+bt build	Write the guide at the graph revision and get a matching report.	Unknown	tests/server/joins_build.test.ts	a build writes the guide at the revision of the graph, over an older one, a placeholder or none
+bt verify	Run project checks and keep their results separate.	Unknown	tests/server/bt.test.ts	two checks of a project at once each have their own files, and what passed is known after
+Join	Mark faces to prepare without moving the part.	Unknown	tests/server/joins_stationary.test.ts	a prepare marks the faces to work on, in the builds that have their part, and moves nothing
+Join	Inspect a unit without changing the assembly.	Unknown	tests/server/joins_stationary.test.ts	an inspection shows parts on the bench, claims none of them, and leaves the build after it as it was
+Join	Loosen and retighten screws on mirrored units.	Unknown	tests/server/joins_stationary.test.ts	loosening and tightening screws of a unit take a side in each mirrored unit too
+Join	Carry a drawn belt state into the next chapter.	Unknown	tests/server/joins_stationary.test.ts	a belt set again in a later chapter goes on from the state it was left in, each belt its own
+Motion	Thread a nut onto a shaft.	Unknown	tests/server/joins_threaded_input.test.ts	a nut threaded onto a shaft turns on along it, and only that thread is excused
+Join	Install a prepared unit on the remaining assembly.	Unknown	tests/server/joins.test.ts	the enclosure authors through the API, refuses bad writes, and compiles one sequence for every configuration
+Join	Use a supplied assembly with its other bodies already in place.	Unknown	tests/server/joins_supplied.test.ts	supplied names the other bodies of a supplied assembly on a base part or an input part, and nowhere else
+Join	Lay a unit on the bench and turn it for installation.	Unknown	tests/server/joins_working.test.ts	a sheet laid flat on the bench must be turned upright by the author before it goes in, and ends where it starts to go in
+Join	Work on a unit held in the hand.	Unknown	tests/server/joins_hand.test.ts	a unit held in the hand has no bench plane: pieces from below the pin are no bench finding and rest on the pin
+Motion	Bring a part in along a path and swing it on a hinge.	Unknown	tests/server/joins.test.ts	the Builder beat: a path and a hinged arrival play their legs as consecutive 500 ms moves
+Motion	Tilt a part in and rotate it about its pivot.	Unknown	tests/server/joins_rock.test.ts	a rocked part is lowered held tilted, then turned about its own pivot, checked from the seat outward
+Motion	Slide a carriage, work on the rail and slide it back.	Unknown	tests/server/joins_mechanisms.test.ts	a carriage slides along its rail and stays there while the rail is worked on, until it slides back
+Motion	Place a stack in order along its axis.	Unknown	tests/server/joins_stack_axis.test.ts	parts load along an authored axis one behind the other, and only a last screw spins
+Fasteners	Start a screw in its thread before the clamped part arrives.	Unknown	tests/server/joins_prethread.test.ts	thread preparation drives the screw before the future clamped body arrives
+Fasteners	Leave a bolt loose for a slide and tighten it afterwards.	Unknown	tests/server/joins_mechanisms.test.ts	a bolt put in held lets the carriage slide until it is driven home
+Fasteners	Back a bolt out and return it to its moved receiver.	Unknown	tests/server/joins_mechanisms.test.ts	a loosened bolt stays with the rail it threads into: it backs out and goes home there wherever the carriage went
+Teaching	Feed independent magazines of parts in parallel or in order.	Unknown	tests/server/joins_teaching.test.ts	S4: independent magazine bundles keep their parallel clocks unless a teaching batch orders them
+Teaching	Teach one repeated unit and show the other copies together.	Unknown	tests/server/joins_blueprint.test.ts	identical instances are copies: the first taught and swept, the rest proven by their witness and never swept
+Teaching	Carry on a second join in the same displayed step.	Unknown	tests/server/joins_continued_steps.test.ts	a continued join is one displayed step with the join before it, its part in sight and waiting from the start
+Teaching	Position a temporary tool while working around it.	Unknown	tests/server/joins_tools_and_pushes.test.ts	a tool stands at a part's seat for the work around it, and the part pushes it out as it goes in
+Teaching	Push a waiting part home.	Unknown	tests/server/joins_tools_and_pushes.test.ts	a part goes in short of its seat, and a push drives it home, pushing the tool there out
+Teaching	Name an input in a step callout.	Unknown	tests/server/joins_callout_label.test.ts	presentation input labels reach every compiled callout row and keep per-row counts
+Cameras	Hold the previous view and set a new focus later in the join.	Unknown	tests/server/joins_step_cameras.test.ts	a later step carries its own reasoned view and focus while the first carries on the camera before it
+Cameras	Link a view across steps and keep a separate zoom.	Unknown	tests/server/joins_step_cameras.test.ts	a later step's own zoom on a linked camera is kept exactly as written
+Cameras	Show the correct stage cover for each configuration.	Unknown	tests/server/joins_covers.test.ts	each configuration gets the last admitted scene of a chapter cover join
+Older guides	Keep an accepted finding when its name changes.	Unknown	Unproven	no old-name replay case identified
+Older guides	Read earlier FLOATING_PART counts in history.	Unknown	tests/server/joins_lean_history.test.ts	a receipt keeps the tallies of the derived findings and its draft debt
