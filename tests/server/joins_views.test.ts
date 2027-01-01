@@ -205,9 +205,10 @@ test('a camera names a gizmo view: a free quaternion is refused, a leaning view 
   const graph = (await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph;
   assert.deepEqual(graph.presentation.steps?.['prep_rear']?.camera, { view: SIDE, zoom: 1.2, reason: 'The view this test fixes' });
   assert.deepEqual(graph.joins.find(j => j.id === 'prep_rear')?.rests, { face: SIDE_GROUND, reason: 'the corners lie on their side for the inserts' });
-  // A projection is orthographic or perspective, and a linked camera plays its source's.
-  assert.deepEqual(codes(await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: SIDE, projection: 'isometric' } })), ['BAD_SHAPE']);
-  assert.deepEqual(codes(await write({ op: 'set-camera', id: 'prep_rear', camera: { orientationLink: { join: 'frame', transform: 'identity' }, projection: 'orthographic' } })), ['BAD_SHAPE']);
+  // A projection is orthographic or perspective, and an approval says what was said and when.
+  for (const flat of [{ projection: 'isometric' }, { projection: 'orthographic', approved: { said: 'Show the gap flat' } }, { projection: 'orthographic', approved: { said: ' ', on: '2026-12-31' } }, { approved: { said: 'Show the gap flat', on: '2026-12-31' } }]) {
+    assert.deepEqual(codes(await write({ op: 'set-camera', id: 'prep_rear', camera: { reason: 'The view this test fixes', view: SIDE, ...flat } })), ['BAD_SHAPE'], JSON.stringify(flat));
+  }
   // The dataset's home view is a gizmo view too.
   assert.deepEqual(codes(await write({ op: 'set-presentation', presentation: { home: [0, 0, 0, 1] } })), ['VIEW_NOT_GIZMO']);
   assert.equal((await write({ op: 'set-presentation', presentation: { home: 'FRONT+LEFT+TOP' } })).ok, true);
@@ -336,7 +337,7 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   await add(corners('prep_rear', '*_Back', { rests: { face: SIDE_GROUND, reason: 'the corners lie on their side' } }), { view: SIDE });
   await add(corners('prep_top', '*_Lid'));
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep_rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
-  await add({ id: 'top', chapter: 'Assemble', base: { part: { name: '*_lid_sheet' } }, inputs: [{ result: 'prep_top', how: { kind: 'place', dir: '+z', distance: 100 } }] }, { view: 'FRONT+RIGHT spin-left', zoom: 1.3, projection: 'orthographic' });
+  await add({ id: 'top', chapter: 'Assemble', base: { part: { name: '*_lid_sheet' } }, inputs: [{ result: 'prep_top', how: { kind: 'place', dir: '+z', distance: 100 } }] }, { view: 'FRONT+RIGHT spin-left', zoom: 1.3 });
   await add({ id: 'fit_rear', chapter: 'Fit', base: { result: 'rest' }, inputs: [{ result: 'rear', how: { kind: 'place', dir: '+y', distance: 100 } }] });
   await add({ id: 'fit_top', chapter: 'Fit', base: { result: 'fit_rear' }, inputs: [{ result: 'top', how: { kind: 'place', dir: '+z', distance: 60 } }] });
   const { pages, page } = await compile();
@@ -347,7 +348,7 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   assert.deepEqual([page('prep_top').view(), page('prep_top').page.keyed], [page('prep_rear').view(), undefined]);
   // A chapter that starts without a camera opens from the home view. An authored change is written as is.
   assert.deepEqual(page('rear').view(), { r: g.gizmoView('HOME') });
-  assert.deepEqual(page('top').view(), { r: g.gizmoView('FRONT+RIGHT spin-left'), z: 1.3, projection: 'orthographic' });
+  assert.deepEqual(page('top').view(), { r: g.gizmoView('FRONT+RIGHT spin-left'), z: 1.3 });
   for (const own of pages) assert.ok(g.gizmoViewName(must(own.view(), own.id)), `${own.id}: a gizmo view`);
   // A stored camera holding a free quaternion is a finding of the compile.
   const file = path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'graph.json');
@@ -356,6 +357,30 @@ test('the compiler writes the gizmo\'s quaternion, a step without a camera carri
   fs.writeFileSync(file, JSON.stringify(stored));
   const { compiled: found } = await compile();
   assert.ok((foundCodes(found)['VIEW_NOT_GIZMO'] ?? 0) > 0, why(found));
+});
+
+test('an orthographic view plays only on the step it was approved for and its copies, however the next steps take their camera', async () => {
+  scenario('flat');
+  const flat = { view: SIDE, projection: 'orthographic' }, approved = { said: 'Show this gap flat', on: '2026-12-31' };
+  await add(corners('prep_rear', '*_Back', { rests: { face: SIDE_GROUND, reason: 'the corners lie on their side' } }), { ...flat, approved });
+  await add(corners('prep_top', '*_Lid'));
+  await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep_rear', how: { kind: 'place', dir: '+y', distance: 100 } }] }, link('prep_rear'));
+  await add({ id: 'top', chapter: 'Assemble', base: { part: { name: '*_lid_sheet' } }, inputs: [{ result: 'prep_top', how: { kind: 'place', dir: '+z', distance: 100 } }] }, { ...flat, view: 'FRONT+RIGHT' });
+  assert.deepEqual(codes(await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { ...flat, approved, reason: 'Every step flat' } } } } })), ['BAD_SHAPE'], 'a stage cannot be flat');
+  const told = async (): Promise<unknown[]> => ((await handle({ op: 'compile', dataset: 'enclosure', sizes: false, write: false, report: 'full' }))['warnings'] as Json[]).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED').map(({ join }): unknown => join);
+  const { pages } = await compile();
+  assert.deepEqual(new Set(pages.filter(page => page.view()?.projection).map(({ id }) => id.replace(/_copies$/, ''))), new Set(['js_prep_rear']), 'not where it is carried on, linked or only asked for');
+  assert.deepEqual(await told(), ['top']);
+  assert.deepEqual(pages.filter(page => page.view(true)?.projection).map(({ id }) => id), [], 'a stage picture is never flat');
+  fs.rmSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'graph.notes.json'));
+  assert.deepEqual([(await compile()).pages.filter(page => page.view()?.projection).map(({ id }) => id), await told()], [[], ['prep_rear', 'top']], 'loaded without its notes, no step has the words that approved it');
+});
+
+test('a step approved flat is flat from the view its stage gives it', async () => {
+  scenario('flat-stage-view');
+  await add(corners('prep_rear', '*_Back'), { projection: 'orthographic', approved: { said: 'Show this gap flat', on: '2026-12-31' } });
+  await write({ op: 'set-presentation', presentation: { chapters: { Prepare: { camera: { view: 'FRONT', reason: 'Every corner from the front' } } } } });
+  assert.deepEqual((await compile()).page('prep_rear').view(), { r: g.gizmoView('FRONT'), projection: 'orthographic' });
 });
 
 test('a chapter opening on a side face without an authored camera opens from the home view', async () => {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { groundViews, viewTurn } from '../../core/gizmo-views.ts';
 import { must } from '../../server/checked.ts';
 import { compileGraph, type CompileResult } from '../../server/joins/compile.ts';
-import { normalizeCamera, presentationReferences, type Problem } from '../../server/joins/model.ts';
+import { MISSING_NOTE, normalizeCamera, presentationReferences, type Problem } from '../../server/joins/model.ts';
 import { buildModel, type GraphModel } from '../../server/joins/resolve.ts';
 import { usesOf } from '../../server/joins/uses.ts';
 import { presentationProblems } from '../../server/joins/views.ts';
@@ -161,4 +161,41 @@ test('a join that goes on in the step before it is no picture of its chapter', (
   const first: Json = { id: 'first', chapter: 'Bench', base: { part: { occ: ['plate'] } }, inputs: [{ part: { occ: ['pin'] }, how: place('+z', 10) }] };
   const second: Json = { id: 'second', chapter: 'Bench', base: { result: 'first' }, inputs: [{ part: { occ: ['corner0'] }, how: place('+z', 10) }] };
   assert.deepEqual(codes(presentationProblems(graphOf([first, second], { second: { continues: 'first', camera: { cover: { view: 'FRONT+TOP', focus: [] } } } })).filter(p => p.code === 'NARRATION_CONTINUATION_INVALID')), ['NARRATION_CONTINUATION_INVALID second']);
+});
+
+const approved = { said: 'Show this gap flat', on: '2026-12-31' }, flat = { projection: 'orthographic', approved }, own = { view, reason, ...flat };
+/** The steps of a guide that play flat, and the joins told that they asked for it without an approval. */
+const flatIn = (model: GraphModel): [string[], string[]] => [played(model).pages.filter(page => page.view()?.projection).map(page => page.id), presentationProblems(model.graph).filter(p => p.code === 'ORTHOGRAPHIC_NOT_APPROVED').map(p => String(p.join))];
+
+test('a step plays flat on a valid approval of its own, its copies with it, and no other step does, whatever gives it its camera', () => {
+  const identity = { orientationLink: { join: 'lead', transform: 'identity' } }, after = (camera: Json, more: Json = {}): GraphModel => heated(camera, more, [lead, heater], { lead: { camera: own } }), stage = (camera: Json, model: GraphModel): GraphModel => { const graph = structuredClone(model.graph); Object.assign(graph.presentation, { chapters: { Assemble: { camera } } }); return buildModel(model.project, graph); };
+  const ways: [string, GraphModel, string[], string[]?][] = [
+    ['its own camera', heated(own), ['js_heater']],
+    ['its own approval on the view its stage gives', stage({ view, reason }, heated(flat)), ['js_heater']],
+    ['its own approval on a linked view', heated({ ...identity, ...flat }, {}, [lead, heater], { lead: { camera: { view, reason } } }), ['js_heater']],
+    ['a stage that is flat', stage(own, heated({})), [], ['undefined']],
+    ['carried on', after({}), ['js_lead']],
+    ['the same view written again', after({ view, reason }), ['js_lead']],
+    ['linked', after(identity), ['js_lead']],
+    ['continued', after({}, { continues: 'lead' }), ['js_lead']],
+    ['continued, with an approval on a camera that is not played', after(own, { continues: 'lead' }), ['js_lead']],
+    ['a second head with a zoom', heated({ ...own, heads: { 1: { zoom: 0.65, reason } } }), ['js_heater']],
+    ['a second head with the same view', heated({ ...own, heads: { 1: { view, reason } } }), ['js_heater']],
+    ['copies', prepared(1, own), ['js_prep', 'js_prep_copies']],
+    ['copies of a step that is not flat', prepared(1, { view, reason }), []],
+    ['another kind of unit', prepared(2, own), ['js_prep']],
+    ['asked for without an approval', heated({ view, reason, projection: 'orthographic' }), [], ['heater']],
+  ];
+  for (const [way, model, steps, told = []] of ways) assert.deepEqual(flatIn(model), [steps, told], way);
+  assert.deepEqual(played(prepared(1, own)).pages.filter(page => page.view(true)?.projection), [], 'a stage picture is never flat');
+});
+
+test('what is no approval when it is written is none in a stored graph either', () => {
+  for (const bad of [undefined, null, 'yes', {}, { said: approved.said }, { on: approved.on }, { ...approved, said: ' ' }, { ...approved, said: MISSING_NOTE }, { ...approved, on: 'bad' }, { ...approved, on: '2026-02-30' }, { ...approved, on: '' }, { ...approved, by: 'an agent' }]) {
+    const camera = { ...own, approved: bad };
+    assert.deepEqual(flatIn(heated(camera)), [[], ['heater']], JSON.stringify(bad));
+    if (bad !== undefined) assert.equal(refusedShape(camera), 1, JSON.stringify(bad));
+  }
+  assert.equal(refusedShape({ ...own, projection: 'perspective' }), 1, 'an approval of nothing');
+  assert.equal(refusedShape(own), 0);
 });
