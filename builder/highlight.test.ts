@@ -238,6 +238,7 @@ test('the rows of a step count bought units once, named sets as they are said, a
     assert.deepEqual([rowsOf([['bolt', 'jig']]), rowsOf([['bolt'], ['jig']]), rowsOf([['jig'], ['bolt']]), rowsOf([['jig']])], [['1x M3x8 SHCS'], ['1x M3x8 SHCS'], ['1x M3x8 SHCS'], ['1x Drill jig']], 'a body the list leaves out has a row only in a step without bought parts');
     assert.deepEqual([rowsOf([['housingA', 'bolt'], ['rotorA']]), marks([['housingA', 'bolt'], ['rotorA']])], [['1x 2 parts'], [[0], [0]]], 'a unit that is already counted among others is not counted again');
     assert.deepEqual([rowsOf([['bolt'], ['jig']], { name: 'Bolt and jig' }), marks([['bolt'], ['jig']])], [['1x Bolt and jig'], [[0], [0]]], 'a left-out body whose move has the name of a row marks that row');
+    assert.deepEqual([rowsOf([['jig', 'motorA', 'motorB']], { name: 'Beam' }), rowsOf([['jig', 'bolt']], { set: ['jig', 'bolt'] })], [['1x Beam'], ['1x Fans']], 'a name for a left-out body together with its bought parts is the name of all of them, once');
     const fixture = [['bolt'], ['jig'], ['housingA']];
     assert.deepEqual([rowsOf(fixture, { names: ['', 'Hold with the jig', ''] }), marks(fixture)], [['1x M3x8 SHCS', '1x Hold with the jig', '1x Fan housing'], [[0], [1], [2]]], 'and has its own row when only the guide says that name');
     assert.deepEqual([rowsOf(fixture, { names: ['', 'M3x8 SHCS', ''] }), marks(fixture)], [['1x M3x8 SHCS', '1x Fan housing'], [[0], [0], [1]]]);
