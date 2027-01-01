@@ -232,7 +232,10 @@ test('the rows of a step count bought units once, named sets as they are said, a
     assert.deepEqual([rowsOf(together), marks(together)], [['1x Cooling fan', '1x M3x8 SHCS', '1x Cooling fan'], [[0], [1], [2], [0, 2]]], 'and one move with both rotors marks both rows');
     assert.deepEqual([rowsOf([['bolt', 'jig']]), rowsOf([['bolt'], ['jig']]), rowsOf([['jig'], ['bolt']]), rowsOf([['jig']])], [['1x M3x8 SHCS'], ['1x M3x8 SHCS'], ['1x M3x8 SHCS'], ['1x Drill jig']], 'a body the list leaves out has a row only in a step without bought parts');
     assert.deepEqual([rowsOf([['housingA', 'bolt'], ['rotorA']]), marks([['housingA', 'bolt'], ['rotorA']])], [['1x 2 parts'], [[0], [0]]], 'a unit that is already counted among others is not counted again');
-    assert.deepEqual([rowsOf([['bolt'], ['jig']], { name: 'Bolt and jig' }), marks([['bolt'], ['jig']])], [['1x Bolt and jig'], [[0], [0]]], 'a move the guide names marks the row with that name');
+    assert.deepEqual([rowsOf([['bolt'], ['jig']], { name: 'Bolt and jig' }), marks([['bolt'], ['jig']])], [['1x Bolt and jig'], [[0], [0]]], 'a left-out body whose move has the name of a row marks that row');
+    const fixture = [['bolt'], ['jig'], ['housingA']];
+    assert.deepEqual([rowsOf(fixture, { names: ['', 'Hold with the jig', ''] }), marks(fixture)], [['1x M3x8 SHCS', '1x Hold with the jig', '1x Fan housing'], [[0], [1], [2]]], 'and has its own row when only the guide says that name');
+    assert.deepEqual([rowsOf(fixture, { names: ['', 'M3x8 SHCS', ''] }), marks(fixture)], [['1x M3x8 SHCS', '1x Fan housing'], [[0], [0], [1]]]);
     assert.deepEqual(rowsOf([['housingA'], ['rotorA']], { names: ['Left housing', 'Left rotor'] }), ['1x Left housing + Left rotor'], 'two names the guide wrote for one unit stay, in one row');
     assert.deepEqual(rowsOf([['housingA'], ['rotorA']], { names: ['Left housing', ''] }), ['1x Left housing'], 'a body without a name goes with its unit');
     assert.deepEqual(rowsOf([['rotorA', 'bolt'], ['housingA']], { names: ['', 'Left fan'] }), ['1x Left fan', '1x M3x8 SHCS']);
