@@ -40,7 +40,7 @@ export function besideView(view: PageView, laid: readonly { layout: CopyLayout; 
   const long = commonLongSide(laid.map(({ layout }) => layout)), from = viewTurn(view);
   if (!long) return view;
   const shows = (q: readonly number[]): boolean => { const { right, up } = viewBasis(q); return Math.abs(dot(long, right)) > 1 - LEVEL_SIN && Math.abs(dot(long, up)) < LEVEL_SIN && laid.every(({ layout, copies }) => copyGridFor(layout, copies, q)?.beside); };
-  const near = shows(from) ? from : groundViews(face).map(name => gizmoView(name) ?? from).filter(q => !fromBelowBench(q, benchUp(face))).sort((a, b) => qangle(from, a) - qangle(from, b)).find(shows);
+  const near = shows(from) ? from : groundViews(face).map(name => gizmoView(name) ?? from).filter(q => coverViewName({ r: q }) && !fromBelowBench(q, benchUp(face))).sort((a, b) => qangle(from, a) - qangle(from, b)).find(shows);
   return near && near !== from ? { ...view, r: near } : view;
 }
 

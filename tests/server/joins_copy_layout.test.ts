@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { COPY_PREFIX, copyRows } from '../../core/copies.ts';
 import type { GuideCopy } from '../../core/guide.ts';
-import { gizmoView, gizmoViews, viewTurn, type GizmoFace } from '../../core/gizmo-views.ts';
+import { coverViewName, gizmoView, gizmoViews, viewTurn, type GizmoFace } from '../../core/gizmo-views.ts';
 import { benchUp, fromBelowBench } from '../../server/frames/propose_cameras.ts';
 import { must, numAt } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
@@ -221,6 +221,34 @@ test('a picture of the copies with only a zoom is taken from where the copies ar
   assert.notDeepEqual(turn, view('FRONT'), 'the rails are behind each other from the front');
   assert.deepEqual(zoomed, { r: turn, z: 0.9 });
   assert.deepEqual(coverOf({ view: 'FRONT', zoom: 0.9 })[0], { r: view('FRONT'), z: 0.9 });
+});
+
+/** The copies step as a chapter picture: what its compile complains about, and where the copies and their picture are seen from. */
+function pictured(seen: string, size: Vec3, cover?: Json, step: Json = {}, rests?: GizmoFace): { codes: string[]; view: number[]; grid: CopyGrid } {
+  const model = railsOf(2, seen, undefined, { join: 'drill', scene: 'copies' }, { size, camera: { view: seen, reason: 'The rail lies across the frame', ...(cover ? { cover } : {}) }, ...step });
+  if (rests) must(model.graph.joins[0], 'join').rests = { face: rests, reason: 'It lies on this side' };
+  const { guide, errors } = compileGraph(model), page = must(guide.pages[1], 'the copies step');
+  assert.equal(page.tile, true);
+  return { codes: errors.map(({ code }) => code), view: viewTurn(must(page.view, 'its view')), grid: gridOf(must(guide.copies[0], 'the copies')) };
+}
+
+test('copies that turn for a chapter picture turn to a view the picture may have', () => {
+  for (const cover of [undefined, { zoom: 0.9 }]) {
+    const { codes, view: turned, grid } = pictured('BACK', [104, 14, 30], cover, { spacing: 10 });
+    assert.deepEqual([codes, copyAt(grid, 1).map(Math.abs)], [[], [0, 24, 0]], JSON.stringify(cover));
+    assertLevelRow(grid, 1, [104, 14, 30], turned, 'from above');
+  }
+});
+
+test('no view a guide can write for its copies makes their chapter picture fail where that view alone did not', () => {
+  const units: [Vec3, boolean][] = [[[104, 14, 30], true], [[14, 104, 30], true], [[100, 100, 5], false], [[300, 20, 20], true], [[20, 20, 120], false]], faces = [undefined, 'TOP', undefined, 'LEFT', 'RIGHT', 'FRONT', 'BACK'] as const;
+  for (const [n, { name, r }] of gizmoViews().entries()) for (const [c, cover] of [undefined, { zoom: 0.9 }, { view: 'FRONT' }].entries()) {
+    const [size, long] = must(units[(n + c) % units.length], 'unit'), rests = faces[n % faces.length], gap = [undefined, 0, 10][(n >> 1) % 3], told = `${name} ${size.join('x')} on ${rests ?? 'the floor'}, gap ${gap ?? 'free'}, ${JSON.stringify(cover) ?? 'no cover'}`;
+    const { codes, view: turned, grid } = pictured(name, size, cover, gap === undefined ? {} : { spacing: gap }, rests), square = !!cover?.view || !!coverViewName({ r });
+    if (square) assert.ok(!codes.includes('COVER_NOT_SQUARE'), told);
+    if (rests && rests !== 'TOP') continue;
+    if (long) assertLevelRow(grid, 1, size, turned, told); else assert.deepEqual(turned, view(name), told);
+  }
 });
 
 const authored = { offset: [0, -55, 0], rowOffset: [350, 0, 0], columns: 2 };
