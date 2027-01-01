@@ -37,6 +37,7 @@ export interface PageTransition {
   camTo: CameraPose;
   qFrom: THREE.Quaternion;
   qTo: THREE.Quaternion;
+  turns?: readonly [number, number] | undefined;
   rows: TransitionRow[];
   slideD: number;
   crossSlide: boolean;
@@ -237,8 +238,8 @@ function captureTransition(fromPage: number, toPage: number, rewind: boolean, ag
   if (!again) keepInPlace(rows, from, to);
   const crossSlide = again || !rows.some(row => row.from && row.to), travel = cameraTravel(crossSlide ? 0 : aimFrom.distanceTo(aimTo), camFrom.pos.distanceTo(camFrom.target), camTo.pos.distanceTo(camTo.target));
   return {
-    fromPage, toPage, dur: Math.max(1, pages()[toPage]?.lead ?? 0), camFrom, camTo, qFrom, qTo, rows,
-    slideD: size * 3 * Math.max(2.5, canvas.clientWidth / Math.max(1, canvas.clientHeight)), crossSlide, cellBasePosition: cell.position.clone(), aimFrom, aimTo, travel,
+    fromPage, toPage, dur: Math.max(1, pages()[toPage]?.lead ?? 0), camFrom, camTo, qFrom, qTo, rows, slideD: size * 3 * Math.max(2.5, canvas.clientWidth / Math.max(1, canvas.clientHeight)),
+    crossSlide, cellBasePosition: cell.position.clone(), aimFrom, aimTo, travel,
   };
 }
 
@@ -298,7 +299,7 @@ export function dropTransition(): void {
   invalidate();
 }
 
-const FADE_FROM = 0.55, FADE_TO = 0.95;
+const FADE_FROM = 0.55, FADE_TO = 0.95, LEFT_BY = 1 / 3;
 export function renderTransition(T: PageTransition, p: number): void {
   delete T.arriving;
   if (SURFACES_STATE.configOn) { applyCanonicalConfigureState(); return; }
@@ -306,7 +307,7 @@ export function renderTransition(T: PageTransition, p: number): void {
   useCam((p >= 1 ? flatTo : p <= 0 ? flatFrom : flatFrom && flatTo) ? ST.cameraO : ST.cameraP);
   markSceneForeign();
   arrangePages();
-  const cell = must(cellGroup(), 'model'), first = p < 1 / 3, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [], rest: THREE.Object3D[] = [];
+  const cell = must(cellGroup(), 'model'), first = p < LEFT_BY, last = p >= 2 / 3, leaving = ease(clamp(p * 3, 0, 1)), arriving = ease(clamp(p * 3 - 2, 0, 1)), whole = ease(clamp(p, 0, 1)), faded = ease(clamp((p - FADE_FROM) / (FADE_TO - FADE_FROM), 0, 1)), fresh: THREE.Object3D[] = [], rest: THREE.Object3D[] = [];
   const { moved, distance } = T.travel(whole), ends = [T.camFrom, T.camTo] as const;
   const [seenFrom, seenTo] = ends.map(({ pos, target }) => pos.clone().sub(target).normalize()) as [THREE.Vector3, THREE.Vector3];
   ST.controls.target.lerpVectors(T.camFrom.target, T.camTo.target, moved);
@@ -316,7 +317,8 @@ export function renderTransition(T: PageTransition, p: number): void {
   cell.position.copy(T.cellBasePosition);
   if (T.crossSlide) cell.quaternion.copy(first ? T.qFrom : T.qTo);
   else {
-    cell.quaternion.slerpQuaternions(T.qFrom, T.qTo, whole);
+    const turn = T.turns ? ease(clamp((p - T.turns[0]) / (T.turns[1] - T.turns[0]), 0, 1)) : whole;
+    cell.quaternion.slerpQuaternions(T.qFrom, T.qTo, turn);
     cell.updateWorldMatrix(true, false);
     const aim = cell.localToWorld(T.aimFrom.clone().lerp(T.aimTo, moved)), to = ST.controls.target.clone();
     if (p < 1) cell.position.add(cell.parent ? cell.parent.worldToLocal(to).sub(cell.parent.worldToLocal(aim)) : to.sub(aim));
