@@ -21,7 +21,7 @@ import { BUILDER_ROOT, familyLabel } from './project.ts';
 import { type GraphModel, type SampleModel, resolveSelector, stateMove } from './resolve.ts';
 import { type Sizes, SizedPages } from './sizes.ts';
 import { addTo, into, isStandIn, occName, occurrenceTarget, realOf, smartDescriptor, smartDescriptors, smartTarget, standInPatternId } from './util.ts';
-import { type RowLook, type ViewRow, coverTileProblems, linkProblem, rowLooks, type CameraSource, type CameraSources } from './views.ts';
+import { type RowLook, type ViewRow, coverTileProblems, linkProblem, rowLooks, besideView, type CameraSource, type CameraSources } from './views.ts';
 
 const LEAD_MS = 500, COPY = 'tmpdup|', PREPARE_COLOR = '#ff2d20';
 
@@ -332,14 +332,21 @@ class Compiler {
     return twins.length === 1 && twins[0] ? [twins[0].key] : [];
   }
 
+  private seeCopies(looks: readonly RowLook[]): void {
+    this.rows.forEach((row, i) => {
+      const look = looks[i] as RowLook, before = look.view, next = looks[i + 1];
+      if (!row.keepsView || row.follows || !before || this.rows[i - 1]?.stage !== row.stage) return;
+      const { z, ...plain } = before, copies: CameraSource = { from: 'copies', step: row.id };
+      const view = row.flat ? plain : besideView(plain, this.copies.flatMap(({ copy, pattern }) => copy.page === i && pattern?.layout ? [{ layout: pattern.layout, copies: pattern.copies }] : []), row.look.face), turned = view !== plain;
+      if (z === undefined && !turned) return;
+      Object.assign(look, { view, own: true, from: { direction: turned ? copies : look.from.direction, zoom: z === undefined ? look.from.zoom : copies } });
+      if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; }
+    });
+  }
   private lookAt(): RowLook[] {
     const { graph } = this.model, admission = this.rows.map(row => ({ key: row.id, samples: this.samples.flatMap((sm, b) => row.plays(b) ? [sm.sample.label] : []) }));
-    const { looks, problems } = rowLooks(this.rows.map(row => row.look), graph.presentation.home, { chapters: graph.presentation.chapters, admission });
+    const { looks, problems } = rowLooks(this.rows.map(row => row.look), graph.presentation.home, { chapters: graph.presentation.chapters, admission, settle: looks => this.seeCopies(looks) });
     for (const p of problems) (p.warning ? this.warnings : this.errors).push(p);
-    this.rows.forEach((row, i) => {
-      const before = this.rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined;
-      if (row.keepsView && !row.follows && before?.z !== undefined) { const { z: _z, ...view } = before, look = looks[i] as RowLook; Object.assign(look, { view, own: true, from: { ...look.from, zoom: { from: 'copies', step: row.id } } }); const next = looks[i + 1]; if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; } }
-    });
     let carried: string[] | undefined, aim: CameraSource = { from: 'everything', step: null };
     this.rows.forEach((row, i) => {
       const { view: look, own, tile, cover, from } = looks[i] as RowLook, page = row.page, { face } = row.look, { flat } = row;
