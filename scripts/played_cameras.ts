@@ -7,7 +7,7 @@ import { at as itemAt, must } from '../server/checked.ts';
 import { CliParser, runCli } from '../server/cli_args.ts';
 import { ROOT, atBase, projectFoldersAt, run, sha256 } from './pinned_guides.ts';
 export { ROOT };
-import type { CameraProjection, CameraRig, CameraStop, MeshPlacements } from '../server/frames/camera_path.ts';
+import type { CameraProjection, CameraRig, CameraStop, MeshPlacements, StageCover } from '../server/frames/camera_path.ts'
 import { upOf } from '../server/frames/camera_frame.ts';
 export { upOf };
 import { PROJECTS_ENV, projectCheckFile, projectFile, projectFileRel, projectFolders } from '../server/project_files.ts';
@@ -22,12 +22,15 @@ const DIRECTION = 1e6;
 export const MM = 0.01;
 export const DEG = 0.01;
 export const ALL_UP_TO = 50;
-const BUILDS_EACH = 8;
+const BUILDS_EACH = 8
+const PAGES_EACH = 512
 
 export type Camera =
   | [number, number, number, number, number, number, number, number, number]
   | [number, number, number, number, number, number, number, number, number, CameraProjection];
-export type Played = Record<string, [string, Camera][]>;
+// Older pins carry only a pose. New tile entries also pin the page shown in that pose.
+type Entry<T> = [key: string, value: T, coverPage?: string]
+export type Played = Record<string, Entry<Camera>[]>
 export interface Pin {
   format: string;
   dataset: string;
@@ -37,7 +40,7 @@ export interface Pin {
   configurations: number;
   declared: Record<string, string>;
   cameras: Record<string, Camera[]>;
-  codes: Record<string, [string, number][]>
+  codes: Record<string, Entry<number>[]>
 }
 
 const round = (value: number, scale: number): number => {
@@ -51,69 +54,121 @@ export function cameraOf(stop: Pick<CameraStop, 'eye' | 'target' | 'world'> & { 
 }
 
 export function greedyCover<T>(items: readonly T[], needsOf: (item: T) => Iterable<string>): { selected: T[]; total: number } {
-  const needs = items.map(item => new Set(needsOf(item)));
-  const left = new Set(needs.flatMap(set => [...set]));
-  const total = left.size;
-  const chosen = new Set<number>();
-  while (left.size) {
-    let best = -1, gain = 0;
-    needs.forEach((set, at) => {
-      let n = 0;
-      for (const need of set) if (left.has(need)) n++;
-      if (n > gain) {
-        best = at;
-        gain = n;
-      }
-    });
-    chosen.add(best);
-    for (const need of needs[best] ?? []) left.delete(need);
+  // Index each requirement once. A choice only changes the scores of builds that share it.
+  const owners = new Map<string, number[]>()
+  const needs = items.map((item, index) => Array.from(new Set(needsOf(item)), key => {
+    let row = owners.get(key)
+    if (!row) owners.set(key, row = [])
+    row.push(index)
+    return row
+  }))
+  const total = owners.size
+  const gains = needs.map(rows => rows.length)
+  const chosen = new Set<number>()
+  let remaining = total
+  while (remaining) {
+    const best = gains.reduce((winner, gain, index) => gain > itemAt(gains, winner) ? index : winner, 0)
+    chosen.add(best)
+    for (const row of itemAt(needs, best)) {
+      if (!row.length) continue
+      for (const index of row) gains[index] = itemAt(gains, index) - 1
+      row.length = 0
+      remaining--
+    }
   }
-  return { selected: items.filter((_, at) => chosen.has(at)), total };
+  return { selected: items.filter((_, at) => chosen.has(at)), total }
 }
 
-export const coverOf = (codes: readonly string[], plays: (code: string) => string[]): string[] =>
+export const coverOf = (codes: readonly string[], plays: (code: string) => string[], tiles?: (code: string) => Pick<StageCover, 'stage' | 'key'>[]): string[] =>
   codes.length <= ALL_UP_TO ? [...codes] : greedyCover(codes, code => {
-    const parts = code.split('-');
-    return plays(code).flatMap(key => [key, ...parts.map((part, at) => `${key}\n${at}\n${part}`)]);
-  }).selected;
+    const parts = code.split('-')
+    const keys = plays(code)
+    const needs = keys.flatMap(key => [key, ...parts.map((part, at) => `${key}\n${at}\n${part}`)])
+    // Two individually covered pages can still be neighbours in only one build.
+    if (tiles) {
+      keys.slice(1).forEach((key, at) => needs.push(JSON.stringify(['next', keys[at], key])))
+      for (const { stage, key } of tiles(code)) needs.push(JSON.stringify(['cover', stage, key]))
+    }
+    return needs
+  }).selected
 
 export const releasedDatasets = (root = ROOT, site?: string | null): string[] =>
   withProjects(projectFoldersAt(site), () => projectFolders().map(({ id }) => id).filter(id => fs.existsSync(projectFile(root, id, 'sequence'))));
 
-async function withRig<T>(root: string, dataset: string, work: (rig: CameraRig, sequenceSha256: string) => T | Promise<T>): Promise<T> {
+async function withRig<T>(root: string, dataset: string, work: (load: () => Promise<CameraRig>, sequenceSha256: string, pages: number) => Promise<T>): Promise<T> {
   return withProjects(projectFoldersAt(), async () => {
-    const file = projectFile(root, dataset, 'sequence'), bytes = fs.readFileSync(file), { cameraRig } = await import('../server/frames/camera_path.ts');
-    const rig = await cameraRig(root, dataset, readGuide(bytes.toString('utf8'), file));
+    const file = projectFile(root, dataset, 'sequence'), bytes = fs.readFileSync(file)
+    const guide = readGuide(bytes.toString('utf8'), file)
+    let rig: CameraRig | undefined
+    const load = async () => {
+      if (!rig) {
+        const { cameraRig } = await import('../server/frames/camera_path.ts')
+        rig = await cameraRig(root, dataset, guide)
+      }
+      return rig
+    }
     try {
-      return await work(rig, sha256(bytes));
-    } finally { rig.close(); }
-  });
+      return await work(load, sha256(bytes), guide.pages.length)
+    } finally { rig?.close() }
+  })
 }
 
-const coverIn = (rig: CameraRig, codes: readonly string[]): string[] => {
-  const steps = rig.steps();
-  return coverOf(codes, code => steps.flatMap((s, at) => rig.admits(code, at) ? [s.key] : []));
-};
-interface Side { total: number; sequenceSha256: string; played: Played }
-export const inTurns = (codes: readonly string[], processes: number): string[][] => {
-  const count = Math.max(1, Math.min(processes, Math.ceil(codes.length / BUILDS_EACH))), size = Math.ceil(codes.length / count);
-  return Array.from({ length: count }, (_, i) => codes.slice(i * size, (i + 1) * size));
-};
-async function playBeside(root: string, dataset: string, codes: readonly string[], scratch: string, name: string): Promise<Played> {
-  const list = path.join(scratch, `${name}-codes.json`), out = path.join(scratch, `${name}.json`);
-  fs.writeFileSync(list, JSON.stringify(codes));
-  await promisify(execFile)(process.execPath, [...process.execArgv, import.meta.filename, 'play', '--root', root, '--dataset', dataset, '--codes', list, '--out', out, '--alone'], { maxBuffer: 1 << 28 });
-  return (JSON.parse(fs.readFileSync(out, 'utf8')) as Side).played;
+const coverIn = (rig: CameraRig, codes: readonly string[], tiles = false): string[] => {
+  const steps = rig.steps()
+  return coverOf(codes, code => steps.flatMap((s, at) => rig.admits(code, at) ? [s.key] : []), tiles ? code => rig.covers(code) : undefined)
 }
-const play = (root: string, dataset: string, wanted: string[] | null, alone = false): Promise<Side> => withRig(root, dataset, async (rig, sequenceSha256) => {
-  const codes = new Set(rig.codes()), all = wanted ?? coverIn(rig, [...codes]), [own = [], ...others] = inTurns(all, alone ? 1 : Math.min(4, Math.ceil(os.availableParallelism() / 4))), scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'played-beside-'));
+interface Side { total: number; sequenceSha256: string; played: Played }
+export const inTurns = (codes: readonly string[], processes: number, pages = PAGES_EACH): string[][] => {
+  // Loading another copy of the model costs more than replaying a short guide.
+  const count = Math.max(1, Math.min(processes, Math.ceil(codes.length / BUILDS_EACH), Math.ceil(codes.length * pages / PAGES_EACH)))
+  return Array.from({ length: count }, (_, i) => codes.slice(Math.floor(i * codes.length / count), Math.floor((i + 1) * codes.length / count)))
+}
+
+export function playBuild(rig: Pick<CameraRig, 'path' | 'covers'>, code: string): Played[string] {
+  const stops: Played[string] = rig.path(code).map(stop => [stop.key, cameraOf(stop)])
+  for (const { stage, key, stop } of rig.covers(code)) {
+    const view = stop()
+    if (!view || !Number.isFinite(view.distance) || view.distance <= 0) throw new Error(`${code}: cover ${stage} has no camera at ${key}`)
+    stops.push([`cover ${stage}`, cameraOf(view), key])
+  }
+  return stops
+}
+
+async function playBeside(root: string, dataset: string, codes: readonly string[], scratch: string, name: string): Promise<Side> {
+  const list = path.join(scratch, `${name}-codes.json`), out = path.join(scratch, `${name}.json`)
+  fs.writeFileSync(list, JSON.stringify(codes))
+  await promisify(execFile)(process.execPath, [...process.execArgv, import.meta.filename, 'play', '--root', root, '--dataset', dataset, '--codes', list, '--out', out, '--alone'], { maxBuffer: 1 << 28 })
+  return JSON.parse(fs.readFileSync(out, 'utf8')) as Side
+}
+
+const play = (root: string, dataset: string, wanted: string[] | null, alone = false): Promise<Side> => withRig(root, dataset, async (load, sequenceSha256, pages) => {
+  const select = async () => {
+    const rig = await load()
+    return coverIn(rig, rig.codes(), true)
+  }
+  const all = wanted ?? await select()
+  const [own = [], ...others] = inTurns(all, alone ? 1 : Math.min(4, Math.ceil(os.availableParallelism() / 4)), pages)
+  const local = async (): Promise<Side> => {
+    const rig = await load(), codes = new Set(rig.codes()), played: Played = {}
+    for (const code of own) played[code] = codes.has(code) ? playBuild(rig, code) : []
+    return { total: codes.size, sequenceSha256, played }
+  }
+  if (!others.length) return local()
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'played-beside-'))
   try {
-    const beside = Promise.all(others.map((group, i) => playBeside(root, dataset, group, scratch, String(i)))), played: Played = {};
-    beside.catch(() => {});
-    for (const code of own) played[code] = codes.has(code) ? [...rig.path(code).map((stop): [string, Camera] => [stop.key, cameraOf(stop)]), ...rig.covers(code).flatMap(({ stage, stop: look }): [string, Camera][] => { const stop = look(); return stop.distance > 0 ? [[`cover ${stage}`, cameraOf(stop)]] : []; })] : [];
-    return { total: codes.size, sequenceSha256, played: Object.assign(played, ...await beside) as Played };
-  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
-});
+    // With pinned codes every process can load its model at the same time.
+    // Wait for all writers before removing the directory, even if one fails.
+    const jobs = others.map((group, i) => playBeside(root, dataset, group, scratch, String(i)))
+    const results = await Promise.allSettled([local(), ...jobs])
+    const played: Played = {}
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+      if (result.value.sequenceSha256 !== sequenceSha256) throw new Error(`${dataset}: guide changed during camera replay`)
+      Object.assign(played, result.value.played)
+    }
+    return { total: (await load()).builds.size, sequenceSha256, played }
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }) }
+})
 
 export type Pose = [number, number, number, number, number, number, number, number, number];
 export interface PageDetail { camera: Camera | null; moves: Record<string, Pose[]>; adds: string[]; drops: string[] }
@@ -121,7 +176,8 @@ export interface Page { stage: string; title: string; key: string; detail: PageD
 export interface PlayedPages { sequenceSha256: string; filmed: string[]; pages: Page[]; builds: Record<string, number[]>; names: Record<string, string> }
 const PAGE_TIMES = [0, 0.5, 1];
 
-const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, (rig, sequenceSha256) => {
+const playPages = (root: string, dataset: string, prefixes: readonly string[], wanted: string[] | null): Promise<PlayedPages> => withRig(root, dataset, async (load, sequenceSha256) => {
+  const rig = await load()
   const codes = rig.codes().filter(code => prefixes.some(p => code.startsWith(p))), steps = rig.steps();
   const filmed = new Set([...(wanted ?? []).filter(code => codes.includes(code)), ...coverIn(rig, codes)]);
   const pages: Page[] = [], places = new Map<string, number>(), builds: Record<string, number[]> = {}, names: Record<string, string> = {};
@@ -192,20 +248,20 @@ export function playedPages(dataset: string, folders: readonly string[], builds:
 
 export function pinOf(dataset: string, sequence: string, recordedAt: string, side: Side, declared: Record<string, string> = {}): Pin {
   const cameras: Record<string, Camera[]> = {};
-  const codes: Record<string, [string, number][]> = {};
+  const codes: Record<string, Entry<number>[]> = {}
   for (const [code, stops] of Object.entries(side.played)) {
-    codes[code] = stops.map(([key, camera]) => {
+    codes[code] = stops.map(([key, camera, ...source]) => {
       const known = cameras[key] ??= [], text = JSON.stringify(camera);
       let at = known.findIndex(c => JSON.stringify(c) === text);
       if (at < 0) at = known.push(camera) - 1;
-      return [key, at];
+      return [key, at, ...source]
     });
   }
   return { format: FORMAT, dataset, sequence, sequenceSha256: side.sequenceSha256, recordedAt, configurations: side.total, declared, cameras, codes };
 }
 
 export const playedOf = (pin: Pin): Played =>
-  Object.fromEntries(Object.entries(pin.codes).map(([code, stops]) => [code, stops.map(([key, at]) => [key, itemAt(must(pin.cameras[key], `the cameras of ${key}`), at)] as [string, Camera])]));
+  Object.fromEntries(Object.entries(pin.codes).map(([code, stops]) => [code, stops.map(([key, at, ...source]): Entry<Camera> => [key, itemAt(must(pin.cameras[key], `the cameras of ${key}`), at), ...source])]))
 
 export function pinText(pin: Pin): string {
   const block = (entries: [string, unknown][]): string => `{\n${entries.map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n }`;
@@ -247,10 +303,12 @@ export function compareCameras(was: Played, is: Played): Difference {
       const came = keysB.filter(k => !keysA.includes(k));
       otherSteps.push(`${code}: plays ${keysA.length} -> ${keysB.length} steps${!b.length ? ' (not a configuration any more)' : ''}${gone.length ? `, -[${gone.slice(0, 6).join(', ')}${gone.length > 6 ? ', ...' : ''}]` : ''}${came.length ? `, +[${came.slice(0, 6).join(', ')}${came.length > 6 ? ', ...' : ''}]` : ''}${!gone.length && !came.length ? ', in another order' : ''}`);
     }
-    const after = new Map(b);
-    for (const [key, camera] of a) {
-      const now = after.get(key);
-      if (!now) continue;
+    const after = new Map(b.map(entry => [entry[0], entry]))
+    for (const [key, camera, source] of a) {
+      const current = after.get(key)
+      if (!current) continue
+      const [, now, page] = current
+      if (source !== undefined && source !== page) otherSteps.push(`${code}: ${key} shows ${source} -> ${page ?? 'no page'}`)
       const wasProj = projectionOf(camera);
       const isProj = projectionOf(now);
       const projChanged = wasProj !== isProj;

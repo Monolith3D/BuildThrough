@@ -132,11 +132,18 @@ export async function playStage(base: string, hash: string, times: number[]): Pr
     return found;
   };
   const played: PlayedStep[] = [];
-  for (const head of nav.previewStepIndexes()) {
-    nav.go(head);
+  // Check the transport against the stage list on this build, even without a baseline.
+  // Previous lands at the end of the prior chain. Next lands at the next head.
+  const heads = nav.previewStepIndexes()
+  let previous: number | null = null
+  for (const [index, head] of heads.entries()) {
+    nav.go(head)
     do {
       const page = pages()[CURSOR_STATE.cur];
       if (!page) throw new Error(`Page ${CURSOR_STATE.cur} of #${hash} is not there`);
+      if (nav.displayedStep(CURSOR_STATE.cur) !== head || nav.adjacentPreviewStep(-1) !== previous || nav.adjacentPreviewStep(1) !== (heads[index + 1] ?? null)) {
+        throw new Error(`Wrong step navigation at ${page.id} of #${hash}`)
+      }
       const landed = camera();
       const samples: PlayedSample[] = [];
       for (const time of times) {
@@ -144,7 +151,8 @@ export async function playStage(base: string, hash: string, times: number[]): Pr
         samples.push(sample());
       }
       played.push({ id: page.id, title: page.title, shown: document.getElementById('pvTitle')?.textContent?.trim() ?? '', stage: page.stage.id, moving: [...new Set(page.moving)].sort(), durationMs: round(spanOf(page)), camera: landed, samples });
-    } while (nav.continueChain(1));
+    } while (nav.continueChain(1))
+    previous = CURSOR_STATE.cur
   }
   return played;
 }
