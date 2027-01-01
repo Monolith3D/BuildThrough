@@ -28,9 +28,11 @@ let _litCopies = -1;
 
 const shownPage = (): BuildPage | null => SURFACES_STATE.builderPreview ? currentPage() : null;
 
+const calloutOn = (page: BuildPage, keys: readonly string[]): string => builderCalloutName(page, keys, pages()[displayedStep(page.index)]);
+
 export function rebuildUnits(): void {
   const page = shownPage(), next = page ? pages()[page.index + 1] : undefined;
-  const units = page ? unitsOf(page, namedParts(page)).map((unit): HighlightUnit => ({ ...unit, name: builderCalloutName(page, unit.keys, pages()[displayedStep(page.index)]) })) : [];
+  const units = page ? unitsOf(page, namedParts(page)).map((unit): HighlightUnit => ({ ...unit, name: calloutOn(page, unit.keys) })) : [];
   setPlayer('hlUnits', units);
   if (units.length) setPlayer('annoSpan', spanOf(page));
   _hlHold = next && next.stage === page?.stage ? heldUnit(units, unitsOf(next, namedParts(next)), PLAYER_STATE.annoSpan || 1, REACHED) : null;
@@ -41,7 +43,10 @@ function paintInstalls(): void {
   if (!_installsBomHooked) {
     _installsBomHooked = true;
     onTrackerBomArrived(() => {
-      if (SURFACES_STATE.builderPreview) paintInstalls();
+      const page = shownPage();
+      if (!page) return;
+      for (const unit of PLAYER_STATE.hlUnits) unit.name = calloutOn(page, unit.keys);
+      paintInstalls();
     });
   }
   const installs = $('pvInstalls');
@@ -97,7 +102,7 @@ function renderInstalls(host: HTMLElement, units: readonly HighlightUnit[]): num
 function installsIndex(unit: HighlightUnit | null | undefined): number {
   if (!unit) return -1;
   const units = PLAYER_STATE.hlUnits, own = units.indexOf(unit);
-  return own >= 0 ? own : units.findIndex(e => e.name === unit.name && e.win[0] === unit.win[0]);
+  return own >= 0 ? own : units.findIndex(e => e.win[0] === unit.win[0] && unit.keys.some(key => e.keys.includes(key)));
 }
 
 function markInstalls(index: number, pulse: number): void {

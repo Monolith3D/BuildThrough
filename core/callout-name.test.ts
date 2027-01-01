@@ -192,3 +192,71 @@ test('an unnamed copy counts the parts it represents at this size', async () => 
   setGuide('OPEN', new BuildGuide(guide, { config: {}, has: () => true, quantities: new Map([['occ|bolt', 3], ['occ|pin', 0]]) }));
   try { assert.equal(manualPartName('tmpdup|unit'), '3 parts'); } finally { openTestGuide(null); }
 });
+
+test('in every move the made-up name counts a bought unit once at its size, and a name the guide or the project wrote stays as it was', async () => {
+  const [{ setBuilderDocs }, { setConfiguration }, { setMatrix }, { trackerLegendRows }] = await Promise.all([import('./state-builder-docs.js'), import('./state-configuration.js'), import('./state-matrix.js'), import('./stage-tracker.js')]);
+  const bodies: Record<string, [comp: string, item: string, unit: string]> = {
+    motor: ['200mm lift motor', 'lift', 'lift:1'], screw: ['200mm lift motor', 'lift', 'lift:1'], motor2: ['200mm lift motor', 'lift', 'lift:2'],
+    ballA: ['Thrust bearing', 'bearing', 'b'], ballB: ['Thrust bearing', 'bearing', 'b'], ballC: ['Thrust bearing', 'bearing', 'b'],
+    pinA: ['Pin', 'pin', '1'], pinB: ['Pin', 'dowel', '1'], railX: ['Rail', 'railX', ''], railY: ['Rail', 'railY', ''],
+    housing: ['Fan housing', 'fan', 'fan:1'], rotor: ['Fan rotor', 'fan', 'fan:1'], jig: ['Drill jig', '', ''], jig2: ['Drill jig', '', ''],
+  };
+  const ids = Object.keys(bodies), keys = ids.map(id => 'occ|' + id), entries = Object.entries(bodies), rule = (more: number, name: string) => ({ mm: `height + ${String(more)}`, name });
+  setModel('registry', new Map(entries.map(([id, [comp]]) => ['occ|' + id, { name: comp, comp, occId: id, meshes: [] }])));
+  setModel('MANIFEST', { main: { parts: entries.map(([occId, [name, componentId]]) => ({ occId, name, componentId })) } });
+  setMatrix('MAT', { version: 1, sections: [], axes: [], rows: [{ id: 'all', name: 'All', section: 'all', cells: {}, occurrences: keys }] });
+  setConfiguration('treeCfg', {});
+  setConfiguration('cfgSize', { height: 437 });
+  const list = (more: object = {}) => { setBuilderDocs('_deliv', { bom: {
+    schemaVersion: 2, data: Object.entries({ lift: 'Lift motor', bearing: 'Bearing', pin: 'Pin', dowel: 'Dowel', railX: 'Rail X', railY: 'Rail Y', fan: 'Cooling fan' }).map(([componentId, name]) => ({ name, componentId, category: 'Parts' })),
+    occurrences: Object.fromEntries(entries.flatMap(([id, [, item, unit]]) => item ? [[id, { item, ...(unit ? { unit } : {}) }]] : [])),
+    rules: { sized: { at: { height: 200 }, bought: { 'Lift motor': rule(50, '{mm}mm lift motor'), 'Rail X': rule(0, 'Rail {mm} mm'), 'Rail Y': rule(100, 'Rail {mm} mm') }, ...more } },
+  } }); };
+  const moves = Array.from({ length: 2 ** ids.length - 1 }, (_, i) => ids.filter((_id, bit) => (i + 1) >> bit & 1)), guide = guideOf([{ id: 'fit', stage: 'S', shows: keys }]);
+  const listOf = (own: string[]) => guide.lists.push(own.map(id => ids.indexOf(id))) - 1, named = (own: string[]) => builderCalloutName(at(pages(), 0), own.map(id => 'occ|' + id)), parts = (label: string) => { const [, n, name] = /^(\d+)x (.+)$/.exec(label) ?? []; return { count: Number(n ?? 1), name: name ?? label }; };
+  const unitsIn = (own: string[]): number => new Set(own.map(id => { const [, item, unit] = at(entries, ids.indexOf(id))[1]; return item ? item + '/' + (unit || id) : id; })).size;
+  const sizes: Record<string, string> = { motor: '487mm lift motor', screw: '487mm lift motor', motor2: '487mm lift motor', railX: 'Rail 437 mm', railY: 'Rail 537 mm' };
+  const wrong = (written: (own: string[]) => boolean): string[] => {
+    setBuilderDocs('_deliv', null);
+    const before = moves.map(named);
+    list();
+    return moves.flatMap((own, i) => {
+      const main = at(before, i), now = named(own), was = parts(main), is = parts(now), [size, ...others] = new Set(own.map(id => sizes[id]));
+      const right = written(own) || / parts$/.test(main) ? now === main : is.count === unitsIn(own) && is.count <= was.count && is.name === (size && !others.length ? size : was.name);
+      return right ? [] : [`${own.join()}: ${main} -> ${now}`];
+    });
+  };
+  try {
+    openTestGuide(guide);
+    assert.deepEqual([moves.length, wrong(() => false)], [16383, []]);
+    assert.deepEqual([named(['motor', 'screw']), named(['motor', 'screw', 'motor2']), named(['ballA', 'ballB', 'ballC']), named(['pinA', 'pinB']), named(['railX', 'railY']), named(['jig', 'jig2']), named(['housing', 'rotor'])], ['487mm lift motor', '2x 487mm lift motor', 'Thrust bearing', '2x Pin', '2x Rail', '2x Drill jig', '2 parts']);
+    const rows = trackerLegendRows([['motor'], ['screw']].map(own => ({ ...parts(named(own)), keys: own, assembly: false })));
+    assert.deepEqual(rows.map(row => [row.count, row.name]), [[2, '487mm lift motor']], 'two moves with a body of one unit each still add up');
+    const kit = ['ballA', 'ballB', 'jig'], lift = ['motor', 'screw', 'motor2'], within = (set: string[]) => (own: string[]) => own.every(id => set.includes(id));
+    at(guide.pages, 0).moves = [{ of: listOf(lift), start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], cart: 'lift', name: 'Left motor' }];
+    at(guide.pages, 0).sets = [{ id: 'kit', name: 'Bearing kit', of: listOf(kit) }];
+    openTestGuide(guide);
+    assert.deepEqual(wrong(own => within(lift)(own) || (within(kit)(own) && own.includes('jig') && own.length > 1)), [], 'with names of the guide');
+    assert.deepEqual([named(['motor', 'screw']), named(kit)], ['2x Left motor', 'Bearing kit']);
+    at(guide.pages, 0).moves = [];
+    openTestGuide(guide);
+    for (const [source, table] of Object.entries({ names: { names: { '200mm lift motor': 'Z motor' } }, texts: { names: {}, texts: { '200mm lift motor': { name: 'Z motor' } } }, callouts: { names: {}, callouts: { '200mm lift motor': 'Z motor' } } })) {
+      setPartNames({ version: 1, ...table });
+      assert.deepEqual(wrong(own => own.some(id => lift.includes(id)) || (within(kit)(own) && own.includes('jig') && own.length > 1)), [], `with a name of the project in its ${source}`);
+      assert.deepEqual([named(['motor', 'screw']), named(['motor2'])], ['2x Z motor', 'Z motor']);
+    }
+    setPartNames(null);
+    list({ counts: { 'Lift motor': 'an unknown supply' } });
+    assert.equal(named(['motor', 'screw']), '200mm lift motor', 'nor has a row the parts list could not size');
+    list();
+    setModel('registry', new Map(entries.map(([id, [comp]]) => ['occ|' + id, { name: comp, comp: id === 'screw' ? 'Lead screw' : comp, occId: id, meshes: [] }])));
+    assert.deepEqual([named(['motor']), named(['screw'])], ['200mm lift motor', 'Lead screw'], 'two differently drawn bodies of one unit keep their own names, so their rows do not add up');
+    setPartNames({ version: 1, names: { 'Lead screw': 'Front screw' } });
+    assert.deepEqual([named(['motor']), named(['screw'])], ['487mm lift motor', 'Front screw'], 'unless the project named one of them');
+  } finally {
+    setPartNames(null);
+    setBuilderDocs('_deliv', null);
+    setConfiguration('cfgSize', null);
+    openTestGuide(null);
+  }
+});
