@@ -10,7 +10,8 @@ globalThis.location = { search: '', pathname: '/studio.html' } as unknown as Loc
 const { at } = await import('../core/checked.js');
 const { guideOf, openTestGuide } = await import('../core/guide.support.ts');
 const { CURSOR_STATE, setCursor } = await import('../core/state-cursor.js');
-const { setModel } = await import('../core/state-model.js');
+const { MODEL_STATE, setModel } = await import('../core/state-model.js');
+const { setBuilderDocs } = await import('../core/state-builder-docs.js');
 const { PLAYER_STATE, setPlayer } = await import('../core/state-player.js');
 const { setSurfaces } = await import('../core/state-surfaces.js');
 
@@ -38,10 +39,11 @@ const lit = new Map<string, number>();
 const materials = new Map(PAGES.flat().flatMap(unit => unit.keys).map(key => [key, new THREE.MeshStandardMaterial({ name: key })]));
 setModel('registry', new Map([...materials].map(([key, material]) => [key, { meshes: [{ material }] }])) as never);
 openTestGuide(guide);
-let isRewinding = false, pictures = 0;
+let isRewinding = false, pictures = 0, bomArrived = (): void => {};
 const doubles: Record<string, (...args: never[]) => unknown> = {
   $: () => null, manualJobsActive: () => false, rewinding: () => isRewinding, displayedStep: (index: number) => index,
   invalidate: () => { pictures++; },
+  onTrackerBomArrived: (listener: () => void) => { bomArrived = listener; },
   setPartHighlight: (material: THREE.MeshStandardMaterial, iv: number) => { if (iv > 0) lit.set(material.name, iv); else lit.delete(material.name); },
 };
 const STUBS: Record<string, string[]> = {
@@ -146,4 +148,49 @@ test('an omitted occurrence has no playback stop or held highlight', async () =>
     s.go(1);
     assert.deepEqual(PLAYER_STATE.hlUnits.map(unit => unit.keys), [['occ|tie']]);
   } finally { openTestGuide(guide); }
+});
+
+interface Drawn { className: string; textContent: string; dataset: Record<string, string>; children: Drawn[]; marked: boolean; append: (...own: Drawn[]) => void }
+const drawnText = (el: Drawn): string => el.textContent || el.children.map(drawnText).join('');
+/** The rows the step shows, drawn by the real label, count and row code into elements that only remember what they hold. */
+function legend() {
+  let rows: Drawn[] = [];
+  const element = (textContent = ''): Drawn => {
+    const el: Drawn & Record<string, unknown> = { className: '', textContent, dataset: {}, children: [], marked: false, append: (...own) => { el.children.push(...own); }, setAttribute: () => {}, removeAttribute: () => {} };
+    return Object.assign(el, { classList: { add: () => {}, toggle: (name: string, on: boolean) => { if (name === 'named') el.marked = on; } } });
+  };
+  Object.assign(globalThis, { document: { createElement: () => element(), createTextNode: element } });
+  doubles['$'] = () => ({ style: { setProperty: () => {} }, classList: { toggle: () => {} }, replaceChildren: (...own: Drawn[]) => { rows = own; }, querySelectorAll: () => rows });
+  doubles['trackerIntroducedRows'] = () => [];
+  return {
+    rows: () => rows.map(row => row.children.slice(1).map(drawnText).join(' ')),
+    marked: () => rows.flatMap((row, i) => row.marked ? [i] : []),
+    close: () => { doubles['$'] = () => null; delete doubles['trackerIntroducedRows']; },
+  };
+}
+
+test('a parts list that arrives while a part is moved by hand corrects the row, which stays marked', async () => {
+  const s = await stage(), shown = legend(), before = MODEL_STATE.registry, keys = ['occ|motor', 'occ|screw'], own = guideOf([{ id: 'fit', stage: 'S', shows: keys }]), page = at(own.pages, 0);
+  page.moves = [{ of: page.shows, start: 0, ms: 1000, from: [0, 0, 9], to: [0, 0, 0] }];
+  page.order = [page.shows];
+  setModel('registry', new Map(keys.map(key => [key, { name: 'Lift motor', comp: 'Lift motor', occId: key.slice(4), meshes: [] }])) as never);
+  openTestGuide(own);
+  try {
+    s.go(0);
+    assert.deepEqual(shown.rows(), ['2x Lift motor'], 'without a parts list every body counts');
+    const [unit] = PLAYER_STATE.hlUnits;
+    doubles['manualJobsActive'] = () => true;
+    setPlayer('manualJobs', [{ step: 0, keys: unit?.keys, highlightKeys: unit?.keys, win: unit?.win, name: unit?.name }] as never);
+    setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: [{ name: 'Lift motor', componentId: 'lift', category: 'Parts' }], occurrences: { motor: { item: 'lift', unit: '1' }, screw: { item: 'lift', unit: '1' } } } });
+    bomArrived();
+    s.frame();
+    assert.deepEqual([shown.rows(), shown.marked()], [['1x Lift motor'], [0]]);
+  } finally {
+    doubles['manualJobsActive'] = () => false;
+    setPlayer('manualJobs', []);
+    shown.close();
+    setModel('registry', before);
+    setBuilderDocs('_deliv', null);
+    openTestGuide(guide);
+  }
 });
