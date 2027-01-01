@@ -7,9 +7,10 @@ import { calloutPartName, tablePartName } from './part-names.js';
 import { partTypeName } from './util.js';
 
 const baseName = (comp: string): string => String(comp || '').replace(/__.*$/, '').trim();
+const projectName = (base: string): string | null => tablePartName(base) || calloutPartName(base);
 export function manualNameForComp(comp: string): string {
   const base = baseName(comp);
-  return tablePartName(base) || calloutPartName(base) || base.replace(/\s*\([^)]*\)/g, '').replace(/^_+/, '').replace(/_/g, ' ').replace(/\b(M\d+x\d+(?:\.\d+)?)mm\b/g, '$1').replace(/\s+/g, ' ').trim();
+  return projectName(base) || base.replace(/\s*\([^)]*\)/g, '').replace(/^_+/, '').replace(/_/g, ' ').replace(/\b(M\d+x\d+(?:\.\d+)?)mm\b/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
 export function manualPartName(key: string): string {
@@ -35,11 +36,13 @@ function unitCount(guide: BuildGuide, keys: readonly string[]): number {
   }
   return [...units.values()].reduce((sum, n) => sum + n, 0);
 }
+const namedByProject = (key: string): boolean => !!projectName(baseName(compOf(key)));
 function nameAtSize(key: string): string {
-  const item = listed(key), name = manualPartName(key);
-  return (item && name !== calloutPartName(baseName(compOf(key))) && boughtNameAtSize(item)) || name;
+  const item = namedByProject(key) ? null : listed(key);
+  return (item && boughtNameAtSize(item)) || manualPartName(key);
 }
 function madeName(page: BuildPage, keys: readonly string[], name: string): string {
+  if (keys.some(namedByProject)) return calloutMultiplier(name, page.guide.count(keys));
   const [sized = name, ...others] = new Set(keys.map(nameAtSize));
   const own = !others.length && (sized === name || page.moving.every(key => nameAtSize(key) !== sized || manualPartName(key) === name));
   return calloutMultiplier(own ? sized : name, unitCount(page.guide, keys));

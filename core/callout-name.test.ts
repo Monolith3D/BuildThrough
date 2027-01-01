@@ -193,7 +193,7 @@ test('an unnamed copy counts the parts it represents at this size', async () => 
   try { assert.equal(manualPartName('tmpdup|unit'), '3 parts'); } finally { openTestGuide(null); }
 });
 
-test('in every move the made-up name counts a bought unit once at its size, and a name the guide wrote stays as it was', async () => {
+test('in every move the made-up name counts a bought unit once at its size, and a name the guide or the project wrote stays as it was', async () => {
   const [{ setBuilderDocs }, { setConfiguration }, { setMatrix }, { trackerLegendRows }] = await Promise.all([import('./state-builder-docs.js'), import('./state-configuration.js'), import('./state-matrix.js'), import('./stage-tracker.js')]);
   const bodies: Record<string, [comp: string, item: string, unit: string]> = {
     motor: ['200mm lift motor', 'lift', 'lift:1'], screw: ['200mm lift motor', 'lift', 'lift:1'], motor2: ['200mm lift motor', 'lift', 'lift:2'],
@@ -238,17 +238,21 @@ test('in every move the made-up name counts a bought unit once at its size, and 
     openTestGuide(guide);
     assert.deepEqual(wrong(own => within(lift)(own) || (within(kit)(own) && own.includes('jig') && own.length > 1)), [], 'with names of the guide');
     assert.deepEqual([named(['motor', 'screw']), named(kit)], ['2x Left motor', 'Bearing kit']);
-    setPartNames({ version: 1, names: {}, callouts: { '200mm lift motor': 'Z motor' } });
-    assert.equal(named(['motor2']), 'Left motor');
     at(guide.pages, 0).moves = [];
     openTestGuide(guide);
-    assert.equal(named(['motor', 'screw']), 'Z motor', 'a name the project wrote has no size');
+    for (const [source, table] of Object.entries({ names: { names: { '200mm lift motor': 'Z motor' } }, texts: { names: {}, texts: { '200mm lift motor': { name: 'Z motor' } } }, callouts: { names: {}, callouts: { '200mm lift motor': 'Z motor' } } })) {
+      setPartNames({ version: 1, ...table });
+      assert.deepEqual(wrong(own => own.some(id => lift.includes(id)) || (within(kit)(own) && own.includes('jig') && own.length > 1)), [], `with a name of the project in its ${source}`);
+      assert.deepEqual([named(['motor', 'screw']), named(['motor2'])], ['2x Z motor', 'Z motor']);
+    }
     setPartNames(null);
     list({ counts: { 'Lift motor': 'an unknown supply' } });
     assert.equal(named(['motor', 'screw']), '200mm lift motor', 'nor has a row the parts list could not size');
     list();
     setModel('registry', new Map(entries.map(([id, [comp]]) => ['occ|' + id, { name: comp, comp: id === 'screw' ? 'Lead screw' : comp, occId: id, meshes: [] }])));
     assert.deepEqual([named(['motor']), named(['screw'])], ['200mm lift motor', 'Lead screw'], 'two differently drawn bodies of one unit keep their own names, so their rows do not add up');
+    setPartNames({ version: 1, names: { 'Lead screw': 'Front screw' } });
+    assert.deepEqual([named(['motor']), named(['screw'])], ['487mm lift motor', 'Front screw'], 'unless the project named one of them');
   } finally {
     setPartNames(null);
     setBuilderDocs('_deliv', null);
