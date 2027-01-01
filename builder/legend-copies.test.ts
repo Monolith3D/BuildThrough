@@ -22,10 +22,10 @@ const { setModel } = await import('../core/state-model.js');
 const { setBuilderDocs } = await import('../core/state-builder-docs.js');
 const { setSurfaces } = await import('../core/state-surfaces.js');
 const { copyRows } = await import('../core/copies.js');
-const { builderCalloutName, manualPartName } = await import('../core/callout-name.js');
+const { builderCalloutName, manualPartName, stepParts } = await import('../core/callout-name.js');
 const { setPartNames } = await import('../core/part-names.js');
 const { trackerLegendCopies, trackerLegendRows } = await import('../core/stage-tracker.js');
-const { trackerIntroducedRows, trackerKeysContents, trackerListed } = await import('./app-tracker.js');
+const { trackerIntroducedRows, trackerIsAssembly, trackerKeysContents, trackerListed } = await import('./app-tracker.js');
 Object.assign(globalThis, { trackerPages: () => pages().map(page => page.index) });
 setSurfaces('builderPreview', true);
 
@@ -97,4 +97,54 @@ test('the list has the parts of an assembly until the step after it is fitted, a
   assert.deepEqual(rows(), wanted, 'a page that names the assembly does not make it a row');
   delete at(guide.carts, 0).unit;
   assert.deepEqual(rows()[3], ['Hinge'], 'a hand-made cart is one row from the page that names it');
+});
+
+/** Every way to put the bodies into moves and the moves in an order. */
+function* splits(bodies: readonly string[]): Generator<string[][]> {
+  const [first, ...rest] = bodies;
+  if (first === undefined) { yield []; return; }
+  for (const moves of splits(rest)) {
+    for (const i of moves.keys()) yield moves.map((move, k) => k === i ? [first, ...move] : move);
+    for (let i = 0; i <= moves.length; i++) yield [...moves.slice(0, i), [first], ...moves.slice(i)];
+  }
+}
+
+test('however a step splits its bodies into moves, its rows count each bought unit once', () => {
+  const bodies: Record<string, [comp: string, item: string, unit: string]> = {
+    housingA: ['Fan housing', 'fan', 'fan:1'], rotorA: ['Fan rotor', 'fan', 'fan:1'], housingB: ['Fan housing', 'fan', 'fan:2'], rotorB: ['Fan rotor', 'fan', 'fan:2'],
+    bolt: ['M3x8 SHCS', 'bolt', ''], jig: ['Drill jig', '', ''], motor: ['Lift motor', 'lift', ''],
+  };
+  const ids = Object.keys(bodies), unitOf = (id: string): string => at(bodies[id] ?? [], 2) || id, titles: Record<string, string> = { fan: 'Cooling fan', bolt: 'M3x8 SHCS', lift: 'Lift motor' };
+  registry(Object.fromEntries(Object.entries(bodies).map(([id, [comp]]) => ['occ|' + id, comp])));
+  setBuilderDocs('_deliv', { bom: { schemaVersion: 2, data: Object.entries(titles).map(([componentId, name]) => ({ name, componentId })), occurrences: Object.fromEntries(Object.entries(bodies).flatMap(([id, [, item, unit]]) => item ? [[id, { item, ...(unit ? { unit } : {}) }]] : [])) } });
+  /** What is wrong with the rows of one split, when the guide wrote a name for the move of one body. */
+  const wrong = (moves: string[][], written: string): string => {
+    const parts = stepParts(at(pages(), 0), moves.map(move => move.map(id => 'occ|' + id))), all = moves.flat(), bought = new Set(all.filter(id => id !== 'jig').map(unitOf));
+    const rows = trackerLegendRows(parts.map(part => ({ ...part, assembly: trackerIsAssembly(part.keys) }))).map(row => ({ ...row, ids: row.keys.map(key => key.slice(4)), moves: new Set(row.units.flatMap(i => at(parts, i).windows)) }));
+    const total = rows.reduce((sum, { name, count }) => sum + count * Number(/^(\d+) parts$/.exec(name)?.[1] ?? 1), 0);
+    if (total !== bought.size) return `counts ${String(total)} units of ${String(bought.size)}`;
+    for (const unit of bought) if (rows.filter(row => row.ids.some(id => unitOf(id) === unit)).length !== 1) return `${unit} is not in one row`;
+    for (const [i, move] of moves.entries()) {
+      const marked = rows.filter(row => row.moves.has(i));
+      for (const id of move) if (id !== 'jig' && marked.filter(row => row.ids.includes(id)).length !== 1) return `${id} does not light its row`;
+      if (marked.some(row => !row.ids.some(id => move.includes(id)))) return `move ${String(i)} lights a row it has no part of`;
+    }
+    if (rows.some(row => row.ids.includes('jig') || row.name.includes('jig'))) return 'the jig is beside bought parts';
+    const alone = moves.some(move => move.includes(written) && move.every(id => id === written || id === 'jig')), named = rows.filter(row => row.name === 'Written name');
+    if (named.length !== (alone ? 1 : 0) || named.some(row => row.count !== 1 || row.ids.some(id => unitOf(id) !== unitOf(written)))) return 'the written name is not on its part';
+    for (const row of rows) if (!named.includes(row)) {
+      const items = new Set(row.ids.map(id => at(bodies[id] ?? [], 1))), [item] = items;
+      if (items.size === 1 ? row.name !== titles[item ?? ''] : !/^\d+ parts$/.test(row.name)) return `${row.ids.join()} is called ${row.name}`;
+    }
+    return '';
+  };
+  for (const [written, own, ways] of [['motor', ids, 47293], ['housingA', ids.filter(id => id !== 'motor'), 4683]] as [string, string[], number][]) {
+    const guide = guideOf([{ id: 'fit', stage: 'S', shows: own.map(id => 'occ|' + id), moving: own.map(id => 'occ|' + id) }]), of = guide.lists.push([guide.parts.indexOf('occ|' + written)]) - 1;
+    at(guide.pages, 0).moves = [{ of, start: 0, ms: 500, from: [0, 0, 9], to: [0, 0, 0], cart: 'own', name: 'Written name' }];
+    openTestGuide(guide);
+    let seen = 0;
+    const failed: string[] = [];
+    for (const moves of splits(own)) { seen++; const why = wrong(moves, written); if (why) failed.push(JSON.stringify(moves) + ' ' + why); }
+    assert.deepEqual([seen, failed.length, failed.slice(0, 5)], [ways, 0, []], `with the name on ${written}`);
+  }
 });
