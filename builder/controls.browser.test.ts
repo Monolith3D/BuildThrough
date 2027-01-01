@@ -104,7 +104,7 @@ test('the focused size stays above Done as the keyboard resizes and pans Configu
 test('a part dialog keeps the focused note inside its scrolling body above the keyboard', () => phone(async page => {
   await page.evaluate(async () => {
     const { dialogShell, dialogFrameHTML } = await import('../core/chrome.js');
-    const bodyHTML = '<div class="partdlg-in" style="height:460px"></div><div class="flagline"><div class="flagpanel"><div class="flagwrite"><input class="flagnote"></div></div></div>';
+    const bodyHTML = '<div class="partdlg-in" style="height:460px"></div><div class="flagline"><div class="flagpanel"><div class="flagwrite"><textarea class="flagnote"></textarea></div></div></div>';
     dialogShell(dialogFrameHTML({ title: 'Bracket', bodyHTML }), 'partdlg');
   });
   await page.locator('.flagnote').focus();
