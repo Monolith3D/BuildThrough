@@ -2,10 +2,11 @@ import type { Arrival, Instance, NodeModel, SampleModel } from './resolve.ts';
 import { registryRow, type Project, type Sample, type Seat } from './project.ts';
 import { geometryMeshes, type GeometryMeshes } from './mesh_library.ts';
 import type { Mat } from '../numeric.ts';
-import { boxDistance, boxVolume, cross, dot, invertRigid, len, mul, sub, transformDir, transformPoint, triangleSquared, unit, type Box, type Vec3 } from './vec.ts';
+import { add, boxDistance, boxVolume, cross, dot, invertRigid, len, mul, scale, sub, transformDir, transformPoint, triangleSquared, turnPoint, unit, type Box, type Vec3 } from './vec.ts';
 import { at, must, numAt } from '../checked.ts';
 import { into, isStandIn, keepNew, memoWeak, occName, pushTo, realOf, sha256, toolOf } from './util.ts';
 import { type Graph, inspectsUnit, presentationOf } from './model.ts';
+import { IDENTITY, matrixQuaternion } from './working.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
 
 type Point2 = [number, number];
@@ -18,6 +19,11 @@ const MAX_MEMOS = 2048;
 const POSITION_MM = 0.1;
 const ANGLE_RAD = Math.PI / 180;
 const CONTACT_MM = 0.05;
+const ROUND_MM = 0.04;
+const FACET_LEAN = 0.5;
+const ROUND_TURNS = [1, 2, 3, 5, 8, 13, 34].map(n => n * Math.PI * (3 - Math.sqrt(5)));
+const MAX_ROUND_WORK = 100_000_000;
+const ROUND_LEVELS = 64;
 const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const symmetryLibs = new WeakMap<Project, { mesh: GeometryMeshes | null; matches: Map<string, boolean> }>();
 
@@ -118,6 +124,42 @@ function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
   return covers(a, b) && covers(b, a);
 }
 
+function turnLine(turn: Mat): { axis: Vec3; centre: Vec3 } | null {
+  const [[a = 0, b = 0, c = 0, x = 0] = [], [d = 0, e = 0, f = 0, y = 0] = [], [g = 0, h = 0, i = 0, z = 0] = []] = turn, [u = 0, v = 0, w = 0, half = 1] = matrixQuaternion(turn), twist = Math.hypot(u, v, w), axis = unit([u, v, w]), move: Vec3 = [x, y, z];
+  if (dot(cross([a, d, g], [b, e, h]), [c, f, i]) < 0 || twist <= 2.5e-4 || Math.abs(dot(axis, move)) > PRECISION_MM) return null;
+  return { axis, centre: scale(add(move, scale(cross(axis, move), half / twist)), 0.5) };
+}
+
+function turnedOntoItself(raw: Float64Array, turn: Mat): boolean {
+  const line = turnLine(turn);
+  if (!line) return false;
+  const { axis, centre } = line, across = (v: Vec3): Vec3 => sub(v, scale(axis, dot(axis, v)));
+  const faces: { normal: Vec3; facet: number; flat: Float64Array; low: number; high: number }[] = [], spots = new Map<string, { spot: Vec3; normal: Vec3; facet: number }>();
+  for (const { points, normal } of placedTriangles(raw, IDENTITY)) {
+    const spokes = points.map(point => across(sub(point, centre))), heights = points.map(point => dot(axis, point));
+    const lean = Math.max(...spokes.map(spoke => len(spoke) < ROUND_MM ? 0 : Math.abs(dot(normal, cross(axis, spoke))) / len(spoke)));
+    const sag = Math.abs(dot(normal, axis)) > 0.999 ? 0 : Math.max(...spokes.map((spoke, k) => { const next = at(spokes, (k + 1) % 3); return (len(spoke) + len(next) - len(add(spoke, next))) / 2; }));
+    if (lean > FACET_LEAN || sag > ROUND_MM) return false;
+    const facet = Math.asin(lean) + ANGLE_RAD / 2;
+    faces.push({ normal, facet, flat: Float64Array.from(points.flat()), low: Math.min(...heights) - ROUND_MM, high: Math.max(...heights) + ROUND_MM });
+    for (const spot of [...points, scale(add(add(points[0], points[1]), points[2]), 1 / 3)]) {
+      const spoke = across(sub(spot, centre)), out = scale(spoke, 1 / Math.max(len(spoke), ROUND_MM));
+      const key = [len(spoke) * 100, dot(axis, spot) * 100, dot(normal, out) * 10, dot(normal, cross(axis, out)) * 10, dot(normal, axis) * 10].map(Math.round).join();
+      if (!spots.has(key)) spots.set(key, { spot, normal, facet });
+    }
+  }
+  const bottom = faces.reduce((least, { low }) => Math.min(least, low), Infinity), top = faces.reduce((most, { high }) => Math.max(most, high), -Infinity), levels = Array.from({ length: ROUND_LEVELS + 1 }, (): typeof faces => []);
+  const levelOf = (height: number): number => Math.floor((height - bottom) / (top - bottom) * ROUND_LEVELS);
+  for (const face of faces) for (let level = levelOf(face.low); level <= levelOf(face.high); level++) levels[level]?.push(face);
+  const work = [...spots.values()].reduce((sum, { spot }) => sum + (levels[levelOf(dot(axis, spot))]?.length ?? 0), 0);
+  if (!faces.length || work * (ROUND_TURNS.length + 1) > MAX_ROUND_WORK) return false;
+  const turns = [(v: Vec3, free: boolean): Vec3 => free ? transformDir(turn, v) : transformPoint(turn, v), ...ROUND_TURNS.map(angle => (v: Vec3, free: boolean): Vec3 => turnPoint(v, axis, free ? [0, 0, 0] : centre, angle))];
+  return turns.every(turned => [...spots.values()].every(({ spot, normal, facet }) => {
+    const point = turned(spot, false), way = turned(normal, true), height = dot(axis, point);
+    return !!levels[levelOf(height)]?.some(other => height >= other.low && height <= other.high && dot(way, other.normal) >= Math.cos(facet + other.facet) && triangleSquared(point, other.flat, 0) <= ROUND_MM ** 2);
+  }));
+}
+
 export function sameGeometryPlacement(project: Project, geometry: string, left: Mat, right: Mat): boolean {
   const library = memoWeak(symmetryLibs, project, () => {
     let mesh: GeometryMeshes | null = null;
@@ -128,11 +170,11 @@ export function sameGeometryPlacement(project: Project, geometry: string, left: 
     return { mesh, matches: new Map() };
   });
   if (!library.mesh) return false;
-  const key = geometry + '|' + JSON.stringify(mul(invertRigid(left), right));
+  const turn = mul(invertRigid(left), right), key = geometry + '|' + JSON.stringify(turn);
   const known = library.matches.get(key);
   if (known !== undefined) return known;
   const mesh = library.mesh(geometry);
-  const same = !!mesh && surfaceEquivalent(mesh.tris, left, right);
+  const same = !!mesh && (turnedOntoItself(mesh.tris, turn) || surfaceEquivalent(mesh.tris, left, right));
   if (library.matches.size >= MAX_MEMOS) {
     const first = library.matches.keys().next().value;
     if (first !== undefined) library.matches.delete(first);
