@@ -328,7 +328,7 @@ export const statesUnit = (join: Pick<Join, 'verb' | 'base'> | undefined): boole
 export function borrowsScene(join: Pick<Join, 'id' | 'verb' | 'base'> | undefined, byId: Pick<ReadonlyMap<string, Pick<Join, 'id' | 'verb' | 'base'>>, 'get'>): boolean {
   for (let at = join, seen = new Set<string>(); at && !seen.has(at.id); at = at.base && 'result' in at.base ? byId.get(at.base.result) : undefined) {
     if (benchInspection(at)) return true;
-    if (at.verb !== 'actuate') return false;
+    if (at.verb !== 'actuate' && !inspectsUnit(at)) return false;
     seen.add(at.id);
   }
   return false;
@@ -756,7 +756,7 @@ function instanceChoice(value: Json, where: string, problems: Problem[], join?: 
     ['origin', v => normalizeSelector(v, `${where}.origin`, problems, join)],
   ], problems, join);
   checkRules(problems, join, [
-    [value['origin'] !== undefined && (value['count'] !== undefined || value['in'] !== undefined), `${where}.origin binds the one instance that started from the part it names, count and in choose among several: use one or the other`],
+    [value['origin'] !== undefined && (value['count'] !== undefined || value['in'] !== undefined), `${where}.origin binds the instances that started from the parts it names, count and in choose among all: use one or the other`],
     [value['filter'] !== undefined, `${where}.filter is retired: a result is taken by whole instances, with count (which ones is derived from the geometry) or in (the CAD subassemblies they sit in), never by occurrence ids`],
   ]);
   return out;
@@ -767,7 +767,7 @@ function normalizeRef(value: unknown, where: string, problems: Problem[], join?:
     if (!isNonEmptyStr(value['result'])) return shape(problems, join, `${where}.result must be a join id or a branch name`);
     if (value['merge'] !== undefined) shape(problems, join, `${where}.merge is retired: a base is one part or one unit, the others arrive into it as inputs with their own how`);
     unknownFields(value, ['result', 'count', 'in', 'origin', 'filter', 'merge'], where, problems, join);
-    if (value['origin'] !== undefined && !binds) shape(problems, join, `${where}.origin binds the one instance a base or a result input takes, a camera or context reference does not take instances`);
+    if (value['origin'] !== undefined && !binds) shape(problems, join, `${where}.origin binds the instances a base or a result input takes, a camera or context reference does not take instances`);
     return { result: value['result'], ...instanceChoice(value, where, problems, join) };
   }
   const wrapped = isRecord(value) && 'part' in value;

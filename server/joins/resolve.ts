@@ -1099,10 +1099,6 @@ function takeInstances(ctx: Ctx, join: Join, result: string, choice: { count?: n
   }
   const { in: within, origin } = choice;
   const scoped = within ? node.instances.filter(inst => inst.origin.some(id => matches(ctx, { in: within }, id))) : origin ? node.instances.filter(inst => inst.origin.some(id => matches(ctx, origin, id))) : node.instances;
-  if (origin && scoped.length > 1) {
-    fail(ctx, join, 'AMBIGUOUS_INSTANCE', `${where}: origin ${selectorText(origin)} names parts that started ${scoped.length} instances of ${result} (${scoped.map(inst => describeInstance(ctx, inst)).join(', ')}): it binds one whole instance, so which one is not decided`, { alternatives: ['name the one part its instance started from', 'take several instances with count or in'] });
-    return [];
-  }
   const free: Instance[] = [];
   for (const inst of scoped) {
     const prior = ctx.look(read.taken(`${result}|${inst.id}`));
@@ -1167,6 +1163,10 @@ function inspectionContext(ctx: Ctx, join: Join): ContextAt | undefined {
   }
   return participants.length ? { participants } : undefined;
 }
+const sceneContext = (ctx: Ctx, { base }: Join): ContextAt | undefined => {
+  const before = base && 'result' in base ? nodeOf(ctx, base.result) : undefined;
+  return before && (before.context ?? sceneContext(ctx, before.join));
+};
 const attachContext = (ctx: Ctx, join: Join, node: NodeModel, when = true): void => {
   if (join.context && when) {
     const c = inspectionContext(ctx, join);
@@ -1252,7 +1252,9 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
       return parts.length ? [[inst.id, parts] as [string, string[]]] : [];
     }));
     node.preparation = preparationOf(ctx, join, instances);
-    attachContext(ctx, join, node, node.worked.size > 0 || node.preparation.length > 0 || !join.parts?.length);
+    const works = node.worked.size > 0 || node.preparation.length > 0 || !join.parts?.length, scene = works && node.lifetime === 'step' ? sceneContext(ctx, join) : undefined;
+    attachContext(ctx, join, node, works);
+    if (scene) node.context = scene;
     return node;
   }
   if (join.verb === 'unscrew' || join.verb === 'retighten') {
@@ -1344,7 +1346,7 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
       }
     }
     attachContext(ctx, join, node, instances.some(i => i.arrivals.length > 0));
-    const scene = node.lifetime === 'step' && !node.context && join.base && 'result' in join.base ? nodeOf(ctx, join.base.result)?.context : undefined;
+    const scene = node.lifetime !== 'step' || node.context ? undefined : join.context && join.base && 'result' in join.base ? nodeOf(ctx, join.base.result)?.context : sceneContext(ctx, join);
     if (scene) node.context = scene;
     return node;
   }
@@ -2273,10 +2275,12 @@ function structureMechanics(graph: Graph): { uses: Map<string, Use[]>; walk: str
       bad('CYCLE', join.id, `${join.id} cannot use its own result`);
       continue;
     }
-    if (borrowsScene(byId.get(use.result), byId) && !(join.verb === 'actuate' && use.role === 'base')) {
-      bad('INSPECTION_HAS_NO_RESULT', join.id, benchInspection(byId.get(use.result)) ? `${use.result} is an inspection on the bench (shown, never built), so ${join.id} cannot continue or install it` : `${use.result} moves parts of a scene on the bench (shown, never built), so ${join.id} cannot continue or install it: only a further actuate continues it`, ['name the parts again in the join that builds them', `to work on a unit in its chain, move ${use.result} after the join whose unit it works on (it takes base: {result: <that join>}), then ${join.id} continues it`]);
+    const scene = borrowsScene(byId.get(use.result), byId);
+    if (scene && !((join.verb === 'actuate' || inspectsUnit(join)) && use.role === 'base')) {
+      bad('INSPECTION_HAS_NO_RESULT', join.id, benchInspection(byId.get(use.result)) ? `${use.result} is an inspection on the bench (shown, never built), so ${join.id} cannot continue or install it` : `${use.result} moves parts of a scene on the bench (shown, never built), so ${join.id} cannot continue or install it: only a further actuate or inspect continues it`, ['name the parts again in the join that builds them', `to work on a unit in its chain, move ${use.result} after the join whose unit it works on (it takes base: {result: <that join>}), then ${join.id} continues it`]);
       continue;
     }
+    if (scene && inspectsUnit(join) && join.context) bad('CONTEXT_OF_A_SCENE', join.id, `${join.id} goes on with a scene on the bench and borrows parts of its own, which cannot be added to a scene that is already there: borrow everything in the step that starts the scene`, [`leave context out of ${join.id}, which keeps what the scene has borrowed`]);
     const unfiltered = (uses.get(use.result) ?? []).find(prior => prior.join !== join.id);
     const priorJoin = unfiltered ? byId.get(unfiltered.join) : undefined;
     if (unfiltered && !use.choice && !(priorJoin ? resultUses(priorJoin).some(u => u.result === use.result && u.choice) : false)) {
