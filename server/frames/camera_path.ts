@@ -135,7 +135,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     const page = pageOf(code, index), pages = page?.guide.pages ?? [];
     if (!page) return '';
     let from = page.index;
-    while (from > 0 && ((pages[from]?.follows && !pages[from]?.page.keyed) || pages[from]?.focus(aim === 'cover')?.size === 0)) from--;
+    while (from > 0 && (pages[from]?.continues || pages[from]?.focus(aim === 'cover')?.size === 0)) from--;
     return [aim ?? '', ...pages.slice(from, page.index + 1).map(own => chosen(own, code, aim))].join('\n');
   };
   const picture = (code: string, index: number): string => known(code, index);
@@ -177,7 +177,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
       pages[own.index] = new BuildPage(own.guide, { ...own.page, view: override.view }, own.index);
       try { return looked(code, pages[own.index] as BuildPage); } finally { pages[own.index] = own; }
     }
-    if (!own.follows || own.page.keyed) return once(code, known(code, index, 'page'), () => looked(code, own));
+    if (!own.continues) return once(code, known(code, index, 'page'), () => looked(code, own));
     const before = stopAt(code, indexOf.get(pages[own.index - 1]?.id ?? '') ?? -1);
     return before && { ...before, index, key: own.id };
   };

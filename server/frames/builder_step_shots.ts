@@ -243,7 +243,7 @@ export async function captureMotionFrames(c: Pick<Cdp, 'eval' | 'send'>, job: Js
   const samples = await c.eval(MOTION_SAMPLES_JS, true) as { index: number; progress: number }[];
   const frames: Json[] = [];
   for (const [i, sample] of samples.entries()) {
-    await c.eval(`(async()=>{const nav=await import('./builder/app-stage-nav.js');const {pages}=await import('./core/state-guide.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');const keyed=pages()[${sample.index}].page.keyed===true;nav.go(${sample.index},${sample.progress},{fit:CURSOR_STATE.cur!==${sample.index}&&keyed});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()`, true);
+    await c.eval(`(async()=>{const nav=await import('./builder/app-stage-nav.js');const {pages}=await import('./core/state-guide.js');const {CURSOR_STATE}=await import('./core/state-cursor.js');const own=!pages()[${sample.index}].continues;nav.go(${sample.index},${sample.progress},{fit:CURSOR_STATE.cur!==${sample.index}&&own});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()`, true);
     await waitForVisibleBuilder(c, job);
     frames.push({ ...sample, file: await saveShot(c, job, `step_${two(n)}_mid_${two(i + 1)}.png`, true), part: textOf(await c.eval(CALLOUT_JS)) });
   }
