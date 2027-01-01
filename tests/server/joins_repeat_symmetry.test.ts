@@ -108,10 +108,10 @@ test('an oval part is another fit after the smallest turn too, when no wall move
 test('a round part that also travels along its axis is another fit, however little',()=>{
   assert.deepEqual([0,.0001,.001,.03].map(lift=>classesOf({mesh:ring(64),degrees:40,lift})),[1,2,2,2]);
 });
-/** The washer with its two walls split into so many bands, which changes nothing of its surface. */
-function banded(sides:number,outer:number,bands:number):Mesh {
+/** The washer with its two walls split into so many bands, straight or uneven ones, which changes nothing of its surface. */
+function banded(sides:number,outer:number,bands:number,uneven=0):Mesh {
   const vertices:number[][]=[],faces:number[][]=[],at=(wall:number,band:number,i:number)=>(wall*(bands+1)+band)*sides+i%sides,quad=(a:number,b:number,c:number,d:number)=>faces.push([a,b,c],[a,c,d]);
-  for(const radius of [outer,1])for(let band=0;band<=bands;band++)for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(i*2*Math.PI/sides),radius*Math.sin(i*2*Math.PI/sides),-4+8*band/bands]);
+  for(const radius of [outer,1])for(let band=0;band<=bands;band++)for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(i*2*Math.PI/sides),radius*Math.sin(i*2*Math.PI/sides),-4+8*band/bands+(band%bands?uneven*Math.sin(i*2*Math.PI/sides):0)]);
   for(let i=0;i<sides;i++){
     for(let band=0;band<bands;band++){quad(at(0,band,i),at(0,band,i+1),at(0,band+1,i+1),at(0,band+1,i));quad(at(1,band+1,i),at(1,band+1,i+1),at(1,band,i+1),at(1,band,i));}
     quad(at(0,bands,i),at(0,bands,i+1),at(1,bands,i+1),at(1,bands,i));quad(at(1,0,i),at(1,0,i+1),at(0,0,i+1),at(0,0,i));
@@ -122,6 +122,7 @@ test('a round part is the same fit however finely its walls are split',()=>{
   const split=[1,15,40].map(bands=>banded(128,11,bands));
   assert.deepEqual(split.map(({faces})=>faces.length),[1024,8192,20992]);
   assert.deepEqual(split.map(mesh=>classesOf({mesh,degrees:40})),[1,1,1]);
+  assert.deepEqual([banded(60,11,20,.2),banded(60,11,40,.1),banded(128,11,20,-.2)].map(mesh=>classesOf({mesh,degrees:40})),[1,1,1],'bands of uneven height');
 });
 
 /** How far a wall stands from the axis at each angle. `breaks` are the angles at which it jumps or bends. */
@@ -150,13 +151,18 @@ function bush(floors:readonly {outside:Wall;inside:Wall;top:number}[]):Mesh {
   rows.forEach(({out:[low=0,high=0],into:[deep=0,rise=0]},i)=>{strip(low,high);strip(rise,deep);const next=rows[i+1];if(next){strip(high,next.out[0]??0);strip(next.into[0]??0,rise);}else strip(high,rise);if(!i)strip(deep,low);});
   return{vertices,faces};
 }
-/** The same mesh and turn with the axis lying any way in the part. */
-function leaning(mesh:Mesh,radians:number,[a,b]:readonly [number,number]):{mesh:Mesh;turn:number[][]} {
+/** The same mesh and turn with the axis lying any way in the part, and how far the turn also travels along it. */
+function leaning(mesh:Mesh,radians:number,[a,b]:readonly [number,number],lift=0):{mesh:Mesh;turn:number[][]} {
   const [ca,sa,cb,sb,c,s]=[Math.cos(a),Math.sin(a),Math.cos(b),Math.sin(b),Math.cos(radians),Math.sin(radians)],way=[[cb,-sb*ca,sb*sa],[sb,cb*ca,-cb*sa],[0,sa,ca]],off=[5,-3,2];
   const spun=(m:number[][],v:number[]):number[]=>m.map(line=>line.reduce((sum,own,i)=>sum+own*(v[i]??0),0)),back=way.map((_,i)=>way.map(line=>line[i]??0)),about=(v:number[]):number[]=>spun(way,spun([[c,-s,0],[s,c,0],[0,0,1]],spun(back,v)));
   const ends=about(off),columns=[[1,0,0],[0,1,0],[0,0,1]].map(about);
-  return{mesh:{vertices:mesh.vertices.map(v=>spun(way,v).map((n,i)=>n+(off[i]??0))),faces:mesh.faces},turn:[...[0,1,2].map(i=>[...columns.map(column=>column[i]??0),(off[i]??0)-(ends[i]??0)]),[0,0,0,1]]};
+  return{mesh:{vertices:mesh.vertices.map(v=>spun(way,v).map((n,i)=>n+(off[i]??0))),faces:mesh.faces},turn:[...[0,1,2].map(i=>[...columns.map(column=>column[i]??0),(off[i]??0)-(ends[i]??0)+lift*(way[i]?.[2]??0)]),[0,0,0,1]]};
 }
+test('near half a turn too, a round part is the same fit and any travel along its true axis makes it another',()=>{
+  const washer=bush([{outside:plain(8,64),inside:plain(3,48),top:2}]),lifts=[0,.0001,-.0001,.001,.03];
+  for(const way of [[0,0],[Math.PI/6,0],[Math.PI/2,0],[.9,2.3],[2.2,4],[Math.acos(1/Math.sqrt(3)),Math.PI/4]] as const)for(const degrees of [.1,90,179,179.98,179.9999,180,180.0001,180.02,181,270])
+    assert.deepEqual(same(leaning(washer,0,way).mesh,lifts.map(lift=>leaning(washer,degrees*Math.PI/180,way,lift).turn)),lifts.map(lift=>!lift),`${String(degrees)} degrees about ${JSON.stringify(way)}`);
+});
 const SWEEP=72;
 test('every bush with a wall that the turn moves by more than 0.1 mm is another fit, and every true one is the same',()=>{
   let seed=11;const any=(low:number,high:number):number=>low+(high-low)*(seed=(seed*16807)%2147483647)/2147483647;

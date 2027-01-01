@@ -6,6 +6,7 @@ import { add, boxDistance, boxVolume, cross, dot, invertRigid, len, mul, scale, 
 import { at, must, numAt } from '../checked.ts';
 import { into, isStandIn, keepNew, memoWeak, occName, pushTo, realOf, sha256, toolOf } from './util.ts';
 import { type Graph, inspectsUnit, presentationOf } from './model.ts';
+import { IDENTITY, matrixQuaternion } from './working.ts';
 import { BitBuilder, PartSet } from './part_set.ts';
 
 type Point2 = [number, number];
@@ -22,6 +23,7 @@ const ROUND_MM = 0.04;
 const FACET_LEAN = 0.5;
 const ROUND_TURNS = [1, 2, 3, 5, 8, 13, 34].map(n => n * Math.PI * (3 - Math.sqrt(5)));
 const MAX_ROUND_WORK = 100_000_000;
+const ROUND_LEVELS = 64;
 const DIRECTIONS: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const symmetryLibs = new WeakMap<Project, { mesh: GeometryMeshes | null; matches: Map<string, boolean> }>();
 
@@ -123,10 +125,9 @@ function surfaceEquivalent(raw: Float64Array, left: Mat, right: Mat): boolean {
 }
 
 function turnLine(turn: Mat): { axis: Vec3; centre: Vec3 } | null {
-  const [[a = 0, b = 0, c = 0, x = 0] = [], [d = 0, e = 0, f = 0, y = 0] = [], [g = 0, h = 0, i = 0, z = 0] = []] = turn, skew: Vec3 = [h - f, c - g, d - b], twist = len(skew), trace = a + e + i, move: Vec3 = [x, y, z];
-  if (dot(cross([a, d, g], [b, e, h]), [c, f, i]) < 0 || (twist <= 1e-3 && trace > 1)) return null;
-  const axis = twist > 1e-3 ? unit(skew) : unit(([[a + 1, d, g], [b, e + 1, h], [c, f, i + 1]] as Vec3[]).reduce((most, column) => len(column) > len(most) ? column : most));
-  return Math.abs(dot(axis, move)) > PRECISION_MM ? null : { axis, centre: scale(add(move, scale(cross(axis, move), twist > 1e-3 ? (1 + trace) / twist : 0)), 0.5) };
+  const [[a = 0, b = 0, c = 0, x = 0] = [], [d = 0, e = 0, f = 0, y = 0] = [], [g = 0, h = 0, i = 0, z = 0] = []] = turn, [u = 0, v = 0, w = 0, half = 1] = matrixQuaternion(turn), twist = Math.hypot(u, v, w), axis = unit([u, v, w]), move: Vec3 = [x, y, z];
+  if (dot(cross([a, d, g], [b, e, h]), [c, f, i]) < 0 || twist <= 2.5e-4 || Math.abs(dot(axis, move)) > PRECISION_MM) return null;
+  return { axis, centre: scale(add(move, scale(cross(axis, move), half / twist)), 0.5) };
 }
 
 function turnedOntoItself(raw: Float64Array, turn: Mat): boolean {
@@ -134,7 +135,7 @@ function turnedOntoItself(raw: Float64Array, turn: Mat): boolean {
   if (!line) return false;
   const { axis, centre } = line, across = (v: Vec3): Vec3 => sub(v, scale(axis, dot(axis, v)));
   const faces: { normal: Vec3; facet: number; flat: Float64Array; low: number; high: number }[] = [], spots = new Map<string, { spot: Vec3; normal: Vec3; facet: number }>();
-  for (const { points, normal } of placedTriangles(raw, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])) {
+  for (const { points, normal } of placedTriangles(raw, IDENTITY)) {
     const spokes = points.map(point => across(sub(point, centre))), heights = points.map(point => dot(axis, point));
     const lean = Math.max(...spokes.map(spoke => len(spoke) < ROUND_MM ? 0 : Math.abs(dot(normal, cross(axis, spoke))) / len(spoke)));
     const sag = Math.abs(dot(normal, axis)) > 0.999 ? 0 : Math.max(...spokes.map((spoke, k) => { const next = at(spokes, (k + 1) % 3); return (len(spoke) + len(next) - len(add(spoke, next))) / 2; }));
@@ -147,11 +148,15 @@ function turnedOntoItself(raw: Float64Array, turn: Mat): boolean {
       if (!spots.has(key)) spots.set(key, { spot, normal, facet });
     }
   }
-  if (!faces.length || spots.size * faces.length * (ROUND_TURNS.length + 1) > MAX_ROUND_WORK) return false;
+  const bottom = faces.reduce((least, { low }) => Math.min(least, low), Infinity), top = faces.reduce((most, { high }) => Math.max(most, high), -Infinity), levels = Array.from({ length: ROUND_LEVELS + 1 }, (): typeof faces => []);
+  const levelOf = (height: number): number => Math.floor((height - bottom) / (top - bottom) * ROUND_LEVELS);
+  for (const face of faces) for (let level = levelOf(face.low); level <= levelOf(face.high); level++) levels[level]?.push(face);
+  const work = [...spots.values()].reduce((sum, { spot }) => sum + (levels[levelOf(dot(axis, spot))]?.length ?? 0), 0);
+  if (!faces.length || work * (ROUND_TURNS.length + 1) > MAX_ROUND_WORK) return false;
   const turns = [(v: Vec3, free: boolean): Vec3 => free ? transformDir(turn, v) : transformPoint(turn, v), ...ROUND_TURNS.map(angle => (v: Vec3, free: boolean): Vec3 => turnPoint(v, axis, free ? [0, 0, 0] : centre, angle))];
   return turns.every(turned => [...spots.values()].every(({ spot, normal, facet }) => {
     const point = turned(spot, false), way = turned(normal, true), height = dot(axis, point);
-    return faces.some(other => height >= other.low && height <= other.high && dot(way, other.normal) >= Math.cos(facet + other.facet) && triangleSquared(point, other.flat, 0) <= ROUND_MM ** 2);
+    return !!levels[levelOf(height)]?.some(other => height >= other.low && height <= other.high && dot(way, other.normal) >= Math.cos(facet + other.facet) && triangleSquared(point, other.flat, 0) <= ROUND_MM ** 2);
   }));
 }
 
