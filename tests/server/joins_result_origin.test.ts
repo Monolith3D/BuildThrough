@@ -1,7 +1,7 @@
 // A grouped join's instances continued each on its own: four identical uprights take their slot nuts in one join,
 // then four later joins each continue their own upright, bound by origin. Without origin the first later join takes
-// all four and the rest find them consumed (a reproducer from a printer guide). An origin that names several takes
-// each of them. Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
+// all four and the rest find them consumed (a reproducer from a printer guide). Naming the origin of several
+// instances is refused, never guessed. Synthetic boxes stand in for CAD. No SolidCraft or OCCT worker is started.
 //
 // Run from the repository root (after the browser build): node tests/server/joins_result_origin.test.ts
 import assert from 'node:assert/strict';
@@ -76,20 +76,19 @@ test('origin binds each later join to the instance its upright started, cargo an
   }
 });
 
-test('origin takes every instance that started from a part it names, as many joins as there are ways to go on', () => {
-  const twoAndTwo = [[0, 1], [2, 3]].map(([a = 0, b = 0]) => ({ id: `next${a}`, chapter: 'Uprights', base: { result: 'outside', origin: { occ: [`upright${a}`, `upright${b}`] } }, inputs: [a, b].map(i => slot(i, [0, 1], 'next')) }));
-  const model = build([...uprights(() => ({})).slice(0, 1), ...twoAndTwo]), { nodes } = at(model.samples, 0);
-  assert.deepEqual(errorCodes(model), []);
-  assert.deepEqual(['next0', 'next2'].map(id => got(nodes, id).instances.map(inst => inst.origin)), [[['upright0'], ['upright1']], [['upright2'], ['upright3']]]);
-  assert.deepEqual(['next0', 'next2'].map(id => at(model.samples, 0).copies.classes.get(id)?.length), [1, 1], 'the second one goes in as a copy of the first');
-  const named = build([...uprights(() => ({})).slice(0, 1), { id: 'next0', chapter: 'Uprights', base: { result: 'outside', origin: { name: 'upright' } }, inputs: [0, 1, 2, 3].map(i => slot(i, [0, 1], 'next')) }]);
-  assert.equal(got(at(named.samples, 0).nodes, 'next0').instances.length, 4, 'by CAD name as well');
+test('origin may name the part by CAD name, and a name several instances started from is refused', () => {
+  const named = build(uprights(i => ({ result: 'outside', origin: { occ: [`upright${i}`] } })).map(j => j['id'] === 'next0' ? { ...j, base: { result: 'outside', origin: { name: 'upright' } } } : j));
+  const sample = at(named.samples, 0);
+  const refused = sample.problems.find(p => p.code === 'AMBIGUOUS_INSTANCE' && p.join === 'next0');
+  assert.ok(refused, errorCodes(named).join(','));
+  assert.match(refused.message, /origin upright names parts that started 4 instances of outside/);
+  assert.equal(got(sample.nodes, 'next0').exists, false, 'nothing is guessed');
 });
 
-test('origin names its instances: combining it with count or in, or using it on a part input, is a shape refusal', () => {
+test('origin binds one instance: combining it with count or in, or using it on a part input, is a shape refusal', () => {
   for (const extra of [{ count: 1 }, { in: ['Frame'] }]) {
     const { problems } = graphOf([{ id: 'x', base: { result: 'outside', origin: { occ: ['upright0'] }, ...extra }, inputs: [slot(0, [0], 'next')] }]);
-    assert.ok(problems.some(p => /origin binds the instances/.test(p.message)), JSON.stringify(problems));
+    assert.ok(problems.some(p => /origin binds the one instance/.test(p.message)), JSON.stringify(problems));
   }
   const { problems } = graphOf([{ id: 'x', base: { part: { occ: ['upright0'] } }, inputs: [{ part: { occ: ['next0_0'] }, origin: { occ: ['upright0'] }, how: { kind: 'place', dir: '+z', distance: 10 } }] }]);
   assert.ok(problems.some(p => /count, in and origin choose instances of a result input/.test(p.message)), JSON.stringify(problems));
@@ -98,7 +97,7 @@ test('origin names its instances: combining it with count or in, or using it on 
 test('a camera focus takes no instances, so origin on it is a shape refusal', () => {
   const problems: Problem[] = [];
   normalizeCamera({ focus: [{ result: 'outside', origin: { name: 'upright' } }] }, 'next0', problems);
-  assert.ok(problems.some(p => /camera\.focus\[0\]\.origin binds the instances a base or a result input takes/.test(p.message)), JSON.stringify(problems));
+  assert.ok(problems.some(p => /camera\.focus\[0\]\.origin binds the one instance a base or a result input takes/.test(p.message)), JSON.stringify(problems));
 });
 
 test('an origin that started no instance anywhere is refused as an empty choice', () => {
