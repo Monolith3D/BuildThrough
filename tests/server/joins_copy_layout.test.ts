@@ -5,14 +5,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { COPY_PREFIX, copyRows } from '../../core/copies.ts';
 import type { GuideCopy } from '../../core/guide.ts';
-import { gizmoView, viewTurn } from '../../core/gizmo-views.ts';
+import { gizmoView, gizmoViews, viewTurn, type GizmoFace } from '../../core/gizmo-views.ts';
+import { benchUp, fromBelowBench } from '../../server/frames/propose_cameras.ts';
 import { must, numAt } from '../../server/checked.ts';
 import { compileGraph } from '../../server/joins/compile.ts';
 import { builderCamera, fitExtent, screenShift, translatedFitDistance, viewBasis } from '../../server/joins/framing.ts';
-import { copyGridFor, copyGridStats, longSide, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
+import { commonSides, copyGridFor, copyGridStats, longSide, type CopyGrid, type CopyLayout } from '../../server/joins/guide.ts';
 import { normalizeChapters, normalizeStepPresentation, type Problem } from '../../server/joins/model.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
 import type { Vec3 } from '../../server/joins/vec.ts';
+import { sideAcross } from '../../server/joins/views.ts';
 import { bare, box, design, type Json, modelOf, type Part, place, played, projectFile } from './joins_boxes.support.ts';
 
 const view = (name: string): number[] => must(gizmoView(name), name);
@@ -99,6 +101,31 @@ test('a pair of long units lies side by side and level across the screen, though
   const flat = railsOf(2, 'FRONT+RIGHT+TOP');
   Object.assign(must(flat.graph.presentation.steps?.['drill']?.camera, 'its camera'), { projection: 'orthographic', approved: { said: 'Show the rails flat', on: '2026-12-31' } });
   assert.deepEqual(played(flat).pages.map(page => viewTurn(must(page.view(), 'its view'))), [0, 1].map(() => view('FRONT+RIGHT+TOP')), 'a flat view is only the one that was approved');
+});
+
+test('from every view above the bench, on every face, long units lie side by side, each in sight and none end to end', () => {
+  const faces: GizmoFace[] = ['BOTTOM', 'TOP', 'LEFT', 'RIGHT', 'FRONT', 'BACK'], basis: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const units = [[14, 104, 30], [104, 14, 30], [50, 100, 30], [20, 300, 20]] as const;
+  for (const [f, face] of faces.entries()) {
+    const up = benchUp(face), high = up.findIndex(v => Math.abs(v) > 0.5), [first = 0, second = 1] = [0, 1, 2].filter(i => i !== high);
+    for (const [n, { name, r }] of gizmoViews().entries()) {
+      if (fromBelowBench(r, up)) continue;
+      const [wide, long, tall] = must(units[(n + f) % units.length], 'unit'), copies = numAt([1, 3, 7], n % 3), unit: Vec3 = [0, 0, 0]; unit[first] = wide; unit[second] = long; unit[high] = tall;
+      const layout: CopyLayout = { axes: [must(basis[first], 'axis'), must(basis[second], 'axis')], steps: [wide + 10, long + 10], unit, gap: 10, parts: [] };
+      const sides = must(commonSides([layout]), 'its long side'), seen = viewTurn(sideAcross({ r }, ...sides, face)), grid = must(copyGridFor(layout, copies, seen), name), told = `${face} ${name} ${unit.join('x')} ${copies}`;
+      assert.ok(Array.from({ length: copies }, (_, k) => dot(copyAt(grid, k + 1), sides[0])).every(along => along === 0), `${told}: end to end`);
+      assert.deepEqual([grid.overlapping, fromBelowBench(seen, up)], [0, false], told);
+    }
+  }
+});
+
+test('a page turns for its long side only when every unit on it has the same one, and a written gap stays as written', () => {
+  const lies = (unit: Vec3, more: Partial<CopyLayout> = {}): CopyLayout => ({ axes: [[1, 0, 0], [0, -1, 0]], steps: [numAt(unit, 0) + 10, numAt(unit, 1) + 10], unit, gap: 10, parts: [], ...more });
+  const along = lies([14, 104, 30]), across = lies([104, 14, 30]);
+  assert.deepEqual([[along], [along, along], [along, across], [along, lies([30, 30, 5])], [along, { ...along, authored }], []].map(own => commonSides(own)?.[0] ?? null), [[0, -1, 0], [0, -1, 0], null, null, null, null]);
+  const corner = view('RIGHT+TOP'), gaps = (layout: CopyLayout): number[] => copyAt(must(copyGridFor(layout, 1, corner), 'grid'), 1).flatMap((n, i) => n ? [Math.abs(n) - numAt(layout.unit, i)] : []);
+  assert.ok(numAt(gaps(along), 0) > 10, 'the next one is moved further until both are seen');
+  assert.deepEqual(gaps({ ...along, spaced: true }), [10]);
 });
 
 test('the fit of a grid read from the unit\'s extent is the Builder fit of every placed point', () => {

@@ -1,4 +1,4 @@
-import { approvedFlat, cameraOf, coverChoices, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
+import { cameraOf, coverChoices, flatApproval, heldInHand, movesInUnit, resolvedCamera, type ChapterCamera, type Graph, type Join, type Problem, type ResolvedCamera } from './model.ts';
 import { authoredCoverView, authoredGizmoView, coverViewName, gizmoView, gizmoViewName, groundViews, isGizmoView, mirroredFace, mirroredView, nearestCoverViews, nearestGizmoViews, qangle, storedRotation, viewLevel, viewTurn, type CameraDirection, type GizmoFace, type Quat } from '../../core/gizmo-views.ts';
 import type { PageView } from '../../core/guide.ts';
 import { benchUp, fromBelowBench } from '../frames/propose_cameras.ts';
@@ -35,10 +35,11 @@ export function viewAlternatives(face: GizmoFace = 'BOTTOM'): string[] {
 }
 
 const LEVEL_SIN = 0.02;
-export function sideAcross(view: PageView, side: Vec3, face: GizmoFace = 'BOTTOM'): PageView {
-  const slant = (q: readonly number[]): [number, number] => { const { right, up } = viewBasis(q); return [Math.abs(dot(side, right)), Math.abs(dot(side, up))]; };
-  if (Math.min(...slant(viewTurn(view))) < LEVEL_SIN) return view;
-  const from = viewTurn(view) as Quat, level = groundViews(face).map(name => gizmoView(name) ?? from).filter(q => { const [x, y] = slant(q); return x > 1 - LEVEL_SIN && y < LEVEL_SIN; });
+export function sideAcross(view: PageView, long: Vec3, side: Vec3, face: GizmoFace = 'BOTTOM'): PageView {
+  const from = viewTurn(view) as Quat, seen = (q: readonly number[], axis: Vec3): [number, number] => { const { right, up } = viewBasis(q); return [Math.abs(dot(axis, right)), Math.abs(dot(axis, up))]; };
+  const apart = (q: readonly number[]): boolean => Math.hypot(...seen(q, side)) > LEVEL_SIN;
+  if (Math.min(...seen(from, long)) < LEVEL_SIN && apart(from)) return view;
+  const level = groundViews(face).map(name => gizmoView(name) ?? from).filter(q => { const [x, y] = seen(q, long); return x > 1 - LEVEL_SIN && y < LEVEL_SIN && apart(q) && !fromBelowBench(q, benchUp(face)); });
   const [near] = level.sort((a, b) => qangle(from, a) - qangle(from, b));
   return near ? { ...view, r: near } : view;
 }
@@ -155,7 +156,7 @@ export function presentationProblems(graph: Graph, faces: ReadonlyMap<string, Gi
     if (step.teaching?.magazine !== false && step.teaching?.batches.some((b, k) => step.teaching?.concurrent?.some(g => g.includes(k)) && b.some(stackIn) && !b.every(stackIn))) problems.push({ code: 'BATCH_MIXES_MAGAZINE', join: id, message: `a teaching batch of ${id} played at once with another puts a stack magazine with other inputs: the Builder would play them at once while they are checked one after another`, alternatives: ['teach the stack in a batch of its own', 'teaching.magazine: false, so the batch plays its pieces as ordered slots', 'play the batch on its own, not concurrent'] });
     const camera = resolvedCamera(step.camera);
     if ((camera?.view !== undefined || camera?.zoom !== undefined || typeof camera?.cover?.view === 'object') && !camera?.reason && !camera?.protected) problems.push(cameraReasonMissing(id, `set-camera ${id}`, id));
-    if (camera?.projection === 'orthographic' && !approvedFlat(step.camera)) problems.push({ code: 'ORTHOGRAPHIC_NOT_APPROVED', warning: true, join: id, message: `${id} asks for an orthographic view that nobody approved: it plays in perspective`, alternatives: [`set-camera ${id} without projection`, 'camera.approved {said, on}: the words that approved the flat view of this step, and the day'] });
+    if (camera?.projection === 'orthographic' && !flatApproval(step.camera)) problems.push({ code: 'ORTHOGRAPHIC_NOT_APPROVED', warning: true, join: id, message: `${id} asks for an orthographic view that nobody approved: it plays in perspective`, alternatives: [`set-camera ${id} without projection`, 'camera.approved {said, on}: the words that approved the flat view of this step, and the day'] });
     for (const [where, leaf, cover] of cameraSlots(camera, 'camera')) {
       const view = leaf.view as CameraDirection | undefined;
       if (!view) continue;
@@ -205,7 +206,7 @@ const viewOf = (r: readonly number[], z: number): PageView => ({ r: [...r] as Qu
 export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_VIEW, preferences: ViewPreferences = {}): { looks: RowLook[]; problems: Problem[] } {
   const problems: Problem[] = [], looks: RowLook[] = rows.map(({ id }) => ({ from: { direction: { from: 'home', step: id }, zoom: { from: 'home', step: id } } })), homeQ = gizmoView(home) ?? gizmoView(DEFAULT_HOME_VIEW) ?? [0, 0, 0, 1];
   const at = new Map(rows.map((row, i) => [row, i])), links = new Map<ViewRow, Linked | { why: string } | null>(), zooms = new Map<ViewRow, number>();
-  interface Linked { source: ViewRow; counterpart: boolean; sourceCamera: ResolvedCamera; turned: Quat; named: string | null; name: CameraDirection }
+  interface Linked { source: ViewRow; counterpart: boolean; turned: Quat; named: string | null; name: CameraDirection }
   const linkOf = (row: ViewRow): Linked | { why: string } | null => into(links, row, () => {
     const link = row.camera?.orientationLink;
     if (!link) return null;
@@ -213,7 +214,7 @@ export function rowLooks(rows: readonly ViewRow[], home: string = DEFAULT_HOME_V
     const sources = first ? heads(link.join, first.stage) : [], counterpart = sources[heads(row.join.id, row.stage).indexOf(row)], source = counterpart ?? sources[0], sourceCamera = source?.camera, view = sourceCamera?.view;
     if (!source || source === row || !sourceCamera || !view || sourceCamera.orientationLink) return { why: 'a camera link needs another join with an explicit view, no chains or cycles' };
     const q = gizmoView(view), turned = !q ? null : link.transform === 'identity' ? [...q] as Quat : mirroredView(q), named = turned ? gizmoViewName({ r: turned }) : null, name: CameraDirection | null = named ?? (turned && typeof view === 'object' ? { r: turned } : null);
-    return turned && name ? { source, counterpart: !!counterpart && (link.transform === 'identity' ? source.face : mirroredFace(source.face)) === row.face, sourceCamera, turned, named, name } : { why: 'a linked view must be a gizmo view: the source view mirrored is not one the gizmo makes' };
+    return turned && name ? { source, counterpart: !!counterpart && (link.transform === 'identity' ? source.face : mirroredFace(source.face)) === row.face, turned, named, name } : { why: 'a linked view must be a gizmo view: the source view mirrored is not one the gizmo makes' };
   });
   const zoomOf = (row: ViewRow, trail = new Set<ViewRow>()): number => {
     const known = zooms.get(row);

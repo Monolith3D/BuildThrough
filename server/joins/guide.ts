@@ -371,6 +371,7 @@ export interface CopyLayout {
   steps: [number, number];
   unit: Vec3;
   gap: number;
+  spaced?: boolean;
   parts: Box[];
   authored?: CopyGrid
 }
@@ -432,7 +433,7 @@ function copyPattern(model: GraphModel, sm: SampleModel, step: GuideStep, r: Rep
     let columns = r.kind === 'grid' ? Math.max(2, Math.ceil(Math.sqrt(1 + copies))) : 0;
     const stepAlong = (axis: Vec3): number => r1(extent(axisIndex(axis)) + gap);
     const middle = [0, 1, 2].map(i => reference.length ? (Math.min(...reference.map(b => b.min[i] as number)) + Math.max(...reference.map(b => b.max[i] as number))) / 2 : 0) as Vec3;
-    const layout: CopyLayout | undefined = r.kind === 'grid' ? { axes: [columnAxis, rowAxis], steps: [stepAlong(columnAxis), stepAlong(rowAxis)], unit: [footprint(0), footprint(1), footprint(2)], gap, parts: reference.map(b => ({ min: [0, 1, 2].map(i => (b.min[i] as number) - (middle[i] as number)) as Vec3, max: [0, 1, 2].map(i => (b.max[i] as number) - (middle[i] as number)) as Vec3 })) } : undefined;
+    const layout: CopyLayout | undefined = r.kind === 'grid' ? { axes: [columnAxis, rowAxis], steps: [stepAlong(columnAxis), stepAlong(rowAxis)], unit: [footprint(0), footprint(1), footprint(2)], gap, ...(pres.spacing === undefined ? {} : { spaced: true }), parts: reference.map(b => ({ min: [0, 1, 2].map(i => (b.min[i] as number) - (middle[i] as number)) as Vec3, max: [0, 1, 2].map(i => (b.max[i] as number) - (middle[i] as number)) as Vec3 })) } : undefined;
     if (layout && pres.layout) {
       layout.authored = pres.layout;
       offset = [...pres.layout.offset];
@@ -512,7 +513,7 @@ export const COPY_COVER_SHARE = 0.25;
 
 export function copyGridFor(layout: CopyLayout, copies: number, q: readonly number[]): CopyGridChoice | null {
   if (copies < 1) return null;
-  const key = JSON.stringify([layout.axes, layout.unit, layout.gap, layout.parts, copies, q]);
+  const key = JSON.stringify([layout.axes, layout.unit, layout.gap, !!layout.spaced, layout.parts, copies, q]);
   let shape = copyShapes.get(key);
   if (shape === undefined) {
     if (copyShapes.size >= COPY_SHAPE_MEMO) copyShapes.clear();
@@ -529,6 +530,11 @@ const LONG_SIDE_RATIO = 1.25;
 export function longSide({ axes, unit }: CopyLayout): 0 | 1 | null {
   const [, second = 0, most = 0] = [...unit].sort((a, b) => a - b), at = axes.findIndex(axis => numAt(unit, axisIndex(axis)) === most);
   return at >= 0 && most >= second * LONG_SIDE_RATIO ? at as 0 | 1 : null;
+}
+
+export function commonSides(layouts: readonly CopyLayout[]): [long: Vec3, side: Vec3] | null {
+  const pairs = layouts.map((layout): [Vec3, Vec3] | null => { const at = layout.authored ? null : longSide(layout); return at === null ? null : [layout.axes[at], layout.axes[at === 0 ? 1 : 0]]; }), [first] = pairs;
+  return first && pairs.every(pair => pair && axisIndex(pair[0]) === axisIndex(first[0])) ? first : null;
 }
 
 type CopyShape = Omit<CopyGridChoice, 'offset' | 'rowOffset'> & { along: 0 | 1; sc: number; sr: number; room: [number, number] };
@@ -561,7 +567,7 @@ function chooseCopyShape(layout: CopyLayout, copies: number, q: readonly number[
     return Math.max(...s) - Math.min(...s);
   });
   const ref = (at: 0 | 1): number => (layout.unit[axisIndex(layout.axes[at])] ?? 0) + layout.gap, room: [number, number] = [0, 0];
-  if (long !== null) {
+  if (long !== null && !layout.spaced) {
     const side = long === 0 ? 1 : 0, step = screen(layout.axes[side]);
     const apart = Math.min(...normals.map((n, k) => (1 - COPY_COVER_SHARE) * (widths[k] as number) / Math.abs(step[0] * n[0] + step[1] * n[1]))) - ref(side);
     if (apart > 0 && apart < numAt(layout.unit, axisIndex(layout.axes[long]))) room[side] = Math.ceil(apart + SCREEN_EPS_MM);

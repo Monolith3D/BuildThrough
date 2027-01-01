@@ -136,6 +136,7 @@ interface BRepAdaptor_Surface extends EmbindObject {
 
 export type Message_ProgressRange = EmbindObject;
 interface BRepBuilderAPI_MakeShape extends EmbindObject { IsDone(): boolean; Shape(): TopoDS_Shape }
+interface BRepBuilderAPI_Sewing extends EmbindObject { Add(shape: TopoDS_Shape): void; Perform(theProgress: Message_ProgressRange): void; SewedShape(): TopoDS_Shape; NbFreeEdges(): number }
 interface BRepBuilderAPI_MakeEdge extends BRepBuilderAPI_MakeShape { Edge(): TopoDS_Edge }
 interface BRepBuilderAPI_MakeWire extends BRepBuilderAPI_MakeShape { Add(E: TopoDS_Edge): void; Wire(): TopoDS_Wire }
 interface BRepBuilderAPI_MakeFace extends BRepBuilderAPI_MakeShape { Add(W: TopoDS_Wire): void; Face(): TopoDS_Face }
@@ -164,7 +165,7 @@ interface Poly_Triangulation extends EmbindObject {
   UVNode(theIndex: number): EmbindObject & { X(): number; Y(): number };
   IsNull?(): boolean;
 }
-interface GProp_GProps extends EmbindObject { Mass(): number }
+interface GProp_GProps extends EmbindObject { Mass(): number; CentreOfMass(): gp_Pnt }
 interface Bnd_Box extends EmbindObject {
   IsVoid(): boolean;
   GetXMin(): number;
@@ -218,6 +219,7 @@ export interface STEPControl_Reader extends EmbindObject {
   TransferEntity(start: Standard_Transient, theProgress?: Message_ProgressRange): boolean;
   TransferRoots(theProgress?: Message_ProgressRange): number;
   NbShapes(): number;
+  OneShape(): TopoDS_Shape;
   Shape(num?: number): TopoDS_Shape;
 }
 interface STEPControl_Writer extends EmbindObject {
@@ -256,10 +258,12 @@ export interface OpenCascade {
   TopoDS_Compound: new () => TopoDS_Compound;
   TopoDS_Builder: new () => TopoDS_Builder;
   TopExp_Explorer: new (S: TopoDS_Shape, ToFind: TopAbs_ShapeEnum, ToAvoid?: TopAbs_ShapeEnum) => TopExp_Explorer;
-  TopoDS: { Edge(shape: TopoDS_Shape): TopoDS_Edge; Face(shape: TopoDS_Shape): TopoDS_Face; Vertex(shape: TopoDS_Shape): TopoDS_Vertex; Solid(shape: TopoDS_Shape): TopoDS_Solid };
+  TopoDS: { Edge(shape: TopoDS_Shape): TopoDS_Edge; Face(shape: TopoDS_Shape): TopoDS_Face; Vertex(shape: TopoDS_Shape): TopoDS_Vertex; Solid(shape: TopoDS_Shape): TopoDS_Solid; Shell(shape: TopoDS_Shape): TopoDS_Shape };
   BRepBuilderAPI_MakeEdge: { new(P1: gp_Pnt, P2: gp_Pnt): BRepBuilderAPI_MakeEdge; new(L: Geom_Curve): BRepBuilderAPI_MakeEdge };
   BRepBuilderAPI_MakeWire: new () => BRepBuilderAPI_MakeWire;
   BRepBuilderAPI_MakeFace: new (W: TopoDS_Wire, OnlyPlane?: boolean) => BRepBuilderAPI_MakeFace;
+  BRepBuilderAPI_Sewing: new (tolerance: number, option1: boolean, option2: boolean, option3: boolean, option4: boolean) => BRepBuilderAPI_Sewing;
+  BRepBuilderAPI_MakeSolid: new (S: TopoDS_Shape) => BRepBuilderAPI_MakeShape & { Solid(): TopoDS_Solid };
   GC_MakeArcOfCircle: new (theP1: gp_Pnt, theP2: gp_Pnt, theP3: gp_Pnt) => GC_MakeArcOfCircle;
   ShapeFix_Face: new (face: TopoDS_Face) => ShapeFix_Face;
   BRepPrimAPI_MakePrism: new (S: TopoDS_Shape, V: gp_Vec, Copy?: boolean, Canonize?: boolean) => BRepBuilderAPI_MakeShape;
