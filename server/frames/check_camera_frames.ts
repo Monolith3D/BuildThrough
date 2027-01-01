@@ -39,7 +39,7 @@ export function floorIssues(guide: Guide, steps: readonly CameraDataStep[], { mi
 
 const projectIds = (): string[] => projectFolders().map(({ id }) => id).sort();
 
-export async function checkCameras(dataset: string, options: CameraFloors & { sequence?: string | null; config?: Readonly<Record<string, string>>; stage?: string | null; step?: string | null } = {}): Promise<CameraReport> {
+export async function checkCameras(dataset: string, options: CameraFloors & { sequence?: string | null; config?: Readonly<Record<string, string>>; stage?: string | null; step?: string | null; coversOnly?: boolean } = {}): Promise<CameraReport> {
   if (!projectIds().includes(dataset)) throw new InputError(`no project ${dataset}: ${projectIds().join(', ')}`);
   const file = options.sequence ? path.resolve(options.sequence) : projectFile(BUILDER_ROOT, dataset, 'sequence'), guide = readGuide(fs.readFileSync(file, 'utf8'), file), project = await loadProject(dataset);
   const matrix = JSON.parse(fs.readFileSync(matrixFileOf(registryRow(dataset)), 'utf8')) as Parameters<typeof matrixAxes>[0], axes = matrixAxes(matrix).map(({ id }) => id), wanted = Object.entries(options.config ?? {});
@@ -49,7 +49,7 @@ export async function checkCameras(dataset: string, options: CameraFloors & { se
     const own = [...builds].flatMap(([code, config]) => wanted.every(([axis, value]) => config[axis] === value) ? [code] : []);
     if (!own.length) throw new InputError('no build has these options');
     return { codes: own, keys: new Set([...pages, ...calibrating ?? []]) };
-  });
+  }, options.coversOnly);
   const checked = steps.filter(({ key }) => pages.has(key)), shares = steps.filter(({ key }) => calibrating?.has(key)).flatMap(({ played }) => played.flatMap(({ movers }) => movers?.share ? [movers.share] : [])), minMoverShare = options.minMoverShare ?? (shares.length ? Math.min(...shares) : null);
   if (calibrating && !shares.length) throw new InputError(`nothing moves in ${String(options.moverStage)}`);
   const verdict = cameraVerdict(checked, undefined, Infinity), floors = floorIssues(guide, checked, { ...options, minMoverShare });
@@ -63,8 +63,8 @@ export async function checkCameras(dataset: string, options: CameraFloors & { se
 }
 
 const countText = (counts: Record<string, number>): string => Object.entries(counts).sort(([a], [b]) => a < b ? -1 : 1).map(([kind, n]) => `${kind} ${n}`).join(', ') || 'none';
-const issueText = ({ kind, step, configs, view, part, at, share, frameMm, by, why }: CameraVerdictIssue): string =>
-  [`  ${kind} ${step}`, at, part, share === undefined ? null : `${Number((share * 100).toPrecision(2))}%`, frameMm === undefined ? null : `${frameMm} mm`, by?.length ? `behind ${by.join(', ')}` : null, view ? `(${view})` : null, why, `in ${configs.length} build${configs.length === 1 ? '' : 's'}, such as ${configs[0] ?? ''}`].filter(Boolean).join(' ');
+const issueText = ({ kind, step, stage, configs, view, part, at, share, frameMm, by, why }: CameraVerdictIssue): string =>
+  [`  ${kind} ${step}`, stage && `of ${stage}`, at, part, share === undefined ? null : `${Number((share * 100).toPrecision(2))}%`, frameMm === undefined ? null : `${frameMm} mm`, by?.length ? `behind ${by.join(', ')}` : null, view ? `(${view})` : null, why, `in ${configs.length} build${configs.length === 1 ? '' : 's'}, such as ${configs[0] ?? ''}`].filter(Boolean).join(' ');
 
 export function cameraSummary({ dataset, rev, builds, minMoverShare, verdict, steps }: CameraReport): string {
   const problems = bounded(verdict.examples), lint = bounded(verdict.lint), failing = bounded([...new Set(verdict.steps.filter(row => row.verdict === 'fail').map(({ step }) => step))], STEP_LIMIT);
@@ -80,6 +80,7 @@ const parser = (): CliParser => new CliParser('check_camera_frames.ts', 'Check e
   .option('--dataset', { help: 'the project' }).option('--projects', { action: 'append', help: 'project folder or root (repeatable)' }).option('--plugins', { action: 'append', help: 'plugin folder (repeatable)' })
   .option('--sequence', { help: 'another guide file of the project' }).option('--config', { action: 'append', help: 'only builds with AXIS=VALUE (repeatable), every build by default' })
   .option('--stage', { help: 'one stage, by id or label' }).option('--step', { help: 'one step of the stage, by number, id or title' })
+  .option('--covers-only', { action: 'store_true', help: 'only the picture of each stage' })
   .option('--min-frame-mm', { type: 'float', help: 'report a named aim framed tighter than this' }).option('--allow-tight', { action: 'append', help: 'steps that may be tighter, separated by commas' })
   .option('--legibility-floor', { type: 'float', help: 'report moving parts smaller than this share of the frame' }).option('--legibility-stage', { help: 'take that share from the smallest moving part of this stage' })
   .option('--format', { choices: ['human', 'json'], default: 'human' }).option('--full', { action: 'store_true', help: 'also write every measure of every page' }).option('--json-out', { help: 'where --full writes, inside the ephemeral root' }).option('--full-cap-mb', { type: 'float' })
@@ -95,7 +96,7 @@ export async function main(argv: string[]): Promise<number> {
     if (floors.some(floor => floor !== null && floor <= 0)) throw new InputError('a floor is more than 0');
     if (floors[1] !== null && args.legibility_stage) throw new InputError('--legibility-floor or --legibility-stage, not both');
     const report = await checkCameras(String(args.dataset), {
-      sequence: text('sequence'), config, stage: text('stage'), step: text('step'), minFrameMm: args.min_frame_mm as number | null, allowTight: (args.allow_tight as string[]).flatMap(item => item.split(',').map(key => key.trim())),
+      sequence: text('sequence'), config, stage: text('stage'), step: text('step'), coversOnly: args.covers_only === true, minFrameMm: args.min_frame_mm as number | null, allowTight: (args.allow_tight as string[]).flatMap(item => item.split(',').map(key => key.trim())),
       minMoverShare: args.legibility_floor as number | null, moverStage: text('legibility_stage'),
     });
     const full = args.full || args.json_out ? fullOutputPath(text('json_out'), 'camera-frames', 'camera-frames.json', process.env, [BUILDER_ROOT]) : null, bytes = full ? writeCappedJson(full, fullOutputCap(args.full_cap_mb), report) : 0, { steps: _steps, ...short } = report;

@@ -547,10 +547,9 @@ test('invariant 4: every revision from the first v2 write has a chained receipt,
   assert.deepEqual(check(), []);
   // The baseline never moves.
   assert.throws(() => store.commitGraph('blueprint', rev, current => ({ ...structuredClone(current), audit: { since: rev + 1 } }), record('reset')), /AUDIT_BASELINE_FIXED|never changes/);
-  // A write that stopped after its receipt, before its graph: the next write truncates it and the chain holds.
+  // A write that stopped after its receipt, before its graph: the next write follows the stored plan and the chain holds.
   fs.appendFileSync(paths.history, JSON.stringify({ rev: rev + 1, reason: 'stopped', graphSha256: 'f'.repeat(64), previousGraphSha256: store.storedGraphSha('blueprint'), changes: [], presentation: [], positions: [] }) + '\n');
   rev = store.commitGraph('blueprint', rev, current => ({ ...structuredClone(current), presentation: { title: 'Prepared corners' } }), record('another title')).rev;
-  assert.ok(!fs.readFileSync(paths.history, 'utf8').includes('"stopped"'), 'the abandoned receipt is gone');
   assert.deepEqual(check(), []);
   // Negative controls: a missing receipt, and a receipt without its reason.
   const lines = fs.readFileSync(paths.history, 'utf8').trimEnd().split('\n');

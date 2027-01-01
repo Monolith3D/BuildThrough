@@ -38,14 +38,15 @@ export function trackerAppearingUnits<U extends TrackerUnitBefore>(introduced: r
   return { units: chosen.sort((a, b) => first(a) - first(b)), rest: introduced.filter(k => !taken.has(k)) };
 }
 
-export function stageTrackerState(steps: readonly number[], keysForStep: (i: number) => readonly string[], nameForKey: (k: string) => string, assembliesForStep: (i: number) => readonly TrackerAssembly[] = () => []) {
+export function stageTrackerState(steps: readonly number[], keysForStep: (i: number) => readonly string[], nameForKey: (k: string) => string, assembliesForStep: (i: number) => readonly TrackerAssembly[] = () => [], quantity: (key: string) => number = () => 1) {
+  const count = (keys: readonly string[]) => keys.reduce((sum, key) => sum + quantity(key), 0);
   const seen = new Set<string>(), owned = new Map<string, string>(), contents = new Map<string, string[]>();
   let rows: TrackerRow[] = [], before = rows, deltas: TrackerRow[] = [];
   for (const step of steps) {
-    let fresh = keysForStep(step).filter(key => !seen.has(key) && !!seen.add(key));
+    let fresh = keysForStep(step).filter(key => quantity(key) && !seen.has(key) && !!seen.add(key));
     before = rows;
     for (const { key, members: all } of assembliesForStep(step)) {
-      const members = new Set(all), took = contents.get(key) ?? [];
+      const members = new Set(all.filter(quantity)), took = contents.get(key) ?? [];
       members.delete(key);
       if (members.size < 2) continue;
       contents.set(key, took);
@@ -54,7 +55,7 @@ export function stageTrackerState(steps: readonly number[], keysForStep: (i: num
         if (holder === key) continue;
         rows = rows.flatMap(row => {
           const keys = row.keys.filter(k => k !== gone);
-          return keys.length ? [keys.length === row.keys.length ? row : { name: row.name, count: keys.length, keys }] : [];
+          return keys.length ? [keys.length === row.keys.length ? row : { name: row.name, count: count(keys), keys }] : [];
         });
         fresh = fresh.filter(k => k !== gone);
         for (const inner of holder ? contents.get(holder) ?? [] : [member]) {
@@ -71,9 +72,9 @@ export function stageTrackerState(steps: readonly number[], keysForStep: (i: num
       const name = nameForKey(key);
       if (name) added.set(name, [...added.get(name) ?? [], key]);
     }
-    deltas = [...added].map(([name, keys]) => ({ name, count: keys.length, keys }));
-    for (const { name, keys: more } of deltas) {
-      const listed = rows.find(row => row.name === name), keys = [...listed?.keys ?? [], ...more], grown = { name, count: keys.length, keys };
+    deltas = [...added].map(([name, keys]) => ({ name, count: count(keys), keys }));
+    for (const { name, keys: more, count: addedCount } of deltas) {
+      const listed = rows.find(row => row.name === name), keys = [...listed?.keys ?? [], ...more], grown = { name, count: (listed?.count ?? 0) + addedCount, keys };
       rows = listed ? rows.map(row => row === listed ? grown : row) : [grown, ...rows];
     }
   }

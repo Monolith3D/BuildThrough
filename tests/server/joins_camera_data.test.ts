@@ -115,7 +115,7 @@ test('configurations whose numbers all agree share one group, and one that diffe
 });
 
 test('a stage picture that cannot be worked out is a finding of its page, and all other pages keep theirs', () => {
-  const steps = readCameraData({ ...rig(), covers: () => [{ stage: 'st', key: 'js_a', stop: () => { throw new Error('no picture'); } }] }, visibility, library, {
+  const steps = readCameraData({ ...rig(), covers: () => [{ stage: 'st', key: 'js_a', parts: { work: 'checks', own: [], added: [] }, stop: () => { throw new Error('no picture'); } }] }, visibility, library, {
     keys: ['js_a', 'js_b'], configs: [{ code: 'A', rig: 'A', plays: () => true }], joinOf: new Map([['js_a', 'a'], ['js_b', 'b']]), facts: new Map(), joins: new Map(), name: k => k, receiversOf: () => [], sourcesOf: writtenOn, playedOnly: true,
   });
   assert.deepEqual(steps.map(({ configs, played, failed }) => [configs, played.length, failed?.map(({ why }) => why)]), [[['A'], 1, ['no picture']], [['A'], 1, undefined]]);

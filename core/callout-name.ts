@@ -13,8 +13,8 @@ export function manualNameForComp(comp: string): string {
 export function manualPartName(key: string): string {
   const { OPEN: open } = GUIDE_STATE, copy = isCopy(key) ? open?.guide.copies.find(({ id }) => COPY_PREFIX + id === key) : undefined, sources = copy && open ? open.parts(copy.of) : [];
   if (copy && open && sources.length) {
-    const names = [...new Set(sources.map(manualPartName).filter(Boolean))], stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = stands.length ? stands : sources;
-    return (names.length === 1 ? names[0] : copy.title) || (real.length === 1 ? manualPartName(real[0] as string) : real.length + ' parts');
+    const names = [...new Set(sources.map(manualPartName).filter(Boolean))], stands = copy.standsFor === undefined ? [] : open.parts(copy.standsFor), real = stands.length ? stands : sources, count = open.count(real);
+    return (names.length === 1 ? names[0] : copy.title) || (count === 1 ? manualPartName(real[0] as string) : count + ' parts');
   }
   const entry = MODEL_STATE.registry.get(key);
   return manualNameForComp((entry?.sceneAsset ? entry.name : entry?.comp) || String(partTypeName(key) || entry?.name || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim());
@@ -24,7 +24,7 @@ export const calloutMultiplier = (name: string, count: number): string => count 
 const carried = (page: BuildPage, keys: readonly string[]): string[] => keys.filter(key => !isCopy(key) && !page.guide.drawsItself(key));
 
 function writtenName(page: BuildPage, keys: readonly string[]): string | null {
-  const types = [...new Set(keys.map(manualPartName).filter(Boolean))], alike = types.length === 1 ? calloutMultiplier(types[0] as string, keys.length) : null;
+  const types = [...new Set(keys.map(manualPartName).filter(Boolean))], alike = types.length === 1 ? calloutMultiplier(types[0] as string, page.guide.count(keys)) : null;
   const mains = new Map<string, Map<string, BuildMove>>();
   for (const move of page.moves) if (move.owner && move.cart && move.name !== undefined) mains.set(move.owner, (mains.get(move.owner) ?? new Map<string, BuildMove>()).set(JSON.stringify([move.cart, move.name]), move));
   const own = (move: BuildMove): BuildMove => {
@@ -35,7 +35,7 @@ function writtenName(page: BuildPage, keys: readonly string[]): string | null {
   const said = owned.map(key => moves.get(key)?.find(move => move.name !== undefined));
   if (said.length && said.every(move => move?.name === '')) return '';
   const named = keys.map(key => moves.get(key)?.find(move => move.cart && move.name)), first = named[0], sets = page.sets;
-  if (first?.name && !sets.some(set => set.id === first.cart) && named.every(move => move?.cart === first.cart && move?.name === first.name)) return types.length === 1 && !/^\d+x\s/.test(first.name) ? calloutMultiplier(first.name, keys.length) : first.name;
+  if (first?.name && !sets.some(set => set.id === first.cart) && named.every(move => move?.cart === first.cart && move?.name === first.name)) return types.length === 1 && !/^\d+x\s/.test(first.name) ? calloutMultiplier(first.name, page.guide.count(keys)) : first.name;
   if (alike) return alike;
   const smallest = sets.filter(set => owned.every(key => set.parts.includes(key))).sort((a, b) => a.parts.length - b.parts.length)[0];
   if (smallest?.name) return smallest.name;
@@ -47,11 +47,12 @@ function writtenName(page: BuildPage, keys: readonly string[]): string | null {
 }
 
 export function builderCalloutName(page: BuildPage, keys: readonly string[], head: BuildPage = page): string {
+  if (page.guide.build.quantities) keys = keys.filter(key => page.guide.quantity(key));
   if (!keys.length) return '';
   const written = writtenName(head, keys) ?? (head === page ? null : writtenName(page, keys));
   if (written) return written;
   const real = carried(page, keys), parts = real.length ? real : keys, types = [...new Set(parts.map(manualPartName).filter(Boolean))];
-  if (types.length === 1) return calloutMultiplier(types[0] as string, parts.length);
+  if (types.length === 1) return calloutMultiplier(types[0] as string, page.guide.count(parts));
   if (!real.length) return types.length <= 2 ? types.join(' + ') : types.slice(0, 2).join(' + ') + ' + ' + (types.length - 2) + ' more';
-  return parts.length + ' parts';
+  return page.guide.count(parts) + ' parts';
 }

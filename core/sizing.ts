@@ -16,6 +16,7 @@ import type { PlanarTravel } from './configure-travel.js';
 export type Size = Readonly<Record<string, number>>;
 export interface Drawing { write(): string; undo(): void; travel?: PlanarTravel }
 export interface Sized {
+  readonly quantities?: ReadonlyMap<string, number>;
   readonly key: string;
   readonly outline?: Box3;
   boxOf(part: string, asLoaded: Box3): Box3;

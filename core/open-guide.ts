@@ -10,14 +10,14 @@ import { GUIDE_STATE, currentPage, setGuide } from './state-guide.js';
 import { MATRIX_STATE } from './state-matrix.js';
 import { MODEL_STATE } from './state-model.js';
 
-type GuideSizing = Pick<GuideBuild, 'size' | 'spot'>;
+type GuideSizing = Pick<GuideBuild, 'size' | 'spot' | 'quantities'>;
 
 function guideSizing(build: Build, project: BuildProject): GuideSizing {
   const sized = atSize(build, project, 'picture');
   const dimensions = Object.keys(project.guide?.sizes?.grid ?? {});
   const usesPartnerSize = build.projects.length > 1 && !project.ds?.sizes && !project.sizes && !project.matrix?.dimensions?.length
     && dimensions.length > 0 && dimensions.every(dim => Number.isFinite(build.size[dim]));
-  return { size: sized?.key || usesPartnerSize ? build.size : null, spot: spotAtSize(project, sized) };
+  return { quantities: sized?.quantities, size: sized?.key || usesPartnerSize ? build.size : null, spot: spotAtSize(project, sized) };
 }
 
 function openedFor(guide: Guide, { matrix, registry }: BuildProject, config: Record<string, string>, has: (key: string) => boolean, sizing: GuideSizing): BuildGuide {
@@ -41,7 +41,7 @@ const openedPartners = new WeakMap<Guide, { of: string; registry: BuildProject['
 export function guideOfPartner(build: Build, project: BuildProject): BuildGuide | null {
   const { guide, config, registry } = project;
   if (!guide) return null;
-  const sizing = guideSizing(build, project), out = leftOut(build, project), of = JSON.stringify([config, sizing.size, registry.size, ...out]), known = openedPartners.get(guide);
+  const sizing = guideSizing(build, project), out = leftOut(build, project), of = JSON.stringify([config, sizing.size, sizing.quantities && [...sizing.quantities], registry.size, ...out]), known = openedPartners.get(guide);
   if (known?.of === of && known.registry === registry) return known.open;
   const open = openedFor(guide, project, config, key => !isLeftOut(out, key), sizing);
   openedPartners.set(guide, { of, registry, open });

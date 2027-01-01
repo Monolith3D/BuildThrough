@@ -183,3 +183,12 @@ test('a unit of different parts is called by the smallest set of its page that h
   assert.equal(called(['occ|a1','occ|b1'],nested),'2x Bracket','parts of one kind are counted');
   assert.deepEqual([called(all,{'Side 1':left,'Side 2':right}),called(all,{'Left side':left,'Right side':right})],['Side','4 parts'],'two sets with one name are that name');
 });
+
+test('an unnamed copy counts the parts it represents at this size', async () => {
+  setModel('registry', new Map(['nut', 'bolt', 'pin'].map(name => ['occ|' + name, { name, meshes: [] }])));
+  const { BuildGuide } = await import('./guide.js'), { setGuide } = await import('./state-guide.js');
+  const guide = guideOf([{ stage: 'Assembly', id: 'one', shows: ['occ|nut', 'occ|bolt', 'occ|pin', 'tmpdup|unit'] }]);
+  guide.copies.push({ id: 'unit', of: guide.lists.push([0, 1, 2]) - 1, standsFor: guide.lists.push([1, 2]) - 1, page: 0, copies: 1, offset: [1, 0, 0] });
+  setGuide('OPEN', new BuildGuide(guide, { config: {}, has: () => true, quantities: new Map([['occ|bolt', 3], ['occ|pin', 0]]) }));
+  try { assert.equal(manualPartName('tmpdup|unit'), '3 parts'); } finally { openTestGuide(null); }
+});

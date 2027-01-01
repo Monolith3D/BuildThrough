@@ -36,3 +36,10 @@ test('counted variables count physical slots',()=>{
   openTestGuide(guideOf([{stage:'Fans',id:'through',shows:['fixed-a','flying-a','fixed-b','flying-b']}]));
   assert.equal(resolveDescription('Install {{counted:moving}}.'),'Install 2× M3x40 BHCS.');
 });
+
+test('the description counts sized copies and omits absent parts even from plain lists', async () => {
+  const { BuildGuide } = await import('./guide.js');
+  setModel('registry', new Map(registryEntries([['s0', { name: 'Nut' }], ['s1', { name: 'Bolt' }], ['s2', { name: 'Pin' }]])));
+  const open = new BuildGuide(guide, { config: {}, has: key => ['s0', 's1', 's2'].includes(key), quantities: new Map([['s1', 3], ['s2', 0]]) });
+  assert.equal(resolveDescription('{{counted:moving}} / {{counted:parts}} / {{counted:new}} / {{parts}}', open.pages[0]), '1× Nut and 3× Bolt / 1× Nut and 3× Bolt / 3× Bolt / Nut and Bolt');
+});

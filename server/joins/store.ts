@@ -4,7 +4,7 @@ import path from 'node:path';
 import { resolvePath, samePath, withFileLock } from '../files.ts';
 import { projectFile, projectFileRel, projectFolders } from '../project_files.ts';
 import { defaultStateRoot, machineStateFolders } from '../studio_local_state.ts';
-import { type Receipt, abandonedTail, appendHistory, readReceipts, receiptRecordAt, reportsFile, shiftReportReceipts } from './history.ts';
+import { type Receipt, appendHistory, isReceipt, newestRevision, readReceipts, reportsFile, reservedFrom, shiftReportReceipts } from './history.ts';
 import { type Graph, GRAPH_FORMAT, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
 import { BUILDER_ROOT, fileStamp } from './project.ts';
 import { atomicWriteFile, countByCode, forEachLineSync, isRecord, sha256 } from './util.ts';
@@ -410,21 +410,22 @@ function seriesBase(graph: Graph, history: string): number {
   return Math.max(0, base);
 }
 
-function shiftedHistory(file: string, offset: number): string {
+function shiftedHistory(file: string, offset: number, last: number): string {
   const temp = `${file}.${process.pid}.${Date.now()}.renumber.tmp`;
   const out = fs.openSync(temp, 'w');
   const shift = (text: string): string => {
     let value: unknown;
-    try { value = JSON.parse(text); } catch { return text; }
-    if (!isRecord(value) || typeof value['rev'] !== 'number') return text;
-    value['rev'] += offset;
+    try { value = JSON.parse(text); } catch { return text + '\n'; }
+    if (!isReceipt(value)) return text + '\n';
+    if (value.rev > last) return '';
+    value.rev += offset;
     if (typeof value['previousRev'] === 'number') value['previousRev'] += offset;
     if (isRecord(value['audit']) && typeof value['audit']['since'] === 'number') value['audit'] = { ...value['audit'], since: value['audit']['since'] + offset };
-    return JSON.stringify(value);
+    return JSON.stringify(value) + '\n';
   };
   try {
     forEachLineSync(file, (line, { terminated }) => {
-      if (terminated) fs.writeSync(out, shift(line.toString('utf8')) + '\n');
+      if (terminated) fs.writeSync(out, shift(line.toString('utf8')));
       else fs.writeSync(out, line);
     });
     fs.fsyncSync(out);
@@ -523,14 +524,14 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     const { graph: stored, write: base, notes: previousDoc } = readStored(dataset, root, true);
     if (stored.rev !== expected) throw new StaleRevision(stored.rev, expected);
     const floor = projectRevisionFloor(dataset, root);
-    const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && receiptRecordAt(paths.history, stored.rev)?.['reserved'] !== true;
+    const legacy = fs.existsSync(paths.graph) && stored.rev < floor.rev && !reservedFrom(paths.history, stored.rev);
     if (options.onlyBelowFloor && stored.rev >= floor.rev) return stored;
     const next = { ...make(stored) };
     preserveIntent(stored, next, record['replaceIntent'] === true);
     const baseline = stored.audit?.since !== undefined ? stored.audit : undefined;
     if (baseline && differ(next.audit, baseline)) refuse('AUDIT_BASELINE_FIXED', `the audit baseline of ${dataset} is revision ${baseline.since} and never changes`);
     const from = legacy ? seriesBase(stored, paths.history) : 0;
-    const start = reserveRevisions(dataset, Math.max(floor.rev, stored.rev), legacy ? stored.rev - from + 1 : 1, String(record['op'] ?? 'write'), root);
+    const start = reserveRevisions(dataset, Math.max(floor.rev, stored.rev, newestRevision(paths.history)), legacy ? stored.rev - from + 1 : 1, String(record['op'] ?? 'write'), root);
     const offset = legacy ? start - from : 0;
     const current: Graph = offset ? { ...stored, rev: stored.rev + offset, ...(baseline ? { audit: { ...baseline, since: baseline.since + offset } } : {}) } : stored;
     next.rev = offset ? current.rev + 1 : start + 1;
@@ -544,8 +545,6 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     const joinOrder = differ(current.joins.map(j => j.id), next.joins.map(j => j.id)) ? current.joins.map(j => j.id) : null;
     const previous = fs.existsSync(paths.graph) ? fs.readFileSync(paths.graph) : null;
     const previousNotes = fs.existsSync(paths.notes) ? fs.readFileSync(paths.notes) : null;
-    const tail = abandonedTail(paths.history, stored.rev);
-    if (tail !== null) fs.truncateSync(paths.history, tail);
     leanHistory(paths);
     const historySize = fs.existsSync(paths.history) ? fs.statSync(paths.history).size : null;
     const write = randomUUID(), parts = splitNotes(next, write);
@@ -554,7 +553,7 @@ export function commitGraph(dataset: string, expected: number, make: (current: G
     const keptReportsPath = `${reportsFile(paths.history)}.before-${next.rev}`;
     try {
       if (renumbered) {
-        const shifted = renumbered.keptHistory ? shiftedHistory(paths.history, offset) : null;
+        const shifted = renumbered.keptHistory ? shiftedHistory(paths.history, offset, stored.rev) : null;
         if (renumbered.keptHistory) fs.copyFileSync(paths.history, renumbered.keptHistory);
         const reports = reportsFile(paths.history);
         const keptReports = fs.existsSync(reports) ? keptReportsPath : null;

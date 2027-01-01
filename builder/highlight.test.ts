@@ -135,3 +135,15 @@ test('a new picture is drawn only while the light changes', async () => {
   assert.equal(drawn(50), 0, 'it rests at its lowest');
   assert.ok(s.steady('occ|bracket'), 'and stays on');
 });
+
+test('an omitted occurrence has no playback stop or held highlight', async () => {
+  const { BuildGuide } = await import('../core/guide.js'), { setGuide } = await import('../core/state-guide.js');
+  const s = await stage();
+  setGuide('OPEN', new BuildGuide(guide, { config: {}, has: () => true, quantities: new Map([['route|cable', 0], ['occ|clip', 0]]) }));
+  try {
+    s.go(0);
+    assert.deepEqual(PLAYER_STATE.hlUnits.map(unit => unit.keys), [['occ|bracket']]);
+    s.go(1);
+    assert.deepEqual(PLAYER_STATE.hlUnits.map(unit => unit.keys), [['occ|tie']]);
+  } finally { openTestGuide(guide); }
+});

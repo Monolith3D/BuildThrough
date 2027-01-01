@@ -8,6 +8,7 @@ import { markList, readList } from '../../core/guide-lists.js';
 import { geometryBox } from '../../core/meshlib.js';
 import { applyPageView } from '../../core/orient-apply.js';
 import { showPage, spanOf, unitsOf } from '../../core/page-player.js';
+import { narrates } from '../../core/smart-descriptor.js';
 import { turnedBy, unwindTurned } from '../../core/smart-objects.js';
 import { ST, type BuilderRegistryEntry } from '../../core/state.js';
 import { setCursor } from '../../core/state-cursor.js';
@@ -65,7 +66,8 @@ export interface CameraRig {
   mesh(geomId: string): Mesh | null;
   close(): void;
 }
-export interface StageCover { stage: string; key: string; stop: () => CameraStop }
+export interface CoverParts { work: 'builds' | 'prepares' | 'checks'; own: string[]; added: string[] }
+export interface StageCover { stage: string; key: string; stop: () => CameraStop; parts: CoverParts }
 interface Solid { meshes: THREE.Mesh[]; box: THREE.Box3; geomId: string }
 
 const NOWHERE = {} as BuildPage;
@@ -105,7 +107,7 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     return guide;
   };
   const pageOf = (code: string, index: number): BuildPage | null => open(code).find(published[index]?.id ?? '');
-  const partNames = boot.guide.parts.map(entry => typeof entry === 'string' ? entry : entry[0]), ownDrawn = new Set(drawn.map(object => object.key));
+  const partNames = boot.guide.parts.map(entry => typeof entry === 'string' ? entry : entry[0]), ownDrawn = new Set(drawn.map(object => object.key)), builtDrawn = new Set(drawn.filter(object => !narrates(object, boot.descriptors.descriptors)).map(object => object.key));
   const measurable = (key: string): boolean => !!MODEL_STATE.registry.get(key)?.meshes.some(mesh => !!mesh.geometry.getAttribute('position')?.count);
 
   const loose = partNames.map(name => !name.startsWith('occ|') || !!MODEL_STATE.registry.get(name)?.sceneAsset), slotsOf = partNames.map(name => MODEL_STATE.OCCURRENCE_SLOTS.get(name) ?? []);
@@ -179,11 +181,24 @@ export async function cameraRig(root: string, project: string, guide: Guide, onR
     const before = stopAt(code, indexOf.get(pages[own.index - 1]?.id ?? '') ?? -1);
     return before && { ...before, index, key: own.id };
   };
+  const borrowed = (key: string): boolean => key.startsWith('occ|occ_narr_'), real = (key: string): boolean => key.startsWith('occ|') && !borrowed(key) && measurable(key);
+  const coverParts = ({ stage, shows, guide: { pages } }: BuildPage, before: Set<string>): CoverParts => {
+    const own = pages.filter(page => page.stage === stage), last = new Set(own.at(-1)?.shows), shown = new Set(own.flatMap(page => page.shows));
+    const moved = new Set(own.flatMap(page => page.moving).filter(real)), fresh = new Set([...shown].filter(key => real(key) && !before.has(key))), turned = new Set(own.flatMap(page => page.drawn.map(({ key }) => key)));
+    const drawnHere = new Set(shows.filter(key => builtDrawn.has(key) && (!before.has(key) || turned.has(key))));
+    const stands = shows.some(key => borrowed(key) || before.has(key)), handled = moved.size ? moved : fresh, prepares = [...handled].filter(key => last.has(key)).length < handled.size / 2;
+    for (const key of shown) if (real(key) || builtDrawn.has(key)) before.add(key);
+    return {
+      work: prepares ? 'prepares' : handled.size || drawnHere.size ? 'builds' : 'checks', added: stands && !prepares ? shows.filter(key => fresh.has(key)) : [],
+      own: shows.filter(key => prepares ? real(key) : fresh.has(key) || drawnHere.has(key) || (moved.has(key) && (!stands || last.has(key)))),
+    };
+  };
   const covers = (code: string): StageCover[] => {
     open(code);
+    const before = new Set<string>();
     return stageJobs().map(({ page }) => {
-      const index = indexOf.get(page.id) ?? -1;
-      return { stage: page.stage.id, key: page.id, stop: () => !page.page.tile ? stopAt(code, index) as CameraStop : once(code, known(code, index, 'cover'), () => {
+      const index = indexOf.get(page.id) ?? -1, parts = coverParts(page, before);
+      return { stage: page.stage.id, key: page.id, parts, stop: () => !page.page.tile ? stopAt(code, index) as CameraStop : once(code, known(code, index, 'cover'), () => {
         ST.coverRender = true;
         try { return looked(code, page); } finally { ST.coverRender = false; }
       }) };

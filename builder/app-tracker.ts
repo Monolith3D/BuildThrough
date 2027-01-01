@@ -23,7 +23,7 @@ const TRACKER_ARRIVED_MS = 1600;
 const TRACKER_LINK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.9.9M9.4 6.6a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const trackerLinkEl = (): HTMLElement => Object.assign(document.createElement('span'), { className: 'pvtrack-link', innerHTML: TRACKER_LINK_SVG });
 
-interface TrackerBomUnit { unit: string; item: string; detail: string; name: string; sizedName: string; category: string }
+interface TrackerBomUnit { quantity: number; unit: string; item: string; detail: string; name: string; sizedName: string; categories: Map<string, number> }
 interface TrackerIntroducedRow { name: string; count: number; keys: string[]; assembly: boolean }
 interface TrackerContentRow { name: string; count: number; units: string[] }
 interface TrackerCache {
@@ -45,6 +45,7 @@ let trackerPartsListening = false;
 let trackerRepaint = false;
 let trackerStageShown: string | null = null;
 let trackerStepShown = -1;
+let trackerGuideShown: typeof GUIDE_STATE.OPEN;
 let trackerRowsShown: TrackerRow[] = [];
 let trackerContentsShown: ReadonlyMap<string, Iterable<string>> = new Map();
 let trackerArrived: TrackerTint | null = null;
@@ -67,14 +68,16 @@ function trackerBomUnit(key: string): TrackerBomUnit | null {
   const cache = known();
   let out = cache.byKey.get(key);
   if (out !== undefined) return out;
+  const quantity = GUIDE_STATE.OPEN?.quantity(key) ?? 1;
+  if (!quantity) return null;
   const hit = bomItemForOccurrence(String(MODEL_STATE.registry.get(key)?.occId || '')), unit = hit ? 'bom|' + hit.unit : '', config = CONFIGURATION_STATE.treeCfg;
   out = cache.byUnit.get(unit) ?? null;
   if (hit && !out) {
     cache.sources ??= bomUnitSources(config, readerSurfaces.buildMembers().map(index => at(pages(), index)).flatMap(page => [...introducedOn(page), ...landingParts(page)]).flatMap(part => MODEL_STATE.registry.get(part)?.occId || []));
     const cad = String(hit.row.name || ''), target = cache.sources.details.get(hit.unit);
-    out = { unit, item: hit.item, detail: target === undefined ? hit.item : bomIdentity(target),
+    out = { quantity, unit, item: hit.item, detail: target === undefined ? hit.item : bomIdentity(target),
       name: manualNameForComp(cad) || cad, sizedName: target?.name || '',
-      category: cache.sources.categories.get(hit.unit) || bomCategoryFor(target ?? hit.row, String(config?.material || '')) || '' };
+      categories: cache.sources.categories.get(hit.unit) ?? new Map([[bomCategoryFor(target ?? hit.row, String(config?.material || '')) || '', quantity]]) };
     cache.byUnit.set(unit, out);
   }
   cache.byKey.set(key, out);
@@ -109,7 +112,7 @@ export function trackerIntroducedRows(index: number): TrackerIntroducedRow[] {
   for (const key of rest) {
     const unit = trackerBomUnit(key);
     if (!unit?.name) continue;
-    add(unit.name, false, [key], counted.has(unit) ? 0 : 1);
+    add(unit.name, false, [key], counted.has(unit) ? 0 : unit.quantity);
     counted.add(unit);
   }
   return rows;
@@ -163,7 +166,7 @@ function trackerContentRows(units: Iterable<string>): TrackerContentRow[] {
     const label = sizedName && (variants.get(item)?.size ?? 0) > 1 ? sizedName : name;
     if (label) rows.set(label, (rows.get(label) ?? new Set<string>()).add(unit));
   }
-  return [...rows].map(([name, own]) => ({ name, count: own.size, units: [...own] }));
+  return [...rows].map(([name, own]) => ({ name, count: [...own].reduce((sum, unit) => sum + (byUnit.get(unit)?.quantity ?? 1), 0), units: [...own] }));
 }
 function trackerRowContents(row: TrackerRow): TrackerContentRow[] {
   const visited = new Set<string>();
@@ -305,7 +308,7 @@ function trackerRowMark(el: HTMLElement, keys: readonly string[]): void {
   }
   trackerListenForParts();
   el.dataset.partItem = part.detail;
-  el.dataset.partCategory = part.category;
+  el.dataset.partCategory = part.categories.keys().next().value ?? '';
   el.dataset.partName = part.detail === part.item && !part.sizedName ? part.name : '';
   el.classList.add('pvtrack-opens');
   if (isCart) return;
@@ -319,9 +322,8 @@ function trackerRowOrigin(el: HTMLElement, keys: readonly string[]): void {
   const name = el.querySelector('.pvtrack-nm');
   if (!name) return;
   const vocabulary = [...bomCategoryOrder(), REUSED_CATEGORY], counts = new Map<string, number>(), { byUnit } = known();
-  for (const key of keys) {
-    const category = byUnit.get(key)?.category;
-    if (category && vocabulary.includes(category)) counts.set(category, (counts.get(category) || 0) + 1);
+  for (const key of keys) for (const [category, count] of byUnit.get(key)?.categories ?? []) {
+    if (category && vocabulary.includes(category)) counts.set(category, (counts.get(category) || 0) + count);
   }
   const want = counts.size < 2 ? (counts.size ? categoryDisplayName(at([...counts.keys()], 0)) : '') : [...counts].map(([c, n]) => n + ' ' + categoryDisplayName(c)).join(' + ');
   const has = name.querySelector('.pvtrack-cat');
@@ -422,8 +424,10 @@ function installedOn(page: BuildPage): string[] {
 export function trackerListed(page: BuildPage) {
   const done = pages().filter(other => other.stage === page.stage && other.index < page.index), units = trackerFittedOwners(cartsBefore(page)), inSight = trackerInSight(page);
   const stepKeys = new Map(done.map(other => [other.index, trackerFoldKeys(other, [...installedOn(other), ...copiesStandFor(other)].filter(key => inSight.has(key)), units)]));
+  const { byUnit } = known();
   return { last: done.at(-1)?.index, ...stageTrackerState([...stepKeys.keys()], index => stepKeys.get(index) ?? [], trackerUnitName,
-    index => trackerStepAssemblies(at(pages(), index)).filter(({ members }) => members.some(member => stepKeys.get(index)?.includes(member)))) };
+    index => trackerStepAssemblies(at(pages(), index)).filter(({ members }) => members.some(member => stepKeys.get(index)?.includes(member))),
+    unit => byUnit.get(unit)?.quantity ?? 1) };
 }
 
 export function syncStageTracker(): void {
@@ -440,7 +444,8 @@ export function syncStageTracker(): void {
   }
   const stage = String(PLAYER_STATE.builderPlayGroup || ''), step = CURSOR_STATE.cur, page = pages()[step], left = trackerStepShown;
   const sameStage = trackerStageShown === stage, sameStep = sameStage && left === step;
-  if (!page || (sameStep && !trackerRepaint)) return;
+  if (!page || (sameStep && !trackerRepaint && trackerGuideShown === GUIDE_STATE.OPEN)) return;
+  trackerGuideShown = GUIDE_STATE.OPEN;
   const { last, rows, before, deltas, contents } = trackerListed(page);
   trackerContentsShown = new Map<string, Iterable<string>>([...known().cartParts, ...contents]);
   if (!sameStage) trackerOpen.clear();
