@@ -194,7 +194,7 @@ test('a step that says to tighten a set screw is told unless the screw turns in 
     const model = modelOf(design(parts), [fit(held), ...steps], { fit: { title: 'Slide on the collar' }, ...titles });
     return { model, codes: compileGraph(model).warnings.filter(({ code }) => code === 'TIGHTENING_NOT_SHOWN').map(({ join }) => join) };
   };
-  const looks = (title: string): string[] => told([step('lock', { verb: 'inspect' })], { lock: { title } }).codes;
+  const looks = (title: string) => told([step('lock', { verb: 'inspect' })], { lock: { title } }).codes;
   for (const title of ['Lock the shaft collar', 'Set the gap, tighten the set screw', 'Lock both pulleys']) assert.deepEqual(looks(title), ['lock'], title);
   for (const title of ['Check rear access before tightening the set screw', 'Secure the wires with a zip tie', 'Lock the spool lever', 'Look at the lock nut', 'Set the gap, do not tighten the screw yet', 'Turn it over to tighten the screw', 'Tighten the belt around the pulley']) assert.deepEqual(looks(title), [], title);
   const { model, codes } = told([step('lock', turn)], { lock: { title: 'Lock the shaft collar' } }, true), page = pageOf(played(model), 'js_lock');
