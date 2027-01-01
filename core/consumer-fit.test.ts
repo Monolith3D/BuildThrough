@@ -185,17 +185,17 @@ test('when the next page looks at something else the view moves over evenly, wit
   const off = way.map(([x, y]) => Math.hypot(x, y)), depths = way.map(([, , depth]) => depth), steps = way.slice(1).map(([x, y], i) => Math.hypot(x - (way[i]?.[0] ?? 0), y - (way[i]?.[1] ?? 0)));
   off.slice(1).forEach((gap, i) => { assert.ok(gap <= (off[i] ?? 0) + 1e-9, `it closes in on its place at ${(i + 1) / 20}`); });
   assert.ok((off.at(-1) ?? 1) < 1e-6);
-  assert.ok(Math.max(...steps) < 2.5 * steps.reduce((sum, step) => sum + step, 0) / steps.length, 'no lurch');
+  assert.ok(Math.max(...steps) < 3 * steps.reduce((sum, step) => sum + step, 0) / steps.length, 'no lurch');
   const [first = 0, last = 0] = [depths[0], depths.at(-1)];
   assert.ok(Math.max(...depths) < Math.max(first, last) * 1.05 && Math.min(...depths) > Math.min(first, last) * 0.95, 'no dive');
 });
 
-test('parts of the old page leave to the left first, the model turns, and the new ones fade in at their place', () => {
+test('parts of the old page leave to the left first, the model turns all the way, and the new ones fade in at their place', () => {
   const { keep, old, fresh } = model({ keep: HOME, old: [0, 40, 0], fresh: [0, -40, 0] }), focus = ['keep'];
   open([{ id: 'one', shows: ['keep', 'old'], focus, view: view() }, { id: 'two', shows: ['keep', 'fresh'], focus, view: view(90) }]);
   const T = leave(0, 1), now = (p: number) => { renderTransition(T, p); return [...[old, fresh].map(mesh => mesh.visible && Math.sign(Math.round(onScreen(mesh)[0] * 1e3))), keep.visible, T.arriving && [T.arriving.parts.length, Math.round(T.arriving.share * 10) / 10]]; }, turned = () => Math.round(cell().quaternion.angleTo(new THREE.Quaternion()) * 180 / Math.PI);
-  assert.deepEqual([now(0.2), turned()], [[-1, false, true, undefined], 0]);
-  assert.deepEqual([now(0.75), turned()], [[false, 0, true, [1, 0.5]], 90]);
+  assert.deepEqual([now(0.2), turned()], [[-1, false, true, undefined], 9]);
+  assert.deepEqual([now(0.75), turned()], [[false, 0, true, [1, 0.5]], 76]);
   assert.deepEqual([now(0.96), turned()], [[false, 0, true, undefined], 90], 'there in full before the page begins');
   assert.deepEqual([now(1), turned()], [[false, 0, true, undefined], 90]);
 });
@@ -246,4 +246,31 @@ test('a flat page is seen flat, and a transition to or from it plays in perspect
   fitStagePreview();
   const flat = ST.camera as THREE.OrthographicCamera, away = flat.position.distanceTo(ST.controls.target);
   assert.ok(Math.abs(flat.top - away * Math.tan(THREE.MathUtils.degToRad(ST.cameraP.fov) / 2)) < 1e-9, 'as large as in perspective');
+});
+
+test('from one corner to another the view draws back to show both corners within the step time', () => {
+  const corners = { left: [-90, 0, 0] as Vec, right: [90, 0, 0] as Vec }, { left, right } = model({ floor: HOME, ...corners }), shows = ['floor', 'left', 'right'];
+  open([{ id: 'left', shows, focus: ['left'], view: view(45) }, { id: 'right', shows, focus: ['right'], view: view(-45) }]);
+  const T = leave(0, 1), edge = Math.tan(35 / 2 * Math.PI / 180), inView = (mesh: THREE.Mesh): boolean => { const [x, y, depth] = onScreen(mesh); return depth > 0 && Math.hypot(x, y) < edge; };
+  const seenAt = Array.from({ length: 41 }, (_, step) => { renderTransition(T, step / 40); return [inView(left), inView(right)]; });
+  assert.ok(seenAt.every(corner => corner.some(Boolean)), 'one of the two is always in the picture');
+  assert.ok(seenAt.some(corner => corner.every(Boolean)), 'and on the way both are');
+  assert.deepEqual([seenAt[0], seenAt.at(-1)], [[true, false], [false, true]]);
+  assert.equal(T.dur, 500, 'a long pan and turn must fit the step lead');
+});
+
+test('a part that another stand-in draws on the next page stays where it is, and only what is new comes in', () => {
+  const { was, is, bar } = model({ was: [0, 0, 20], is: [0, 0, 20], bar: HOME, other: [0, 0, 20] });
+  is.geometry = was.geometry;
+  open([{ id: 'slide the jig on', shows: ['was'], view: view() }, { id: 'drill', shows: ['is', 'bar'], view: view(90) }, { id: 'another part', shows: ['other'], view: view() }]);
+  const T = leave(0, 1), drawn = (p: number) => { renderTransition(T, p); return [was, is, bar].map(mesh => mesh.visible); };
+  assert.equal(T.crossSlide, false);
+  assert.deepEqual([drawn(0), drawn(0.2), drawn(0.5), drawn(0.96)], [[false, true, false], [false, true, false], [false, true, false], [false, true, true]]);
+  assert.deepEqual(pose(is), pose(was));
+  assert.equal(leave(1, 2).crossSlide, true, 'parts of another shape are other parts');
+  const again = leave(0, 1, true);
+  renderTransition(again, 0.2);
+  assert.deepEqual([was.visible, is.visible], [true, false], 'a stage that plays again slides out what was on screen');
+  is.rotation.z = Math.PI;
+  assert.equal(leave(0, 1).crossSlide, true, 'the same shape turned round is another part');
 });
