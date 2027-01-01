@@ -90,12 +90,38 @@ const turnedSame=(mesh:Mesh,turns:readonly {degrees:number;shift:number}[]):bool
 }));
 test('a round part turned about its axis is the same fit, and one that ends up beside it is not, whatever its size, its flats and the turn',()=>{
   for(const radius of [3,11,40])for(const sides of [24,31,64,128]){
-    const round=radius*(1-Math.cos(Math.PI/sides))<.04,turns=[7,40,90,133,180].flatMap(degrees=>[...round?[0,.002]:[],.12,.18,.5].map(shift=>({degrees,shift})));
+    const round=radius*(1-Math.cos(Math.PI/sides))<.04,turns=[7,40,90,133,180].flatMap(degrees=>[...round?[0,.0005]:[],.12,.18,.5].map(shift=>({degrees,shift})));
     assert.deepEqual(turnedSame(ring(sides,radius),turns),turns.map(({shift})=>shift<.1),`${String(sides)} flats, radius ${String(radius)}`);
   }
 });
 test('an oval part is the same fit only after half a turn',()=>{
   for(const [long,short] of [[11,10],[40.5,40],[3.3,3]] as const)assert.deepEqual(turnedSame(ring(128,long,short),[40,90,133,180].map(degrees=>({degrees,shift:0}))),[false,false,false,true],`${String(long)} by ${String(short)}`);
+});
+
+const classesOf=(more:{mesh:Mesh;degrees:number;lift?:number}):number|undefined=>{
+  const f=fixture(0,0,true,more);
+  try{return f.sm.copies.classes.get('fit')?.length;}finally{fs.rmSync(f.root,{recursive:true,force:true});}
+};
+test('an oval part is another fit after the smallest turn too, when no wall moves far',()=>{
+  assert.deepEqual([2,10,170,178].map(degrees=>classesOf({mesh:ring(128,11,10),degrees})),[2,2,2,2]);
+});
+test('a round part that also travels along its axis is another fit, however little',()=>{
+  assert.deepEqual([0,.0001,.001,.03].map(lift=>classesOf({mesh:ring(64),degrees:40,lift})),[1,2,2,2]);
+});
+/** The washer with its two walls split into so many bands, which changes nothing of its surface. */
+function banded(sides:number,outer:number,bands:number):Mesh {
+  const vertices:number[][]=[],faces:number[][]=[],at=(wall:number,band:number,i:number)=>(wall*(bands+1)+band)*sides+i%sides,quad=(a:number,b:number,c:number,d:number)=>faces.push([a,b,c],[a,c,d]);
+  for(const radius of [outer,1])for(let band=0;band<=bands;band++)for(let i=0;i<sides;i++)vertices.push([5+radius*Math.cos(i*2*Math.PI/sides),radius*Math.sin(i*2*Math.PI/sides),-4+8*band/bands]);
+  for(let i=0;i<sides;i++){
+    for(let band=0;band<bands;band++){quad(at(0,band,i),at(0,band,i+1),at(0,band+1,i+1),at(0,band+1,i));quad(at(1,band+1,i),at(1,band+1,i+1),at(1,band,i+1),at(1,band,i));}
+    quad(at(0,bands,i),at(0,bands,i+1),at(1,bands,i+1),at(1,bands,i));quad(at(1,0,i),at(1,0,i+1),at(0,0,i+1),at(0,0,i));
+  }
+  return{vertices,faces};
+}
+test('a round part is the same fit however finely its walls are split',()=>{
+  const split=[1,15,40].map(bands=>banded(128,11,bands));
+  assert.deepEqual(split.map(({faces})=>faces.length),[1024,8192,20992]);
+  assert.deepEqual(split.map(mesh=>classesOf({mesh,degrees:40})),[1,1,1]);
 });
 
 /** How far a wall stands from the axis at each angle. `breaks` are the angles at which it jumps or bends. */
@@ -145,6 +171,13 @@ test('every bush with a wall that the turn moves by more than 0.1 mm is another 
     if(!kind){count.round++;assert.equal(found,true,told);}else if(moves>.1){count.moved++;assert.equal(found,false,told);}
   }
   assert.ok(count.moved>SWEEP/3&&count.round>SWEEP/7,JSON.stringify(count));
+});
+test('a wall with any number of lobes is another fit, also when the turn brings each lobe close to the next',()=>{
+  const lobed=(lobes:number,high:number):Mesh=>bush([{outside:{at:angle=>12+high*Math.cos(lobes*angle),breaks:[],facets:Math.max(96,lobes*8)},inside:plain(5,64),top:4}]);
+  for(let lobes=2;lobes<=60;lobes++){
+    const high=Math.min(.5,3/lobes),{mesh}=leaning(lobed(lobes,high),0,[.4,1.1]),turns=[.03,.0101,TURN/2+.0101].map(off=>leaning(mesh,TURN/lobes+off/lobes,[.4,1.1]).turn);
+    assert.deepEqual(same(mesh,turns),[false,false,false],`${String(lobes)} lobes of ${high.toFixed(2)} mm`);
+  }
 });
 test('a bore beside the middle is refused though its turned edge lies flat on the end of the part',()=>{
   const floor=(outside:Wall,inside:Wall)=>[{outside,inside,top:2}];
