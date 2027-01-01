@@ -12,7 +12,7 @@ import { singularName } from './copy.ts';
 import { PartBook, inOneOrder, type FoldedBuild } from './fold.ts';
 import { groundFacesOf, restFaces } from './ground.ts';
 import { type CopyPattern, type GuideStep, type StepState, authoredCopyGridProblem, bodyName, copyGridFor, guideScenes } from './guide.ts';
-import { type Join, type Problem, type Ref, type ResolvedCamera, benchInspection, borrowsScene, cameraOf, approvedFlat, presentationOf, resolvedCamera, teachingOf } from './model.ts';
+import { type Join, type Problem, type Ref, type ResolvedCamera, benchInspection, borrowsScene, cameraOf, flatApproval, presentationOf, resolvedCamera, teachingOf } from './model.ts';
 import { authoredTitle, branchLabel, neutralLabel, sizeNeutralNames, configurationWords } from './names.ts';
 import { type Beat, stepRowLayout } from './operations.ts';
 import { BuildPages, factsOf, type Lay, type Leg, type PlayedPage, type TeachingFacts } from './pages.ts';
@@ -37,7 +37,7 @@ export interface CompileResult {
   stats: { steps: number; stages: number; moves: number; parts: number; split: number; carts: number }
 }
 interface Stage { id: string; label: string; steps: GuideStep[] }
-interface Row { id: string; step: GuideStep; row: number; stage: number; follows: boolean; page: GuidePage; look: ViewRow; focus: string[] | undefined; coverFocus: string[] | undefined; keepsView: boolean; plays: (build: number) => boolean; shows: (PartSet | undefined)[]; moving: (PartSet | undefined)[] }
+interface Row { id: string; step: GuideStep; row: number; stage: number; follows: boolean; page: GuidePage; look: ViewRow; focus: string[] | undefined; coverFocus: string[] | undefined; keepsView: boolean; flat: boolean; plays: (build: number) => boolean; shows: (PartSet | undefined)[]; moving: (PartSet | undefined)[] }
 
 const keyOf = (id: string): string => id.includes('|') ? id : occurrenceTarget(id);
 const bareOf = (key: string): string => key.startsWith('occ|') ? key.slice(4) : key;
@@ -249,9 +249,10 @@ class Compiler {
       const address = copied ? null : `class${step.cls + 1}:${head}`, own = !address ? undefined : camera?.heads?.[address] ?? (head > 0 ? camera?.heads?.[String(head)] : undefined);
       const firstHead = !follows && !this.rows.some(other => other.step.join === step.join && !other.page.follows && other.id !== id), seen: ResolvedCamera | undefined = own && camera ? { ...camera, ...(own.view !== undefined ? { view: own.view } : {}), ...(own.zoom !== undefined ? { zoom: own.zoom } : {}), reason: own.reason } : camera;
       if (own?.view !== undefined) delete seen?.orientationLink;
+      const before = this.rows.at(-1), flat = !explicit && (follows || copied ? before?.step.join === step.join && before.flat : step.cls === 0 && head === 0 && !!flatApproval(text.camera));
       const focus = chained || (camera?.focus === null && firstHead && !own?.focus) ? undefined : this.focus(step, join, own?.focus ?? (firstHead ? camera?.focus : undefined), set, here, extra, states);
       this.rows.push({
-        id, step, row, stage, follows: chained, page, plays, shows, moving, focus, coverFocus: camera?.cover?.focus == null ? undefined : this.focus(step, join, camera.cover.focus, set, here, extra, states) ?? [], keepsView: copied && !opens,
+        id, step, row, stage, follows: chained, page, plays, shows, moving, focus, coverFocus: camera?.cover?.focus == null ? undefined : this.focus(step, join, camera.cover.focus, set, here, extra, states) ?? [], keepsView: copied && !opens, flat,
         look: { id, stage: (this.stages[stage] as Stage).id, label: (this.stages[stage] as Stage).label, join, follower: chained || copied, ...(copied ? { copies: true } : { camera: seen }), face: this.faces.get(step.join) },
       });
     });
@@ -339,17 +340,16 @@ class Compiler {
       const before = this.rows[i - 1]?.stage === row.stage ? looks[i - 1]?.view : undefined;
       if (row.keepsView && !row.follows && before?.z !== undefined) { const { z: _z, ...view } = before, look = looks[i] as RowLook; Object.assign(look, { view, own: true, from: { ...look.from, zoom: { from: 'copies', step: row.id } } }); const next = looks[i + 1]; if (next && this.rows[i + 1]?.stage === row.stage && !next.own && next.from.direction.from !== 'linked') { next.view = before; next.own = true; } }
     });
-    let carried: string[] | undefined, flat = false, aim: CameraSource = { from: 'everything', step: null };
+    let carried: string[] | undefined, aim: CameraSource = { from: 'everything', step: null };
     this.rows.forEach((row, i) => {
-      const { view: look, own, tile, cover, from } = looks[i] as RowLook, page = row.page, { face } = row.look, join = this.byId.get(row.step.join), camera = graph.presentation.steps?.[row.step.join]?.camera, was = flat;
-      if (!row.look.follower) flat = approvedFlat(camera) && JSON.stringify(row.look.camera?.view) === JSON.stringify(resolvedCamera(join && cameraOf(graph, join))?.view);
+      const { view: look, own, tile, cover, from } = looks[i] as RowLook, page = row.page, { face } = row.look, { flat } = row;
       const view = look && flat ? { ...look, projection: 'orthographic' as const } : look;
       if (this.rows[i - 1]?.stage !== row.stage) { carried = undefined; aim = { from: 'everything', step: null }; }
       carried = row.focus ?? carried;
       if (row.focus) aim = row.focus.length ? { from: row.step.kind === 'copies' ? 'copies' : 'written', step: row.id } : { from: 'everything', step: null };
       this.cameras.set(row.id, { ...from, aim: { ...aim, from: aim.step === null || aim.step === row.id ? aim.from : 'carried' } });
       const focus = carried?.length ? this.book.list(carried.map(bareOf)) : undefined, coverFocus = row.coverFocus === undefined ? focus : row.coverFocus.length ? this.book.list(row.coverFocus.map(bareOf)) : undefined, coverView = cover ?? look;
-      Object.assign(page, view ? { view } : {}, focus === undefined ? {} : { focus }, row.focus !== undefined || own || flat !== was ? { keyed: true } : {}, face && face !== 'BOTTOM' ? { rests: face } : {}, tile ? { tile } : {}, (row.coverFocus !== undefined || cover || flat) && (coverFocus !== focus || JSON.stringify(coverView) !== JSON.stringify(view)) ? { cover: { ...(coverView ? { view: coverView } : {}), ...(coverFocus === undefined ? {} : { focus: coverFocus }) } } : {});
+      Object.assign(page, view ? { view } : {}, focus === undefined ? {} : { focus }, row.focus !== undefined || own || flat !== (this.rows[i - 1]?.flat ?? false) ? { keyed: true } : {}, face && face !== 'BOTTOM' ? { rests: face } : {}, tile ? { tile } : {}, (row.coverFocus !== undefined || cover || flat) && (coverFocus !== focus || JSON.stringify(coverView) !== JSON.stringify(view)) ? { cover: { ...(coverView ? { view: coverView } : {}), ...(coverFocus === undefined ? {} : { focus: coverFocus }) } } : {});
     });
     return looks;
   }

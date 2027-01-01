@@ -156,7 +156,10 @@ test('camera_contract channel propagation, zoom lint stage reset, stale reasons,
 
   const afterProj = structuredClone(chanGraph);
   (afterProj.presentation.steps.a.camera as Record<string, unknown>)['projection'] = 'orthographic';
-  assert.deepEqual(affectedCamerasOf(afterProj, null, ['a'], chanGraph), [], 'a projection stays on its own step');
+  for (const more of [{}, { continues: 'a' }]) {
+    const [was, now] = [chanGraph, afterProj].map(graph => { const own = structuredClone(graph); Object.assign(own.presentation.steps.b, more); return own; }) as [typeof chanGraph, typeof chanGraph];
+    assert.deepEqual(affectedCamerasOf(now, null, ['a'], was), [], 'a projection stays on its own step, a step that continues it included');
+  }
 
   // zoomWithoutFocusLint: empty editedIds, zoom=1 allowed, stage boundary resets inherited focus.
   assert.deepEqual(zoomWithoutFocusLint(chanGraph, []), []);

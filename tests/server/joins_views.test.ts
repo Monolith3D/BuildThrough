@@ -14,7 +14,7 @@ import type { Graph, Join, How, Teaching } from '../../server/joins/model.ts';
 import { must } from '../../server/checked.ts';
 import type { GizmoFace } from '../../core/gizmo-views.ts';
 import type { BuildPage } from '../../core/guide.ts';
-import { presentationProblems, rowLooks, type ViewRow } from '../../server/joins/views.ts';
+import { rowLooks, type ViewRow } from '../../server/joins/views.ts';
 import { openGuide } from './opened_guide.support.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'joins-views-'));
@@ -367,14 +367,13 @@ test('an orthographic view plays only on the step it was approved for and its co
   await add({ id: 'rear', chapter: 'Assemble', base: { part: { name: '*_back_sheet' } }, inputs: [{ result: 'prep_rear', how: { kind: 'place', dir: '+y', distance: 100 } }] }, link('prep_rear'));
   await add({ id: 'top', chapter: 'Assemble', base: { part: { name: '*_lid_sheet' } }, inputs: [{ result: 'prep_top', how: { kind: 'place', dir: '+z', distance: 100 } }] }, { ...flat, view: 'FRONT+RIGHT' });
   assert.deepEqual(codes(await write({ op: 'set-presentation', presentation: { chapters: { Assemble: { camera: { ...flat, approved, reason: 'Every step flat' } } } } })), ['BAD_SHAPE'], 'a stage cannot be flat');
-  const { pages } = await compile(), report = await handle({ op: 'compile', dataset: 'enclosure', sizes: false, write: false, report: 'full' }), told = (report['warnings'] as Json[]).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED');
+  const told = async (): Promise<unknown[]> => ((await handle({ op: 'compile', dataset: 'enclosure', sizes: false, write: false, report: 'full' }))['warnings'] as Json[]).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED').map(({ join }): unknown => join);
+  const { pages } = await compile();
   assert.deepEqual(new Set(pages.filter(page => page.view()?.projection).map(({ id }) => id.replace(/_copies$/, ''))), new Set(['js_prep_rear']), 'not where it is carried on, linked or only asked for');
-  assert.deepEqual(told.map(({ join }): unknown => join), ['top']);
+  assert.deepEqual(await told(), ['top']);
   assert.deepEqual(pages.filter(page => page.view(true)?.projection).map(({ id }) => id), [], 'a stage picture is never flat');
-  const stored = structuredClone((await handle({ op: 'graph', dataset: 'enclosure' }) as unknown as { graph: Graph }).graph);
-  Object.assign(must(stored.presentation.steps?.['prep_rear']?.camera, 'its camera'), { approved: {} });
-  stored.presentation.chapters = { Assemble: { camera: { projection: 'orthographic' } } };
-  assert.deepEqual(presentationProblems(stored).filter(({ code }) => code === 'ORTHOGRAPHIC_NOT_APPROVED').map(({ join }) => join), ['prep_rear', 'top', undefined], 'a file with an empty approval, or a flat stage');
+  fs.rmSync(path.join(process.env['JOINS_STORE_DIR'] as string, 'enclosure', 'graph.notes.json'));
+  assert.deepEqual([(await compile()).pages.filter(page => page.view()?.projection).map(({ id }) => id), await told()], [[], ['prep_rear', 'top']], 'loaded without its notes, no step has the words that approved it');
 });
 
 test('a step approved flat is flat from the view its stage gives it', async () => {

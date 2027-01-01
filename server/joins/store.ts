@@ -5,7 +5,7 @@ import { resolvePath, samePath, withFileLock } from '../files.ts';
 import { projectFile, projectFileRel, projectFolders } from '../project_files.ts';
 import { defaultStateRoot, machineStateFolders } from '../studio_local_state.ts';
 import { type Receipt, appendHistory, isReceipt, newestRevision, readReceipts, reportsFile, reservedFrom, shiftReportReceipts } from './history.ts';
-import { type Graph, GRAPH_FORMAT, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
+import { type Graph, GRAPH_FORMAT, MISSING_NOTE, Refused, cameraOf, emptyGraph, isVarRef, refuse } from './model.ts';
 import { BUILDER_ROOT, fileStamp } from './project.ts';
 import { atomicWriteFile, countByCode, forEachLineSync, isRecord, sha256 } from './util.ts';
 
@@ -177,7 +177,6 @@ function readGraphParts(file: string, lock: string | null, locked: boolean): Sto
 
 export const NOTES_FILE = 'graph.notes.json';
 const NOTES_FORMAT = 'monolith-join-notes-v2';
-export const MISSING_NOTE = 'no note recorded here';
 
 interface NoteEntry { base?: string; next?: string | null }
 export interface NotesDocument {

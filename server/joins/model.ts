@@ -4,6 +4,7 @@ import { isPhaseName, type PhaseName } from '../../core/primitives.js';
 import { asVec3, parseDirection, type Vec3 } from './vec.ts';
 import { into, isRecord, pushTo } from './util.ts';
 
+export const MISSING_NOTE = 'no note recorded here';
 export const GRAPH_FORMAT = 'monolith-join-graph-v2';
 export const SUPPLIED_TOUCH_MM = 0.1;
 export const AXES = ['x', 'y', 'z'] as const;
@@ -465,10 +466,7 @@ export function normalizeCamera(value: unknown, join: string | undefined, proble
     }],
     ['cover', v => normalizeCamera(v, join, problems, true)],
     ['projection', v => v !== 'orthographic' && v !== 'perspective' ? shape(problems, join, 'camera.projection is orthographic or perspective') : v],
-    ['approved', v => {
-      const said = isRecord(v) && hasOnlyKeys(v, ['said', 'on']) ? nonEmptyString(v['said']) : null, on = isRecord(v) ? nonEmptyString(v['on']) : null;
-      return said && on && /^\d{4}-\d\d-\d\d$/.test(on) && rec['projection'] === 'orthographic' ? { said, on } : shape(problems, join, 'camera.approved is {said, on} beside projection "orthographic": the words that approved it for this step, and the day (YYYY-MM-DD)');
-    }],
+    ['approved', () => flatApproval(rec) ?? shape(problems, join, 'camera.approved is {said, on} beside projection "orthographic": the words that approved it for this step, and the day (YYYY-MM-DD)')],
     ['protected', nonEmptyString, 'camera.protected needs the reason for retaining this choice'],
     ['reason', nonEmptyString, 'camera.reason says why this step sets its own camera'],
     ['heads', v => {
@@ -628,7 +626,12 @@ export function continuationOwner(graph: Pick<Graph, 'presentation'>, id: string
   }
   return owner;
 }
-export const approvedFlat = (camera: Camera | undefined): boolean => camera?.projection === 'orthographic' && !!camera.approved?.said && !!camera.approved.on;
+export function flatApproval(camera: unknown): NonNullable<Camera['approved']> | null {
+  const { projection, approved } = isRecord(camera) ? camera : {};
+  if (projection !== 'orthographic' || !isRecord(approved) || !hasOnlyKeys(approved, ['said', 'on'])) return null;
+  const said = nonEmptyString(approved['said']), on = nonEmptyString(approved['on']), day = new Date(on ?? '');
+  return said && said !== MISSING_NOTE && on && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === on ? { said, on } : null;
+}
 export const cameraOwnsView = (camera: Camera | undefined): boolean => !!(camera && (camera.view !== undefined || camera.projection !== undefined || camera.zoom !== undefined || camera.orientationLink || Object.values(camera.heads ?? {}).some(h => h.view !== undefined || h.zoom !== undefined)));
 export function dimensionValues(space: { dimensions: readonly { min: number; max: number; step: number }[] } | undefined): number[] {
   const out = new Set<number>();
