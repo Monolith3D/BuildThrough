@@ -200,6 +200,24 @@ test('parts of the old page leave to the left first, the model turns all the way
   assert.deepEqual([now(1), turned()], [[false, 0, true, undefined], 90]);
 });
 
+test('a scene larger than what stays is only seen upright: the model has turned before it comes in, and turns after it has left', () => {
+  model({ panel: HOME, frame: [0, 300, 0], printer: [300, 0, 0], screw: [0, 20, 0] });
+  const bench = { id: 'bench', shows: ['panel'], view: view() }, placed = { id: 'on the frame', shows: ['panel', 'frame', 'printer'], view: view(120) }, degrees = (): number => Math.round(cell().quaternion.angleTo(new THREE.Quaternion()) * 180 / Math.PI);
+  const turned = (T: ReturnType<typeof leave>, ...shares: number[]): number[] => shares.map(p => { renderTransition(T, p); return degrees(); });
+  open([bench, placed, { ...bench, id: 'bench again' }]);
+  const comes = leave(0, 1), whileComing = turned(comes, 0, 0.56, 0.75, 1);
+  assert.deepEqual([whileComing, turned(leave(1, 2), 0, 0.2, 0.33, 1)], [[0, 120, 120, 120], [120, 120, 120, 0]]);
+  open([bench, { id: 'one screw', shows: ['panel', 'screw'], focus: ['panel'], view: view(120) }, { ...placed, id: 'frame with it', shows: ['panel', 'screw', 'frame', 'printer'] }]);
+  assert.equal(comes.dur, 500, 'one after the other in the time the step always took');
+  const small = leave(0, 1), [half = 0] = turned(small, 0.56);
+  assert.ok(half > 60 && half < 80, 'a small part comes in while the model turns on');
+  model({ left: [-90, 0, 0], right: [90, 0, 0], near: [100, 0, 0], far: [300, 0, 0], farther: [-300, 0, 0] });
+  const pair = ['left', 'right'];
+  open([{ id: 'left', shows: pair, focus: ['left'] }, { id: 'right', shows: [...pair, 'near'], focus: ['right'] }, { id: 'right in the machine', shows: [...pair, 'far', 'farther'], focus: ['right'] }]);
+  const [near = 0, far = 0] = [1, 2].map(to => leave(0, to).dur);
+  assert.deepEqual([near, far], [500, 500], 'the size of the arriving scene does not change the step time');
+});
+
 test('a stage that plays again slides its last page out and its first one in, also what both show', () => {
   const { a } = model({ a: HOME });
   open([{ id: 'one', shows: ['a'], view: view() }, { id: 'two', shows: ['a'], view: view() }]);
