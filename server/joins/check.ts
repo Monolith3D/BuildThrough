@@ -30,6 +30,7 @@ function unknownParts(project: Project, graph: Graph): Problem[] {
     (j.parts ?? []).forEach((s, i) => check(s, `parts[${i}]`, j.id));
     (j.inputs ?? []).forEach((input, i) => {
       if (input.part) check(input.part, `inputs[${i}]`, j.id);
+      if (input.when) check(input.when, `inputs[${i}].when`, j.id);
       (input.stack ?? []).forEach((s, k) => check(s, `inputs[${i}].stack[${k}]`, j.id));
     });
   }

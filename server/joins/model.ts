@@ -78,6 +78,7 @@ export interface Input {
   count?: number;
   in?: string[];
   origin?: Selector;
+  when?: Selector;
   stack?: Selector[];
   carrier?: Selector;
   axis?: { dir: unknown; through: Pivot };
@@ -297,7 +298,7 @@ const isPlainNameSel = (s: Selector): boolean => s.position === undefined && s.o
 
 const FIELDS = {
   selector: ['name', 'in', 'parent', 'position', 'occ', 'count', 'side', 'seatedIn', 'along', 'with', 'supplied'],
-  input: ['part', 'result', 'count', 'in', 'origin', 'stack', 'carrier', 'axis', 'screw', 'how', 'leave', 'together', 'blind', 'held', 'short', 'threadedOnto', 'threadedInto', 'fit'],
+  input: ['part', 'result', 'count', 'in', 'origin', 'when', 'stack', 'carrier', 'axis', 'screw', 'how', 'leave', 'together', 'blind', 'held', 'short', 'threadedOnto', 'threadedInto', 'fit'],
   how: ['kind', 'dir', 'distance', 'spread', 'via', 'open', 'align', 'rock', 'thread'],
   camera: ['view', 'zoom', 'focus', 'orientationLink', 'cover', 'protected', 'reason', 'heads', 'projection'],
   join: ['id', 'verb', 'base', 'parts', 'inputs', 'motion', 'returns', 'name', 'chapter', 'walk', 'workingFrame', 'rests', 'source', 'intent', 'distance', 'operations', 'context', 'descriptor', 'initial', 'initialVisible', 'sets', 'how'],
@@ -789,6 +790,7 @@ function normalizeInput(value: unknown, where: string, problems: Problem[], join
       const r = normalizeWorkingFrame({ axis: v['dir'], pivot: v['through'], angle: 1 }, where + '.axis', problems, join);
       return r ? { dir: v['dir'], through: r.pivot } : null;
     }],
+    ['when', v => normalizeSelector(v, where + '.when', problems, join)],
     ['part', v => normalizeSelector(v, where + '.part', problems, join, { side: true, with: true })],
     ['result', nonEmpty, `${where}.result must be a join id or a branch name`],
     ['stack', v => {
@@ -1181,7 +1183,7 @@ export function forwardIdentities(graph: Pick<Graph, 'joins'>): ForwardIdentity[
 export const baseRefs = (join: Join): Ref[] => join.base ? [join.base] : [];
 export const continues = (join: Join): string | null => join.base && 'result' in join.base ? join.base.result : null;
 export function resultUses(join: Join): { result: string; role: 'base' | 'input'; index: number; choice: boolean }[] {
-  const hasChoice = (x: { count?: unknown; in?: unknown; origin?: unknown }): boolean => x.count !== undefined || x.in !== undefined || x.origin !== undefined;
+  const hasChoice = (x: { count?: unknown; in?: unknown; origin?: unknown; when?: unknown }): boolean => x.count !== undefined || x.in !== undefined || x.origin !== undefined || x.when !== undefined;
   return [
     ...(join.base && 'result' in join.base ? [{ result: join.base.result, role: 'base' as const, index: -1, choice: hasChoice(join.base) }] : []),
     ...(join.inputs ?? []).flatMap((input, i) => input.result !== undefined ? [{ result: input.result, role: 'input' as const, index: i, choice: hasChoice(input) }] : []),
