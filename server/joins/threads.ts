@@ -33,11 +33,12 @@ export function threadMeeting(library: Library | null, project: Project, seatOf:
   for (const mate of mates) {
     const part = project.occ.get(mate), at = seatOf(mate), size = part && (own ?? metricThread(part.name));
     if (!part || !at || !size || mate === mover || !boxesOverlap(seat.box, at.box, 0)) continue;
-    const boresIn = (screw: Revolved, screwAt: Seat, holder: { name: string; geomId: string }, holderAt: Seat): Bore[] => {
+    const boresIn = (screw: Revolved, screwAt: Seat, holder: { geomId: string }, holderAt: Seat): Bore[] => {
       const bores = libraryHoles(library, holder.geomId).map(h => ({ from: transformPoint(holderAt.world, h.from), to: transformPoint(holderAt.world, h.to), axis: unit(transformDir(holderAt.world, h.axis)), diameter: h.diameter }))
         .filter(h => h.diameter < NAMED_BORE * size.diameter && screwInHole(h, screw, screwAt.world));
       const cut = bores.filter(h => h.diameter < CUT_BORE * size.diameter);
-      return cut.length ? cut : declared || partners.includes(mate) || /\bnut\b/i.test(holder.name) ? bores : [];
+      const movingNut = holderAt === seat && seat.fastener?.head === null
+      return cut.length ? cut : declared || partners.includes(mate) || movingNut ? bores : []
     };
     const ends = (bores: Bore[]): number[] => bores.flatMap(h => [dot(h.from, out), dot(h.to, out)]);
     const end = (screw: Revolved, screwAt: Seat, t: number): number => dot(transformPoint(screwAt.world, add(screw.centre, scale(screw.axis, t))), out);

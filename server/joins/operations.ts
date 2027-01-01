@@ -1,3 +1,4 @@
+import { backedOut, fastenerAfter } from './fastener.ts'
 import { gathered, waitsOf, type Body as Piece } from '../../core/arrivals.ts';
 import { joined, moved } from '../../core/outlines.ts';
 import { type ScrewThread, UNKNOWN_THREAD, ease, screwProgress, screwTimeSplit, screwTurn } from '../../core/motion-progress.js';
@@ -8,7 +9,7 @@ import { BitBuilder, PartSet } from './part_set.ts';
 import { admittedOccurrences, type Occurrence, outlineOf, type Project, registrationOf, type Seat } from './project.ts';
 import { isCopy } from './repeat.ts';
 import { type Arrival, type Hinged, type Instance, type NodeModel, type SampleModel, insertionDir, stateMove } from './resolve.ts';
-import { type Fastener, type FastenerState, addTo, fastenerTransition, into, looseFastener, memoWeak, occName, pushTo, realOf, sha256 } from './util.ts';
+import { type Fastener, type FastenerState, addTo, into, looseFastener, memoWeak, occName, pushTo, realOf, sha256 } from './util.ts'
 import { type Box, type Vec3, add, boxCorners, cross, dot, growBoxBy, invertRigid, isZero, len, round, roundVec, scale, shiftBox, sub, transformDir, transformPoint, unionBox, unit } from './vec.ts';
 import { type FrameRotation, IDENTITY, matrixQuaternion, rotationAt, sameRotation, sameTransform, transformedBox, turnMatrix } from './working.ts';
 import { Snapshot, Timeline } from './timeline.ts';
@@ -364,7 +365,7 @@ export function sampleOperations(model: OperationModel, sm: SampleModel): Playba
       return walk.slice(stage.here + 1, Math.max(stage.here + 1, home?.until ?? -1)).some(id => sm.nodes.get(id)?.instances.some(inst => inst.arrivals.some(b => b.kind === 'unit' && b.occ.includes(p)
         && (!threads?.length || threads.some(q => !b.occ.includes(q) && (inst.startParts.includes(q) || inst.baseParts.includes(q) || inst.arrivals.some(c => c.order <= b.order && c.occ.includes(q))))))));
     },
-    loose: inst => fasteners.size ? fasteners.keysAt(Math.min(stage.at.fasteners, fasteners.version)).filter(p => { const f = stage.fastener(p); return f?.state === 'backed-out' && f.off && inst.partsAfter.includes(p); }).join(' ') : '',
+    loose: inst => fasteners.size ? fasteners.keysAt(Math.min(stage.at.fasteners, fasteners.version)).filter(p => backedOut(stage.fastener(p)) && inst.partsAfter.includes(p)).join(' ') : '',
     reference: parts => { const p = references.size ? parts.find(q => references.has(q)) : undefined; return p && `${sm.nodes.get(sm.owner.get(p)?.join ?? '')?.label ?? 'a reference'} (${p})`; },
   };
   const played = ({ list, books }: Play, id: string, groups: readonly number[]): (() => Operation[]) => {
@@ -478,11 +479,12 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
   const knowsTurn = (p: string): void => { if (first(`turn ${p}`)) look(at => at.turnOf(p), here().rotations.valueAt(p, turnsAt)); };
   const rotationOf = (p: string): FrameRotation | undefined => { knowsTurn(p); return here().rotations.get(p); };
   const fastener = (p: string): Fastener | undefined => { if (first(`fastener ${p}`)) look(at => at.fastener(p), here().fasteners.valueAt(p, fastenersAt)); return here().fasteners.get(p); };
-  const change = (p: string, to: (f: Fastener) => Fastener): void => {
-    const next = fastenerFact(facts, to({ ...fastener(p) }));
-    act([p, next], at => { at.fasteners.set(p, next); });
-  };
-  const without = (key: 'short' | 'off') => (f: Fastener): Fastener => { const { [key]: _gone, ...rest } = f; return rest; };
+  const change = (p: string, event: Parameters<typeof fastenerAfter>[1]): void => {
+    const before = fastener(p), after = fastenerAfter(before, event)
+    if (!after || after === before) return
+    const next = fastenerFact(facts, after)
+    act([p, next], at => { at.fasteners.set(p, next) })
+  }
   const stillWaits = (p: string): boolean => { if (first(`waits ${p}`)) look(at => at.waitsFor(p), here().waits.valueAt(p, waitsAt) !== undefined); return here().waits.has(p); };
   const placeOf = (p: string): Vec3 => stillWaits(p) ? look(at => at.waiting.get(p)?.seat) ?? ZERO : poseOf(p);
   const headed = (p: string): boolean => !!seatOf(p)?.fastener?.head;
@@ -531,7 +533,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
     const loose = inst.arrivals.some(a => a.kind === 'actuate') ? look(at => { const own = at.node.instances[n]; return own ? at.loose(own) : ''; }).split(' ').filter(Boolean) : [];
     for (const order of [...byOrder.keys()].sort((x, y) => x - y)) {
       const window = (byOrder.get(order) ?? []).sort((x, y) => x.sub - y.sub);
-      const ends: [readonly string[], Vec3, Operation['kind'], Vec3, FastenerState | undefined][] = [];
+      const ends: { one: Operation, arrival: Arrival, anchor: Vec3 }[] = []
       for (const a of window) {
         const lead = a.occ[0] ?? '';
         const seen = !!a.startLegs || (a.kind === 'unit' && !!a.unit && onBench(a.unit) && look(at => at.shownBefore(a.occ)));
@@ -554,7 +556,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
         } : offOf;
         const reference = a.kind === 'unit' || a.kind === 'actuate' ? look(s => s.reference(a.occ)) : undefined;
         const op = operationOf(sm, join, inst, a, at, poseIn, problems, nameOf, { reference, unitFrame: () => frameAt(a.unit ?? undefined), fromWhereItIs: seen, standsOff: offIn });
-        if (!op && a.kind === 'retighten') for (const p of a.occ) if (len(sub(poseOf(p), anchorAt)) <= 1e-6 && short(p)) change(p, without('short'));
+        if (!op && a.kind === 'retighten') for (const p of a.occ) if (len(sub(poseOf(p), anchorAt)) <= 1e-6 && short(p)) change(p, { move: a, offset: ZERO })
         if (!op) continue;
         if (op.stack) operationParts.set(op, a.occ.map(partOf).sort().join('+'));
         if ((a.kind === 'unit' || a.kind === 'actuate') && a.occ.some(p => !sameTransform(rotationOf(p), rotationOf(lead)))) {
@@ -601,7 +603,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
           const last = op.phases[op.phases.length - 1];
           if (last) op.phases[op.phases.length - 1] = { ...last, to: { ...last.to, offset: add(last.to.offset, inPlace) }, label: 'put in, held out of its thread' };
           op.end = { ...op.end, offset: add(op.end.offset, inPlace) };
-          for (const p of op.movers) change(p, f => ({ ...f, state: 'held', off: inPlace }));
+          for (const p of op.movers) change(p, { carried: inPlace })
         }
         const reachesThread = (p: string): boolean => a.kind === 'unit' && fastener(p)?.state === 'held' && homeLater(p) && (!fastener(p)?.threads?.length || receiverPresent(p, a));
         const standing = carries(a) ? op.movers.filter(p => !!fastener(p) && (!!stands(p, 'held') || (riding && !!stands(p, 'backed-out')) || reachesThread(p))) : [];
@@ -629,7 +631,7 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
           }
           held.end = { ...held.end, offset: add(held.end.offset, outAt(held.end)) };
           held.start = held.phases[0]?.from ?? held.start;
-          for (const p of movers) if (!short(p)) change(p, f => ({ ...f, off: outAt(held.end) }));
+          for (const p of movers) change(p, { carried: outAt(held.end) })
           return held;
         });
         if (standing.length) op.movers = op.movers.filter(p => !standing.includes(p));
@@ -651,14 +653,6 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
           }
           retainedThreadContact(one, sm);
           list.push(one);
-          for (const p of one.movers) if (a.short && !a.unit) change(p, f => ({ ...f, short: sub(one.end.offset, one.frame) }));
-          else if (((a.kind === 'push' && !a.unit) || a.kind === 'unscrew') && short(p)) change(p, without('short'));
-          if (a.kind === 'actuate' || a.kind === 'retighten') for (const p of one.movers) {
-            const f = fastener(p);
-            if (!f?.short) continue;
-            const o = a.kind === 'actuate' ? add(f.short, sub(one.end.offset, one.start.offset)) : sub(one.end.offset, anchorAt);
-            change(p, len(o) <= 1e-6 ? without('short') : was => ({ ...was, short: o }));
-          }
           const turned = new Map<FrameRotation | undefined, FrameRotation | undefined>(), turns: [string, FrameRotation | undefined][] = [];
           for (const p of one.movers) {
             const was = one.rotations?.get(p);
@@ -666,18 +660,21 @@ function draftJoin(model: Drafting, { join, teaching }: Pick<Written, 'join' | '
             turns.push([p, turned.get(was)]);
           }
           act(turns, s => { for (const [p, to] of turns) s.turn(p, to); });
-          ends.push([one.movers, one.end.offset, one.kind, one.frame, fastenerTransition(a)]);
+          ends.push({ one, arrival: a, anchor: anchorAt })
         }
       }
-      for (const [movers, , kind] of ends) if (kind === 'actuate') for (const p of loose) if (!movers.includes(p) && fastener(p)?.state === 'backed-out' && fastener(p)?.off) change(p, f => ({ ...f, leftBehind: true }));
-      for (const [movers, end, kind, seat, state] of ends) {
+      for (const { one } of ends) if (one.kind === 'actuate') for (const p of loose) if (!one.movers.includes(p)) change(p, { stayed: true })
+      for (const { one, arrival: move, anchor } of ends) {
+        const { movers, end: { offset: end } } = one
         act([movers, end], s => {
           for (const p of movers) {
             s.poses.set(p, end);
             s.waits.delete(p);
           }
         });
-        for (const p of movers) if (state || (kind === 'retighten' && fastener(p)?.off) || kind === 'unscrew') change(p, f => ({ ...(kind === 'retighten' ? without('off')(f) : f), ...(state ? { state } : {}), ...(kind === 'unscrew' ? { off: sub(end, seat) } : {}) }));
+        const offset = sub(end, move.kind === 'retighten' ? anchor : one.frame)
+        const travel = move.kind === 'actuate' ? { travel: sub(end, one.start.offset) } : {}
+        for (const p of movers) change(p, { move, offset, ...travel })
       }
     }
   });

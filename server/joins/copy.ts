@@ -4,7 +4,7 @@ import { Refused, dimensionValues, presentationOf, type Graph, type Problem } fr
 import type { Guide, GuidePage } from '../../core/guide.ts';
 import { readList } from '../../core/guide-lists.ts';
 import { into, isRecord, occName } from './util.ts';
-import { registryRow, rowFolder, type Project } from './project.ts';
+import { hardwareOf, registryRow, rowFolder, rulesForProject, type Project } from './project.ts'
 import { folderName } from '../project_files.ts';
 import type { GraphModel } from './resolve.ts';
 
@@ -17,6 +17,8 @@ export interface CopyContext {
   configurationWords?: readonly string[];
   dimensionValues?: readonly number[]
   partNames?: Record<string, string>;
+  hardware?: ReadonlySet<string>
+  supplies?: ReadonlySet<string>
   occurrenceNames?: Record<string, string>;
   partNameScope?: readonly string[]
 }
@@ -39,10 +41,12 @@ const offence = (rule: CopyRule, value: string, where: CopyOffence['where'], sug
   code: 'COPY_INVALID', rule, value, where, suggestion, message, alternatives: [suggestion],
 });
 
+const accessory = (ctx: CopyContext, id: string): boolean => !!(ctx.hardware?.has(id) || ctx.supplies?.has(id))
+
 function partTypeMismatch(label: string, parts: string[], action: string): boolean {
   const core = (s: string): string => normalized(cleanDisplayName(s).replace(new RegExp(status.source, 'gi'), '').replace(/^\d+x\s*/i, ''));
   const named = core(label);
-  const structural = parts.map(core).filter(n => !/\b(?:m\d|screw|bolt|nut|washer|insert|shim|pin|clip|tape|vhb|ptfe)\b/i.test(n));
+  const structural = parts.map(core)
   const type = (s: string): string => s.split(' ').filter(t => !/^[a-z]$|^\d/.test(t)).at(-1) ?? s;
   return !!named && !normalized(action).includes(named) && structural.includes(named) && structural.some(n => type(n) !== type(named));
 }
@@ -81,12 +85,21 @@ export function effectiveCopyContext(dataset: string, generated: Record<string, 
 }
 
 export function copyContext(project: Project, model?: GraphModel): CopyContext {
+  const hardware = hardwareOf(project), rules = rulesForProject(project)
+  const hardwareGeometry = new Set([...project.occ.values()].filter(o => hardware.has(o.occId)).map(o => o.geomId))
+  const lengths = object(rules?.sized?.['lengths'])
+  const supplies = new Set<string>()
+  for (const [id, part] of project.occ) {
+    const name = rules?.alias(part.name) ?? part.name
+    if (hardwareGeometry.has(part.geomId) || object(lengths[name])['supply']) supplies.add(id)
+  }
   const words = new Set(project.space.axes.flatMap(a => a.values));
   for (const sample of project.samples) for (const kv of sample.evaluation.split(',')) {
     for (const token of (kv.split('=')[1] ?? '').split(/[_-]/)) if (token && !/^\d+$/.test(token)) words.add(token);
   }
   return {
     datasetNames: [project.dataset], configurationWords: [...words], dimensionValues: dimensionValues(project.space),
+    hardware, supplies,
     occurrenceNames: Object.fromEntries([...project.occ].map(([id, o]) => [id, o.name])),
     ...(model ? { partNameScope: [...new Set(model.samples.flatMap(sm => [...sm.owner.keys()]).map(id => project.occ.get(id)?.name).filter((name): name is string => name !== undefined))] } : {})
   };
@@ -162,6 +175,7 @@ export function validateCopy(guide: Guide, context: CopyContext = {}, builds: re
   };
   const keysOf = (list: number): string[] => readList(guide.lists[list] ?? []).map(at => { const part = guide.parts[at]; return typeof part === 'string' ? part : part?.[0] ?? ''; });
   const scope = ctx.partNameScope === undefined ? null : new Set(ctx.partNameScope), names = new Map(Object.entries(ctx.occurrenceNames ?? {}).map(([id, name]) => ['occ|' + id.replace(/^occ\|/, ''), ctx.partNames?.[name] ?? name]));
+  const hardware = (key: string): boolean => key.startsWith('occ|') && !!ctx.hardware?.has(key.slice(4))
   guide.atoms.forEach(([, name], i) => { check(name, { path: `atoms[${i}].name` }, true, 'name', true); });
   for (const [raw, name] of Object.entries(ctx.partNames ?? {})) if (!scope || scope.has(raw)) check(name, { path: `partNames[${JSON.stringify(raw)}]` }, true, 'callout', true);
   for (const name of new Set(Object.values(ctx.occurrenceNames ?? {}))) if ((!scope || scope.has(name)) && !Object.hasOwn(ctx.partNames ?? {}, name)) check(name, { path: `parts[${JSON.stringify(name)}].displayName` }, true, 'text', true);
@@ -176,19 +190,23 @@ export function validateCopy(guide: Guide, context: CopyContext = {}, builds: re
       if (move.name !== undefined) into(carts, `${move.cart ?? ''}|${move.name}`, () => ({ label: move.name as string, cart: move.cart ?? '', parts: [] })).parts.push(...keysOf(move.of));
     });
     for (const { label, cart, parts } of carts.values()) {
-      const named = [...new Set(parts.flatMap(part => names.get(part) ?? []))];
+      const named = [...new Set(parts.flatMap(part => accessory(ctx, part.slice(4)) ? [] : names.get(part) ?? []))]
       if (!parts.every(part => part.startsWith('occ|')) || !partTypeMismatch(label, named, normalized(page.title))) continue;
       const at = { ...where, path: `${path}.carts[${JSON.stringify(cart)}]`, callout: label }, suggestion = `Name the whole unit held in this step. Its members include ${named.join(', ')}.`;
       out.push(offence('UNIT_LABEL', label, at, suggestion, `${at.path}: ${JSON.stringify(label)} names one part of a mixed unit. ${suggestion}`));
     }
   });
-  const moveLabel = (name: string): string => /^M\d.*\b(?:SHCS|BHCS|FHCS)\b/i.test(name) ? 'fastener' : name;
-  const movesOf = (page: GuidePage): { names: string; parts: string[] } => {
+  const movesOf = (page: GuidePage, other: GuidePage) => {
+    const otherHasCallout = other.moves?.some(m => m.name)
     const parts = (page.moves ?? []).flatMap(move => keysOf(move.of));
-    const labels = (page.moves ?? []).flatMap(move => move.name ? [moveLabel(move.name)] : keysOf(move.of).flatMap(part => {
-      const own = names.get(part);
-      return own ? [moveLabel(own)] : [];
-    }));
+    const labels = (page.moves ?? []).flatMap(move => {
+      const keys = keysOf(move.of)
+      if (move.name && (otherHasCallout || !move.how?.screw || !keys.length || !keys.every(hardware))) return ['name:' + move.name]
+      return keys.flatMap(key => {
+        const name = names.get(key)
+        return hardware(key) ? ['hardware'] : name ? ['name:' + name] : []
+      })
+    })
     return { names: [...new Set(labels)].sort().join('|'), parts };
   };
   const repeated = new Set<number>(), seen = new Set<string>();
@@ -197,7 +215,7 @@ export function validateCopy(guide: Guide, context: CopyContext = {}, builds: re
     if (!page || !before || seen.has(pair)) return;
     seen.add(pair);
     if (repeated.has(at) || !normalized(page.title) || normalized(page.title) !== normalized(before.title) || (page.follows && page.stage === before.stage)) return;
-    const now = movesOf(page), was = movesOf(before);
+    const now = movesOf(page, before), was = movesOf(before, page)
     if (now.names && now.names === was.names && !now.parts.some(part => was.parts.includes(part))) return;
     repeated.add(at);
     const where = { path: `pages[${at}].title`, stage: guide.stages[page.stage]?.label ?? '', step: page.id }, suggestion = 'Give the next physical action a distinct title, or mark a further leg of this operation with continues: true.';
@@ -249,7 +267,7 @@ export function authoredCopyOffences(request: unknown, project: Project, graph?:
       if (prior && graph && JSON.stringify(relevant(graph, prior)) === JSON.stringify(relevant(model.graph, join))) continue;
       for (const sample of model.samples) {
         const node = sample.nodes.get(id);
-        const parts = [...new Set((node?.instances ?? []).flatMap(i => i.partsAfter).map(nameOf))];
+        const parts = [...new Set((node?.instances ?? []).flatMap(i => i.partsAfter).filter(p => !accessory(ctx, p)).map(nameOf))]
         if (!partTypeMismatch(join.name, parts, stepTitle)) continue;
         const where = { path: `joins[${JSON.stringify(id)}].name`, step: stepTitle, stage: node?.chapter ?? '' };
         const suggestion = `Name the complete unit held in this operation. Its members include ${parts.join(', ')}.`;

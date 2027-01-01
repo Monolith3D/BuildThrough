@@ -1,6 +1,7 @@
 // A screw from the moment it is put in by hand until it clamps: what it may touch on the way, what carries it, what it
 // holds while it is tight, and where a later push or retighten drives it from.
 import assert from 'node:assert/strict';
+import { fastenerAfter } from '../../server/joins/fastener.ts'
 import path from 'node:path';
 import { test } from 'node:test';
 import { must } from '../../server/checked.ts';
@@ -161,3 +162,35 @@ test('screws loosened or tightened in batches are taught one view each, and with
   assert.deepEqual(['unscrew', 'retighten'].map(made(each, taught)), [['Work on the first end', 'Work on the second end'], ['Work on the first end', 'Work on the second end']]);
   for (const parts of [both, each]) assert.deepEqual(made(parts, { title: 'Tighten both' })('retighten'), ['Tighten both']);
 });
+
+test('earlier fastener states survive a push, a withdrawal and a move that leaves the screw behind', () => {
+  const screw = { kind: 'screw', screw: true, unit: null } as const
+  const started = fastenerAfter(undefined, { move: { ...screw, short: 5 }, offset: [0, 0, 5] })
+  const advanced = fastenerAfter(started, { move: { ...screw, kind: 'actuate', screw: false }, travel: [0, 0, -3], offset: [0, 0, 2] })
+  const seated = fastenerAfter(advanced, { move: { ...screw, kind: 'push' }, offset: [0, 0, 0] })
+  const loose = fastenerAfter(seated, { move: { ...screw, kind: 'unscrew' }, offset: [0, 0, 3] })
+  const stayed = fastenerAfter(loose, { stayed: true })
+  const home = fastenerAfter(stayed, { move: { ...screw, kind: 'retighten' }, offset: [0, 0, 0] })
+  assert.deepEqual(started, { short: [0, 0, 5] })
+  assert.deepEqual(advanced, { short: [0, 0, 2] })
+  assert.deepEqual(seated, { state: 'driven' })
+  assert.deepEqual(loose, { state: 'backed-out', off: [0, 0, 3] })
+  assert.deepEqual(stayed, { ...loose, leftBehind: true })
+  assert.deepEqual(home, { state: 'driven', leftBehind: true })
+})
+
+test('after carrying a short screw the resolver and playback agree on the remaining push', () => {
+  const p = design('carried-short', { ...threaded, frame: box([-10, -10, -12], [10, 10, -8]) })
+  for (const advance of [4, 10]) {
+    const sm = sampleOf(modelOf(p, [
+      put('receiver', 'screw', { kind: 'place', dir: '+z', distance: 30 }, { short: 10 }),
+      carry('install', 'put', '+x', 30),
+      slide('advance', 'install', 'screw', '-z', advance, { returns: false }),
+      on('home', 'push', 'advance', 'screw')
+    ]))
+    assert.deepEqual(codes(sm.problems.filter(x => !x.warning)), advance === 10 ? ['NOT_SHORT home'] : [])
+    assert.equal(sm.nodes.get('home')?.instances[0]?.arrivals[0]?.distance, 10 - advance)
+    assert.deepEqual(went(own(sm, 'advance', 'screw')), [[0, 0, 10], [0, 0, 10 - advance]])
+    if (advance < 10) assert.deepEqual(went(own(sm, 'home', 'screw')), [[0, 0, 6], HOME])
+  }
+})

@@ -12,7 +12,7 @@ import type { Graph } from '../../server/joins/model.ts';
 import { IDENTITY } from '../../server/joins/working.ts';
 import type { Box } from '../../server/joins/vec.ts';
 
-function fixture(together = false) {
+function fixture(together = false, hardwareSuffix?: string) {
   const boxes: Record<string, Box> = {
     support: { min: [-10, -10, -2], max: [10, 10, 0] },
     keeper: { min: [-1, -1, 0], max: [1, 1, 1] },
@@ -24,6 +24,14 @@ function fixture(together = false) {
     key: 'occ|' + id, occId: id, geomId: id, name: names[id] ?? id, path: [id], scope: [], world: IDENTITY,
     box, local: box, center: [(box.min[0] + box.max[0]) / 2, 0, (box.min[2] + box.max[2]) / 2], fastener: null, deflection: null,
   }]));
+  if (hardwareSuffix) {
+    for (const id of ['slider', 'block']) {
+      const part = occ.get(id)
+      assert.ok(part)
+      part.name += '__' + hardwareSuffix
+      part.fastener = { axis: [0, 0, 1], head: [0, 0, 1] }
+    }
+  }
   const samples: Sample[] = ['narrow', 'wide'].map(kind => {
     const ids = new Set(['support', 'keeper', ...(together ? ['slider', 'block'] : [kind === 'narrow' ? 'slider' : 'block'])]);
     return { key: kind, params: { kind }, family: kind, label: kind, code: kind, evaluation: 'kind=' + kind,
@@ -94,3 +102,26 @@ test('a copies step with no source or represented copy is absent in that configu
   assert.equal(states.get('js_fit_copies')?.represented?.length,0);
   assert.equal(states.get('js_fit_copies')?.active,false);
 });
+
+test('renaming hardware in CAD leaves the compiled guide and findings alone', () => {
+  const compile = (suffix: string) => {
+    const { project, graph } = fixture(true, suffix)
+    const model = buildModel(project, graph), { guide, builds, errors } = compileGraph(model)
+    const findings = validateCopy(guide, copyContext(project, model), builds)
+    assert.deepEqual(errors, [])
+    assert.ok(!findings.some(p => p.rule === 'REPEATED_TITLE'))
+    return { guide, findings, problems: model.samples.map(s => s.problems) }
+  }
+  assert.deepEqual(compile('M3 SHCS'), compile('Plain'))
+})
+
+test('a hinge keeps its label with a pin cut from stock and a second occurrence of measured hardware', async () => {
+  const { design, box, projectFile } = await import('./joins_boxes.support.ts')
+  const project = design([box('hinge', 'Hinge'), box('pin', 'Sleeve'), box('other', 'Item'), { ...box('measured', 'Item'), axis: [0, 0, 1] }])
+  const guide = guideOf([{ id: 'one', title: 'Hang the door', stage: 'Door', shows: ['occ|hinge', 'occ|pin', 'occ|other'],
+    moves: [{ of: 1, start: 0, ms: 500, name: 'Hinge', cart: 'unit' }] }])
+  const mismatches = () => validateCopy(guide, copyContext(project)).filter(p => p.rule === 'UNIT_LABEL')
+  assert.equal(mismatches().length, 1)
+  projectFile('bom_rules.json', { aliases: { Sleeve: 'Cut' }, sized: { lengths: { Cut: { mm: 24, supply: 'Tube' } } } })
+  assert.deepEqual(mismatches(), [])
+})

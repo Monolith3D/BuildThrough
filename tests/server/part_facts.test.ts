@@ -150,6 +150,52 @@ test('a project says which of its parts are fasteners, and the join engine can s
     assert.equal(dirDoc.format, DIRECTIONAL_FACTS_FORMAT);
     assert.deepEqual(dirDoc.geometries['geo_insert']?.trailing, [0, 0, 1]);
 
+    const original = fs.readFileSync(factsPath, 'utf8')
+    const check = (status: number) => {
+      stdout = ''
+      assert.equal(partFacts('--check'), status, stdout)
+      return stdout
+    }
+    check(0)
+    assert.equal(partFacts('--check', '--neither', '*'), 2)
+    assert.equal(fs.readFileSync(factsPath, 'utf8'), original)
+    const geometries = { ...factsDoc.parts.fasteners.geometries, geo_lost: { axis: [0, 0, 0], head: null }, geo_screw: { axis, head: [0, 1, 0] } }
+    const members = [{ occ: 'occ|occ_bracket', role: 'fastener' }, { occ: 'lost', role: 'clamped' }]
+    const connections = { format: 'monolith-connections-v1', dataset: 'screw-demo', connections: [{ id: 'joint', kind: 'fastens', status: 'verified', members }] }
+    const broken = { ...factsDoc, connections, parts: { fasteners: { ...factsDoc.parts.fasteners, geometries } } }
+    fs.writeFileSync(factsPath, JSON.stringify(broken))
+    const reported = check(1)
+    for (const field of ['geo_lost names no CAD geometry', 'geo_lost.axis', 'geo_screw.head', 'needs a fastener axis for geo_bracket', 'occ names no CAD occurrence']) assert.ok(reported.includes(field), reported)
+    assert.deepEqual(JSON.parse(fs.readFileSync(factsPath, 'utf8')), broken)
+    fs.writeFileSync(factsPath, original)
+    const sizing = path.join(modelDir, 'sizing.json'), seats = path.join(modelDir, 'step_seats.json')
+    const rule = { station: 'support' }, size = { schema: 1, baselineMm: 100, containers: {}, parts: { occ_bracket: rule } }
+    const matrix = path.join(modelDir, 'decision_matrix.json'), tree = fs.readFileSync(matrix, 'utf8')
+    const seat = { file: 'support.step', matrix: identity, matched: 1, rowParts: 1, fileParts: 1 }
+    const placements = { schema: 1, toleranceMm: 0.1, seats: { support: seat } }
+    fs.writeFileSync(matrix, JSON.stringify({ rows: [{ id: 'support' }] }))
+    fs.writeFileSync(sizing, JSON.stringify(size))
+    fs.writeFileSync(seats, JSON.stringify(placements))
+    check(0)
+    fs.writeFileSync(sizing, JSON.stringify({ ...size, baselineMm: -10, parts: { missing: { member: {} } } }))
+    fs.writeFileSync(seats, JSON.stringify({ ...placements, seats: { gone: { ...seat, matrix: identity.map(x => x * 2) } } }))
+    const stale = check(1)
+    for (const field of ['baselineMm', 'missing.member.lengthMm', 'missing names no CAD occurrence', 'gone names no decision row', 'gone.matrix']) assert.ok(stale.includes(field), stale)
+    fs.unlinkSync(sizing)
+    fs.unlinkSync(seats)
+    fs.writeFileSync(matrix, tree)
+    const recipe = path.join(modelDir, 'size_recipe.json')
+    for (const id of ['occ_bracket', 'missing']) {
+      fs.writeFileSync(recipe, JSON.stringify({
+        format: 'monolith-size-recipe-v1', axis: 'size', families: { small: { tree: 'base', size: { x: 1 } } },
+        stretch: { box: { small: { min: [0, 0, 0], max: [1, 1, 1] } }, hold: { x: 'min', y: 'mid', z: 'max' }, grow: { x: { x: 1 } } },
+        parts: { small: { [id]: { x: 'min', y: 'mid', z: 'max' } } }
+      }))
+      if (id === 'missing') assert.match(check(1), /parts\.small\.missing names no CAD occurrence/)
+      else check(0)
+    }
+    fs.unlinkSync(recipe)
+
     // Existing connections, their float formatting and what was said survive the next run.
     const priorRaw = JSON.stringify({
       ...factsDoc,

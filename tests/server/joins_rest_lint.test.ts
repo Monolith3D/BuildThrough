@@ -1,7 +1,10 @@
 // The rest lint (rest_lint.ts readRests) on a synthetic camera rig and mesh library, and the measure it rests on: the
 // settled footprint of each face.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'node:test'
+import fs from 'node:fs'
+import path from 'node:path'
+import { root } from './joins_boxes.support.ts'
 import { faceFootprints, footprint, hullArea, readRests, viewJoinFacts } from '../../server/joins/rest_lint.ts';
 import type { RestRig, ViewJoinFacts } from '../../server/joins/rest_lint.ts';
 import type { GraphModel } from '../../server/joins/resolve.ts';
@@ -100,7 +103,7 @@ test('a lone printed part resting on its print build-plate orientation is accept
 
   assert.equal(printPlateFaceOf([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]), 'BOTTOM');
   assert.equal(printPlateFaceOf([[0, 0, 1, 0], [0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1]]), 'LEFT');
-  assert.equal(isPrintedPart({ dataset: 'synthetic', root: '/nonexistent' }, 'Printed_Corner_Bracket'), true);
+  assert.equal(isPrintedPart({ dataset: 'synthetic', root: '/nonexistent' }, 'Printed_Corner_Bracket'), false)
   assert.equal(isPrintedPart({ dataset: 'synthetic', root: '/nonexistent' }, 'Steel_Rail_200'), false);
 });
 
@@ -173,7 +176,10 @@ test('viewJoinFacts computes bench chains, grounding, reasons, and lonePrintedFa
     key: 'B',
     seat: (id: string) => id === 'p1' ? makeOcc('p1', 'Printed_Bracket', ident) : occ.get(id),
   } as unknown as Sample;
-  const project = { dataset: 'synthetic', root: '/nonexistent', occ, connections: [], connectionsOf: new Map() } as unknown as Project;
+  const folder = path.join(root, 'variants', 'projects', 'synthetic')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'bom_rules.json'), JSON.stringify({ categories: { default: 'metal', rules: [{ cat: 'printed', namePattern: '^Printed_' }] } }))
+  const project = { dataset: 'synthetic', root, occ, connections: [], connectionsOf: new Map() } as unknown as Project
 
   const joins = [
     { id: 'ref', verb: 'reference', chapter: 'C1' },

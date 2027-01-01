@@ -5,7 +5,6 @@ import path from 'node:path';
 import { narrationDuplicateTarget, narrationPatternId, sceneTarget } from '../../core/narration-identity.js';
 import { projectFile } from '../project_files.ts';
 import type { Project, Sample } from './project.ts';
-import type { Arrival } from './resolve.ts';
 import type { Vec3 } from './vec.ts';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -116,8 +115,6 @@ export interface Fastener {
   declared?: { mate: string; axis: Vec3 };
   short?: Vec3
 }
-export const fastenerTransition = (a: Pick<Arrival, 'kind' | 'held' | 'screw' | 'short' | 'unit'>): FastenerState | undefined =>
-  a.kind === 'unscrew' ? 'backed-out' : a.kind === 'retighten' ? 'driven' : a.held ? 'held' : a.screw && a.kind !== 'unit' && (!a.short || a.unit) ? 'driven' : undefined;
 export const looseFastener = (state: FastenerState | undefined): boolean => state === 'held' || state === 'backed-out';
 export function threadPartners(project: Project, fastener: string): string[] {
   const partners = new Set<string>();

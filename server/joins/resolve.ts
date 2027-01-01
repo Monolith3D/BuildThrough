@@ -1,3 +1,4 @@
+import { backedOut, fastenerAfter } from './fastener.ts'
 import { listKey, type ShapedNode, shapeText } from './shape.ts';
 import { admittedOccurrences, bodiesOf, cadOf, hardwareOf, modelsAt, outlineOf, sampleHasOccurrence, type Connection, type Occurrence, type Project, type Sample, type Seat, registrationOf } from './project.ts';
 import { asOne, AT_ONCE, boltsOf, GAP_MM, inTheWay, mustGoFirst, oneByOne, type Body as Piece } from '../../core/arrivals.ts';
@@ -12,7 +13,7 @@ import { transformedBox, turnMatrix, type FrameRotation } from './working.ts';
 import { createBeatPlanner, displacedOf, presentOf, sampleOperations, type Operation, type Playback, type PlayFacts, type SegmentOf, type Written } from './operations.ts';
 import { must, numAt } from '../checked.ts';
 import { threadMeeting } from './threads.ts';
-import { addTo, fastenerTransition, into, isRecord, isStandIn, keepNew, looseFastener, memoWeak, occName, pushTo, realOf, sha256, smartDescriptor, smartExists, smartTarget, standInId, threadPartners, tooOld, toolOf, type FastenerState } from './util.ts';
+import { addTo, into, isRecord, isStandIn, keepNew, looseFastener, memoWeak, occName, pushTo, realOf, sha256, smartDescriptor, smartExists, smartTarget, standInId, threadPartners, tooOld, toolOf, type Fastener } from './util.ts'
 import { copiesFrom, copiesOf, freshCopies, type Copies, type JoinCopies, type KnownCopies } from './repeat.ts';
 import { GuideState, guideSteps, planBeats, playedArrivals, playsIn, stepPlanOf, stepStates, type GuideStep, type StepPlan, type StepState } from './guide.ts';
 import { BitBuilder, occTable, partsListed, sharingParts, spansOverlap, type PartSet, type PartTable } from './part_set.ts';
@@ -326,15 +327,31 @@ const toolSampleOf = (given: Sample): Sample => {
   sample.seat = id => given.seat(realOf(id));
   return sample;
 };
-interface StandingState { positions: Map<string, Vec3>; short: Map<string, boolean>; turned: Set<string> }
+interface AssemblyState {
+  positions: Map<string, Vec3>
+  fasteners: Map<string, Fastener>
+  staged: Set<string>
+  turned: Set<string>
+}
 interface Step { order: number; occ: readonly string[]; set: PartSet; first: number; unit: boolean }
 type PastArrival = Pick<Arrival, 'kind' | 'order' | 'occ' | 'unit' | 'held' | 'screw' | 'short'> & { into?: Vec3 | null; moved?: Pick<Arrival, 'dir' | 'distance'> };
 interface PastWork { join: Pick<Join, 'id' | 'verb' | 'motion' | 'returns'> & { partly: boolean }; inst: Pick<Instance, 'id' | 'origin' | 'startParts' | 'baseParts' | 'partsAfter'> & { arrivals: PastArrival[] } }
 const pastWork = ({ id, verb, motion, returns, parts }: Join, { arrivals, ...inst }: Instance): PastWork => ({
   join: { id, verb, ...(motion ? { motion } : {}), ...(returns !== undefined ? { returns } : {}), partly: !!parts?.length },
-  inst: { id: inst.id, origin: inst.origin, startParts: inst.startParts, baseParts: inst.baseParts, partsAfter: inst.partsAfter, arrivals: arrivals.map(({ kind, order, occ, unit, held, screw, short, ...a }, i) => ({ kind, order, occ, unit, screw, ...(held !== undefined ? { held } : {}), ...(short !== undefined ? { short, into: rawInsertionDir(arrivals[i] as Arrival) } : {}), ...(kind === 'actuate' ? { moved: { dir: a.dir, distance: a.distance } } : {}) })) },
+  inst: { id: inst.id, origin: inst.origin, startParts: inst.startParts, baseParts: inst.baseParts, partsAfter: inst.partsAfter, arrivals: arrivals.map(({ kind, order, occ, unit, held, screw, short, ...a }, i) => ({ kind, order, occ, unit, screw, ...(held !== undefined ? { held } : {}), ...(short !== undefined ? { short, into: rawInsertionDir(arrivals[i] as Arrival) } : {}), ...(kind === 'actuate' || kind === 'unscrew' ? { moved: { dir: a.dir, distance: a.distance } } : {}) })) },
 });
-interface UnitPast extends PastWork { state: number; turn: number; place: number; prev: UnitPast | undefined; units: UnitPast[]; start: PartSet; base: PartSet; steps: Step[]; fastenings: { occ: readonly string[]; state: FastenerState }[]; standing?: StandingState; history?: { state: number; units: readonly UnitPast[] } }
+interface UnitPast extends PastWork {
+  state: number
+  turn: number
+  place: number
+  prev: UnitPast | undefined
+  units: UnitPast[]
+  start: PartSet
+  base: PartSet
+  steps: Step[]
+  assembly?: AssemblyState
+  history?: { state: number, units: readonly UnitPast[] }
+}
 interface Behind { state: number; own: UnitPast | undefined; history: readonly UnitPast[]; joined: readonly UnitPast[] }
 
 const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -380,38 +397,57 @@ function grow({ kept: { lists, state } }: Ctx, base: readonly string[], added: r
   return grown.list;
 }
 
-function standingOf(project: Project, unit: UnitPast | undefined): StandingState {
-  if (!unit) return { positions: new Map(), short: new Map(), turned: new Set() };
-  return unit.standing ??= (() => {
-    const { positions, short, turned } = standingOf(project, unit.prev), st: StandingState = { positions: new Map(positions), short: new Map(short), turned: new Set(turned) }, { join, inst } = unit;
-    for (const a of inOrder(inst.arrivals)) {
-      const intoDir = a.into;
-      if (intoDir) for (const q of a.occ) {
-        st.short.set(q, !a.unit);
-        st.positions.set(q, scale(intoDir, a.short ?? 0));
-      }
-      else if (a.kind === 'push') { for (const q of a.occ) if (st.short.delete(q)) st.positions.delete(q); }
-      else if (a.kind === 'retighten') {
-        for (const q of a.occ) if (st.short.get(q)) {
-          const [thread, ...more] = threadPartners(project, q);
-          st.short.set(q, false);
-          st.positions.set(q, (!more.length && thread && st.positions.get(thread)) || [0, 0, 0]);
-        }
-      }
-      else if (a.kind === 'actuate' && join.returns === false) for (const q of a.occ) {
-        const at = join.motion?.kind === 'translate' && a.moved?.dir && !st.turned.has(q) ? add(st.positions.get(q) ?? [0, 0, 0], scale(a.moved.dir, a.moved.distance)) : null;
-        if (!at) {
-          st.positions.delete(q);
-          st.turned.add(q);
-        }
-        else {
-          st.positions.set(q, at);
-          if (len(at) <= 1e-6 && st.short.has(q)) st.short.set(q, false);
-        }
-      }
+function assemblyAt(project: Project, unit: UnitPast | undefined): AssemblyState {
+  if (!unit) return { positions: new Map(), fasteners: new Map(), staged: new Set(), turned: new Set() }
+  if (unit.assembly) return unit.assembly
+  const prior = assemblyAt(project, unit.prev), { join, inst } = unit
+  const positions = new Map(prior.positions), turned = new Set(prior.turned)
+  const fasteners = new Map(prior.fasteners), staged = new Set(prior.staged)
+  for (const child of unit.units) {
+    const carried = assemblyAt(project, child)
+    for (const [p, f] of carried.fasteners) fasteners.set(p, f)
+    for (const [p, position] of carried.positions) positions.set(p, position)
+    for (const p of carried.staged) staged.add(p)
+    for (const p of carried.turned) turned.add(p)
+  }
+  for (const move of inOrder(inst.arrivals)) {
+    const delta = move.moved?.dir && scale(move.moved.dir, move.moved.distance)
+    if (move.kind === 'actuate') for (const [p, f] of fasteners) {
+      if (backedOut(f) && !move.occ.includes(p) && inst.partsAfter.includes(p)) fasteners.set(p, fastenerAfter(f, { stayed: true }) ?? f)
     }
-    return st;
-  })();
+    for (const p of move.occ) {
+      const before = fasteners.get(p)
+      let offset: Vec3 = [0, 0, 0], travel: Vec3 | undefined
+      if (move.into) {
+        offset = scale(move.into, move.short ?? 0)
+        staged.add(p)
+        positions.set(p, offset)
+      } else if (move.kind === 'push' && staged.delete(p)) positions.delete(p)
+      else if (move.kind === 'unscrew' && delta) {
+        offset = delta
+        if (before?.short) {
+          staged.delete(p)
+          positions.delete(p)
+        }
+      } else if (move.kind === 'retighten' && before?.short) {
+        const [thread, ...more] = threadPartners(project, p)
+        const receiver = !more.length && thread && positions.get(thread)
+        positions.set(p, receiver || offset)
+      } else if (move.kind === 'actuate' && join.returns === false) {
+        if (join.motion?.kind === 'translate' && delta && !turned.has(p)) {
+          travel = delta
+          positions.set(p, add(positions.get(p) ?? [0, 0, 0], travel))
+        } else {
+          positions.delete(p)
+          turned.add(p)
+        }
+      }
+      const after = fastenerAfter(before, { move, offset, ...(travel ? { travel } : {}) })
+      if (after) fasteners.set(p, after)
+    }
+  }
+  unit.assembly = { positions, fasteners, staged, turned }
+  return unit.assembly
 }
 
 const unitIds = new WeakMap<UnitPast, number>();
@@ -430,7 +466,6 @@ function recordNode({ project, kept: { pasts, state, units: known } }: Shared, a
     const unit = oneOf(memoWeak(pasts, inst, () => []), was => was.prev === prev && sameList(was.units, units), () => into(known, pastKey(work, place, prev, units), () => ({
       ...work, state: 0, turn, place, prev, units, start: partsListed(inst.startParts, table), base: partsListed(inst.baseParts, table),
       steps: inst.arrivals.flatMap(({ kind, order, occ }) => kind === 'actuate' || kind === 'unscrew' || kind === 'retighten' ? [] : [{ order, occ, set: partsListed(occ, table), first: table.tryId(occ[0] ?? ''), unit: kind === 'unit' && occ.length >= 2 }]),
-      fastenings: inOrder(inst.arrivals).flatMap(a => { const state = fastenerTransition(a); return state ? [{ occ: a.occ, state }] : []; }),
     })), state);
     unit.turn = turn;
     at.past.set(inst.id, unit);
@@ -470,8 +505,11 @@ function cargoOf(ctx: Ctx, inst: Instance, moving: readonly string[], motion?: M
   const inUnit: Test = p => is(p, UNIT), moves: Test = p => is(p, MOVER), isFixed: Test = p => ((flags[p] as number) & (UNIT | MOVER)) === UNIT, linksOf = (p: number): readonly Link[] => links[p] ?? [];
   const pivots = pivotPairs(ctx, inst, new Set(moving), motion), pivoted = (link: Link, a: number, b: number): boolean => pivots.size > 0 && pivots.has(pivotPair(link.id, ids.nameOf(a), ids.nameOf(b)));
   const { own, history, joined } = ctx.look(behindOf(ctx.kept, ctx.project, inst.id, inst.partsAfter));
-  const { positions, short } = standingOf(ctx.project, own), shorted = new Set([...short].flatMap(([id, is]) => is ? [ids.idOf(id)] : [])), loose = new Set<number>();
-  for (const { fastenings } of history) for (const { occ, state } of fastenings) for (const p of idsOf(occ)) if (looseFastener(state)) loose.add(p); else loose.delete(p);
+  const { positions, fasteners } = assemblyAt(ctx.project, own), shorted = new Set<number>(), loose = new Set<number>()
+  for (const [id, f] of fasteners) {
+    if (f.short) shorted.add(ids.idOf(id))
+    if (looseFastener(f.state)) loose.add(ids.idOf(id))
+  }
   const tight: Test = p => !loose.has(p) && !shorted.has(p);
   let requestedAxis = straight ? parseDirection(motion?.dir) : null;
   if (straight && typeof motion?.dir === 'string' && motion.dir.startsWith('part:') && motion.through) {
@@ -1284,11 +1322,11 @@ function expandJoin(ctx: Ctx, join: Join): NodeModel {
         else fail(ctx, join, 'NOT_SHORT', `${join.id} pushes ${occName(ctx.project, id)} home, which did not go in short of its seat`, { alternatives: ['give its input short: <mm>', 'give its given the approach it waits at: how', 'remove it from parts'] });
       }
       if (!sets.size) continue;
-      const now = standingOf(ctx.project, ctx.look(read.past(inst.id))), pushed = [...sets].flatMap(([a, occ]): Arrival[] => {
+      const now = assemblyAt(ctx.project, ctx.look(read.past(inst.id))), pushed = [...sets].flatMap(([a, occ]): Arrival[] => {
         const screws = occ.some(id => headSide(ctx.seat(id))) && !registrationOf(ctx.sample, occ[0] ?? '');
         if (!a.short) return (screws ? occ.map(id => [id]) : [occ]).map(own => ({ ...a, input: 0, kind: 'push', occ: own, order: 0, sub: 0, unit: null, approach: true, ...entryOf(ctx, join, own) }));
         const dir = rawInsertionDir(a) as Vec3;
-        const left = now.short.has(occ[0] ?? '') && now.positions.get(occ[0] ?? '');
+        const left = now.staged.has(occ[0] ?? '') && now.positions.get(occ[0] ?? '')
         const distance = left ? len(left) : a.short ?? 0;
         return [arrival({ kind: 'push', occ, dir, distance, legs: [scale(dir, distance)], screw: a.screw, order: 0, unit: a.kind === 'unit' ? a.unit : null, ...entryOf(ctx, join, occ) })];
       });

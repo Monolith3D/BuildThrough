@@ -10,7 +10,7 @@ import { projectFile } from './project_files.ts';
 export const ASSEMBLY_FACTS_FORMAT = 'monolith-assembly-facts-v1';
 export const FASTENER_FACTS_FORMAT = 'monolith-fastener-facts-v1';
 export const DIRECTIONAL_FACTS_FORMAT = 'monolith-directional-facts-v1';
-const CONNECTIONS_FORMAT = 'monolith-connections-v1';
+export const CONNECTIONS_FORMAT = 'monolith-connections-v1'
 
 export type JsonRecord = { [key: string]: JsonValue };
 export const isRecord = (value: unknown): value is JsonRecord => !!value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof JsonFloat);
